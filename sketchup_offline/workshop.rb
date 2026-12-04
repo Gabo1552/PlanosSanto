@@ -267,6 +267,8 @@ module PlanosSanto
     def current_board_plan
       @damaged=false;service=order(profile:false)
       plan=build(stored_draft,service)['plan'].merge('detailCode'=>'none')
+      # La maderera ubica rectángulos. Las mallas completas quedan en el servicio del modelo.
+      plan['geometry']=plan.fetch('geometry').transform_values { |piece| piece.slice('lengths','grainAxis') }
       [service,service.board_draft(plan)]
     end
     def board_plan

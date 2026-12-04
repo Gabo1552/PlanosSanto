@@ -29,6 +29,7 @@ export type CutlistViewProps={
   /** «Volver a la vista anterior»: cámara, grupo abierto y selección de antes de mirar piezas (`piece_highlight_restore`). */
   restoreView?:()=>Promise<{restored?:boolean}>;
   onGoToFurniture?:()=>void;
+  onConfirmFront?:(id:string)=>void;
   /** Lápiz: abre la ficha de la biblioteca en Materiales. */
   onCreateMaterial?:(modelMaterialId:string)=>void;
   onEditMaterial?:(catalogId:string)=>void;
@@ -144,7 +145,7 @@ function SectionMenu({label,items}:{label:string;items:MenuItem[]}){
     {open&&<div ref={list} id={id} role="menu" aria-label={label} className="cutlist-menu-list" onKeyDown={key}>{items.map(item=><button key={item.label} type="button" role="menuitem" tabIndex={-1} onClick={()=>{setOpen(false);trigger.current?.focus();item.onSelect();}}>{item.label}</button>)}</div>}</span>;
 }
 
-export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
+export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onConfirmFront,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware,chooseHardware=defaultChooseHardware}:CutlistViewProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState('');
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
@@ -233,7 +234,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const sidesChanged=placedHere.some(row=>doors.some(door=>row.sides[door.pieceId]&&row.sides[door.pieceId]!==door.side));
   const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles]);
   // 0.8.39: sugerencias por la forma (misma clasificación que Sugerencias de nombres) y lo ya elegido en esta vista.
-  const shape=useMemo(()=>data&&obraFurniture?shapeSuggestions(obraFurniture.filter(f=>!furnitureId||f.id===furnitureId),filterPieces(data.pieces,{furnitureId:furnitureId||undefined}),roles):{suggestions:[],unconfirmed:[] as string[]},[data,obraFurniture,furnitureId,roles]);
+  const [frontId,setFrontId]=useState('');
+  const shape=useMemo(()=>data&&obraFurniture?shapeSuggestions(obraFurniture.filter(f=>!furnitureId||f.id===furnitureId),filterPieces(data.pieces,{furnitureId:furnitureId||undefined}),roles):{suggestions:[],unconfirmed:[]},[data,obraFurniture,furnitureId,roles]);
+  const front=shape.unconfirmed.find(f=>f.id===frontId)||shape.unconfirmed[0];
   const chosen=useMemo(()=>!data?[]:filterPieces(data.pieces,{furnitureId:furnitureId||undefined}).flatMap(piece=>(['door','drawer','none'] as const).map(role=>({key:`${piece.id}:${role}`,piece,role,ids:piece.ids.filter(id=>roles[id]===role)}))).filter(entry=>entry.ids.length),[data,furnitureId,roles]);
   // Orden del listado = orden del resumen (placas, cantos, «?»).
   const groups=useMemo(()=>{
@@ -475,7 +478,11 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} El CSV y el paquete de obra esperan a que se pueda leer.</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
       {/* 0.8.39: las sugerencias por la forma necesitan el frente confirmado: se avisa aunque no haya herrajes. */}
-      {shape.unconfirmed.length>0&&<p className="cutlist-hardware-hint cutlist-shape-hint" role="note">Para sugerir herrajes por la forma en {shape.unconfirmed.join(', ')}, confirmá el frente en Sugerencias de nombres.</p>}
+      {front&&<div className="cutlist-hardware-hint cutlist-shape-hint" role="note">
+        Para sugerir herrajes por la forma, confirmá el frente en Sugerencias de nombres.
+        {shape.unconfirmed.length>1&&<select aria-label="Mueble para confirmar el frente" value={front.id} onChange={event=>setFrontId(event.target.value)}>{shape.unconfirmed.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>}
+        {onConfirmFront&&<button type="button" disabled={hardwareBusy} onClick={()=>onConfirmFront(front.id)}>Confirmar frente de {front.name}</button>}
+      </div>}
       {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">
         <caption className="sr-only">Resumen por material</caption>
         <thead><tr><th scope="col" rowSpan={sigma.length?2:1} className="type">Tipo</th><th scope="col" rowSpan={sigma.length?2:1}>Espesor / Material</th><th scope="col" rowSpan={sigma.length?2:1} className="qty">Cantidad</th>{sigma.length>0&&<th scope="colgroup" colSpan={sigma.length}>Σ</th>}</tr>
@@ -499,7 +506,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       {(hardware.lines.length>0||placedHere.length>0||shape.suggestions.length>0||chosen.length>0)&&<section className="cutlist-group is-hardware cutlist-hardware" aria-labelledby={`${uid}-hardware`}>
         <div className="cutlist-group-bar">
           <TypeIcon kind="hardware"/>
-          <h3 id={`${uid}-hardware`} className="cutlist-group-title">Herrajes según el nombre de las piezas</h3>
+          <h3 id={`${uid}-hardware`} className="cutlist-group-title">Herrajes del mueble</h3>
           {hardware.lines.length>0&&<span className="cutlist-group-count">{plural(hardware.lines.length,'herraje','herrajes')}</span>}
           <HelpPopover title="Herrajes calculados"><p>Se calculan con el nombre de cada pieza: «Puerta» lleva bisagras y tirador; «Frente cajón» (o «Fte») lleva un par de correderas y tirador. Las piezas que por su forma parecen puertas o frentes de cajón aparecen en «Sugeridos por la forma» (con el frente del mueble confirmado); lo que elegís ahí manda sobre el nombre y se guarda en el modelo.</p>
             <p>Bisagras según el alto de la puerta en el mueble: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}.</p>

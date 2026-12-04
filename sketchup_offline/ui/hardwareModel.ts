@@ -145,12 +145,13 @@ export function sourceText(source:HardwareSource):string{
  * nombres, con el frente confirmado) pero su nombre no lo dice y no se eligió nada para ellas en Piezas. Una por fila
  * del listado y función. `unconfirmed`: muebles sin frente confirmado, donde no se puede sugerir. */
 export type ShapeSuggestion={key:string;piece:CutlistPiece;ids:string[];role:HardwareRole;reason:string};
-export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles:HardwareRoles={}):{suggestions:ShapeSuggestion[];unconfirmed:string[]}{
-  const rowOf=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row] as const))),found=new Map<string,ShapeSuggestion>(),unconfirmed:string[]=[];
+export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles:HardwareRoles={}):{suggestions:ShapeSuggestion[];unconfirmed:{id:string;name:string}[]}{
+  const rowOf=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row] as const))),found=new Map<string,ShapeSuggestion>(),unconfirmed:{id:string;name:string}[]=[];
   for(const f of furniture){
-    if(!rows.some(row=>row.furnitureId===f.id))continue;
+    const first=rows.find(row=>row.furnitureId===f.id);
+    if(!first)continue;
     const orientation=f.naming?.reference;
-    if(!orientation?.confirmed){unconfirmed.push(rows.find(row=>row.furnitureId===f.id)!.furnitureName);continue;}
+    if(!orientation?.confirmed){unconfirmed.push({id:f.id,name:first.furnitureName});continue;}
     for(const proposal of nameSuggestions(f,orientation,true)){
       const role=hardwareRole(proposal.base);
       if(!role)continue;

@@ -22,6 +22,10 @@ test('materiales: teclado abre solo un detalle, exporta, vuelve al foco y permit
  await mount(page,info.outputDir);const first=page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'});
  await expect(page.getByRole('img')).toHaveCount(0);await expect(page.getByText('TXT listo',{exact:true})).toBeVisible();await expect(page.getByText('TXT bloqueado',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('despues-resumen-SINTETICO.png'),fullPage:true});
+ const filter=page.getByLabel('Solo materiales para revisar');
+ await filter.check();await expect(first).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Ver optimización de Blanco de ensayo · 18 mm'})).toBeVisible();
+ await filter.uncheck();
  await first.focus();await page.keyboard.press('Enter');const back=page.getByRole('button',{name:'Volver a materiales',exact:false});await expect(back).toBeFocused();
  await expect(page.getByRole('region',{name:'Roble de ensayo · 18 mm',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Blanco de ensayo · 18 mm',exact:true})).toHaveCount(0);await expect(page.getByText('Configuración de mat-0')).toBeVisible();
  await page.getByRole('button',{name:'Exportar TXT de Roble de ensayo · 18 mm'}).click();expect(await page.evaluate(()=>(window as unknown as {lastExport:string}).lastExport)).toBe('mat-0');

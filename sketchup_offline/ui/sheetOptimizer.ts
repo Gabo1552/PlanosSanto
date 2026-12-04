@@ -16,7 +16,7 @@ export type SheetLayout={placements:Placement[];usedMm2:number};
 export type PackResult={sheets:SheetLayout[];oversize:SheetPiece[]};
 type Free={x:number;y:number;w:number;h:number};
 type Split='shorter'|'longer'|'minArea'|'maxArea';
-const EPS=0.01;
+const EPS=1e-8;
 
 const sorts:((a:SheetPiece,b:SheetPiece)=>number)[]=[
  (a,b)=>b.base*b.height-a.base*a.height,
@@ -24,6 +24,7 @@ const sorts:((a:SheetPiece,b:SheetPiece)=>number)[]=[
  (a,b)=>b.base+b.height-(a.base+a.height),
  (a,b)=>b.base-a.base,
  (a,b)=>b.height-a.height,
+ (a,b)=>Math.min(b.base,b.height)-Math.min(a.base,a.height),
 ];
 // Desempate fijo para que el orden no dependa del motor: mayor base, mayor altura, id.
 const tie=(a:SheetPiece,b:SheetPiece)=>b.base-a.base||b.height-a.height||(a.id<b.id?-1:a.id>b.id?1:0);
@@ -135,8 +136,16 @@ export function optimizeBoards(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Ca
    pieces.push({id,detail:row.detail,base:dims[0],height:dims[1],rotate:canRotate(row,board,cut)});}
   const netM2=pieces.reduce((sum,p)=>sum+p.base*p.height,0)/1e6;
   // Mismas medidas (al décimo de mm) comparten letra; la leyenda va de la pieza más grande a la más chica.
-  const bySize=new Map<string,LegendEntry>();for(const p of [...pieces].sort((a,b)=>b.base*b.height-a.base*a.height||tie(a,b))){const id=`${size(p.base)}x${size(p.height)}`,entry=bySize.get(id)??{key:'',base:size(p.base),height:size(p.height),count:0,details:[]};entry.count++;if(!entry.details.includes(p.detail))entry.details.push(p.detail);bySize.set(id,entry);}
-  const legend=[...bySize.values()].map((entry,i)=>({...entry,key:legendKey(i)})),keys=Object.fromEntries(pieces.map(p=>[p.id,legend.find(e=>e.base===size(p.base)&&e.height===size(p.height))!.key]));
+  const bySize=new Map<string,LegendEntry>(),keys:Record<string,string>={};
+  for(const p of [...pieces].sort((a,b)=>b.base*b.height-a.base*a.height||tie(a,b))){
+   const width=size(p.base),height=size(p.height),id=`${width}x${height}`;
+   let entry=bySize.get(id);
+   if(!entry){entry={key:legendKey(bySize.size),base:width,height,count:0,details:[]};bySize.set(id,entry);}
+   entry.count++;
+   if(!entry.details.includes(p.detail))entry.details.push(p.detail);
+   keys[p.id]=entry.key;
+  }
+  const legend=[...bySize.values()];
   const base={key:group.key,materialId:board.id,name:group.name,sku:group.sku,thicknessMm:group.thicknessMm,grain:board.grain,lengthMm:board.lengthMm,widthMm:board.widthMm,trimMm:cut.trimMm,kerfMm:cut.kerfMm,trimMode:expert?'total' as const:'per_side' as const,method:cut.method??'general',
    pieces:pieces.length,unsized,rotatable:pieces.filter(p=>p.rotate).length,legend,keys,netM2};
   if(!measured(board.lengthMm)||!measured(board.widthMm))return {...base,status:'no_format',sheets:[],layouts:[],oversize:[],boughtM2:0,utilization:null};
@@ -145,7 +154,13 @@ export function optimizeBoards(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Ca
   const result=expertResult??packSheets(pieces,spec);
   if(expert&&unsized)result.sheets=[];
   const boughtM2=result.sheets.length*board.lengthMm*board.widthMm/1e6;
-  const layouts:LayoutGroup[]=[];result.sheets.forEach((layout,i)=>{const sign=signature(layout,keys),same=layouts.find(group=>signature(group.layout,keys)===sign);if(same)same.sheetNumbers.push(i+1);else layouts.push({sheetNumbers:[i+1],layout});});
+  const layoutsBySignature=new Map<string,LayoutGroup>();
+  result.sheets.forEach((layout,i)=>{
+   const sign=signature(layout,keys),group=layoutsBySignature.get(sign);
+   if(group)group.sheetNumbers.push(i+1);
+   else layoutsBySignature.set(sign,{sheetNumbers:[i+1],layout});
+  });
+  const layouts=[...layoutsBySignature.values()];
   const placedNet=result.sheets.reduce((sum,s)=>sum+s.usedMm2,0)/1e6;
   const errors=[...grainErrors,...(expertResult?.errors.map(e=>e.message)??[])];
   return {...base,errors:expertResult||errors.length?errors:undefined,warnings:expertResult?.warnings,sawMetres:expertResult?.sawMetres,estimatedSawSteps:expertResult?.estimatedSawSteps,status:length<=0||width<=0?'no_usable':expert&&(unsized>0||!!expertResult?.errors.length)?'blocked':'ok',sheets:result.sheets,layouts,oversize:result.oversize.map(p=>({id:p.id,detail:p.detail,base:p.base,height:p.height})),boughtM2,utilization:boughtM2>0?placedNet/boughtM2:null};

@@ -14,7 +14,7 @@ export type Catalog={schema:1|2;revision:number;items:CatalogItem[]};
 type Library={catalog:Catalog;conflicts:string[][]};
 /** Fila de una pieza como la propone Ruby desde el modelo pintado (SupplierOrder): solo datos. */
 export type OrderRow={id:string;include:boolean;excludeReason:string;detail:string;axes:[number,number]|null;flipX:boolean;flipY:boolean;frontSign:number|null;materialId:string;principalId:string|null;secondaryId:string|null;edgeMap:number[];grainPolicy:string|null;dimensionRule:string|null;cutBase:number|null;cutHeight:number|null;edgeBindings:{observedId:string;catalogId:string}[]};
-export type Geometry={lengths:number[];bounds:{min:number[];max:number[]};scales:number[];mirrored:boolean;rectangular:boolean;vertices:number[][];triangles:number[][]};
+export type Geometry={lengths:number[];grainAxis?:number|null;bounds?:{min:number[];max:number[]};scales?:number[];mirrored?:boolean;rectangular?:boolean;vertices?:number[][];triangles?:number[][]};
 export type OrderPlan={schema:1;fingerprint:string;catalogRevision:number;profile:{encoding:string;decimal:string;header:boolean};rows:OrderRow[];geometry:Record<string,Geometry>;detailCode?:'none'|'module_piece';codes?:Record<string,string>};
 /** 0.8.20 «Maderera»: todas las piezas de los muebles analizados, por placa (Workshop#boards). */
 type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];guideUnsaved?:boolean};

@@ -49,6 +49,6 @@ describe('Sugerencias por la forma',()=>{
     const furniture=project().map(f=>f.id==='202'?{...f,naming:{...f.naming!,reference:{...f.naming!.reference!,confirmed:false}}}:f);
     const {suggestions,unconfirmed}=shapeSuggestions(furniture,unnamed());
     expect(suggestions).toEqual([]);
-    expect(unconfirmed).toEqual(['Placard']);
+    expect(unconfirmed).toEqual([{id:'202',name:'Placard'}]);
   });
 });

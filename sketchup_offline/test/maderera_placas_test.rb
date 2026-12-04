@@ -275,6 +275,8 @@ class MadereraWorkshopTest < Minitest::Test
     @model.set_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY,'{"rows":[]}')
     before=@model.get_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY)
     listed=workshop.boards
+    original=workshop.plan['plan'].fetch('geometry')
+    assert_equal original.transform_values { |piece| piece.slice('lengths','grainAxis') },listed['plan'].fetch('geometry')
     assert_equal 1,listed['boards'].length;board=listed['boards'][0]
     assert_equal ['Melamina Jade',19.05,3],[board['name'],board['thicknessMm'],board['rowIds'].length]
     assert_equal "#{listed['modelName']}-Melamina Jade-19,05mm.txt",board['fileName']

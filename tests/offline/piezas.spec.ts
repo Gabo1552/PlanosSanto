@@ -336,6 +336,7 @@ test('Piezas: el paquete de obra lleva todos los muebles con los mismos nombres 
  // 0.8.35: el JSON para el visor 3D de App Santo, armado por la UI y escrito por el controlador Ruby real (dobles de la API).
  await boot(page,info.outputDir,'materials-cutlist-pair');
  const {view}=await openPieces(page);
+ await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
  const before=calls.filter(call=>!['cutlist','obra_json','cutlist_csv','ui_ready','ui_loading','quick_action_ack'].includes(call.action)).length;
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
@@ -370,7 +371,7 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  const extras=await send('material_extras') as {statesRevision:number};
  await send('material_archive',{catalogIds:[old.catalog.items.find(i=>i.name==='Bisagra vieja')!.id],archived:true,revision:old.catalog.revision,statesRevision:extras.statesRevision,confirmed:true});
  const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
+ const section=view.getByRole('region',{name:'Herrajes del mueble'});
  await expect(section).toBeVisible();
  const table=section.getByRole('table',{name:'Herrajes calculados'}),rows=table.locator('tbody tr');
  await expect(rows).toHaveCount(2);
@@ -383,9 +384,9 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  await expect(section.getByRole('button',{name:'Editar la ficha de Bisagra cazoleta codo 0 en Materiales'})).toBeVisible();
  expect(await axe(page,'herrajes')).toEqual([]);
  // Elegir el otro mueble deja la sección afuera.
- await view.getByLabel('Mueble').selectOption({label:'Bajo Mesada'});
+ await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Bajo Mesada'});
  await expect(section).toHaveCount(0);
- await view.getByLabel('Mueble').selectOption({label:'Todos los muebles'});
+ await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Todos los muebles'});
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
@@ -403,7 +404,7 @@ test('Piezas: herrajes en 3D, lado de las bisagras y colocar o quitar en el mode
  // (la geometría se prueba en hardware_model_test.rb). Se verifica lo que la UI manda a SketchUp.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
+ const section=view.getByRole('region',{name:'Herrajes del mueble'});
  await expect(section.getByText('Todavía no hay herrajes dibujados en el modelo.')).toBeVisible();
  expect(calls.filter(call=>call.action==='hardware_status').length).toBeGreaterThan(0);
  const door=section.getByRole('radiogroup',{name:/^Bisagras de Puerta/});
@@ -436,7 +437,7 @@ test('Piezas: herrajes dibujados sin puertas ni cajones con nombre se pueden qui
  await boot(page,info.outputDir,'materials-cutlist');
  fake.hardware_status=()=>({status:[{furnitureId:'1',furnitureName:'Bajo Mesada',hinges:4,runners:0,sides:{}}]});
  const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
+ const section=view.getByRole('region',{name:'Herrajes del mueble'});
  await expect(section.getByText('Ninguna pieza se llama Puerta ni Frente cajón, pero quedan herrajes dibujados en el modelo.')).toBeVisible();
  await expect(section.getByText('Colocados: 4 bisagras y 0 correderas en 1 mueble.')).toBeVisible();
  await expect(section.getByRole('button',{name:'Volver a colocar en el modelo'})).toBeDisabled();
@@ -452,7 +453,7 @@ test('Piezas: una pieza elegida como puerta suma herrajes y la elección se pued
  await boot(page,info.outputDir,'materials-cutlist');
  const {view,result}=await openPieces(page);
  const piece=(result as unknown as {pieces:{ids:string[];name:string}[]}).pieces[0];
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
+ const section=view.getByRole('region',{name:'Herrajes del mueble'});
  await expect(section).toHaveCount(0);
  // Deshacer en SketchUp devolvió una elección: la pieza pasa a contar como puerta.
  await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
@@ -480,10 +481,12 @@ test('Piezas: hasta leer lo elegido para los herrajes no se exporta, y el aviso 
  await expect(view.getByRole('button',{name:'Paquete de obra',exact:true})).toBeDisabled();
  // Las sugerencias por la forma necesitan el frente confirmado: se avisa aunque el modelo no tenga puertas ni cajones.
  await expect(view.getByRole('note').filter({hasText:'confirmá el frente en Sugerencias de nombres'})).toBeVisible();
- await expect(view.getByRole('region',{name:'Herrajes según el nombre de las piezas'})).toHaveCount(0);
+ await expect(view.getByRole('region',{name:'Herrajes del mueble'})).toHaveCount(0);
  delete fake.hardware_status;
  await view.getByRole('button',{name:'Reintentar'}).click();
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
  await expect(view.getByRole('button',{name:'Paquete de obra',exact:true})).toBeEnabled();
  await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
+ await view.getByRole('button',{name:/^Confirmar frente de /}).click();
+ await expect(page.getByRole('dialog')).toBeVisible();
 });

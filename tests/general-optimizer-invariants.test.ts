@@ -50,6 +50,19 @@ describe('General: invariantes independientes del algoritmo',()=>{
   expect(result.oversize).toEqual([input[1]]);expect(result.sheets).toHaveLength(1);
   expect(result.sheets[0].placements).toEqual([{id:'exact',x:7,y:7,w:1720,h:918,rotated:false}]);
  });
+ it('acomoda doce piezas mixtas en dos placas con disco y refilado',()=>{
+  const sizes=[[770,455],[490,325],[280,325],[420,325],[350,455],[280,585],[700,715],[350,585],[350,455],[350,455],[210,195],[280,715]];
+  const input=sizes.map(([base,height],i)=>({id:String(i),detail:'',base,height,rotate:true}));
+  const result=packSheets(input,{lengthMm:1500,widthMm:1000,trimMm:10,kerfMm:4});
+  expect(result.oversize).toEqual([]);
+  expect(result.sheets).toHaveLength(2);
+  expect(result.sheets.flatMap(s=>s.placements)).toHaveLength(12);
+  for(const sheet of result.sheets)expect(guillotineLayout(sheet.placements,4)).toBe(true);
+ });
+ it('no redondea hacia abajo una pieza del modelo que excede la medida útil',()=>{
+  const piece={id:'sobrante',detail:'',base:1480.009,height:500,rotate:false};
+  expect(packSheets([piece],{lengthMm:1500,widthMm:1000,trimMm:10,kerfMm:4}).oversize).toEqual([piece]);
+ });
  it('1560 piezas: no pierde ocurrencias, no duplica IDs y conserva cortes de guillotina',()=>{
   const input=pieces(1560),result=packSheets(input,spec);
   const ids=result.sheets.flatMap(s=>s.placements.map(p=>p.id));
