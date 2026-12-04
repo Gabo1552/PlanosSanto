@@ -69,7 +69,8 @@ test('hito2: selector 1·2·4 toma settings.edgeCount, viaja en smart_quick_star
  await page.getByLabel('Más herramientas de pintura',{exact:true}).click();await page.getByRole('button',{name:'Quitar canto',exact:true}).click();await expect.poll(()=>starts().length).toBe(4);
  expect(starts()[3].data).toMatchObject({mode:'remove_edge',edgeCount:4,scope:'unique'});await expect(edgeGroup(page)).toBeVisible();
  expect(requests('smart_tool_stop')).toHaveLength(0);expect(requests('smart_tool_start')).toHaveLength(0);
- await expect(page.getByText('● Pintando',{exact:true})).toBeVisible();
+ await expect(page.getByText('Quitando canto',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Quitar canto',exact:true})).toBeHidden();
 });
 
 test('hito2: arranque con material elegido usa la cantidad persistida, no 1 fijo',async({page},info)=>{

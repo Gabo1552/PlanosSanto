@@ -78,3 +78,18 @@ test('inmediato: SKM nativo listo para diseño permite pintar sin aprobar madere
 test('inmediato: rechazo nativo conserva material activo real y muestra una sola advertencia',async({page},info)=>{
  await boot(page,info.outputDir,{rejectPhoto:true},true);await choose(page,'Roble foto QA');await expect(page.getByRole('alert')).toContainText('El UUID cambió');await expect(page.getByRole('alert')).toHaveCount(1);await expect(page.getByRole('region',{name:'Material activo en la paleta'})).toContainText('Placa QA');await expect(page.getByRole('region',{name:'Material activo en la paleta'})).not.toContainText('Roble foto QA');await expect(page.getByText('● Pintando',{exact:true})).toBeVisible();expect(tool.options?.catalogId).toBe('sheet');expect(requests('smart_tool_stop')).toHaveLength(0);
 });
+
+test('buscar y limpiar la lista conserva el material activo en SketchUp',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await choose(page,'Placa QA');
+ const search=page.getByRole('searchbox',{name:'Buscar material de pintado directo'});
+ await search.fill('  roble  ');
+ const list=page.getByRole('region',{name:'Materiales disponibles para pintar'});
+ await expect(list.getByRole('button')).toHaveCount(1);
+ await expect(list.getByRole('button',{name:'Roble foto QA'})).toBeVisible();
+ await search.fill('material inexistente');
+ await list.getByRole('button',{name:'Limpiar búsqueda'}).click();
+ await expect(search).toHaveValue('');
+ await expect(list.getByRole('button',{name:'Placa QA'})).toHaveAttribute('aria-pressed','true');
+ expect(requests('smart_quick_start')).toHaveLength(1);
+});
