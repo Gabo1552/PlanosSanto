@@ -79,15 +79,15 @@ module PlanosSanto
       scales
     end
 
-    # `uvs: false` (0.8.40): geometry only, for callers that never draw textures (painting, bounds).
-    def mesh_for(faces, inherited_material, uvs: true)
+    # `with_uvs: false` (0.8.40): geometry only, for callers that never draw textures (painting, bounds).
+    def mesh_for(faces, inherited_material, with_uvs: true)
       vertices = []
       triangles = []
       materials = []
       uvs = []
       index = {}
       faces.each do |face|
-        scale = uvs ? texture_scale(face, inherited_material) : nil
+        scale = with_uvs ? texture_scale(face, inherited_material) : nil
         # SketchUp tessellates face holes/concavity; never triangulate a face outline by fan.
         mesh = face.mesh(scale ? 1 : 0)
         points = mesh.points.map { |p| p.to_a.map { |v| v.to_f * MM } }
