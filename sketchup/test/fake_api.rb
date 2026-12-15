@@ -21,14 +21,17 @@ module Sketchup
   Color=Struct.new(:red,:green,:blue)
   Material=Struct.new(:entityID,:display_name,:color,:alpha,:texture)
   Layer=Struct.new(:name,:visible) {def visible?;visible;end}
-  Mesh=Struct.new(:points,:polygons)
+  Mesh=Struct.new(:points,:polygons) do
+    # Face#mesh(1) (0.8.40): UVQ planar in inches, enough for doubles; the real values come from SketchUp.
+    def uv_at(index,_front);p=points[index-1];Point.new(p.x,p.y,1.0);end
+  end
   class Face
     attr_accessor :material,:back_material,:layer,:normal
     def initialize(points,normal)
       @mesh=Mesh.new(points.map { |p| Point.new(*p) },[[1,2,3],[1,3,4]])
       @normal=Point.new(*normal);@layer=Layer.new('Untagged',true)
     end
-    def mesh(flags=0);raise unless flags==0;@mesh;end
+    def mesh(flags=0);raise unless [0,1].include?(flags);@mesh;end
     def hidden?;false;end
   end
   Definition=Struct.new(:name,:guid,:entities)

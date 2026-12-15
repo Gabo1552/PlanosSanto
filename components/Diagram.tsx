@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useMemo, type PointerEvent } from 'react';
+import { Fragment, useContext, useId, useMemo, type PointerEvent } from 'react';
 import { Ray, Vector3 } from 'three';
 import { makeScene, pickAnchor, type Face, type Point, type View } from '@/lib/scene';
 import { bounds, type Furniture, type Piece, type Vec3 } from '@/lib/model';
@@ -8,6 +8,7 @@ import DimensionLayer from './DimensionLayer';
 import {dimensionCaption,type DimensionRef} from '@/lib/dimensions';
 import {groupedPieces} from '@/lib/pieceGroups';
 import {diagramViewport} from '@/lib/diagramViewport';
+import {TextureContext} from './textureContext';
 
 /** Surface point under the pointer in the scene actually drawn: a supplied A4 scene has its own box and defaults. */
 function anchorIn(scene:ReturnType<typeof makeScene>,p:Piece,screen:Point):Vec3{
@@ -31,6 +32,7 @@ function pieceRuns(faces:Face[]):Face[][]{
 type Props={ fit?:boolean; highlight?:boolean; pickFaces?:boolean; caption?:boolean; furniture:Furniture; view?:View; layout?:'editor'|'sheet'; selected?:string; print?:boolean; paper?:boolean; scene?:ReturnType<typeof makeScene>; onOrbit?:(delta:[number,number])=>void; onMoveDimension?:(ref:DimensionRef,delta:[number,number])=>void; onHideDimension?:(ref:DimensionRef)=>void; onPick?:(pieceId:string,anchor:Vec3)=>void; onMove?:(noteId:string,position:[number,number])=>void; onNote?:(id:string)=>void };
 export default function Diagram({furniture:f,view='front',layout='editor',selected,print=false,paper=false,scene:suppliedScene,onPick,onMove,onNote,onHideDimension,onMoveDimension,onOrbit,fit=false,highlight=false,pickFaces=true,caption=true}:Props) {
   const scene=useMemo(()=>suppliedScene||makeScene(f,{view,layout}),[f,suppliedScene,view,layout]);
+  const textures=useContext(TextureContext),patternId=`tex${useId().replace(/[^A-Za-z0-9_-]/g,'')}`;
   const groups=useMemo(()=>groupedPieces(f),[f]);
   const selectedIds=useMemo(()=>new Set(f.presentation?.guide?(selected?[selected]:[]):groups.find(group=>group.some(p=>p.id===selected))?.map(p=>p.id)||[]),[groups,selected,f.presentation?.guide]);
   const focused=!print&&highlight&&!!selected;
@@ -62,9 +64,16 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     <rect x={fitted?-10000:0} y={fitted?-10000:0} width={fitted?20000:scene.width} height={fitted?20000:scene.height} fill={print||paper?'#ffffff':'#f8f8f4'}/>
     {!print&&!paper && <g stroke="#e8e9e2" strokeWidth="1">{Array.from({length:24},(_,i)=><path key={i} d={`M ${i*40} 0 V ${scene.height} M 0 ${i*40} H ${scene.width}`}/>)}</g>}
     {/* One group per piece, in painter's order; a convex board draws its edges once, after its faces. */}
-    {pieceRuns(scene.faces).map(run=>{const id=run[0].pieceId,chosen=!print&&selectedIds.has(id),edge=(d:string,key?:string)=><path key={key} d={d} stroke={chosen?'#1f609d':'#756e5c'} strokeWidth={chosen?'1.8':'0.8'} fill="none" pointerEvents="none"/>,solid=run.every(face=>face.convex);
+    {pieceRuns(scene.faces).map((run,runIndex)=>{const id=run[0].pieceId,chosen=!print&&selectedIds.has(id),edge=(d:string,key?:string)=><path key={key} d={d} stroke={chosen?'#1f609d':'#756e5c'} strokeWidth={chosen?'1.8':'0.8'} fill="none" pointerEvents="none"/>,solid=run.every(face=>face.convex);
       return <g key={run[0].key} opacity={!print&&highlight&&selected&&!selectedIds.has(id)?0.22:1}>
-        {run.map(face=><Fragment key={face.key}><polygon data-piece={id} points={face.points} fill={chosen?'#c7daee':face.fill} stroke={chosen?'#c7daee':face.fill} strokeWidth="0.4" onPointerDown={e=>pick(e,id)} style={{cursor:onPick&&pickFaces?'pointer':undefined}}/>{!solid&&edge(face.outline.join(' '))}</Fragment>)}
+        {run.map((face,faceIndex)=>{
+          // 0.8.40: the real texture, tiled in texture space and mapped onto the face, then the same shading as the flat fill.
+          const image=!chosen&&face.texture?textures.get(face.texture.id):undefined,pattern=`${patternId}-${runIndex}-${faceIndex}`;
+          return <Fragment key={face.key}>
+            {image&&<pattern id={pattern} data-texture={face.texture!.id} patternUnits="userSpaceOnUse" width="1" height="1" patternTransform={`matrix(${face.texture!.matrix.join(' ')})`}><image href={image.url} x="0" y="0" width="1" height="1" preserveAspectRatio="none" transform="matrix(1 0 0 -1 0 1)"/></pattern>}
+            <polygon data-piece={id} points={face.points} fill={chosen?'#c7daee':image?`url(#${pattern})`:face.fill} stroke={chosen?'#c7daee':face.fill} strokeWidth="0.4" onPointerDown={e=>pick(e,id)} style={{cursor:onPick&&pickFaces?'pointer':undefined}}/>
+            {image&&<polygon points={face.points} fill="#000" fillOpacity={face.texture!.shade} pointerEvents="none"/>}
+            {!solid&&edge(face.outline.join(' '))}</Fragment>;})}
         {solid&&edge([...new Set(run.flatMap(face=>face.outline))].join(' '))}
       </g>;})}
     <DimensionLayer dimensions={visibleScene.dimensions} phase="lines"/>

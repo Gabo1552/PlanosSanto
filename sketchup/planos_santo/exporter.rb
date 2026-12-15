@@ -79,14 +79,17 @@ module PlanosSanto
       scales
     end
 
-    def mesh_for(faces, inherited_material)
+    # `with_uvs: false` (0.8.40): geometry only, for callers that never draw textures (painting, bounds).
+    def mesh_for(faces, inherited_material, with_uvs: true)
       vertices = []
       triangles = []
       materials = []
+      uvs = []
       index = {}
       faces.each do |face|
+        scale = with_uvs ? texture_scale(face, inherited_material) : nil
         # SketchUp tessellates face holes/concavity; never triangulate a face outline by fan.
-        mesh = face.mesh(0)
+        mesh = face.mesh(scale ? 1 : 0)
         points = mesh.points.map { |p| p.to_a.map { |v| v.to_f * MM } }
         mesh.polygons.each do |polygon|
           raise ExportError, 'La API devolvió un polígono no triangulado.' unless polygon.length == 3
@@ -102,14 +105,50 @@ module PlanosSanto
           ab = b.zip(a).map { |x, y| x - y }; ac = c.zip(a).map { |x, y| x - y }
           normal = [ab[1]*ac[2]-ab[2]*ac[1], ab[2]*ac[0]-ab[0]*ac[2], ab[0]*ac[1]-ab[1]*ac[0]]
           raise ExportError, 'Triángulo degenerado en una cara.' if tri.uniq.length != 3 || normal.sum { |v| v*v } < 1e-20
+          corners = scale ? face_uvs(mesh, polygon, scale) : nil
           # Respect Face#normal even if polygon winding differs; signed indices mark hidden edges.
-          tri.reverse! if normal.zip(face.normal.to_a).sum { |x, y| x*y } < 0
+          if normal.zip(face.normal.to_a).sum { |x, y| x*y } < 0
+            tri.reverse!
+            corners = corners.each_slice(2).to_a.reverse.flatten if corners
+          end
           triangles << tri
+          uvs << corners
           materials << { 'front' => material(face.material || inherited_material), 'back' => material(face.back_material || inherited_material) }
         end
       end
       count_geometry(vertices.length, triangles.length)
-      { 'vertices' => vertices, 'triangles' => triangles, 'faceMaterials' => materials }
+      result = { 'vertices' => vertices, 'triangles' => triangles, 'faceMaterials' => materials }
+      result['faceUVs'] = uvs if uvs.any?
+      result
+    end
+
+    # 0.8.40: UV of the front side when its material (own or inherited) has a texture, so the plan draws the real
+    # image instead of the average color. A face with its own textured material gets UV in texture units from
+    # Face#mesh; a face that inherits the texture has none of its own and the mesh gives UV in inches, so they are
+    # divided by the texture size (the default projection SketchUp paints inherited textures with).
+    def texture_scale(face, inherited_material)
+      own = face.material
+      return (textured?(own) ? [1.0, 1.0] : nil) if own
+      return nil unless textured?(inherited_material)
+      texture = inherited_material.texture
+      width = texture.width.to_f; height = texture.height.to_f
+      width > 1e-9 && height > 1e-9 ? [width, height] : nil
+    end
+
+    def textured?(material)
+      !material.nil? && material.respond_to?(:texture) && !material.texture.nil?
+    end
+
+    # [u0, v0, u1, v1, u2, v2] for the triangle corners (UVQ divided by Q), or nil when the API gives no usable UV.
+    def face_uvs(mesh, polygon, scale)
+      corners = polygon.flat_map do |signed|
+        uvq = mesh.uv_at(signed.abs, true)
+        return nil if uvq.nil?
+        q = uvq.z.to_f
+        return nil if q.abs < 1e-12
+        [uvq.x.to_f / q / scale[0], uvq.y.to_f / q / scale[1]]
+      end
+      corners.all?(&:finite?) ? corners.map { |n| n.round(6) } : nil
     end
 
     def count_geometry(vertices, triangles)

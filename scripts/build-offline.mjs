@@ -31,6 +31,7 @@ const copies={
   'planos_santo/cutlist.rb':'sketchup_offline/cutlist.rb',
   'planos_santo/obra_package.rb':'sketchup_offline/obra_package.rb',
   'planos_santo/hardware_model.rb':'sketchup_offline/hardware_model.rb',
+  'planos_santo/texture_images.rb':'sketchup_offline/texture_images.rb',
   // 0.8.26: veta por pieza (criterio y acción de Piezas) y la herramienta de dibujo que offline.rb ya requiere.
   'planos_santo/grain.rb':'sketchup_offline/grain.rb',
   'planos_santo/piece_grain.rb':'sketchup_offline/piece_grain.rb',

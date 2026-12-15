@@ -1,7 +1,8 @@
-import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, moveTo, lineTo, closePath, clip, endPath, drawObject, type PDFFont, type PDFImage, type PDFName, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { Color } from 'three';
-import { makeScene, guideViews, type View } from '../../lib/scene';
+import { makeScene, guideViews, type Face, type View } from '../../lib/scene';
+import type { TextureImages } from '../../lib/textures';
 import { mm, type Furniture, type Piece, type Project } from '../../lib/model';
 import {groupedNameIssues,groupedPieces,sheetCodeMap,sheetGroups,type PieceRow} from '../../lib/pieceGroups';
 import { sheetCaption, sheetEntries } from '../../lib/sheet';
@@ -79,7 +80,8 @@ const normalName=(name:string)=>name.normalize('NFC').trim().replace(/\s+/g,' ')
 /** `pending`: no order assignment yet, but the row is included in the order and still under review (F-DESP-B). */
 export type ListRow={piece:PieceRow;reference?:OrderReference;also:string[];pending?:boolean};
 /** `pending`: piece ids included in the order whose rows are still under review. */
-export type A4Options={pending?:readonly string[]};
+/** `textures` (0.8.40): the real texture images by material id; a face without its image prints its flat color. */
+export type A4Options={pending?:readonly string[];textures?:TextureImages};
 /** One printed page: `label` is «3» for a single-page furniture, «3a», «3b»… when it has a hoja 2. */
 /** `fit`: on page «{n}a» of a furniture whose list went on to hoja 2, why and what would keep it on one sheet (advice, never a block). */
 /** `notices`: cotas that found no free position and print where they obstruct least (advice, never a block). */
@@ -203,17 +205,42 @@ export function pdfFaceColor(fill:string){
   return rgb(color.r,color.g,color.b);
 }
 type DiagramBox={x:number;top:number;width:number;height:number};
-function diagram(page:PDFPage,f:Furniture,fonts:Fonts,view:View,scene:ReturnType<typeof makeScene>,box:DiagramBox){
+/** More tiles than this means a texture far smaller than the face: its flat (average) color reads the same. */
+export const MAX_TEXTURE_TILES=400;
+/**
+ * 0.8.40: the texture image clipped to the face, tiled over the texture units the face covers, then the same shading
+ * the flat fill carries. `toPdf` maps scene space to PDF space ([s,0,0,-s,x,y]). False when it cannot be drawn.
+ */
+function texturedFace(page:PDFPage,face:Face,image:{name:PDFName},points:number[][],toPdf:[number,number,number,number,number,number]):boolean{
+  const texture=face.texture!,[a,b,c,d,e,f]=texture.matrix,det=a*d-b*c;
+  if(!(Math.abs(det)>1e-9))return false;
+  const uv=points.map(([x,y])=>[(d*(x-e)-c*(y-f))/det,(a*(y-f)-b*(x-e))/det]);
+  const u0=Math.floor(Math.min(...uv.map(p=>p[0]))),u1=Math.ceil(Math.max(...uv.map(p=>p[0]))),v0=Math.floor(Math.min(...uv.map(p=>p[1]))),v1=Math.ceil(Math.max(...uv.map(p=>p[1])));
+  if(![u0,u1,v0,v1].every(Number.isFinite)||(u1-u0)*(v1-v0)>MAX_TEXTURE_TILES)return false;
+  const [s,,,t,x0,y0]=toPdf,pdf=(x:number,y:number)=>[x0+s*x,y0+t*y];
+  const outline=points.map(([x,y],i)=>{const [px,py]=pdf(x,y);return i?lineTo(px,py):moveTo(px,py);});
+  const tiles=[];
+  for(let u=u0;u<u1;u++)for(let v=v0;v<v1;v++)tiles.push(pushGraphicsState(),concatTransformationMatrix(1,0,0,1,u,v),drawObject(image.name),popGraphicsState());
+  // The PDF image space is the unit square with the image's top row at y=1: exactly one texture tile with v up.
+  page.pushOperators(pushGraphicsState(),...outline,closePath(),clip(),endPath(),concatTransformationMatrix(s*a,t*b,s*c,t*d,s*e+x0,t*f+y0),...tiles,popGraphicsState());
+  return true;
+}
+function diagram(page:PDFPage,f:Furniture,fonts:Fonts,view:View,scene:ReturnType<typeof makeScene>,box:DiagramBox,images:ReadonlyMap<string,PDFImage>=new Map()){
   const SCALE=box.width/scene.width;
   const diagramX=box.x,diagramTop=box.top;
-  const x=(n:number)=>diagramX+n*SCALE,y=(n:number)=>diagramTop+n*SCALE;
+  const x=(n:number)=>diagramX+n*SCALE,y=(n:number)=>diagramTop+n*SCALE,names=new Map<PDFImage,PDFName>();
   const segment=(a:{x:number;y:number},b:{x:number;y:number},width=0.8,color=BLUE)=>line(page,x(a.x),y(a.y),x(b.x),y(b.y),color,width*SCALE);
   for(const face of scene.faces){
     const points=face.points.split(' ').map(pair=>pair.split(',').map(Number));
     // PDF-lib's SVG path adapter flips the SVG y axis, preserving the editor coordinates.
     const path=points.map((p,i)=>`${i?'L':'M'}${p[0]},${p[1]}`).join(' ')+' Z';
-    const color=pdfFaceColor(face.fill);
-    page.drawSvgPath(path,{x:diagramX,y:PAGE_H-diagramTop,scale:SCALE,color,borderColor:color,borderWidth:0.4});
+    const color=pdfFaceColor(face.fill),image=face.texture&&images.get(face.texture.id);
+    let name=image&&names.get(image);
+    if(image&&!name){name=page.node.newXObject('Image',image.ref);names.set(image,name);}
+    if(name&&texturedFace(page,face,{name},points,[SCALE,0,0,-SCALE,diagramX,PAGE_H-diagramTop])){
+      // The shading over the image, and the flat color's thin border that hides seams between triangles.
+      page.drawSvgPath(path,{x:diagramX,y:PAGE_H-diagramTop,scale:SCALE,color:rgb(0,0,0),opacity:face.texture!.shade,borderColor:color,borderWidth:0.4});
+    }else page.drawSvgPath(path,{x:diagramX,y:PAGE_H-diagramTop,scale:SCALE,color,borderColor:color,borderWidth:0.4});
     for(const outline of face.outline){
       const n=outline.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)!.map(Number);
       segment({x:n[0],y:n[1]},{x:n[2],y:n[3]},0.8,rgb(0.46,0.43,0.36));
@@ -522,6 +549,12 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
   const logo=logoBytes?await pdf.embedPng(logoBytes):undefined;
   pdf.setTitle(`Planos Santo · ${project.name}`);pdf.setCreator(`Planos Santo ${version} · PDF A4 offline`);
   const prepared=project.furniture.map((source,i)=>composeA4(project,source,fonts,references,pending,`${i+1}b`));
+  // 0.8.40: each texture an A4 view draws is embedded once; one the PDF cannot read prints the flat color.
+  const images=new Map<string,PDFImage>();
+  for(const id of new Set(prepared.flatMap(page=>page.scenes.flatMap(({scene})=>scene.faces.flatMap(face=>face.texture?[face.texture.id]:[]))))){
+    const texture=options.textures?.get(id);if(!texture)continue;
+    try{images.set(id,texture.mime==='image/png'?await pdf.embedPng(texture.bytes):await pdf.embedJpg(texture.bytes));}catch{/* flat color */}
+  }
   const total=project.furniture.length,printed:A4Page[]=[],pageRight=(L.tableX+L.tableWidth)*MM;
   const right=(page:PDFPage,value:string,top:number,size:number,color=INK)=>text(page,value,pageRight-fonts.regular.widthOfTextAtSize(value,size),top,size,fonts.regular,color);
   /**
@@ -548,7 +581,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     for(const {view,scene,box} of scenes){
       band(page,box.x,box.width,view==='front'?'VISTA EXTERIOR':'VISTA INTERIOR',fonts);
       page.drawRectangle({x:box.x,y:PAGE_H-box.top-box.height,width:box.width,height:box.height,borderColor:RULE,borderWidth:0.5});
-      diagram(page,f,fonts,view,scene,box);
+      diagram(page,f,fonts,view,scene,box,images);
     }
     const tx=TABLE_X,tw=TABLE_W;
     band(page,tx,tw,'LISTADO COMPLETO DE PIEZAS',fonts);
