@@ -126,7 +126,9 @@ module Sketchup
   end
   Vertex=Struct.new(:position)
   Layer=Struct.new(:name,:visible) { def visible?;visible;end }
-  Mesh=Struct.new(:points,:polygons)
+  Mesh=Struct.new(:points,:polygons) do
+    def uv_at(index,_front);p=points[index-1];p.respond_to?(:x) ? Struct.new(:x,:y,:z).new(p.x,p.y,1.0) : Struct.new(:x,:y,:z).new(p[0],p[1],1.0);end
+  end
   class Face < Entity
     attr_reader :points,:normal,:entities
     attr_accessor :material,:back_material,:layer

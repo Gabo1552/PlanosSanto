@@ -92,6 +92,14 @@ class TextureExportTest < Minitest::Test
     refute mesh.key?('faceUVs')
   end
 
+  def test_paint_and_bounds_ask_for_geometry_only
+    f = face([[0, 0], [1, 0], [1, 1], [0, 1]])
+    f.material = material(12, 'Roble', TextureDoubles::Texture.new(1.0, 1.0))
+    mesh = PlanosSanto::Exporter.new(nil).mesh_for([f], nil, uvs: false)
+    assert_equal [0], f.flags
+    refute mesh.key?('faceUVs')
+  end
+
   def test_mixed_faces_send_nil_for_the_untextured_ones
     textured = face([[0, 0], [1, 0], [1, 1], [0, 1]])
     textured.material = material(10, 'Roble', TextureDoubles::Texture.new(1.0, 1.0))

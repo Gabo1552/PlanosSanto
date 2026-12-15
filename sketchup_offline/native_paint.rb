@@ -24,7 +24,7 @@ module PlanosSanto
       face.persistent_id.to_s
     end
     def face_data(face)
-      mesh=Exporter.new(@model).mesh_for([face],nil)
+      mesh=Exporter.new(@model).mesh_for([face],nil,uvs: false)
       {'id'=>face_id(face),'verticesMm'=>mesh['vertices'],'triangles'=>mesh['triangles'],
        'normal'=>face.normal.to_a.map(&:to_f),'frontMaterialId'=>face.material && "material-#{face.material.entityID}",
        'backMaterialId'=>face.back_material && "material-#{face.back_material.entityID}",
@@ -101,7 +101,7 @@ module PlanosSanto
     def geometry(node)
       reader=Exporter.new(@model)
       world=(node['_parents']+[node['_entity']]).inject(Geom::Transformation.new) { |t,e| t*e.transformation }
-      reader.bounds_and_shape(reader.mesh_for(faces(node),nil),world)
+      reader.bounds_and_shape(reader.mesh_for(faces(node),nil,uvs: false),world)
     end
     def physical_sizes(node,bounds)
       reader=Exporter.new(@model)
