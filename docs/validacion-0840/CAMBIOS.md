@@ -27,7 +27,8 @@ El plano A4 (PDF y visor de Planos A4) pintaba cada cara con `material.color`. E
 
 ## Pruebas nuevas
 
-- `sketchup_offline/test/texture_export_test.rb` (8):
+- `sketchup_offline/test/texture_export_test.rb` (9):
+  - la pintura y las medidas piden solo geometría (sin UV);
   - UV propia dividida por Q;
   - UV heredada dividida por el tamaño de la textura;
   - triángulo invertido;
@@ -48,9 +49,14 @@ El plano A4 (PDF y visor de Planos A4) pintaba cada cara con `material.color`. E
   - sin imagen, quedan el color y ningún aviso de error.
 - Revisado además a ojo con una textura de vetas sintética: el PDF y el visor SVG coinciden en la orientación de la veta en cada cara.
 
+## Encontrado por la batería antes de entregar
+
+- Los dobles de pintura y veta con materiales texturados rechazaban el pedido de UV: los dobles compartidos ahora aceptan `Face#mesh(1)` como la API real.
+- La pintura (`NativePaint`) debía pedir solo geometría, pero el parámetro quedaba tapado por una variable local del mismo nombre. Se corrigió (`with_uvs: false`) y lo cubre una prueba nueva.
+
 ## Qué se conserva
 
-- Los materiales sin textura, el web y todo lo que no es el dibujo del plano, sin cambios.
+- Los materiales sin textura, el web y todo lo que no es el dibujo del plano, sin cambios. Pintar no pide UV: rinde igual que en 0.8.39.
 - El documento exportado solo suma `faceUVs` en las mallas texturadas. Un modelo sin texturas exporta lo mismo que en 0.8.39.
 
 ## Límites
