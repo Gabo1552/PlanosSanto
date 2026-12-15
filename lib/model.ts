@@ -25,6 +25,8 @@ const meshSchema = z.object({
   vertices: z.array(vec3).min(4).max(100000),
   triangles: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), z.number().int().nonnegative()])).min(1).max(200000),
   faceMaterials:z.array(z.object({front:materialSchema.nullable(),back:materialSchema.nullable()})).max(200000).optional(),
+  /** 0.8.40: UV of the front side per triangle corner ([u0,v0,u1,v1,u2,v2], texture units) when its material is textured. */
+  faceUVs:z.array(z.tuple([number,number,number,number,number,number]).nullable()).max(200000).optional(),
 });
 export type Mesh = z.infer<typeof meshSchema>;
 export type NodeMetadata=z.infer<typeof metadataSchema>;
@@ -37,7 +39,7 @@ const rawNode: z.ZodType<RawNode> = z.lazy(() => z.object({
 export const rawDocumentSchema = z.object({
   version: z.literal(1), units: z.enum(['mm', 'in']), name: z.string().min(1).max(120),
   furniture: z.array(rawNode).min(1).max(MAX_FURNITURE),
-  exporter:z.object({name:z.literal('Planos Santo Ruby'),version:z.enum(['0.2.0','0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.6.2','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.7.0','0.7.1','0.7.2','0.7.3','0.7.4','0.7.5','0.8.0','0.8.1','0.8.2','0.8.3','0.8.4','0.8.5','0.8.6','0.8.7','0.8.8','0.8.9','0.8.10','0.8.11','0.8.12','0.8.13','0.8.14','0.8.15','0.8.16','0.8.17','0.8.18','0.8.19','0.8.20','0.8.21','0.8.22','0.8.23','0.8.24','0.8.25','0.8.26','0.8.27','0.8.28','0.8.29','0.8.30','0.8.31','0.8.32','0.8.33','0.8.34','0.8.35','0.8.36','0.8.37','0.8.38','0.8.39']),sketchupVersion:z.string().max(100),modelGuid:z.string().min(1).max(200),modelName:z.string().max(200),exportedAt:z.iso.datetime(),selectionPaths:z.array(z.string()).min(1).max(MAX_FURNITURE),reviewed:z.literal(true),warnings:z.array(z.string().max(500)).max(500)}).optional(),
+  exporter:z.object({name:z.literal('Planos Santo Ruby'),version:z.enum(['0.2.0','0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.6.2','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.7.0','0.7.1','0.7.2','0.7.3','0.7.4','0.7.5','0.8.0','0.8.1','0.8.2','0.8.3','0.8.4','0.8.5','0.8.6','0.8.7','0.8.8','0.8.9','0.8.10','0.8.11','0.8.12','0.8.13','0.8.14','0.8.15','0.8.16','0.8.17','0.8.18','0.8.19','0.8.20','0.8.21','0.8.22','0.8.23','0.8.24','0.8.25','0.8.26','0.8.27','0.8.28','0.8.29','0.8.30','0.8.31','0.8.32','0.8.33','0.8.34','0.8.35','0.8.36','0.8.37','0.8.38','0.8.39','0.8.40']),sketchupVersion:z.string().max(100),modelGuid:z.string().min(1).max(200),modelName:z.string().max(200),exportedAt:z.iso.datetime(),selectionPaths:z.array(z.string()).min(1).max(MAX_FURNITURE),reviewed:z.literal(true),warnings:z.array(z.string().max(500)).max(500)}).optional(),
 });
 export type RawDocument = z.infer<typeof rawDocumentSchema>;
 export type Piece = { id: string; code: string; name: string; definition?: string; mesh: Mesh; transform: number[]; dimensions: Vec3; quantity: 1; warnings: string[]; metadata?:NodeMetadata };
@@ -100,6 +102,7 @@ export function importDocument(raw: unknown, source: Project['source']): Project
     if (Math.abs(m[3]) + Math.abs(m[7]) + Math.abs(m[11]) > 1e-8 || Math.abs(m[15] - 1) > 1e-8) throw new Error('Transformación no afín.');
     if (node.mesh) {
       if(node.mesh.faceMaterials && node.mesh.faceMaterials.length!==node.mesh.triangles.length)throw new ModelValidationError('Los materiales no corresponden a los triángulos.');
+      if(node.mesh.faceUVs && node.mesh.faceUVs.length!==node.mesh.triangles.length)throw new ModelValidationError('Las coordenadas de textura no corresponden a los triángulos.');
       if(node.metadata?.errors?.length)throw new ModelValidationError(node.metadata.errors.join(' '));
       totalVertices += node.mesh.vertices.length;
       totalTriangles+=node.mesh.triangles.length;
@@ -123,7 +126,7 @@ export function importDocument(raw: unknown, source: Project['source']): Project
         const scales = axes.map(a => a.length());
         if (scales.some(s => s < 1e-8)) throw new Error('Una pieza tiene escala cero.');
         if (axes.some((a,i) => axes.some((b,j) => i !== j && Math.abs(a.dot(b) / scales[i] / scales[j]) > 1e-5))) throw new Error('Transformación sesgada: no se pueden garantizar medidas ortogonales.');
-        const mesh: Mesh = { vertices: node.mesh.vertices.map(v => v.map(x => x * units) as Vec3), triangles: node.mesh.triangles, ...(node.mesh.faceMaterials?{faceMaterials:node.mesh.faceMaterials}:{}) };
+        const mesh: Mesh = { vertices: node.mesh.vertices.map(v => v.map(x => x * units) as Vec3), triangles: node.mesh.triangles, ...(node.mesh.faceMaterials?{faceMaterials:node.mesh.faceMaterials}:{}),...(node.mesh.faceUVs?{faceUVs:node.mesh.faceUVs}:{}) };
         const size = bounds(mesh).getSize(new Vector3()).toArray().map((v,i) => v * scales[i]).sort((a,b) => b - a) as Vec3;
         if (size.some(v => v < 0.01 || v > 100000)) throw new Error('Dimensiones fuera de rango (0,01–100.000 mm).');
         const transform = world.toArray();

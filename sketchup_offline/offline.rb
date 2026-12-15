@@ -27,6 +27,7 @@ require_relative 'model_watch'
 require_relative 'draw_component_tool'
 require_relative 'piece_grain'
 require_relative 'hardware_model'
+require_relative 'texture_images'
 
 module PlanosSanto
   if defined?(Sketchup::AppObserver)
@@ -1005,6 +1006,10 @@ module PlanosSanto
         status=PlanosSanto::HardwareModel.status(@model);roles=PlanosSanto::HardwareModel.roles(@model)
         hardware_seen!(status,roles)
         {'status'=>status,'roles'=>roles}
+      when 'material_textures'
+        # 0.8.40 El plano con la textura real: la imagen de cada material texturado de las guías (solo lectura).
+        active!
+        PlanosSanto::TextureImages.collect(@model,data.is_a?(Hash) ? data['ids'] : nil)
       when 'hardware_role'
         # 0.8.39 «Sumar como puerta / frente de cajón / No lleva herrajes» de Piezas: lo elegido por pieza, guardado en el
         # modelo (atributo, una operación). No toca geometría ni nombres; el análisis no cambia.

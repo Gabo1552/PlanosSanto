@@ -159,7 +159,11 @@ export function sheetView(f:Furniture){if(!f.presentation?.guide)return {width:4
 export type Point = { x: number; y: number };
 type Rect = Point & { w: number; h: number };
 /** `convex`: the face belongs to a convex board, whose faces never cover each other (one outline per piece suffices). */
-export type Face = { key: string; pieceId: string; points: string; fill: string; depth: number; outline:string[]; convex?:boolean };
+/** 0.8.40: the real texture of a face: `id` is the material id, `matrix` the SVG affine (a b c d e f) from texture space (u,v;
+ * one tile per unit, v up as in SketchUp) to scene space, `shade` the darkening the flat `fill` already carries (0–1). */
+export type FaceTexture = { id: string; matrix: [number,number,number,number,number,number]; shade: number };
+/** `fill` stays the flat color: what a face without its texture image draws. */
+export type Face = { key: string; pieceId: string; points: string; fill: string; depth: number; outline:string[]; convex?:boolean; texture?:FaceTexture };
 export type Label = Rect & { quantity?:number; pieceId: string; code: string; anchor: Point };
 export const noteLines = (text: string): string[] => text.split('\n').flatMap(line => {
   const lines: string[] = []; let current = '';
@@ -179,7 +183,7 @@ const overlaps = (a: Rect,b: Rect,gap=5) => a.x < b.x+b.w+gap && a.x+a.w+gap > b
  * vertices without offsets, oriented triangle normals and fills, the outline edges, the face normals that can
  * separate it from another piece, its thickness normal and whether the board is convex.
  */
-type Prepared={world:Vector3[];normals:Vector3[];groups:{tris:number[];ring:number[];normal:Vector3;fill:string}[];groupOf:number[];edges:{a:number;b:number;tris:number[];feature:boolean}[];axes:Vector3[];thin:Vector3;convex:boolean};
+type Prepared={world:Vector3[];normals:Vector3[];groups:{tris:number[];ring:number[];normal:Vector3;fill:string;texture?:{id:string;uv:number[];shade:number}}[];groupOf:number[];edges:{a:number;b:number;tris:number[];feature:boolean}[];axes:Vector3[];thin:Vector3;convex:boolean};
 const preparedCache=new WeakMap<Piece,{transform:number[];mesh:Mesh;data:Prepared}>();
 const LIGHT=new Vector3(-0.3,-0.5,1).normalize();
 function prepared(p:Piece):Prepared{
@@ -193,16 +197,31 @@ function prepared(p:Piece):Prepared{
     const shade=Math.round(81+normal.dot(LIGHT)*9),material=p.mesh.faceMaterials?.[i].front,light=0.82+normal.dot(LIGHT)*0.15;
     return material?`rgb(${material.color.map(v=>Math.round(Math.max(0,Math.min(255,v*light)))).join(' ')})`:`hsl(37 27% ${shade}%)`;
   });
+  // 0.8.40: a textured triangle keeps its UV; its mapping (UV gradient on the plane) joins the plane key, so two faces of
+  // one plane with differently placed textures are never merged into one polygon.
+  const textures=normals.map((normal,i)=>{
+    const material=p.mesh.faceMaterials?.[i].front,uv=p.mesh.faceUVs?.[i];
+    if(!material?.textured||!uv||!uv.every(Number.isFinite))return undefined;
+    if(Math.abs((uv[2]-uv[0])*(uv[5]-uv[1])-(uv[4]-uv[0])*(uv[3]-uv[1]))<1e-12)return undefined;
+    const [a,b,c]=p.mesh.triangles[i].map(j=>world[j]),e1=b.clone().sub(a),e2=c.clone().sub(a);
+    const g11=e1.dot(e1),g12=e1.dot(e2),g22=e2.dot(e2),det=g11*g22-g12*g12;
+    if(!(det>1e-12*g11*g22))return undefined;
+    const gradient=(d1:number,d2:number)=>e1.clone().multiplyScalar((d1*g22-d2*g12)/det).add(e2.clone().multiplyScalar((d2*g11-d1*g12)/det));
+    const gu=gradient(uv[2]-uv[0],uv[4]-uv[0]),gv=gradient(uv[3]-uv[1],uv[5]-uv[1]);
+    const key=`${material.id}|${[...gu.toArray(),...gv.toArray()].map(v=>Math.round(v*1e7)).join(',')}|${Math.round((uv[0]-gu.dot(a))*1e4)},${Math.round((uv[1]-gv.dot(a))*1e4)}`;
+    return {id:material.id,uv:[...uv],shade:Math.max(0,Math.min(1,1-(0.82+normal.dot(LIGHT)*0.15))),key};
+  });
   // Coplanar triangles with the same fill are drawn as one polygon (no hairline seams, half the SVG nodes); a plane
   // whose border is not a single loop keeps its triangles. All triangles of a plane are visible or hidden together.
   const byPlane=new Map<string,number[]>();
-  normals.forEach((n,i)=>{const key=`${n.toArray().map(v=>Math.round(v*1e4)).join(',')}|${Math.round(world[p.mesh.triangles[i][0]].dot(n)*100)}|${fills[i]}`,list=byPlane.get(key);if(list)list.push(i);else byPlane.set(key,[i]);});
+  normals.forEach((n,i)=>{const key=`${n.toArray().map(v=>Math.round(v*1e4)).join(',')}|${Math.round(world[p.mesh.triangles[i][0]].dot(n)*100)}|${fills[i]}|${textures[i]?.key??''}`,list=byPlane.get(key);if(list)list.push(i);else byPlane.set(key,[i]);});
   const groups:Prepared['groups']=[],groupOf:number[]=[];
   for(const list of byPlane.values()){
     const ring=outlineLoop(list.map(i=>p.mesh.triangles[i]));
     for(const part of ring?[{tris:list,ring}]:list.map(i=>({tris:[i],ring:[...p.mesh.triangles[i]]}))){
       for(const i of part.tris)groupOf[i]=groups.length;
-      groups.push({...part,normal:normals[part.tris[0]],fill:fills[part.tris[0]]});
+      const texture=textures[part.tris[0]];
+      groups.push({...part,normal:normals[part.tris[0]],fill:fills[part.tris[0]],...(texture?{texture:{id:texture.id,uv:texture.uv,shade:texture.shade}}:{})});
     }
   }
   const edgeMap=new Map<string,{a:number;b:number;tris:number[];feature:boolean}>();
@@ -226,6 +245,15 @@ function prepared(p:Piece):Prepared{
   const data={world,normals,groups,groupOf,edges:[...edgeMap.values()],axes,thin:columns[thinAxis].clone().normalize(),convex};
   preparedCache.set(p,{transform:p.transform,mesh:p.mesh,data});
   return data;
+}
+/** The affine map from texture space to scene space fixed by one triangle's corners (UV) and their projections. */
+export function faceTexture(texture:{id:string;uv:readonly number[];shade:number},corners:readonly Point[]):FaceTexture|undefined{
+  const [u0,v0,u1,v1,u2,v2]=texture.uv,du1=u1-u0,dv1=v1-v0,du2=u2-u0,dv2=v2-v0,det=du1*dv2-du2*dv1;
+  if(Math.abs(det)<1e-12)return undefined;
+  const dx1=corners[1].x-corners[0].x,dy1=corners[1].y-corners[0].y,dx2=corners[2].x-corners[0].x,dy2=corners[2].y-corners[0].y;
+  const a=(dx1*dv2-dx2*dv1)/det,c=(dx2*du1-dx1*du2)/det,b=(dy1*dv2-dy2*dv1)/det,d=(dy2*du1-dy1*du2)/det;
+  const matrix:FaceTexture['matrix']=[a,b,c,d,corners[0].x-a*u0-c*v0,corners[0].y-b*u0-d*v0];
+  return matrix.every(Number.isFinite)?{id:texture.id,matrix,shade:texture.shade}:undefined;
 }
 /** Boundary loop of a set of coplanar triangles; undefined when it is not a single loop (a hole, a split face). */
 function outlineLoop(triangles:readonly (readonly number[])[]):number[]|undefined{
@@ -290,7 +318,8 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
     const faces:Face[]=[],faceOf:(Face|undefined)[]=data.groups.map(group=>{
       if(group.normal.dot(forward)<=0.00001)return undefined;
       const depth=group.tris.reduce((sum,i)=>sum+p.mesh.triangles[i].reduce((s,j)=>s+vertices[j].dot(forward),0)/3,0)/group.tris.length;
-      const face:Face={key:`${p.id}-${group.tris[0]}`,pieceId:p.id,points:group.ring.map(j=>`${screen[j].x},${screen[j].y}`).join(' '),fill:group.fill,depth,outline:[],...(data.convex?{convex:true}:{})};
+      const texture=group.texture&&faceTexture(group.texture,p.mesh.triangles[group.tris[0]].map(j=>screen[j]));
+      const face:Face={key:`${p.id}-${group.tris[0]}`,pieceId:p.id,points:group.ring.map(j=>`${screen[j].x},${screen[j].y}`).join(' '),fill:group.fill,depth,outline:[],...(data.convex?{convex:true}:{}),...(texture?{texture}:{})};
       faces.push(face);return face;
     });
     for(const edge of data.edges){

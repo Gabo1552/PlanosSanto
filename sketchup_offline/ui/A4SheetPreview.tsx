@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState,type KeyboardEvent} from 'react';
 import type {Furniture,Project} from '../../lib/model';
 import type {View} from '../../lib/scene';
+import type {TextureImages} from '../../lib/textures';
 import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,exportTableTsv,metricFont,previewFileName,referenceCoverage,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
@@ -62,7 +63,7 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
 }
 /** Render the actual export bytes: never a second approximation of the printed sheet. */
 /** `pending`: piece ids included in the order whose rows are still under review (printed «pendiente de pedido»). */
-export default function A4SheetPreview({project,references,pending,disabled=false,pendingReason,activeFurnitureId,onActivate}:{project:Project;references?:OrderReferences;pending?:readonly string[];disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void}){
+export default function A4SheetPreview({project,textures,references,pending,disabled=false,pendingReason,activeFurnitureId,onActivate}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void}){
   const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;kind:A4FitKind;action?:string}>();
   const blockedId=useId(),copyButton=useRef<HTMLButtonElement>(null);
   // A sheet of another project or set of furniture is never shown as "the previous version"; dropping it releases its URL.
@@ -76,7 +77,7 @@ export default function A4SheetPreview({project,references,pending,disabled=fals
     if(disabled)return;
     let cancelled=false;
     const timer=setTimeout(()=>{
-      void createOfflinePdfPages(project,decode64(regularFont),decode64(monoFont),decode64(logo),references,{pending}).then(({bytes,pages:list})=>{
+      void createOfflinePdfPages(project,decode64(regularFont),decode64(monoFont),decode64(logo),references,{pending,textures}).then(({bytes,pages:list})=>{
         if(cancelled)return;
         const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}));
         setSheet({key:[project.id,...project.furniture.map(f=>f.id)].join('\n'),url,bytes:bytes.length,list,fileName:previewFileName(project)});
@@ -84,7 +85,7 @@ export default function A4SheetPreview({project,references,pending,disabled=fals
       }).catch((error:unknown)=>{if(!cancelled)setComposed({project,references,pending,attempt,error});});
     },200);
     return()=>{cancelled=true;clearTimeout(timer);};
-  },[project,references,pending,disabled,attempt]);
+  },[project,textures,references,pending,disabled,attempt]);
   // The previous sheet stays on screen until its replacement exists; only then is its URL released.
   useEffect(()=>{const url=sheet?.url;return()=>{if(url)URL.revokeObjectURL(url);};},[sheet?.url]);
   const current=composed?.project===project&&composed?.references===references&&composed?.pending===pending&&composed?.attempt===attempt?composed:undefined;
