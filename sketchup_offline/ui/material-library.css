@@ -220,3 +220,7 @@
 .material-project-empty{margin:0;font-size:14px;color:var(--material-muted)}
 .material-project-empty .material-icon{width:15px;height:15px;vertical-align:-2px}
 .visual-material-library .material-project-toggle[aria-pressed=true]{color:var(--material-accent)}
+/* 0.8.41 limpieza: una acción principal (Crear), aviso del modelo en una línea, tarjetas con aire para el pie. */
+.material-library-main-actions{align-items:center}
+.material-native-entry{padding:10px 14px}.material-native-entry>p{margin:0;font-size:13px;color:#53566a}.material-native-entry>p strong{color:#000028}.material-native-entry button{min-height:36px}
+.material-tiles{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}

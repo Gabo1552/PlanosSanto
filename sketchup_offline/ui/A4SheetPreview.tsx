@@ -133,7 +133,7 @@ export default function A4SheetPreview({project,textures,references,pending,disa
         <select aria-label="Hoja visible" value={shown} onChange={e=>go(Number(e.target.value))}>{sheet.list.map((p,i)=><option key={`${p.furnitureId}#${p.label}`} value={i}>Hoja {p.label} de {furnitureCount} · {p.name}</option>)}</select>
         <button type="button" disabled={shown>=pages-1} aria-keyshortcuts="PageDown Alt+ArrowRight" onClick={()=>go(shown+1)}>Siguiente <span aria-hidden="true">›</span></button>
       </div>}
-      <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}
+      <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}
         <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
       <div className="a4-sheet-meta">
         <div className="a4-order-state" data-order={references?(missing||waiting?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?'✓':'○'}</span> {references?`Con placa y cantos del pedido · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} de pedido`:''}`:'Sin datos del pedido'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza excluida del pedido se imprime sin material.':`${missing} piezas excluidas del pedido se imprimen sin material.`}</p>}</div>
@@ -147,7 +147,7 @@ export default function A4SheetPreview({project,textures,references,pending,disa
     {!disabled&&<>
       {current?.error!==undefined&&<FitProblem error={current.error} stale={!!sheet} onRetry={()=>setAttempt(n=>n+1)} onFix={fit&&(FIX_TARGETS[fit.kind]||failing>=0)?fix:undefined}/>}
       {sheet&&<>
-        {current?.error===undefined&&<p className="a4-preview-fidelity">PDF real del exportador, con tabla, cotas y notas completas. Si no se ve en SketchUp, usá Abrir PDF.</p>}
+        
         <div className={`a4-sheet-frame${fresh?'':' is-stale'}`}>{!current&&<span className="a4-stale-badge" aria-hidden="true">Actualizando…</span>}<iframe key={`${sheet.url}#${shown}`} title="PDF A4 generado" src={`${sheet.url}#page=${shown+1}&view=FitH&toolbar=0`} data-pdf-bytes={sheet.bytes} data-stale={fresh?undefined:'true'}/></div>
       </>}
     </>}

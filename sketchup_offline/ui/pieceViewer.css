@@ -8,3 +8,12 @@
 .piece-viewer-stage:focus-visible{outline:3px solid #19483D;outline-offset:2px}
 .piece-viewer-stage .diagram{display:block;width:100%;height:clamp(300px,56vh,720px);min-height:260px;max-height:none}
 .piece-viewer-status{margin:6px 12px 10px;min-height:1.5em;font-size:12px;line-height:1.5;color:#4F5F57}
+/* 0.8.41 limpieza: herramientas en grupos (arrastre, orientación, zoom) en vez de once botones sueltos. */
+.piece-viewer .piece-viewer-tools{gap:8px}
+.piece-viewer .piece-viewer-tools button{font-size:13px;min-height:36px;padding:7px 10px;white-space:nowrap}
+.piece-viewer-group{display:flex}
+.piece-viewer .piece-viewer-group button{border-radius:0;margin-left:-1px}
+.piece-viewer .piece-viewer-group button:first-child{border-radius:7px 0 0 7px;margin-left:0}
+.piece-viewer .piece-viewer-group button:last-child{border-radius:0 7px 7px 0}
+.piece-viewer .piece-viewer-group button[aria-label]{min-width:36px;padding:4px 8px;font-size:16px;line-height:1}
+.piece-viewer .piece-viewer-reset{margin-left:auto}

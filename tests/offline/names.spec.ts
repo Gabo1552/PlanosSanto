@@ -511,7 +511,8 @@ test('cabecera simple y Pintar usa el mismo acceso nativo; herramientas secundar
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Dibujar pieza',exact:true}).click();
  await expect.poll(()=>nativeActions).toEqual(['paint_in_view','create_component']);
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Materiales',exact:true}).click();
- await page.getByText('Más herramientas de materiales',{exact:true}).click();
+ // 0.8.41: las herramientas secundarias viven en el desplegable «Herramientas» del encabezado de la biblioteca.
+ await page.locator('.ux-material-tools summary').filter({hasText:/^Herramientas$/}).click();
  await expect(page.getByRole('button',{name:'Informe de materiales y cantos',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Asignar materiales por caras',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('cabecera-0825.png'),fullPage:true});
