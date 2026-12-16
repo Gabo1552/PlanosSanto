@@ -5,7 +5,7 @@
   "nativeSketchupExecuted": false,
   "sketchup2022Executed": false,
   "productionParityApproved": false,
-  "rbzSha256": "125cd491184d80fae60aff4bdc168f662131655278a0408854c85ee357330c1e",
+  "rbzSha256": "6b6cd24b1274748f82bc0456fb3a8e9a6b03903caf6f73138a11b48ca874bd52",
   "checks": {
     "typecheck": "PASS",
     "lint": "PASS",
@@ -17,13 +17,13 @@
     },
     "ruby33": {
       "runs": 1249,
-      "assertions": 12186,
+      "assertions": 12187,
       "failures": 0,
       "errors": 0
     },
     "ruby27": {
       "runs": 1249,
-      "assertions": 12186,
+      "assertions": 12187,
       "failures": 0,
       "errors": 0
     },
