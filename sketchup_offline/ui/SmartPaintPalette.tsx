@@ -15,7 +15,9 @@ type Missing={enabled:boolean;withoutSheet:number;evaluated?:number;truncated?:b
 type EyedropperKey='alt'|'shift';
 type EdgeCount=1|2|4;
 // Hito 2 (DISENO §3): Ruby adelanta en el hover el veredicto, las copias y los cantos que tocaría el clic.
-type Hover={pieceId:string;faceId:string;name?:string;affectedPaths?:string[];faceCount?:number;sharedCount?:number;side?:string;scope?:'unique'|'all';edgeCount?:EdgeCount;expandedFaceIds?:string[];verdict?:{ok:boolean;reason?:string|null};depth?:{index:number;count:number}};
+// 0.8.41: de qué está pintada HOY la pieza (placa) o el canto bajo el cursor; Ruby lo lee una vez por pieza.
+type HoverCurrent={part:'sheet'|'edge'|'sample';state:'painted'|'inherited'|'none'|'unknown';label?:string;name?:string;detail?:string|null;color?:number[]|null;same?:boolean};
+type Hover={current?:HoverCurrent;pieceId:string;faceId:string;name?:string;affectedPaths?:string[];faceCount?:number;sharedCount?:number;side?:string;scope?:'unique'|'all';edgeCount?:EdgeCount;expandedFaceIds?:string[];verdict?:{ok:boolean;reason?:string|null};depth?:{index:number;count:number}};
 type Settings={eyedropperKey?:EyedropperKey;immediate?:boolean;immediatePiece?:boolean;paintScope:'face'|'piece';edgeCount:EdgeCount;lastMaterials?:Partial<Record<'sheet'|'edge',string>>;mode:Mode;catalogId:string;sourceMaterialUuid:string;replacementKind:'sheet'|'edge';axes:[number,number];side:'front'|'back'|'both';scope:'all'|'unique';batch:boolean};
 // Computed in Ruby (PaintMaterials, 0.8.8): the palette never re-derives readiness.
 export type PaintState={state:'ready'|'installable'|'needs_visual'|'asset_missing'|'asset_corrupt'|'texture_mismatch'|'binding_conflict';message:string;action?:'assign_visual'|'library';materialUuid?:string};
@@ -30,6 +32,16 @@ const defaults:Settings={paintScope:'face',edgeCount:1,mode:'sheet',catalogId:''
 const edgeModes=(mode?:string)=>mode==='edge'||mode==='remove_edge';
 const edgeCountOf=(value:unknown):EdgeCount|undefined=>value===1||value===2||value===4?value:undefined;
 const depthOf=(hover?:Hover|null)=>{const depth=hover?.depth;return depth&&Number.isInteger(depth.index)&&Number.isInteger(depth.count)&&depth.count>1&&depth.index>=0&&depth.index<depth.count?depth:undefined;};
+function currentText(current:HoverCurrent){
+ if(current.state==='none')return current.part==='sheet'?'Sin pintar':current.part==='edge'?'Sin canto':'Sin material';
+ return current.state==='unknown'?'':`${current.name||''}${current.state==='inherited'?' (heredado)':''}`;
+}
+function HoverMaterial({current}:{current?:HoverCurrent}){
+ if(!current||current.state==='unknown')return null;
+ const color=Array.isArray(current.color)&&current.color.length===3?`rgb(${current.color.map(value=>Math.max(0,Math.min(255,Math.round(Number(value)||0)))).join(',')})`:undefined;
+ const text=currentText(current);
+ return <> · <span className={`immediate-hover-swatch${current.state==='none'?' empty':''}`} style={color?{background:color}:undefined} aria-hidden="true"/><span title={[`${current.label||'Material'}: ${text}`,current.detail].filter(Boolean).join(' · ')}>{text}</span></>;
+}
 const edgeLabel=(count:EdgeCount)=>count===1?'1 canto':count===2?'2 cantos opuestos':'4 cantos';
 const labels:[Mode,string][]=[['sheet','Placas'],['edge','Cantos'],['remove_edge','Quitar cantos'],['replace','Reemplazar']];
 function designReady(item:CatalogItem){
@@ -296,7 +308,7 @@ export default function SmartPaintPalette({onClose,onManage,onApplied,quickInten
   {sections.folded.length>0&&<section className="paint-others" aria-label="Otros de la biblioteca">{othersToggle}{othersOpen&&<div id="paint-others-list" className="immediate-library">{sections.folded.map(item=>quickCard(item))}</div>}{othersOpen&&<small className="paint-others-help">Al elegir uno para pintar se suma a este proyecto.</small>}</section>}
   {attention.length>0&&<section className="paint-attention" aria-label="Materiales que necesitan atención"><span>Necesitan atención</span><ul>{attention.map(attentionRow)}</ul></section>}
   {recentItems.length>1&&<section className="immediate-recents" aria-label="Materiales usados recientemente"><span>Recientes</span>{recentItems.map(item=><button type="button" key={item.id} disabled={busy} aria-pressed={settings.catalogId===item.id} onClick={()=>void run(()=>chooseQuick(item))}>{item.name}</button>)}</section>}
-  <footer className="immediate-footer"><p role="status">{busy?(installing||'Preparando…'):sampleMode?'Clic para tomar el material.':settings.mode==='remove_edge'?'Clic en el canto para quitarlo.':tool.active?'Clic en las piezas para pintar · Esc termina.':'Seleccioná un material y pulsá Pintar.'}</p>{depth&&<span className="immediate-depth">Pieza {depth.index+1} de {depth.count} bajo el cursor (↑/↓)</span>}{tool.hover&&(tool.hover.verdict?.ok===false?<span role="status" className="immediate-verdict blocked" title={tool.hover.verdict.reason||undefined}>{tool.hover.verdict.reason||'Esta pieza no se puede pintar así.'}</span>:<span className="immediate-verdict" title={tool.hover.pieceId}>{tool.hover.name||'Pieza sin nombre'}{edgeModes(tool.mode)&&` · ${edgeLabel(edgeCountOf(tool.hover.edgeCount)??settings.edgeCount)}`}</span>)}</footer>
+  <footer className="immediate-footer"><p role="status">{busy?(installing||'Preparando…'):sampleMode?'Clic para tomar el material.':settings.mode==='remove_edge'?'Clic en el canto para quitarlo.':tool.active?'Clic en las piezas para pintar · Esc termina.':'Seleccioná un material y pulsá Pintar.'}</p>{depth&&<span className="immediate-depth">Pieza {depth.index+1} de {depth.count} bajo el cursor (↑/↓)</span>}{tool.hover&&(tool.hover.verdict?.ok===false?<span role="status" className="immediate-verdict blocked" title={tool.hover.verdict.reason||undefined}>{tool.hover.verdict.reason||'Esta pieza no se puede pintar así.'}</span>:<span className="immediate-verdict" title={tool.hover.pieceId}>{tool.hover.name||'Pieza sin nombre'}{edgeModes(tool.mode)&&` · ${edgeLabel(edgeCountOf(tool.hover.edgeCount)??settings.edgeCount)}`}<HoverMaterial current={tool.hover.current}/></span>)}</footer>
   <div className="immediate-help"><p className="immediate-keys">Tab alterna pieza/canto · Ctrl+Tab cambia 1/2/4 cantos · Esc termina</p><HelpPopover title="Atajos del pincel"><p>Recientes: abajo a la izquierda de la vista aparecen hasta 6 materiales usados. Hacé clic en uno o pulsá 1–6 para cambiar de material sin pintar.</p><p>Cuentagotas: mantené {eyedropperKey==='shift'?'Mayús':'Alt'} sostenido y hacé clic en una cara para tomar su material; al soltar volvés al pincel. La tecla se elige en «Cuentagotas» (Alt o Mayús).</p><p>Profundidad: con varias piezas bajo el cursor, ↑/↓ eligen cuál se pinta; ←/→ cambian de material.</p><p>Menú: con clic derecho sobre una pieza podés tomar su material, ocultarla, renombrarla, elegir 1/2/4 cantos y alternar «Resaltar lo que falta» o la transparencia.</p></HelpPopover></div>
   {(error||tool.error)&&<p role="alert" className="warning immediate-error">{error||tool.error}</p>}{!error&&!tool.error&&selected&&!bound&&selectedState&&!PAINTABLE.has(selectedState.state)&&<p role="alert" className="warning immediate-error">{selectedState.message}</p>}{notice&&<p className="immediate-notice">{notice}</p>}
  </main>;

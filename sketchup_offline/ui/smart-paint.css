@@ -96,3 +96,6 @@ body.standalone-paint-body{margin:0;background:#f6f5f0}
 .smart-paint-palette .paint-others-help{font-size:11px;color:var(--sp-muted)}
 .smart-paint-palette .paint-outside-hint{color:#4b4f8a!important}
 .smart-paint-palette .paint-project-note{margin:2px 0;font-size:12px;line-height:1.35;color:#315d45}
+/* 0.8.41: material actual de la pieza bajo el cursor, junto a su nombre. */
+.immediate-palette .immediate-hover-swatch{display:inline-block;width:10px;height:10px;margin:0 4px 0 1px;vertical-align:-1px;border:1px solid #9aa0b8;border-radius:2px;background:#fff}
+.immediate-palette .immediate-hover-swatch.empty{background:transparent;border-style:dashed}

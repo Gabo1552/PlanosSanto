@@ -8,7 +8,7 @@ import release from '../../sketchup_offline/version.json';
 // paleta inmediata con un doble de transporte: no afirma resultados nativos
 // (veredicto, copias, Undo); esos los cubren las suites Ruby y SketchUp real.
 type Call={action:string;data:Record<string,unknown>};
-type Hover={pieceId:string;faceId:string;name?:string;side?:string;sharedCount?:number;scope?:string;edgeCount?:number;expandedFaceIds?:string[];verdict?:{ok:boolean;reason?:string|null}};
+type Hover={current?:{part:string;state:string;label?:string;name?:string;detail?:string;color?:number[]};pieceId:string;faceId:string;name?:string;side?:string;sharedCount?:number;scope?:string;edgeCount?:number;expandedFaceIds?:string[];verdict?:{ok:boolean;reason?:string|null}};
 type Tool={active:boolean;mode?:string;queuedCount:number;options?:Record<string,unknown>;hover?:Hover|null;error?:string;message?:string};
 let calls:Call[],tool:Tool;
 // Retrasa (y opcionalmente hace fallar) el próximo smart_quick_start del doble.
@@ -135,6 +135,13 @@ test('hito2: el pie muestra el veredicto del hover y los cantos que pinta el cli
  const footer=page.locator('.immediate-footer');
  await push(page,{active:true,mode:'edge',queuedCount:0,options:{...edgeOptions,edgeCount:4},hover:{pieceId:'1/11',faceId:'101',name:'Puerta 3',side:'both',sharedCount:4,scope:'unique',edgeCount:4,expandedFaceIds:['103','104','105','106'],verdict:{ok:true,reason:null}}});
  await expect(footer).toContainText('Puerta 3');await expect(footer).toContainText('4 cantos');
+ // 0.8.41: junto al nombre, de qué está pintado hoy lo que está bajo el cursor.
+ await push(page,{active:true,mode:'edge',queuedCount:0,options:{...edgeOptions,edgeCount:4},hover:{pieceId:'1/11',faceId:'101',name:'Puerta 3',side:'both',sharedCount:4,scope:'unique',edgeCount:4,expandedFaceIds:['103'],verdict:{ok:true,reason:null},current:{part:'edge',state:'none',label:'Canto'}}});
+ await expect(footer).toContainText('Puerta 3 · 4 cantos · Sin canto');
+ await push(page,{active:true,mode:'sheet',queuedCount:0,options:sheetOptions,hover:{pieceId:'1/11',faceId:'101',name:'Puerta 3',side:'both',sharedCount:4,scope:'unique',edgeCount:1,expandedFaceIds:['101','102'],verdict:{ok:true,reason:null},current:{part:'sheet',state:'inherited',label:'Placa',name:'Melamina Blanca',detail:'18 mm',color:[240,240,235]}}});
+ await expect(footer).toContainText('Puerta 3 · Melamina Blanca (heredado)');
+ await expect(footer.locator('.immediate-hover-swatch')).toHaveCSS('background-color','rgb(240, 240, 235)');
+ await push(page,{active:true,mode:'edge',queuedCount:0,options:{...edgeOptions,edgeCount:4},hover:{pieceId:'1/11',faceId:'101',name:'Puerta 3',side:'both',sharedCount:4,scope:'unique',edgeCount:4,expandedFaceIds:['103','104','105','106'],verdict:{ok:true,reason:null}}});
  await push(page,{active:true,mode:'edge',queuedCount:0,options:{...edgeOptions,edgeCount:4},hover:{pieceId:'1/12',faceId:'201',name:'Lateral',side:'both',sharedCount:1,scope:'unique',edgeCount:4,expandedFaceIds:[],verdict:{ok:false,reason:'Canto sin placa: pintá primero la placa de esta pieza.'}}});
  const verdict=footer.getByRole('status').filter({hasText:'Canto sin placa'});
  await expect(verdict).toHaveText('Canto sin placa: pintá primero la placa de esta pieza.');await expect(verdict).toHaveClass(/blocked/);

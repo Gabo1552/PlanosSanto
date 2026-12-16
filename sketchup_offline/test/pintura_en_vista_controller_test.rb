@@ -155,7 +155,7 @@ class PinturaEnVistaControllerTest < Minitest::Test
     assert_instance_of VistaToolDouble,tool
     assert_equal 'sheet',tool.options['mode'];assert_equal true,tool.options['immediate']
     assert_nil tool.options['catalogId'],'sin material recordado, el pincel arranca sin material'
-    %i[swatches pick_material native_material select_material recents].each { |key| assert_respond_to tool.args[key],:call }
+    %i[swatches pick_material native_material select_material recents fichas].each { |key| assert_respond_to tool.args[key],:call }
     assert_empty @prepared
   end
 
@@ -184,6 +184,18 @@ class PinturaEnVistaControllerTest < Minitest::Test
     assert_equal [240,240,235],rows.first['color'];assert_equal 'uuid-placa',rows.first['materialUuid']
     assert_nil rows.last['color'];assert_equal '',rows.last['materialUuid']
     assert_equal ['canto'],with_tool { tool.args[:swatches].call('edge') }.map { |row| row['catalogId'] }
+  end
+
+  # 0.8.41: the brush names what a face is painted with from the library fichas (plates and edges only).
+  def test_fichas_give_the_brush_the_library_names_and_sizes
+    @kinds['herraje']='hardware'
+    paint('sheet')
+    fichas=with_tool { tool.args[:fichas].call }
+    assert_equal %w[canto nueva placa],fichas.keys.sort,'sin herrajes'
+    assert_equal({'name'=>'Nombre placa','kind'=>'sheet'},fichas['placa'])
+    broken=Object.new;broken.define_singleton_method(:read) { raise IOError,'biblioteca rota' }
+    @catalog=broken
+    assert_equal({},with_tool { tool.args[:fichas].call },'una biblioteca ilegible deja los nombres de SketchUp')
   end
 
   # 0.8.33: chosen project materials are the only swatches; the other mode keeps the library if none chosen.
