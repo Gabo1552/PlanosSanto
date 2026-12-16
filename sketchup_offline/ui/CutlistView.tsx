@@ -386,7 +386,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       </table>}
       <span id={`${uid}-summary-hint`} className="sr-only">Lleva a la sección con el detalle de este material.</span>
       {/* 0.8.41: los herrajes tienen su módulo; acá, cuántos suman al CSV y el acceso. */}
-      {(hardware.lines.length>0||manual.length>0)&&<p className="cutlist-hardware-link" role="note"><TypeIcon kind="hardware"/><span>Herrajes: {[hardware.lines.length&&plural(hardware.lines.length,'calculado','calculados'),manual.length&&plural(manual.length,'agregado a mano','agregados a mano')].filter(Boolean).join(' · ')}. Suman al CSV.</span>
+      {(hardware.lines.length>0||manual.length>0)&&<p className="cutlist-hardware-link" role="note"><Icon name="hardware"/><span>Herrajes: {[hardware.lines.length&&plural(hardware.lines.length,'calculado','calculados'),manual.length&&plural(manual.length,'agregado a mano','agregados a mano')].filter(Boolean).join(' · ')}. Suman al CSV.</span>
         {onGoToHardware&&<button type="button" className="cutlist-link-button" onClick={onGoToHardware}>Ver herrajes<Icon name="arrow"/></button>}</p>}
       <span id={`${uid}-row-hint`} className="sr-only">La selecciona y la encuadra en SketchUp. Con varias piezas iguales, otro clic o las flechas izquierda y derecha las recorren de a una.</span>
       {groups.map(({row,kind,section},index)=>{

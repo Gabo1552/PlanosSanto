@@ -239,7 +239,7 @@ function AddManual({furnitureName,fichas,full,onAdd}:{furnitureName:string;ficha
       </select></div>}
     {value===OTHER&&<div className="cutlist-field hardware-add-name"><label htmlFor={`${uid}-name`}>{fichas.length?'Nombre':'Herraje'}</label><input ref={fichas.length?undefined:first} id={`${uid}-name`} value={name} maxLength={80} placeholder="Ej.: Tornillo 4 × 16" onChange={event=>{setName(event.target.value);setProblem('');}}/></div>}
     <div className="cutlist-field hardware-add-qty"><label htmlFor={`${uid}-qty`}>Cant.</label><input id={`${uid}-qty`} type="number" inputMode="numeric" min={1} max={MANUAL_HARDWARE_QUANTITY_MAX} step={1} value={quantity} onChange={event=>{setQuantity(event.target.value);setProblem('');}}/></div>
-    <button type="submit" className="primary" disabled={full}>Agregar</button>
+    <button type="submit" className="cutlist-generate" disabled={full}>Agregar</button>
     <button type="button" onClick={close}>Cerrar</button>
     {full&&<span className="hardware-hint">Hasta {MANUAL_HARDWARE_MAX} por mueble.</span>}
     {problem&&<span className="hardware-problem" role="alert">{problem}</span>}

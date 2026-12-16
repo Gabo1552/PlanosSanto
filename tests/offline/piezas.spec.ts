@@ -52,14 +52,30 @@ async function openPieces(page:Page){
  return {view,summary:view.getByRole('table',{name:'Resumen por material'}),groups:view.locator('section.cutlist-group'),result:replies.get('cutlist')!.result as Cutlist};
 }
 const cells=(row:Locator)=>row.locator('td');
+// 0.8.41: Imprimir y Paquete de obra van en «Más»; ocultar una sección y volver al resumen, en su menú «⋮».
+async function fromMore(view:Locator,item:string){
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await view.page().getByRole('menu',{name:'Más acciones del listado'}).getByRole('menuitem',{name:item,exact:true}).click();
+}
+async function sectionMenu(group:Locator,item:string){
+ await group.getByRole('button',{name:/^Más acciones de /}).click();
+ await group.getByRole('menu').getByRole('menuitem',{name:item,exact:true}).click();
+}
 
 test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, resaltar y axe',async({page},info)=>{
  await boot(page,info.outputDir);const found:string[]=[];
  // Como el listado de OpenCutList: abrir Piezas alcanza. Sin guías, se generan solas para los muebles marcados.
  const {view,summary,groups,result}=await openPieces(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
- // Encabezado: Generar (naranja), Imprimir, Exportar, Opciones y ayuda; debajo, la pestaña del modelo con la unidad.
- for(const name of ['Generar','Imprimir','Exportar','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ // Encabezado: Generar (naranja), Exportar, «Más» (Imprimir y Paquete de obra), Opciones y ayuda; debajo, la pestaña del modelo con la unidad.
+ for(const name of ['Generar','Exportar','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ for(const name of ['Imprimir','Paquete de obra'])await expect(view.getByRole('button',{name,exact:true})).toHaveCount(0);
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ const listMenu=page.getByRole('menu',{name:'Más acciones del listado'});await expect(listMenu.getByRole('menuitem')).toHaveText(['Imprimir','Paquete de obra']);
+ found.push(...await axe(page,'Menú Más del listado'));
+ await page.keyboard.press('Escape');await expect(listMenu).toHaveCount(0);await expect(view.getByRole('button',{name:'Más',exact:true})).toBeFocused();
+ // Sin herrajes en este modelo: no hay renglón de herrajes.
+ await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
  await expect(view.getByRole('button',{name:'Generar',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
  await expect(view.locator('.cutlist-doc-tab')).toContainText('Milímetro');
  if(result.modelName)await expect(view.locator('.cutlist-doc-tab strong')).toHaveText(result.modelName);
@@ -109,15 +125,19 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  const unfold=view.getByRole('button',{name:'Desplegar Jade synthetic / 19,05 mm',exact:true});
  await expect(unfold).toHaveAttribute('aria-expanded','false');await expect(board).toBeHidden();
  await unfold.click();await expect(board).toBeVisible();
+ // Un solo botón: «Plegar todo» pasa a «Expandir todo».
  await view.getByRole('button',{name:'Plegar todo',exact:true}).click();
  await expect(groups.locator('button[aria-expanded="false"][aria-controls]')).toHaveCount(4);
- await expect(view.getByRole('button',{name:'Plegar todo',exact:true})).toBeDisabled();
+ await expect(view.getByRole('button',{name:'Plegar todo',exact:true})).toHaveCount(0);
  found.push(...await axe(page,'Piezas plegadas'));
  await view.getByRole('button',{name:'Expandir todo',exact:true}).click();
  await expect(groups.locator('button[aria-expanded="true"][aria-controls]')).toHaveCount(4);
+ await expect(view.getByRole('button',{name:'Plegar todo',exact:true})).toBeVisible();
 
- // Ojo: oculta la sección del listado (la fila del resumen queda atenuada); un clic en la fila del resumen la trae de vuelta.
- await groups.nth(1).getByRole('button',{name:'Ocultar la sección Canto de prueba',exact:true}).click();
+ // La barra de cada sección queda limpia: plegar y «⋮» (sin ojo ni flecha sueltos).
+ await expect(groups.nth(1).locator('.cutlist-group-bar button')).toHaveCount(2);
+ // «Ocultar la sección» (menú «⋮») la saca del listado (la fila del resumen queda atenuada); un clic en la fila del resumen la trae de vuelta.
+ await sectionMenu(groups.nth(1),'Ocultar la sección');
  await expect(groups).toHaveCount(3);await expect(rows.nth(1)).toHaveClass(/is-off/);
  await expect(summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true})).toHaveAttribute('aria-pressed','false');
  await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,74 m² · 1,22 m de canto');
@@ -127,7 +147,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Menú «⋮»: teclado y Escape; «Ocultar la sección» desde el menú.
  const more=groups.nth(3).getByRole('button',{name:'Más acciones de Jade synthetic / Placa sin aplicar / 19,05 mm',exact:true});
  await more.click();const menu=page.getByRole('menu',{name:'Más acciones de Jade synthetic / Placa sin aplicar / 19,05 mm'});
- await expect(menu.getByRole('menuitem')).toHaveText(['Exportar CSV de esta sección','Ocultar la sección']);
+ await expect(menu.getByRole('menuitem')).toHaveText(['Volver al resumen','Exportar CSV de esta sección','Ocultar la sección']);
  await expect(menu.getByRole('menuitem').first()).toBeFocused();await page.keyboard.press('ArrowDown');await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
  found.push(...await axe(page,'Menú de sección'));
  await page.keyboard.press('Escape');await expect(menu).toHaveCount(0);await expect(more).toBeFocused();
@@ -171,8 +191,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await page.keyboard.press('Escape');await expect(options).toBeHidden();await expect(view.getByRole('button',{name:'Opciones',exact:true})).toBeFocused();
  expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.cutlist.options')||'{}'))).toMatchObject({volume:false,detail:false});
 
- // Imprimir: la impresión del diálogo con la marca que deja solo el listado.
- await view.getByRole('button',{name:'Imprimir',exact:true}).click();
+ // Imprimir (Más): la impresión del diálogo con la marca que deja solo el listado.
+ await fromMore(view,'Imprimir');
  expect(await page.evaluate(()=>(window as unknown as {__prints:string[]}).__prints)).toEqual(['cutlist-printing']);
  await expect(page.locator('body')).not.toHaveClass(/cutlist-printing/);
  await page.emulateMedia({media:'print'});await page.evaluate(()=>document.body.classList.add('cutlist-printing'));
@@ -215,7 +235,7 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  await page.screenshot({path:info.outputPath('piezas-fichas-SINTETICO.png'),fullPage:true});
 
  // Exportar: CSV de lo que se ve (sin la sección oculta), guardado por Ruby con BOM UTF-8.
- await groups.nth(2).getByRole('button',{name:'Ocultar la sección Canto secundario de prueba',exact:true}).click();await expect(groups).toHaveCount(2);
+ await sectionMenu(groups.nth(2),'Ocultar la sección');await expect(groups).toHaveCount(2);
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const saved=replies.get('cutlist_csv')!.result as {path:string;bytes:number};
@@ -259,7 +279,7 @@ test('Piezas: el resumen lleva a cada sección y una fila de varias piezas se ve
  // Resumen → sección: clic en cualquier celda de la fila. Plegada se despliega, oculta se muestra, queda arriba y marcada un instante.
  const sheetTitle=view.getByRole('heading',{level:3,name:'Jade synthetic / 19,05 mm'});
  await view.getByRole('button',{name:'Plegar Jade synthetic / 19,05 mm',exact:true}).click();
- await groups.nth(2).getByRole('button',{name:'Ocultar la sección Canto secundario de prueba',exact:true}).click();await expect(groups).toHaveCount(3);
+ await sectionMenu(groups.nth(2),'Ocultar la sección');await expect(groups).toHaveCount(3);
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await rows.nth(0).locator('td.num').last().click();
  await expect(sheetTitle).toBeFocused();await expect(groups.nth(0)).toHaveClass(/is-flash/);
@@ -276,7 +296,7 @@ test('Piezas: el resumen lleva a cada sección y una fila de varias piezas se ve
  await expect(link).toHaveAccessibleDescription('Lleva a la sección con el detalle de este material.');
  await link.focus();await page.keyboard.press('Enter');
  await expect(view.getByRole('heading',{level:3,name:'Canto de prueba / 19,05 mm'})).toBeFocused();
- await groups.nth(1).getByRole('button',{name:'Volver al resumen desde Canto de prueba',exact:true}).click();await expect(link).toBeFocused();
+ await sectionMenu(groups.nth(1),'Volver al resumen');await expect(link).toBeFocused();
  // Los botones de la fila (ojo, lápiz) no navegan: solo ocultan o editan.
  await summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true}).click();await expect(groups).toHaveCount(3);await expect(link).not.toBeFocused();
  await summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true}).click();await expect(groups).toHaveCount(4);
@@ -336,10 +356,12 @@ test('Piezas: el paquete de obra lleva todos los muebles con los mismos nombres 
  // 0.8.35: el JSON para el visor 3D de App Santo, armado por la UI y escrito por el controlador Ruby real (dobles de la API).
  await boot(page,info.outputDir,'materials-cutlist-pair');
  const {view}=await openPieces(page);
+ // Exportar se habilita cuando terminó de leer lo elegido para los herrajes (hardware_status, solo lectura).
+ await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
  const before=calls.filter(call=>!['cutlist','obra_json','cutlist_csv','ui_ready','ui_loading','quick_action_ack'].includes(call.action)).length;
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
- await view.getByRole('button',{name:'Paquete de obra',exact:true}).click();
+ await fromMore(view,'Paquete de obra');
  await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
  const saved=replies.get('obra_json')!.result as {path:string;bytes:number};
  await expect(view.locator('.cutlist-notice')).toHaveText(`Paquete de obra guardado en ${saved.path}.`);
@@ -362,6 +384,7 @@ test('Piezas: el paquete de obra lleva todos los muebles con los mismos nombres 
 
 test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de la biblioteca, al CSV y al paquete de obra',async({page},info)=>{
  // 0.8.36: herrajes calculados por nombre. La ficha de bisagra se crea en la biblioteca real (dobles de la API); el tirador no tiene ficha.
+ // 0.8.41: el detalle se ve en el módulo Herrajes (herrajes.spec.ts); Piezas muestra un renglón y los suma al CSV y al paquete.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const library=await send('catalog_load') as {catalog:{revision:number}};
  const added=await send('catalog_add',{revision:library.catalog.revision,item:{name:'Bisagra cazoleta codo 0',kind:'hardware'}}) as {catalog:{revision:number}};
@@ -370,120 +393,47 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  const extras=await send('material_extras') as {statesRevision:number};
  await send('material_archive',{catalogIds:[old.catalog.items.find(i=>i.name==='Bisagra vieja')!.id],archived:true,revision:old.catalog.revision,statesRevision:extras.statesRevision,confirmed:true});
  const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
- await expect(section).toBeVisible();
- const table=section.getByRole('table',{name:'Herrajes calculados'}),rows=table.locator('tbody tr');
- await expect(rows).toHaveCount(2);
- await expect(rows.nth(0)).toContainText('Bisagra cazoleta codo 0');
- await expect(rows.nth(0).locator('td').nth(2)).toHaveText('2');
- await expect(rows.nth(0)).toContainText('Puerta: 2 c/u');
- await expect(rows.nth(1)).toContainText('Tirador');
- await expect(rows.nth(1)).toContainText('Sin ficha en la biblioteca');
- // El lápiz de la ficha lleva a Materiales.
- await expect(section.getByRole('button',{name:'Editar la ficha de Bisagra cazoleta codo 0 en Materiales'})).toBeVisible();
- expect(await axe(page,'herrajes')).toEqual([]);
- // Elegir el otro mueble deja la sección afuera.
+ // La tabla de herrajes ya no está en Piezas: queda un renglón con el total y el enlace al módulo.
+ await expect(view.getByRole('table',{name:'Herrajes calculados'})).toHaveCount(0);
+ const link=view.locator('.cutlist-hardware-link');
+ await expect(link).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ expect(await axe(page,'herrajes en Piezas')).toEqual([]);
+ // Elegir el otro mueble deja el renglón afuera.
  await view.getByLabel('Mueble').selectOption({label:'Bajo Mesada'});
- await expect(section).toHaveCount(0);
+ await expect(link).toHaveCount(0);
  await view.getByLabel('Mueble').selectOption({label:'Todos los muebles'});
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
  expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[1],row[4],row[5],row[7],row[12]])).toEqual([
   ['Bisagra cazoleta codo 0','Bisagra cazoleta 35 mm – Puerta','Otro mueble','2',''],['Tirador','Tirador – Puerta','Otro mueble','1','Sin ficha en la biblioteca']]);
- await view.getByRole('button',{name:'Paquete de obra',exact:true}).click();
+ await fromMore(view,'Paquete de obra');
  await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
  const obra=parseObra(JSON.parse(await readFile((replies.get('obra_json')!.result as {path:string}).path,'utf8')));
  expect(obra.muebles.map(m=>[m.nombre,(m.herrajes||[]).map(h=>[h.nombre,h.cantidad,h.unidad])])).toEqual([
   ['Bajo Mesada',[]],['Otro mueble',[['Bisagra cazoleta codo 0',2,'u'],['Tirador',1,'u']]]]);
+ // «Ver herrajes» abre el módulo Herrajes.
+ await link.getByRole('button',{name:'Ver herrajes',exact:true}).click();
+ await expect(rail(page,'Herrajes')).toHaveAttribute('aria-current','page');
+ await expect(page.getByRole('heading',{level:2,name:'Herrajes',exact:true})).toBeVisible();
 });
 
-test('Piezas: herrajes en 3D, lado de las bisagras y colocar o quitar en el modelo',async({page},info)=>{
- // 0.8.37: el estado lo responde el controlador Ruby real (no hay herrajes); colocar y quitar los responde la prueba
- // (la geometría se prueba en hardware_model_test.rb). Se verifica lo que la UI manda a SketchUp.
- await boot(page,info.outputDir,'materials-cutlist-hardware');
- const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
- await expect(section.getByText('Todavía no hay herrajes dibujados en el modelo.')).toBeVisible();
- expect(calls.filter(call=>call.action==='hardware_status').length).toBeGreaterThan(0);
- const door=section.getByRole('radiogroup',{name:/^Bisagras de Puerta/});
- await expect(door.getByRole('radio',{name:/Izquierda/})).toBeChecked();
- await expect(door.getByRole('radio',{name:/Izquierda/})).toHaveAccessibleName('Izquierda (sugerida)');
- await door.getByRole('radio',{name:/Derecha/}).check();
- let sent:{id:string;placements:{pieceId:string;kind:string;side:string;lengthMm:number|null;matrix:number[]}[]}[]=[];
- fake.hardware_place=data=>{sent=data.furniture as typeof sent;const piece=sent[0].placements[0].pieceId;
-  return {placed:sent[0].placements.length,status:[{furnitureId:sent[0].id,furnitureName:'Otro mueble',hinges:sent[0].placements.length,runners:0,sides:{[piece]:'right'}}]};};
- await section.getByRole('button',{name:'Colocar en el modelo'}).click();
- await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
- expect(sent).toHaveLength(1);
- expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
- await expect(section.getByText('Colocados: 2 bisagras y 0 correderas en 1 mueble.')).toBeVisible();
- await expect(section.getByRole('button',{name:'Volver a colocar en el modelo'})).toBeEnabled();
- expect(await axe(page,'herrajes 3D')).toEqual([]);
- // Cambiar el lado después de colocar avisa que hay que volver a colocar.
- await door.getByRole('radio',{name:/Izquierda/}).check();
- await expect(section.getByText('Cambiaste el lado de alguna puerta: volvé a colocar para actualizar el modelo.')).toBeVisible();
- let removed:string[]=[];
- fake.hardware_remove=data=>{removed=data.furnitureIds as string[];return {removed:2,status:[]};};
- await section.getByRole('button',{name:'Quitar del modelo'}).click();
- await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes quitados del modelo. Ctrl+Z en SketchUp lo deshace.');
- expect(removed).toEqual([sent[0].id]);
- await expect(section.getByRole('button',{name:'Quitar del modelo'})).toBeDisabled();
-});
-
-test('Piezas: herrajes dibujados sin puertas ni cajones con nombre se pueden quitar, y Deshacer en SketchUp actualiza el estado',async({page},info)=>{
- // 0.8.37: el modelo de esta prueba no tiene piezas llamadas Puerta ni Fte; el estado (lo dibujado antes) lo responde la prueba.
- await boot(page,info.outputDir,'materials-cutlist');
- fake.hardware_status=()=>({status:[{furnitureId:'1',furnitureName:'Bajo Mesada',hinges:4,runners:0,sides:{}}]});
- const {view}=await openPieces(page);
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
- await expect(section.getByText('Ninguna pieza se llama Puerta ni Frente cajón, pero quedan herrajes dibujados en el modelo.')).toBeVisible();
- await expect(section.getByText('Colocados: 4 bisagras y 0 correderas en 1 mueble.')).toBeVisible();
- await expect(section.getByRole('button',{name:'Volver a colocar en el modelo'})).toBeDisabled();
- await expect(section.getByRole('button',{name:'Quitar del modelo'})).toBeEnabled();
- expect(await axe(page,'herrajes sin nombres')).toEqual([]);
- // Ctrl+Z en SketchUp: Ruby avisa que ya no hay herrajes y la sección se va.
- await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[]}})));
- await expect(section).toHaveCount(0);
-});
-
-test('Piezas: una pieza elegida como puerta suma herrajes y la elección se puede quitar',async({page},info)=>{
- // 0.8.39: lo elegido por pieza llega con el estado de herrajes (acá lo responde la prueba) y se quita con `hardware_role`.
- await boot(page,info.outputDir,'materials-cutlist');
- const {view,result}=await openPieces(page);
- const piece=(result as unknown as {pieces:{ids:string[];name:string}[]}).pieces[0];
- const section=view.getByRole('region',{name:'Herrajes según el nombre de las piezas'});
- await expect(section).toHaveCount(0);
- // Deshacer en SketchUp devolvió una elección: la pieza pasa a contar como puerta.
- await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
- await expect(section).toBeVisible();
- await expect(section.getByRole('table',{name:'Herrajes calculados'}).locator('tbody tr').first()).toContainText('Bisagra cazoleta 35 mm');
- const chosen=section.getByRole('group',{name:'Elegidos en Piezas'});
- await expect(chosen).toContainText(`${piece.name}`);
- await expect(chosen).toContainText('puerta');
- expect(await axe(page,'herrajes elegidos')).toEqual([]);
- let sent:Record<string,unknown>={};
- fake.hardware_role=data=>{sent=data;return {roles:{}};};
- await chosen.getByRole('button',{name:/^Quitar la elección de /}).click();
- await expect(view.locator('.cutlist-notice')).toContainText('vuelve a decidir el nombre');
- expect(sent).toEqual({pieceIds:[piece.ids[0]],role:null});
- await expect(section).toHaveCount(0);
-});
-
-test('Piezas: hasta leer lo elegido para los herrajes no se exporta, y el aviso de confirmar el frente se ve sin herrajes',async({page},info)=>{
+test('Piezas: hasta leer lo elegido para los herrajes no se exporta',async({page},info)=>{
  // 0.8.39: si `hardware_status` falla, el CSV y el paquete de obra saldrían sin lo elegido: quedan desactivados con un aviso.
+ // El aviso de confirmar el frente se ve en el módulo Herrajes (herrajes.spec.ts).
  await boot(page,info.outputDir,'materials-cutlist');
  fake.hardware_status=()=>({__error:'falla sintética'});
  const {view}=await openPieces(page);
- await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética El CSV y el paquete esperan.');
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeDisabled();
- await expect(view.getByRole('button',{name:'Paquete de obra',exact:true})).toBeDisabled();
- // Las sugerencias por la forma necesitan el frente confirmado: se avisa aunque el modelo no tenga puertas ni cajones.
- await expect(view.getByRole('note').filter({hasText:'confirmá el frente en Sugerencias de nombres'})).toBeVisible();
- await expect(view.getByRole('region',{name:'Herrajes según el nombre de las piezas'})).toHaveCount(0);
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');
  delete fake.hardware_status;
  await view.getByRole('button',{name:'Reintentar'}).click();
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
- await expect(view.getByRole('button',{name:'Paquete de obra',exact:true})).toBeEnabled();
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeEnabled();
+ await page.keyboard.press('Escape');
  await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
 });

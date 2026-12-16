@@ -1,0 +1,300 @@
+import {test,expect,type Locator,type Page} from '@playwright/test';
+import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {readFile,mkdir} from 'node:fs/promises';
+import {parseObra} from '../../lib/obra';
+import {resolve} from 'node:path';
+import {existsSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+
+// Módulo «Herrajes» 0.8.41: lo calculado por el nombre (0.8.36) o elegido por la forma (0.8.39), colocado en 3D (0.8.37)
+// y lo agregado a mano por mueble (se guarda con la guía y suma al CSV y al paquete de obra de Piezas). Corre sobre la UI
+// empaquetada y el controlador Ruby real con dobles de la API (names_bridge_driver.rb, modos materials-cutlist*).
+// No es SketchUp nativo.
+const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
+type Reply={version:1;id:string;result:unknown;error:string|null};
+// 0.8.37: acciones que responde la prueba en lugar del controlador (el doble de Piezas no dibuja geometría).
+let fake:Record<string,(data:Record<string,unknown>)=>unknown>={};
+let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],replies:Map<string,Reply>,errors:string[];
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+async function send(action:string,data:unknown={}){const reply=await native(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;}
+async function boot(page:Page,folder:string,mode='materials-cutlist'){
+ await mkdir(folder,{recursive:true});pending=new Map();calls=[];fake={};replies=new Map();errors=[];await page.setViewportSize({width:1500,height:1100});
+ child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,mode],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
+ let stderr='';child.stderr.on('data',chunk=>{stderr+=String(chunk);});createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line),entry=pending.get(reply.id);if(entry){pending.delete(reply.id);entry.resolve(reply);}});child.on('exit',()=>{for(const entry of pending.values())entry.reject(new Error(stderr));pending.clear();});
+ await page.exposeFunction('shellRequest',async(raw:string)=>{const msg=JSON.parse(raw),{action,data}=msg;calls.push({action,data});
+  if(action==='ui_ready')return {version:1,id:msg.id,result:{},error:null};
+  if(action==='ui_loading'||action==='quick_action_ack')return {version:1,id:msg.id,result:true,error:null};
+  // Una respuesta {__error} de la prueba llega como error del controlador.
+  if(fake[action]){const out=fake[action](data) as {__error?:string};return out&&typeof out==='object'&&'__error' in out?{version:1,id:msg.id,result:null,error:out.__error}:{version:1,id:msg.id,result:out,error:null};}
+  const reply=await native(raw);replies.set(msg.id,reply);if(['piece_highlight','piece_highlight_restore','cutlist','cutlist_csv','obra_json'].includes(action))replies.set(action,reply);return reply;
+ });
+ await page.addInitScript({content:'window.sketchup={request:function(raw){window.shellRequest(raw).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};window.__prints=[];window.print=function(){window.__prints.push(document.body.className);};'});
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected resource');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
+ await page.clock.install();await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await expect.poll(()=>calls.filter(call=>call.action==='ui_ready').length).toBe(1);
+}
+const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
+test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
+const axeSource=require.resolve('axe-core/axe.min.js');
+type AxeResult={violations:{id:string;impact:string;help:string;nodes:{target:string[];failureSummary:string}[]}[]};
+async function axe(page:Page,label:string){
+ if(!await page.evaluate(()=>'axe' in window))await page.evaluate(await readFile(axeSource,'utf8'));
+ const found=await page.evaluate(async()=>{const result:AxeResult=await (window as unknown as {axe:{run:(context:unknown,options:unknown)=>Promise<AxeResult>}}).axe.run({include:[['body']]},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+  return result.violations.filter(v=>v.impact==='serious'||v.impact==='critical').map(v=>`${v.impact} ${v.id}: ${v.nodes.map(n=>n.target.join(' ')+' | '+n.failureSummary.replace(/\s+/g,' ')).join(' ;; ')}`);});
+ return found.map(line=>`[${label}] ${line}`);
+}
+async function openHardware(page:Page){
+ await rail(page,'Herrajes').click();await expect(rail(page,'Herrajes')).toHaveAttribute('aria-current','page');
+ await expect.poll(()=>replies.has('cutlist')?replies.get('cutlist')!.error:'pendiente').toBeNull();
+ const view=page.locator('section.hardware');await expect(view.getByRole('heading',{level:2,name:'Herrajes',exact:true})).toBeVisible();
+ await expect(view.locator('.cutlist-totals')).not.toHaveText('');
+ return {view,card:(name:string)=>view.getByRole('region',{name,exact:true})};
+}
+async function more(view:Locator,item:string){
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await view.page().getByRole('menu',{name:'Más acciones de herrajes'}).getByRole('menuitem',{name:item,exact:true}).click();
+}
+async function addFicha(name:string,sku:string){
+ const library=await send('catalog_load') as {catalog:{revision:number}};
+ const added=await send('catalog_add',{revision:library.catalog.revision,item:{name,kind:'hardware'}}) as {catalog:{revision:number;items:Record<string,unknown>[]}};
+ const item=added.catalog.items.find(i=>i.name===name)!;Object.assign(item,{sku});
+ await send('catalog_save',{revision:added.catalog.revision,items:added.catalog.items});
+ return item.id as string;
+}
+const csvRows=async()=>(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
+
+test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ // En la barra, después de Piezas.
+ const names=await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button').allInnerTexts();
+ const order=names.map(text=>text.split('\n')[0].trim());
+ expect(order.indexOf('Herrajes')).toBe(order.indexOf('Piezas')+1);
+ // Abrir Herrajes alcanza: como Piezas, genera las guías de los muebles marcados.
+ const {view,card}=await openHardware(page);
+ expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeVisible();
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
+ for(const name of ['Más','Ayuda: Herrajes'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(card('Otro mueble').getByRole('table',{name:'Herrajes de Otro mueble'})).toBeVisible();
+ expect(await axe(page,'Herrajes')).toEqual([]);
+});
+
+test('Herrajes: una pieza llamada Puerta suma bisagras y tirador con la ficha de la biblioteca',async({page},info)=>{
+ // 0.8.36 (antes al pie de Piezas): la ficha de bisagra se crea en la biblioteca real; el tirador no tiene ficha.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const library=await send('catalog_load') as {catalog:{revision:number}};
+ const added=await send('catalog_add',{revision:library.catalog.revision,item:{name:'Bisagra cazoleta codo 0',kind:'hardware'}}) as {catalog:{revision:number}};
+ // Una segunda bisagra archivada no se usa ni vuelve ambigua la activa (catalog_load trae las archivadas).
+ const old=await send('catalog_add',{revision:added.catalog.revision,item:{name:'Bisagra vieja',kind:'hardware'}}) as {catalog:{revision:number;items:{id:string;name:string}[]}};
+ const extras=await send('material_extras') as {statesRevision:number};
+ await send('material_archive',{catalogIds:[old.catalog.items.find(i=>i.name==='Bisagra vieja')!.id],archived:true,revision:old.catalog.revision,statesRevision:extras.statesRevision,confirmed:true});
+ const {view,card}=await openHardware(page);
+ const otro=card('Otro mueble'),rows=otro.getByRole('table',{name:'Herrajes de Otro mueble'}).locator('tbody tr');
+ await expect(rows).toHaveCount(2);
+ await expect(rows.nth(0).locator('.hardware-name')).toHaveText('Bisagra cazoleta codo 0');
+ await expect(rows.nth(0).locator('td').nth(1)).toHaveText('2');
+ await expect(rows.nth(0)).toContainText('Puerta: 2 c/u');
+ await expect(rows.nth(0).locator('.hardware-tag')).toHaveText('Calculado');
+ await expect(rows.nth(1)).toContainText('Tirador');
+ await expect(rows.nth(1)).toContainText('Sin ficha en la biblioteca');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano');
+ expect(await axe(page,'herrajes calculados')).toEqual([]);
+ // Filtro por mueble.
+ await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Bajo Mesada'});
+ await expect(otro).toHaveCount(0);await expect(card('Bajo Mesada')).toBeVisible();
+ await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Todos los muebles'});
+ // El lápiz de la ficha lleva a Materiales.
+ await otro.getByRole('button',{name:'Editar la ficha de Bisagra cazoleta codo 0 en Materiales'}).click();
+ await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');
+ await expect(page.getByRole('dialog',{name:'Propiedades del material «Bisagra cazoleta codo 0»'})).toBeVisible();
+});
+
+test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',async({page},info)=>{
+ // 0.8.37: el estado lo responde el controlador Ruby real (no hay herrajes); colocar y quitar los responde la prueba
+ // (la geometría se prueba en hardware_model_test.rb). Se verifica lo que la UI manda a SketchUp.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page);
+ expect(calls.filter(call=>call.action==='hardware_status').length).toBeGreaterThan(0);
+ await expect(view.locator('.cutlist-totals')).not.toContainText('en el modelo');
+ const door=card('Otro mueble').getByRole('radiogroup',{name:/^Bisagras de Puerta/});
+ await expect(door.getByRole('radio',{name:/Izquierda/})).toBeChecked();
+ await expect(door.getByRole('radio',{name:/Izquierda/})).toHaveAccessibleName('Izquierda (sugerida)');
+ await door.getByRole('radio',{name:/Derecha/}).check();
+ let sent:{id:string;placements:{pieceId:string;kind:string;side:string;lengthMm:number|null;matrix:number[]}[]}[]=[];
+ fake.hardware_place=data=>{sent=data.furniture as typeof sent;const piece=sent[0].placements[0].pieceId;
+  return {placed:sent[0].placements.length,status:[{furnitureId:sent[0].id,furnitureName:'Otro mueble',hinges:sent[0].placements.length,runners:0,sides:{[piece]:'right'}}]};};
+ await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();
+ await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
+ expect(sent).toHaveLength(1);
+ expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano · en el modelo: 2 bisagras y 0 correderas');
+ await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 0 correderas');
+ await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeEnabled();
+ expect(await axe(page,'herrajes 3D')).toEqual([]);
+ // Cambiar el lado después de colocar avisa que hay que volver a colocar.
+ await door.getByRole('radio',{name:/Izquierda/}).check();
+ await expect(view.getByText('Cambiaste el lado de alguna puerta: volvé a colocar.')).toBeVisible();
+ let removed:string[]=[];
+ fake.hardware_remove=data=>{removed=data.furnitureIds as string[];return {removed:2,status:[]};};
+ await more(view,'Quitar del modelo');
+ await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes quitados del modelo. Ctrl+Z en SketchUp lo deshace.');
+ expect(removed).toEqual([sent[0].id]);
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeEnabled();
+});
+
+test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar, y Deshacer en SketchUp actualiza el estado',async({page},info)=>{
+ // 0.8.37: el modelo de esta prueba no tiene piezas llamadas Puerta ni Fte; el estado (lo dibujado antes) lo responde la prueba.
+ await boot(page,info.outputDir,'materials-cutlist');
+ fake.hardware_status=()=>({status:[{furnitureId:'1',furnitureName:'Bajo Mesada',hinges:4,runners:0,sides:{}}]});
+ const {view,card}=await openHardware(page);
+ await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras y 0 correderas');
+ await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(view.locator('.cutlist-totals')).toContainText('en el modelo: 4 bisagras y 0 correderas');
+ await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeDisabled();
+ await view.getByRole('button',{name:'Más',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();
+ await page.keyboard.press('Escape');
+ expect(await axe(page,'herrajes sin nombres')).toEqual([]);
+ // Ctrl+Z en SketchUp: Ruby avisa que ya no hay herrajes y el estado se va.
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[]}})));
+ await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveCount(0);
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeDisabled();
+});
+
+test('Herrajes: una pieza elegida como puerta suma herrajes y la elección se puede quitar',async({page},info)=>{
+ // 0.8.39: lo elegido por pieza llega con el estado de herrajes (acá lo responde la prueba) y se quita con `hardware_role`.
+ await boot(page,info.outputDir,'materials-cutlist');
+ const {view}=await openHardware(page);
+ const piece=(replies.get('cutlist')!.result as {pieces:{ids:string[];name:string;furnitureId:string}[]}).pieces[0];
+ await expect(view.locator('tr.is-calculated')).toHaveCount(0);
+ // Deshacer en SketchUp devolvió una elección: la pieza pasa a contar como puerta.
+ await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
+ const owner=view.locator(`section.hardware-card[data-furniture="${piece.furnitureId}"]`);
+ await expect(owner.locator('tr.is-calculated').first()).toContainText('Bisagra cazoleta 35 mm');
+ const chosen=owner.getByRole('group',{name:'Elegidos por pieza'});
+ await expect(chosen).toContainText(`${piece.name}`);
+ await expect(chosen).toContainText('puerta');
+ expect(await axe(page,'herrajes elegidos')).toEqual([]);
+ let sent:Record<string,unknown>={};
+ fake.hardware_role=data=>{sent=data;return {roles:{}};};
+ await chosen.getByRole('button',{name:/^Quitar la elección de /}).click();
+ await expect(view.locator('.cutlist-notice')).toContainText('vuelve a decidir el nombre');
+ expect(sent).toEqual({pieceIds:[piece.ids[0]],role:null});
+ await expect(view.locator('tr.is-calculated')).toHaveCount(0);
+ await expect(chosen).toHaveCount(0);
+});
+
+test('Herrajes: hasta leer lo elegido no se coloca, y el aviso de confirmar el frente se ve sin herrajes',async({page},info)=>{
+ // 0.8.39: si `hardware_status` falla, colocar quedaría sin lo elegido; las sugerencias por la forma necesitan el frente confirmado.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ fake.hardware_status=()=>({__error:'falla sintética'});
+ const {view}=await openHardware(page);
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeDisabled();
+ await expect(view.getByRole('note').filter({hasText:'confirmá el frente en Muebles'})).toBeVisible();
+ expect(await axe(page,'herrajes con error')).toEqual([]);
+ delete fake.hardware_status;
+ await view.getByRole('button',{name:'Reintentar'}).click();
+ await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeEnabled();
+});
+
+test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve al abrir y suma al CSV y al paquete de obra',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const shelf=await addFicha('Soporte de estante','SOP');
+ const {view,card}=await openHardware(page);
+ const otro=card('Otro mueble'),bajo=card('Bajo Mesada');
+ // Plegado: un solo enlace por mueble.
+ await expect(otro.getByRole('form')).toHaveCount(0);
+ const toggle=otro.getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true});
+ await expect(toggle).toHaveText('+ Agregar herraje');await toggle.click();
+ const form=otro.getByRole('form',{name:'Agregar herraje a Otro mueble'});
+ const ficha=form.getByLabel('Herraje',{exact:true});await expect(ficha).toBeFocused();
+ await expect(ficha.locator('option')).toHaveText(['Soporte de estante · SOP','Otro (escribir nombre)']);
+ await form.getByLabel('Cant.',{exact:true}).fill('8');await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ await expect(view.locator('.cutlist-notice')).toHaveText('Soporte de estante ×8 agregado a Otro mueble.');
+ // Nombre libre: «Otro».
+ await ficha.selectOption({label:'Otro (escribir nombre)'});
+ await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ await expect(form.getByRole('alert')).toHaveText('Escribí el nombre del herraje (hasta 80 caracteres).');
+ await form.getByLabel('Nombre',{exact:true}).fill('  Tornillo   4 × 16 ');await form.getByLabel('Cant.',{exact:true}).fill('0');
+ await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ await expect(form.getByRole('alert')).toHaveText('La cantidad va de 1 a 9999.');
+ await form.getByLabel('Cant.',{exact:true}).fill('24');await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ await expect(view.locator('.cutlist-notice')).toHaveText('Tornillo 4 × 16 ×24 agregado a Otro mueble.');
+ // La misma ficha otra vez suma a su renglón.
+ await ficha.selectOption({label:'Soporte de estante · SOP'});await form.getByLabel('Cant.',{exact:true}).fill('2');
+ await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ const manual=otro.locator('tr.is-manual');
+ await expect(manual.locator('.hardware-name')).toHaveText(['Soporte de estante','Tornillo 4 × 16']);
+ await expect(manual.locator('.hardware-tag')).toHaveText(['A mano','A mano']);
+ await expect(otro.getByLabel('Cantidad de Soporte de estante',{exact:true})).toHaveValue('10');
+ await expect(otro.locator('tr.is-calculated')).toHaveCount(2);
+ expect(await axe(page,'agregar herraje')).toEqual([]);
+ await page.keyboard.press('Escape');await expect(form).toHaveCount(0);await expect(toggle).toBeFocused();
+ // Editar la cantidad y quitar (en otro mueble).
+ await otro.getByLabel('Cantidad de Tornillo 4 × 16',{exact:true}).fill('30');
+ await expect(view.locator('.cutlist-notice')).toHaveText('Tornillo 4 × 16: 30 en Otro mueble.');
+ await bajo.getByRole('button',{name:'Agregar herraje a Bajo Mesada',exact:true}).click();
+ const formBajo=bajo.getByRole('form',{name:'Agregar herraje a Bajo Mesada'});
+ await formBajo.getByLabel('Herraje',{exact:true}).selectOption({label:'Otro (escribir nombre)'});
+ await formBajo.getByLabel('Nombre',{exact:true}).fill('Pata regulable');await formBajo.getByLabel('Cant.',{exact:true}).fill('4');
+ await formBajo.getByRole('button',{name:'Agregar',exact:true}).click();
+ await formBajo.getByRole('button',{name:'Cerrar',exact:true}).click();
+ await expect(bajo.locator('tr.is-manual .hardware-name')).toHaveText(['Pata regulable']);
+ await bajo.getByRole('button',{name:'Quitar Pata regulable de Bajo Mesada',exact:true}).click();
+ await expect(view.locator('.cutlist-notice')).toHaveText('Pata regulable quitado de Bajo Mesada.');
+ await expect(bajo).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 2 agregados a mano');
+ await expect(view.getByRole('note').filter({hasText:'Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).'})).toBeVisible();
+ expect(await axe(page,'herrajes a mano')).toEqual([]);
+ await page.screenshot({path:info.outputPath('herrajes-a-mano-SINTETICO.png'),fullPage:true});
+ // Nada se guarda en el modelo hasta Guardar guía.
+ expect(calls.some(call=>call.action==='save')).toBe(false);
+
+ // Guardar guía: va con la guía (campo nuevo, opcional) y Ruby no guarda la lista vacía de Bajo Mesada.
+ await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
+ await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
+ const ids=Object.fromEntries((replies.get('cutlist')!.result as {furniture:{id:string;name:string}[]}).furniture.map(f=>[f.name,f.id]));
+ const save=calls.filter(call=>call.action==='save').at(-1)!.data as {furniture:{id:string;hardware?:{id:string;name:string;quantity:number;catalogId?:string}[]}[]};
+ const sent=Object.fromEntries(save.furniture.map(f=>[f.id,f.hardware?.map(({name,quantity,catalogId})=>({name,quantity,...(catalogId?{catalogId}:{})}))]));
+ expect(sent).toEqual({[ids['Bajo Mesada']]:[],[ids['Otro mueble']]:[{name:'Soporte de estante',quantity:10,catalogId:shelf},{name:'Tornillo 4 × 16',quantity:30}]});
+ const stored=(await send('scan') as {guide:{furniture:{id:string;hardware?:{id:string;name:string;quantity:number}[]}[]}}).guide.furniture;
+ expect(stored.find(f=>f.id===ids['Bajo Mesada'])).not.toHaveProperty('hardware');
+ expect(stored.find(f=>f.id===ids['Otro mueble'])!.hardware!.map(h=>[h.name,h.quantity])).toEqual([['Soporte de estante',10],['Tornillo 4 × 16',30]]);
+ await expect(view.getByText('Herrajes agregados sin guardar',{exact:false})).toHaveCount(0);
+
+ // Volver a abrir: la guía guardada trae lo agregado a mano.
+ replies.delete('cutlist');await page.reload();
+ await expect.poll(()=>calls.filter(call=>call.action==='ui_ready').length).toBe(2);
+ const again=await openHardware(page);
+ await expect(again.card('Otro mueble').locator('tr.is-manual .hardware-name')).toHaveText(['Soporte de estante','Tornillo 4 × 16']);
+ await expect(again.card('Otro mueble').getByLabel('Cantidad de Tornillo 4 × 16',{exact:true})).toHaveValue('30');
+ await expect(again.card('Bajo Mesada').locator('tr.is-manual')).toHaveCount(0);
+
+ // Piezas: el renglón de herrajes cuenta lo agregado a mano, y el CSV y el paquete de obra lo llevan.
+ await rail(page,'Piezas').click();
+ const pieces=page.locator('section.cutlist:not(.hardware)');
+ await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados · 2 agregados a mano. Suman al CSV.Ver herrajes');
+ await pieces.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ expect((await csvRows()).filter(row=>row[0]==='Herraje').map(row=>[row[1],row[3],row[4],row[5],row[7]])).toEqual([
+  ['Bisagra cazoleta 35 mm','A','Bisagra cazoleta 35 mm – Puerta','Otro mueble','2'],['Tirador','A','Tirador – Puerta','Otro mueble','1'],
+  ['Soporte de estante','A','Soporte de estante – agregado a mano','Otro mueble','10'],['Tornillo 4 × 16','A','Tornillo 4 × 16 – agregado a mano','Otro mueble','30']]);
+ await pieces.getByRole('button',{name:'Más',exact:true}).click();
+ await page.getByRole('menu',{name:'Más acciones del listado'}).getByRole('menuitem',{name:'Paquete de obra',exact:true}).click();
+ await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
+ const obra=parseObra(JSON.parse(await readFile((replies.get('obra_json')!.result as {path:string}).path,'utf8')));
+ const herrajes=obra.muebles.find(m=>m.nombre==='Otro mueble')!.herrajes||[];
+ expect(herrajes.filter(h=>h.origen==='manual')).toEqual([
+  {nombre:'Soporte de estante',sku:'SOP',cantidad:10,unidad:'u',largo:null,piezas:[],origen:'manual'},
+  {nombre:'Tornillo 4 × 16',sku:null,cantidad:30,unidad:'u',largo:null,piezas:[],origen:'manual'}]);
+ expect(herrajes.filter(h=>!h.origen).map(h=>h.nombre)).toEqual(['Bisagra cazoleta 35 mm','Tirador']);
+ expect(obra.muebles.find(m=>m.nombre==='Bajo Mesada')!.herrajes||[]).toEqual([]);
+});

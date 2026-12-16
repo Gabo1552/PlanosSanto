@@ -200,7 +200,9 @@ export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],
       strip.lengthMm,strip.widthMm,info.thicknessMm,strip.approximate||strip.widthApprox?'Sí':'No',warning]);}
   for(const line of hardware)line.sources.forEach(({piece,quantity},index)=>lines.push(['Herraje',line.ficha?.name||line.name,null,rowLetter(index),`${line.name} – ${piece.name}`,piece.furnitureName,codeText(piece,99),quantity,
     line.lengthMm,null,null,'No',line.warning||'']));
-  manual.forEach((line,index)=>lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','']));
+  // Como los calculados: las letras cuentan dentro de cada herraje (el mismo nombre en varios muebles: A, B…).
+  const letters=new Map<string,number>();
+  manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','']);});
   return lines.map(line=>line.map(csvCell).join(';')).join('\r\n')+'\r\n';
 }
 
