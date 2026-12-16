@@ -1,7 +1,7 @@
 import {withNaming,moduleFromName} from '../../lib/naming';
 import type {PieceNaming} from '../../lib/naming';
 import type {Presentation} from '../../lib/presentation';
-import { importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type Note, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
+import { importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
 
 export type GuideFurniture = {
   groupIdentical?:boolean;groupName?:string;id:string; explosion:number; zoom:number; hiddenDimensions?:HiddenDimension[];
@@ -10,6 +10,9 @@ export type GuideFurniture = {
   pieces:{id:string;name:string;code:string;previousCode?:string}[]; notes:Note[];
   // One-shot permission to change saved codes (DESPIECE-01); guide_store.rb keeps previousCode and never stores it.
   renumber?:true;
+  // 0.8.41: herrajes agregados a mano (módulo Herrajes). Sent once defined (also empty, to clear them); guide_store.rb
+  // never stores an empty list, so a guide without them still opens in versions before 0.8.41.
+  hardware?:ManualHardware[];
 };
 export type Guide = {workCode?:string;version:1;revision:number;selection:string[];furniture:GuideFurniture[]};
 export type Generated = {document:RawDocument;guide:Guide;fingerprint:string};
@@ -48,6 +51,7 @@ export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
     // Kept defined once stored, so that turning every choice back to the default sends an explicit (empty) value.
     if(previous.dimensionDisplay)furniture.dimensionDisplay=normalizeDimensionDisplay({...structuredClone(previous.dimensionDisplay),shownPieces:previous.dimensionDisplay.shownPieces?.filter(ref=>furniture.pieces.some(p=>p.id===ref.pieceId))});
     furniture.explosion=previous.explosion;furniture.zoom=previous.zoom;
+    if(Array.isArray(previous.hardware))furniture.hardware=structuredClone(previous.hardware);
     const codes=new Set(previous.pieces.map(p=>p.code));
     let next=Math.max(0,...previous.pieces.map(p=>Number(p.code.slice(1))||0))+1;
     unsaved[furniture.id]=[];
@@ -74,7 +78,7 @@ export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
 
 export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbered?:ReadonlySet<string>):GuideFurniture[]{
   return project.furniture.map(f=>({...(renumbered?.has(f.id)?{renumber:true as const}:{}),id:f.id,groupName:f.groupName,groupIdentical:f.groupIdentical||false,explosion:f.explosion,zoom:f.zoom,presentation:withoutLocalOptions(f.presentation||{}),naming:f.naming,hiddenDimensions:f.hiddenDimensions||[],...(f.dimensionDisplay?{dimensionDisplay:normalizeDimensionDisplay(f.dimensionDisplay)}:{}),
-    pieces:f.pieces.map(p=>({id:p.id,name:p.name,code:p.code})),notes:[...f.notes,...(orphans[f.id]||[])]}));
+    pieces:f.pieces.map(p=>({id:p.id,name:p.name,code:p.code})),notes:[...f.notes,...(orphans[f.id]||[])],...(f.hardware?{hardware:f.hardware.map(h=>({id:h.id,name:h.name,quantity:h.quantity,...(h.catalogId?{catalogId:h.catalogId}:{})}))}:{})}));
 }
 
 // Stored code history (previousCode) is owned by guide_store.rb and never sent back: compare without it.

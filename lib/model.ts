@@ -72,7 +72,16 @@ export type DimensionDisplay=z.infer<typeof dimensionDisplaySchema>;
 export function normalizeDimensionDisplay(d:DimensionDisplay|undefined):DimensionDisplay{
   return {...(d?.shownPieces?.length?{shownPieces:d.shownPieces}:{}),...(d?.hiddenTotals?.length?{hiddenTotals:d.hiddenTotals}:{}),...(d?.totalOffsets?.length?{totalOffsets:d.totalOffsets}:{})};
 }
-export type Furniture = { referenceTransform?:number[]; groupIdentical?:boolean; groupName?:string; id: string; name: string; pieces: Piece[]; notes: Note[]; hiddenDimensions?:HiddenDimension[]; dimensionDisplay?:DimensionDisplay; presentation?:Presentation; naming?:PieceNaming; explosion: number; zoom: number };
+/**
+ * 0.8.41: herrajes agregados a mano en el módulo Herrajes, por mueble (además de los calculados por el nombre o la forma
+ * de las piezas). `catalogId`: ficha de herraje de la biblioteca, si se eligió una; `name` queda guardado igual por si la
+ * ficha se borra. Se guardan con la guía (guide_store.rb): una lista vacía no se guarda, así la guía sigue abriendo en
+ * versiones anteriores.
+ */
+export type ManualHardware={id:string;name:string;quantity:number;catalogId?:string};
+export const MANUAL_HARDWARE_MAX=30;
+export const MANUAL_HARDWARE_QUANTITY_MAX=9999;
+export type Furniture = { hardware?:ManualHardware[]; referenceTransform?:number[]; groupIdentical?:boolean; groupName?:string; id: string; name: string; pieces: Piece[]; notes: Note[]; hiddenDimensions?:HiddenDimension[]; dimensionDisplay?:DimensionDisplay; presentation?:Presentation; naming?:PieceNaming; explosion: number; zoom: number };
 export type Project = { id: string; name: string; source: 'demo' | 'skp' | 'sketchup-ruby'; createdAt: string; updatedAt: string; revision: number; furniture: Furniture[]; importedDocument?:RawDocument };
 export const editSchema = z.object({
   revision: z.number().int().nonnegative(),

@@ -2,7 +2,7 @@
 // reglas del taller. Lógica pura sobre el listado de Piezas (nombres, cantidades y códigos) y los muebles generados
 // (alto de la puerta y profundidad del mueble medidos con el frente confirmado). No toca el modelo.
 import {Matrix4,Vector3} from 'three';
-import {bounds,type Furniture} from '../../lib/model';
+import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,bounds,type Furniture,type ManualHardware} from '../../lib/model';
 import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
@@ -164,4 +164,38 @@ export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles
     }
   }
   return {suggestions:[...found.values()],unconfirmed};
+}
+
+// --- Herrajes agregados a mano (0.8.41) ------------------------------------------------------------------------
+/** Línea agregada a mano en el módulo Herrajes, con su ficha de la biblioteca si sigue activa. */
+export type ManualLine={id:string;name:string;quantity:number;ficha:HardwareFicha|null;catalogId:string|null};
+/** Fichas de herraje que se pueden elegir al agregar (activas, ordenadas por nombre; la favorita primero). */
+export const hardwareFichas=(items:HardwareCatalogItem[])=>items.filter(item=>item.kind==='hardware')
+  .sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||a.name.localeCompare(b.name,'es'));
+/** Lo agregado a mano de un mueble: el nombre de la ficha manda si sigue en la biblioteca; si no, el guardado. */
+export function manualLines(rows:readonly ManualHardware[]|undefined,catalog:HardwareCatalogItem[]=[]):ManualLine[]{
+  const byId=new Map(catalog.filter(item=>item.kind==='hardware').map(item=>[item.id,item]));
+  return (rows||[]).map(row=>{const item=row.catalogId?byId.get(row.catalogId):undefined;
+    return {id:row.id,name:item?.name||row.name,quantity:row.quantity,ficha:item?{id:item.id,name:item.name,sku:item.sku||null}:null,catalogId:row.catalogId||null};});
+}
+/** Cantidad válida para guardar: entero de 1 a MANUAL_HARDWARE_QUANTITY_MAX; null si no lo es. */
+export function manualQuantity(value:string|number):number|null{
+  const number=typeof value==='number'?value:Number(String(value).trim().replace(',','.'));
+  return Number.isInteger(number)&&number>=1&&number<=MANUAL_HARDWARE_QUANTITY_MAX?number:null;
+}
+/** Nombre libre válido: sin espacios de más, de 1 a 80 caracteres y sin caracteres de control. */
+export function manualName(value:string):string|null{
+  const text=value.replace(/\s+/g,' ').trim();
+  return text&&text.length<=80&&!/[\x00-\x1f]/.test(text)?text:null;
+}
+let manualSequence=0;
+/** Identificador corto para una línea nueva (letras, números y guiones, como pide guide_store.rb). */
+export const newManualId=()=>`h${Date.now().toString(36)}${(manualSequence++).toString(36)}${Math.floor(Math.random()*1296).toString(36)}`;
+/** Agrega una línea: con ficha, suma a la misma ficha si ya estaba; sin ficha, a la del mismo nombre. */
+export function addManual(rows:readonly ManualHardware[]|undefined,entry:{name:string;quantity:number;catalogId?:string},id=newManualId()):ManualHardware[]{
+  const list=[...(rows||[])];
+  const same=list.findIndex(row=>entry.catalogId?row.catalogId===entry.catalogId:!row.catalogId&&row.name.toLocaleLowerCase('es')===entry.name.toLocaleLowerCase('es'));
+  if(same>=0){list[same]={...list[same],quantity:Math.min(MANUAL_HARDWARE_QUANTITY_MAX,list[same].quantity+entry.quantity)};return list;}
+  if(list.length>=MANUAL_HARDWARE_MAX)throw new Error(`Un mueble admite hasta ${MANUAL_HARDWARE_MAX} herrajes agregados.`);
+  return [...list,{id,name:entry.name,quantity:entry.quantity,...(entry.catalogId?{catalogId:entry.catalogId}:{})}];
 }

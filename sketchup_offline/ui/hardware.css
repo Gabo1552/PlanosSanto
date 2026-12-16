@@ -1,0 +1,41 @@
+/* Módulo «Herrajes» (0.8.41): usa la base de Piezas (.cutlist) y suma tarjetas por mueble, la marca de origen
+   (calculado / a mano) y la fila para agregar. Contraste AA sobre blanco; sin :has ni gap en flex anidado crítico. */
+.hardware{--hw-calc:#55615b;--hw-calc-bg:#eef0ed;--hw-manual:#1f5c8a;--hw-manual-bg:#e8f1f8}
+.hardware .cutlist-menu-text{gap:4px}
+.hardware-sheet{display:flex;flex-direction:column;gap:12px}
+.hardware-sheet>.cutlist-filters,.hardware-sheet>p,.hardware-sheet>div[role=alert]{margin:0}
+.hardware-card{border:1px solid var(--cl-line);border-left:4px solid var(--cl-other);border-radius:4px;background:#fff}
+.hardware-card-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 10px;background:var(--cl-bar);border-bottom:1px solid var(--cl-line)}
+.hardware-card-head h3{margin:0;font-size:15px;font-weight:600}
+.hardware-placed{margin-left:auto;font-size:12px;color:var(--cl-muted)}
+.hardware-card>.cutlist-table-wrap,.hardware-card>.hardware-add,.hardware-card>.hardware-add-toggle,.hardware-card>.hardware-block,.hardware-card>.cutlist-hinge-sides,.hardware-card>.cutlist-hardware-notes,.hardware-card>.hardware-empty{margin:8px 10px}
+.hardware-empty{color:var(--cl-muted);font-size:12px}
+.hardware-table td{vertical-align:middle}
+.hardware-table .hardware-name{font-weight:600}
+.hardware-table .cutlist-warn{margin-left:6px}
+.hardware-table tr.is-manual td{background:#f7fafc}
+.hardware-tools-col,.hardware-tools{width:40px;text-align:center}
+.hardware-tag{display:inline-block;margin-right:8px;padding:0 6px;border-radius:3px;font-size:11px;font-weight:700;line-height:1.7;white-space:nowrap}
+.hardware-tag.is-calculated{background:var(--hw-calc-bg);color:var(--hw-calc)}
+.hardware-tag.is-manual{background:var(--hw-manual-bg);color:var(--hw-manual)}
+.hardware-sources{font-size:12px;color:var(--cl-muted)}
+.hardware .hardware-qty{width:76px;min-height:28px;border:1px solid #b6bfb6;border-radius:4px;padding:2px 6px;text-align:right;font-variant-numeric:tabular-nums}
+.hardware .hardware-qty[aria-invalid=true]{border-color:var(--cl-red)}
+.hardware-add{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;padding-top:8px;border-top:1px dashed var(--cl-line)}
+.hardware-add .cutlist-field select{min-width:220px;max-width:340px}
+.hardware-add-name input{min-width:220px}
+.hardware-add-qty input{min-width:0;width:80px}
+.hardware-problem{flex-basis:100%;color:var(--cl-red);font-size:12px}
+.hardware-hint{font-size:12px;color:var(--cl-muted)}
+.hardware-unsaved{padding:6px 10px;border-left:4px solid #b07a1e;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.hardware-busy{color:var(--cl-muted)}
+.hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}
+.hardware-block h4{margin:0 0 4px;font-size:13px}
+.hardware-block ul{list-style:none;margin:4px 0 0;padding:0}
+.hardware-block li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:5px 0;border-bottom:1px solid var(--cl-line-soft);font-size:12px}
+.hardware-block li small{display:block;color:var(--cl-muted);font-size:11px;margin-top:2px}
+.hardware-block .hardware-chips{display:flex;flex-wrap:wrap;gap:6px}
+.hardware-block .hardware-chips li{justify-content:flex-start;gap:4px;padding:1px 2px 1px 10px;border:1px solid var(--cl-line);border-radius:14px;background:#fafaf8}
+.hardware-add-toggle{display:flex;align-items:center;gap:10px}
+.hardware .hardware-add-toggle .cutlist-link-button{margin-left:0;padding-left:0}
+.hardware-card .hardware-empty+.hardware-add-toggle{margin-top:-4px}

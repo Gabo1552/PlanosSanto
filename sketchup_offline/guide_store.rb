@@ -10,6 +10,9 @@ module PlanosSanto
     LIMIT = 5 * 1024 * 1024
     # Muebles por guía. El tope real es el tamaño (LIMIT) y la geometría del escaneo; este solo frena datos absurdos.
     MAX_FURNITURE = 500
+    # 0.8.41: herrajes agregados a mano por mueble (módulo Herrajes). Mismos topes que lib/model.ts.
+    MAX_MANUAL_HARDWARE = 30
+    MAX_HARDWARE_QUANTITY = 9999
 
     def initialize(model)
       @model = model
@@ -26,7 +29,7 @@ module PlanosSanto
       raise ExportError, 'La selección guardada es incompatible.' unless guide['selection'].all? { |id| id.is_a?(String) && id.length.between?(1,1000) }
       validate_work_code!(guide['workCode']) if guide.key?('workCode')
       guide['furniture'].each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware], context: 'mueble de la guía')
         text!(f['id'], 1000); finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
         raise ExportError, 'Listado guardado incompatible.' unless f['pieces'].is_a?(Array) && f['pieces'].length <= 500 && f['notes'].is_a?(Array) && f['notes'].length <= 40
         f['pieces'].each do |p|
@@ -37,6 +40,7 @@ module PlanosSanto
         validate_hidden_dimensions!(f['hiddenDimensions'], f['pieces'].map { |p| p['id'] }) if f.key?('hiddenDimensions')
         validate_dimension_display!(f['dimensionDisplay'], f['pieces'].map { |p| p['id'] }) if f.key?('dimensionDisplay')
         validate_options!(f, f['pieces'].map { |p| p['id'] })
+        validate_hardware!(f['hardware']) if f.key?('hardware')
         f['notes'].each { |n| validate_note_format!(n) }
         raise ExportError, 'Notas guardadas repetidas.' unless f['notes'].map { |n| n['id'] }.uniq.length == f['notes'].length
       end
@@ -135,6 +139,20 @@ module PlanosSanto
       kept.empty? ? nil : kept
     end
 
+    # 0.8.41: herrajes agregados a mano: ficha de la biblioteca (catalogId) o nombre libre, con su cantidad.
+    def validate_hardware!(rows)
+      raise ExportError, 'Herrajes agregados inválidos.' unless rows.is_a?(Array)
+      raise ExportError, "Un mueble admite hasta #{MAX_MANUAL_HARDWARE} herrajes agregados." if rows.length > MAX_MANUAL_HARDWARE
+      rows.each do |row|
+        keys!(row, %w[id name quantity], %w[catalogId], context: 'herraje agregado')
+        raise ExportError, 'Identificador de herraje inválido.' unless row['id'].is_a?(String) && row['id'].match?(/\A[0-9A-Za-z_-]{1,64}\z/)
+        text!(row['name'], 80)
+        raise ExportError, "Cantidad de herraje inválida: un entero de 1 a #{MAX_HARDWARE_QUANTITY}." unless row['quantity'].is_a?(Integer) && row['quantity'].between?(1, MAX_HARDWARE_QUANTITY)
+        text!(row['catalogId'], 200) if row.key?('catalogId')
+      end
+      raise ExportError, 'Herrajes agregados repetidos.' unless rows.map { |row| row['id'] }.uniq.length == rows.length
+    end
+
     def validate_work_code!(value)
       raise ExportError, 'La obra necesita dos letras mayúsculas (por ejemplo VF).' unless value.is_a?(String) && (value.empty? || value.match?(/\A[A-Z]{2}\z/))
     end
@@ -217,7 +235,7 @@ module PlanosSanto
       hidden_by_furniture = {}
       display_by_furniture = {}
       edits.each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware], context: 'mueble de la guía')
         text!(f['groupName'],80) if f.key?('groupName')
         raise ExportError, 'Renumeración inválida.' if f.key?('renumber') && f['renumber'] != true
         finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
@@ -240,6 +258,7 @@ module PlanosSanto
           display_by_furniture[f['id']] = normalize_dimension_display(kept)
         end
         validate_options!(f, pieces.keys)
+        validate_hardware!(f['hardware']) if f.key?('hardware')
         previous_pieces = (previous || {}).fetch('pieces', []).to_h { |p| [p['id'], p] }
         previous_notes = (previous || {}).fetch('notes', []).to_h { |n| [n['id'], n] }
         raise ExportError, 'Listado de piezas inconsistente.' unless f['pieces'].is_a?(Array) && f['pieces'].map { |p| p.is_a?(Hash) && p['id'] }.sort == pieces.keys.sort
@@ -293,6 +312,13 @@ module PlanosSanto
           if was && was['code'] != p['code'] then p['previousCode'] = was['code']
           elsif was && was['previousCode'] then p['previousCode'] = was['previousCode']
           end
+        end
+        # 0.8.41: an explicit empty list clears the manual hardware and is never stored (the guide keeps opening in
+        # versions before 0.8.41, which reject unknown fields); an edit without the field keeps the stored list.
+        if f.key?('hardware')
+          f.delete('hardware') if f['hardware'].empty?
+        elsif prior && prior.key?('hardware')
+          f['hardware'] = JSON.parse(JSON.generate(prior['hardware']))
         end
         %w[presentation naming groupIdentical].each { |key| f[key]=JSON.parse(JSON.generate(prior[key])) if !f.key?(key) && prior && prior.key?(key) }
         # Inherited settings can refer to pieces deleted since the last analysis.
