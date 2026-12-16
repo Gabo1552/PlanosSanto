@@ -106,17 +106,39 @@ class DefinitionNamesTest < Minitest::Test
     assert_equal 2,@model.undo_states.length
   end
 
-  def test_a_definition_already_named_is_left_alone_and_undo_restores_the_definition
+  def test_undo_restores_the_definition_and_a_save_without_name_changes_writes_nothing
     save('11'=>'Lateral')
+    assert_equal ['HS M2 Lateral']*2,both('11')
     @model.undo
     assert_equal 'Tablero 1',@lateral.name;assert_equal 'Lateral',@pieces['11'].name
-    # Nombrada antes solo en la instancia (0.8.37): al guardar otra vez, la definición también toma el nombre.
+    # Nombrada antes solo en la instancia (0.8.37) y sin renombrar en este guardado: la definición no se toca.
     @pieces['11'].name='HS M2 Lateral'
-    save('11'=>'Lateral')
-    assert_equal ['HS M2 Lateral']*2,both('11');assert_empty @manager.definition_notes
-    # Guardar otra vez sin cambios no escribe nada.
     writes=@model.state;save('11'=>'Lateral')
-    assert_equal writes,@model.state
+    assert_equal writes,@model.state;assert_equal ['HS M2 Lateral','Tablero 1'],both('11');assert_empty @manager.definition_notes
+  end
+
+  # Decisión del usuario (0.8.41): se separa solo lo que se renombra. Piezas compartidas con nombres distintos que
+  # este guardado no renombra quedan como están: sin make_unique, sin escribir la definición y sin nota.
+  def test_shared_pieces_with_different_names_that_are_not_renamed_are_left_as_they_are
+    @pieces['12'].name='HS M2 Reg tapa A';%w[13 16].each { |id| @pieces[id].name='HS M2 Reg tapa B' }
+    %w[12 13 16].each { |id| @pieces[id].define_singleton_method(:make_unique) { raise 'no debe separar lo que no se renombra' } }
+    writes=@model.state;save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')
+    assert_equal writes,@model.state;assert %w[12 13 16].all? { |id| @pieces[id].definition.equal?(@tapa) }
+    assert_equal 'Tablero 2',@tapa.name;assert_empty @manager.definition_notes;assert_empty @manager.skipped
+  end
+
+  def test_renaming_one_of_four_copies_separates_only_that_one
+    board=definition('Puerta','def-puerta')
+    doors=(1..4).map { |i| Sketchup::ComponentInstance.new(30+i,'Puerta',board,Geom::Transformation.translation(i*30,0,0)) }
+    model=NamingModelDouble.new(Sketchup::Model.new([Sketchup::Group.new(3,'Alacena',Sketchup::Definition.new('Alacena','def-alacena',doors))],'cuatro','Cuatro copias',''))
+    doors.each { |door| NamesUniqueDouble.enable(door,model) }
+    manager=NM.new(model)
+    edit={'id'=>'3','pieces'=>doors.each_with_index.map { |door,i| {'id'=>"3/#{door.persistent_id}",'name'=>i==1 ? 'Puerta vidrio' : 'Puerta','code'=>"P#{i+1}"} }}
+    model.start_operation('Guardar',true);manager.guide_changes([edit],'').call;model.commit_operation
+    assert_equal ['Puerta vidrio']*2,[doors[1].name,doors[1].definition.name];refute doors[1].definition.equal?(board)
+    assert [0,2,3].all? { |i| doors[i].definition.equal?(board) && doors[i].name=='Puerta' },'Las tres que no se renombran conservan la definición'
+    assert_equal 'Puerta',board.name;assert_empty manager.definition_notes
+    model.undo;assert doors.all? { |door| door.definition.equal?(board) && door.name=='Puerta' }
   end
 
   def test_an_unnamed_copy_outside_the_change_keeps_showing_its_definition_name

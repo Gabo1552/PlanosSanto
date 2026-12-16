@@ -6,10 +6,10 @@ require_relative 'exporter' unless defined?(PlanosSanto::Exporter)
 require_relative 'guide_store'
 
 module PlanosSanto
-  # Instance names and (0.8.41) the same name in the definition of piece components: the «Definición» field of
-  # Entity Info, the one OpenCutList lists. The only model change besides names and Planos Santo metadata is
-  # make_unique of a piece component whose definition other pieces with another name share, inside the same
-  # named operation (one Ctrl+Z undoes it). No geometry writes and no observers.
+  # Instance names and (0.8.41) the same name in the definition of piece components renamed in that operation: the
+  # «Definición» field of Entity Info, the one OpenCutList lists. The only model change besides names and Planos
+  # Santo metadata is make_unique of a renamed piece component whose definition pieces with another name share,
+  # inside the same named operation (one Ctrl+Z undoes it). No geometry writes and no observers.
   class NameManager
     DICT = 'PlanosSantoNombres'
     PIECE_KEY = 'piece_v1'
@@ -319,12 +319,15 @@ module PlanosSanto
     # una definición propia (make_unique; las copias con el mismo nombre comparten esa nueva definición). Las
     # instancias que no se nombran nunca cambian de definición. Si otra definición ya se llama así, SketchUp no
     # repite el nombre: la definición queda «Nombre#1» (la instancia lleva el nombre exacto) y la otra no se toca.
+    # Solo cuenta lo que se renombra en esta operación (nombre final distinto del actual de la instancia): una pieza
+    # que conserva su nombre no se separa ni cambia de definición, aunque la comparta con piezas de otro nombre, y un
+    # guardado sin cambios de nombre no escribe definiciones.
     # Solo lee el modelo: #write_definition_names! escribe el plan dentro de la operación del llamador.
     def definition_plan(entries)
       @walked = nil
       desired = {}
       entries.each do |entity, name|
-        next unless component?(entity) && valid?(entity) && !locked?(entity)
+        next unless component?(entity) && valid?(entity) && !locked?(entity) && entity.name.to_s != name
         desired[entity_key(entity)] ||= [entity, name]
       end
       steps = []; notes = []

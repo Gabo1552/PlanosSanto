@@ -449,10 +449,9 @@ class PavMenuTest < Minitest::Test
     @doors[0].define_singleton_method(:make_unique) { raise 'no debe separar una definición que no comparte' }
     UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
     assert_equal ['Puerta sola']*2,[@doors[0].name,@board.name];assert_equal 1,@model.starts.length
-    # Instancia ya nombrada pero definición con otro nombre: el mismo nombre sí escribe la definición.
+    # Solo lo que se renombra: el mismo nombre no abre operación ni toca la definición.
     @board.name='Otra cosa';UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
-    assert_equal 'Puerta sola',@board.name;assert_equal 2,@model.starts.length
-    UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…');assert_equal 2,@model.starts.length
+    assert_equal 'Otra cosa',@board.name;assert_equal 1,@model.starts.length
     assert_equal 'El nombre no cambió.',@events.last['message']
   end
   def test_edge_count_items_remember_and_view_toggles
