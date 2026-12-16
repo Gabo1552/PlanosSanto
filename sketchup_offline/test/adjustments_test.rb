@@ -67,12 +67,14 @@ class AdjustmentsTest < Minitest::Test
     assert_equal before,state[0,before.length],'Ningún nombre del mueble compartido cambia.'
     assert_equal 1,@model.undo_states.length
     @model.entities.pop; @model.entities[0].entities[1].entities[0].locked_for_names=true
+    left=@model.entities[0].entities[0];NamesUniqueDouble.enable(left,@model)
     @session=PlanosSanto::NativeSession.new(@model);@session.scan;@session.generate(['1'])
     save
     assert_equal ['1/13/12'],@session.skipped_names.map { |row| row['id'] }
-    # 0.8.38: 1/11 comparte definición con «Base ajena» de otro mueble: queda en la instancia, con una nota aparte.
-    assert_equal ['1/11'],@session.definition_notes.map { |row| row['id'] }
-    assert_equal 'VF M01 Lateral',@model.entities[0].entities[0].name;assert_equal 'Base',@model.entities[0].entities[1].entities[0].name
+    # 0.8.41: 1/11 compartía definición con «Base ajena» de otro mueble: pasa a una propia con su nombre, sin nota.
+    assert_empty @session.definition_notes
+    assert_equal ['VF M01 Lateral']*2,[left.name,left.definition.name];assert_equal 'Base',@model.entities[0].entities[1].entities[0].name
+    assert_equal 'Tablón de prueba',@model.entities[1].entities[0].definition.name
   end
   def test_guide_write_failure_rolls_back_all_names_and_metadata
     before=state; document=@session.document

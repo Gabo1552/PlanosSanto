@@ -73,15 +73,18 @@ class NamesControllerTest < Minitest::Test
     end
     locked=@model.entities[0].entities[1].entities[0];locked.locked_for_names=true
     before=locked.name
+    left=@model.entities[0].entities[0];NamesUniqueDouble.enable(left,@model);board=left.definition
     edit={'id'=>'1','explosion'=>0.45,'zoom'=>1,'pieces'=>pieces,'notes'=>[]}
     saved=@controller.dispatch('save',{'furniture'=>[edit],'revision'=>0,'saveFile'=>false,'syncNames'=>true,'workCode'=>''})
     assert_equal ['1/13/12'],saved['skippedNames'].map { |row| row['id'] }
-    # 0.8.38: «Lateral - Blanco» comparte definición con «Base ajena» de otro mueble: se nombra en la instancia, con una nota aparte.
-    assert_equal ['1/11'],saved['definitionNotes'].map { |row| row['id'] };assert_match(/comparten piezas con nombres distintos/,saved['definitionNotes'][0]['reason'])
+    # 0.8.41: «Lateral - Blanco» compartía definición con «Base ajena» de otro mueble: pasa a una definición propia
+    # (make_unique) con el mismo nombre que la instancia, sin nota; «Base ajena» conserva la suya.
+    assert_empty saved['definitionNotes'];assert_equal ['Pieza 1','Pieza 1'],[left.name,left.definition.name]
+    assert_same board,@model.entities[1].entities[0].definition;assert_equal 'Tablón de prueba',board.name
     assert_match(/bloqueado/,saved['skippedNames'][0]['reason'])
     assert_equal 'Pieza 1',@model.entities[0].entities[0].name;assert_equal before,locked.name
     assert_equal 1,@model.operations.count { |op| op[0]==:start };assert_equal 1,@model.undo_states.length
-    @model.undo;refute_equal 'Pieza 1',@model.entities[0].entities[0].name
+    @model.undo;refute_equal 'Pieza 1',@model.entities[0].entities[0].name;assert_same board,left.definition
   end
 
 end

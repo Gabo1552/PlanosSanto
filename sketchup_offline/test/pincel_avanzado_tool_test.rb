@@ -432,6 +432,29 @@ class PavMenuTest < Minitest::Test
     UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…');assert_equal 1,@model.starts.length
     UI.pav_inputbox=["mal\u0001"];menu!.choose('Renombrar pieza…');assert_equal 1,@model.starts.length;assert_match(/control/,@events.last['error'])
   end
+  # 0.8.41: «Renombrar pieza…» pone el mismo nombre en la instancia y en su definición. Si otras puertas con otro
+  # nombre comparten la definición, esta pasa a una propia en la misma operación; un Ctrl+Z vuelve todo.
+  def test_rename_names_instance_and_definition_and_separates_a_shared_definition
+    build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal ['Puerta alacena']*2,[@doors[0].name,@doors[0].definition.name]
+    refute @doors[0].definition.equal?(@board);assert @doors[1..].all? { |door| door.definition.equal?(@board) }
+    assert_equal 'Tablón de prueba',@board.name;assert_equal ['Puerta 2','Puerta 3','Puerta 4'],@doors[1..].map(&:name)
+    assert_equal [[:start,'Renombrar pieza Planos Santo',true]],@model.starts;assert_equal 1,@model.undo_states.length
+    @model.undo
+    assert_equal 'Puerta 1',@doors[0].name;assert @doors[0].definition.equal?(@board);assert_equal 'Tablón de prueba',@board.name
+  end
+  def test_rename_of_a_component_alone_in_its_definition_renames_both_without_make_unique
+    build_fixture(doors:1);paint_sheet_on_board!;build_tool(tool_options('edge'))
+    @doors[0].define_singleton_method(:make_unique) { raise 'no debe separar una definición que no comparte' }
+    UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
+    assert_equal ['Puerta sola']*2,[@doors[0].name,@board.name];assert_equal 1,@model.starts.length
+    # Instancia ya nombrada pero definición con otro nombre: el mismo nombre sí escribe la definición.
+    @board.name='Otra cosa';UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Puerta sola',@board.name;assert_equal 2,@model.starts.length
+    UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…');assert_equal 2,@model.starts.length
+    assert_equal 'El nombre no cambió.',@events.last['message']
+  end
   def test_edge_count_items_remember_and_view_toggles
     build_tool(tool_options('edge','edgeCount'=>1))
     menu!.choose('2 cantos opuestos');assert_equal 2,@tool.status['options']['edgeCount'];assert_equal [2],@remembered.map { |o| o['edgeCount'] }

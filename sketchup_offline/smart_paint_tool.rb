@@ -1618,8 +1618,15 @@ module PlanosSanto
       return emit('Renombrado cancelado; no se modificó el modelo.') unless answer.is_a?(Array)
       name=NameManager.clean(answer.first,80)
       entity=piece_entity!(target,'renombró') # the dialog is modal: check again
-      return emit('El nombre no cambió.') if name==entity.name.to_s
-      operation!('Renombrar pieza Planos Santo') { entity.name=name }
+      # 0.8.41: el mismo nombre en la instancia y en su definición (make_unique si otras piezas con otro nombre la
+      # comparten), en una sola operación.
+      names=NameManager.new(@model);plan=names.definition_plan([[entity,name]])
+      return emit('El nombre no cambió.') if name==entity.name.to_s && plan[:steps].empty?
+      operation!('Renombrar pieza Planos Santo') do
+        entity.name=name
+        raise ExportError,'SketchUp no aceptó el nombre de la pieza.' unless entity.name==name
+        names.write_definition_names!(plan)
+      end
       after_write!("Pieza renombrada: #{name}. Ctrl+Z deshace.")
     end
     def set_edge_count(count)

@@ -1,7 +1,9 @@
 # frozen_string_literal: true
-# Nombre de la definición (0.8.38): al sincronizar nombres, un componente lleva el nombre también en el campo
-# «Definición» de Info. de entidad (el que lista OpenCutList), solo cuando es seguro. Dobles fake_api + names_double:
-# NO es SketchUp.
+# Nombre de la definición (0.8.38, 0.8.41): al sincronizar nombres, un componente lleva el MISMO nombre en la
+# instancia y en el campo «Definición» de Info. de entidad (el que lista OpenCutList). Si la definición la comparten
+# piezas que quedan con nombres distintos, las que se nombran pasan a una definición propia (make_unique) en la
+# misma operación; si otra definición ya se llama así, la definición queda «Nombre#1».
+# Dobles fake_api + names_double: NO es SketchUp.
 require 'minitest/autorun'
 require_relative 'names_double'
 require_relative '../../sketchup/planos_santo/exporter'
@@ -18,11 +20,14 @@ class DefinitionNamesTest < Minitest::Test
       '12'=>Sketchup::ComponentInstance.new(12,'Reg tapa',@tapa),
       '13'=>Sketchup::ComponentInstance.new(13,'Reg tapa',@tapa,Geom::Transformation.translation(30,0,0)),
       '14'=>Sketchup::Group.new(14,'Estante',definition('Grupo#1','def-estante')),
-      '15'=>Sketchup::ComponentInstance.new(15,'Fondo',@fondo)
+      '15'=>Sketchup::ComponentInstance.new(15,'Fondo',@fondo),
+      '16'=>Sketchup::ComponentInstance.new(16,'Reg tapa',@tapa,Geom::Transformation.translation(60,0,0))
     }
+    @viejo=Sketchup::ComponentInstance.new(21,'Fondo viejo',@ajena)
     root=Sketchup::Group.new(1,'M2 Bajo',Sketchup::Definition.new('Bajo','def-bajo',@pieces.values))
-    other=Sketchup::Group.new(2,'Otro',Sketchup::Definition.new('Otro','def-otro',[Sketchup::ComponentInstance.new(21,'Fondo viejo',@ajena)]))
+    other=Sketchup::Group.new(2,'Otro',Sketchup::Definition.new('Otro','def-otro',[@viejo]))
     @model=NamingModelDouble.new(Sketchup::Model.new([root,other],'definition-names','Definiciones sintéticas',''))
+    (@pieces.values.reject { |piece| piece.is_a?(Sketchup::Group) }+[@viejo]).each { |piece| NamesUniqueDouble.enable(piece,@model) }
     @manager=NM.new(@model)
   end
   def edit(bases)
@@ -33,38 +38,72 @@ class DefinitionNamesTest < Minitest::Test
     @model.start_operation('Guardar',true);@manager.guide_changes([edit(bases)],'HS').call;@model.commit_operation
   end
   def reasons;@manager.definition_notes.to_h { |row| [row['id'],row['reason']] };end
+  def both(id);piece=@pieces[id];[piece.name,piece.definition.name];end
 
   def test_a_component_gets_its_name_in_the_definition_field_and_a_group_keeps_its_definition
-    save('11'=>'Lateral','12'=>'Reg tapa B','13'=>'Reg tapa B','14'=>'Estante')
+    save('11'=>'Lateral','12'=>'Reg tapa B','13'=>'Reg tapa B','16'=>'Reg tapa B','14'=>'Estante')
     assert_equal 'HS M2 Lateral',@lateral.name
-    assert_equal 'HS M2 Lateral',@pieces['11'].name,'El nombre va en los dos campos: instancia y definición'
-    assert_equal ['HS M2 Reg tapa B']*2,[@pieces['12'].name,@pieces['13'].name]
-    # Dos copias del mismo componente con el mismo nombre: la definición compartida se nombra una vez.
-    assert_equal 'HS M2 Reg tapa B',@tapa.name
+    assert_equal ['HS M2 Lateral']*2,both('11'),'El nombre va en los dos campos: instancia y definición'
+    # Tres copias del mismo componente con el mismo nombre: siguen compartiendo la definición, nombrada una vez.
+    assert_equal ['HS M2 Reg tapa B']*3,%w[12 13 16].map { |id| @pieces[id].name }
+    assert_equal 'HS M2 Reg tapa B',@tapa.name;assert %w[12 13 16].all? { |id| @pieces[id].definition.equal?(@tapa) }
     # Un grupo no tiene campo «Definición»: su definición interna no se toca.
     assert_equal 'Grupo#1',@pieces['14'].definition.name;assert_equal 'HS M2 Estante',@pieces['14'].name,'Un grupo se nombra en su campo Nombre'
     assert_empty @manager.skipped;assert_empty @manager.definition_notes
   end
 
-  def test_a_shared_definition_with_different_names_keeps_its_name_and_says_why
-    save('12'=>'Reg tapa A','13'=>'Reg tapa B')
-    assert_equal 'Tablero 2',@tapa.name
-    assert_equal ['HS M2 Reg tapa A','HS M2 Reg tapa B'],[@pieces['12'].name,@pieces['13'].name],'Las instancias sí se nombran'
-    assert_equal %w[1/12 1/13],reasons.keys.sort
-    assert reasons.values.all? { |text| text.include?('comparten piezas con nombres distintos') }
+  def test_a_shared_definition_with_different_names_is_made_unique_in_the_same_undo
+    NamesUniqueDouble.attributes(@tapa,{['ladb_opencutlist','orientation_locked_on_axis']=>true,['dynamic_attributes','_lengthunits']=>'CENTIMETERS'})
+    ids=%w[12 13 16].map { |id| @pieces[id].persistent_id }
+    save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')
+    # Dos copias «B» contra una «A»: la definición original queda con el grupo más numeroso y la otra se separa.
+    assert_equal ['HS M2 Reg tapa A']*2,both('12');assert_equal ['HS M2 Reg tapa B']*2,both('13');assert_equal ['HS M2 Reg tapa B']*2,both('16')
+    assert @pieces['13'].definition.equal?(@tapa),'El grupo más numeroso conserva la definición original'
+    assert @pieces['16'].definition.equal?(@pieces['13'].definition)
+    refute @pieces['12'].definition.equal?(@tapa),'La pieza con otro nombre pasa a una definición propia'
+    # Los atributos de la definición (OpenCutList, componentes dinámicos) viajan con la copia; la instancia no cambia de ID.
+    copy=@pieces['12'].definition
+    assert_equal true,copy.get_attribute('ladb_opencutlist','orientation_locked_on_axis')
+    assert_equal 'CENTIMETERS',copy.get_attribute('dynamic_attributes','_lengthunits')
+    assert_equal ids,%w[12 13 16].map { |id| @pieces[id].persistent_id }
+    assert_empty @manager.definition_notes;assert_empty @manager.skipped
+    # Un Ctrl+Z vuelve todo: nombres, definición original y nombre de la definición.
+    @model.undo
+    assert %w[12 13 16].all? { |id| @pieces[id].definition.equal?(@tapa) };assert_equal 'Tablero 2',@tapa.name
+    assert_equal ['Reg tapa']*3,%w[12 13 16].map { |id| @pieces[id].name }
   end
 
-  def test_a_name_another_definition_already_has_is_not_repeated
+  def test_copies_with_the_same_new_name_move_together_and_an_untouched_copy_keeps_the_original
+    save('12'=>'Reg tapa A','13'=>'Reg tapa A')
+    # «16» no está en el cambio: conserva la definición original con su nombre; las dos nombradas comparten la nueva.
+    assert_equal ['Reg tapa','Tablero 2'],both('16');assert @pieces['16'].definition.equal?(@tapa)
+    assert_equal ['HS M2 Reg tapa A']*2,both('12');assert_equal ['HS M2 Reg tapa A']*2,both('13')
+    assert @pieces['12'].definition.equal?(@pieces['13'].definition);refute @pieces['12'].definition.equal?(@tapa)
+    assert_empty @manager.definition_notes
+  end
+
+  def test_a_name_another_definition_already_has_gets_the_sketchup_suffix_and_the_instance_keeps_it_exact
     save('15'=>'Fondo')
-    assert_equal 'Tablero 3',@fondo.name;assert_equal 'HS M2 Fondo',@ajena.name
-    assert_equal 'HS M2 Fondo',@pieces['15'].name,'Sin definición disponible, el nombre queda en la instancia'
-    assert_match(/Ya hay otra definición llamada «HS M2 Fondo»/,reasons['1/15']);assert_empty @manager.skipped
+    assert_equal ['HS M2 Fondo','HS M2 Fondo#1'],both('15')
+    assert_equal 'HS M2 Fondo',@ajena.name;assert_equal 'Fondo viejo',@viejo.name,'La otra definición no se toca'
+    assert_empty @manager.definition_notes,'No es un error: sin aviso';assert_empty @manager.skipped
+    # Guardar otra vez no vuelve a escribir ni corre el sufijo.
+    writes=@model.state;save('15'=>'Fondo')
+    assert_equal writes,@model.state;assert_equal 'HS M2 Fondo#1',@fondo.name
   end
 
-  def test_two_definitions_that_would_take_the_same_name_keep_theirs
+  def test_two_definitions_that_would_take_the_same_name_get_one_suffix
     save('11'=>'Lateral','15'=>'Lateral')
-    assert_equal ['Tablero 1','Tablero 3'],[@lateral.name,@fondo.name]
-    assert_equal %w[1/11 1/15],reasons.keys.sort
+    assert_equal ['HS M2 Lateral']*2,[@pieces['11'].name,@pieces['15'].name]
+    assert_equal ['HS M2 Lateral','HS M2 Lateral#1'],[@lateral.name,@fondo.name]
+    assert_empty @manager.definition_notes
+  end
+
+  def test_two_definitions_can_swap_names_in_one_operation
+    save('11'=>'Lateral','15'=>'Fondo B')
+    save('11'=>'Fondo B','15'=>'Lateral')
+    assert_equal ['HS M2 Fondo B']*2,both('11');assert_equal ['HS M2 Lateral']*2,both('15')
+    assert_equal 2,@model.undo_states.length
   end
 
   def test_a_definition_already_named_is_left_alone_and_undo_restores_the_definition
@@ -74,9 +113,58 @@ class DefinitionNamesTest < Minitest::Test
     # Nombrada antes solo en la instancia (0.8.37): al guardar otra vez, la definición también toma el nombre.
     @pieces['11'].name='HS M2 Lateral'
     save('11'=>'Lateral')
-    assert_equal ['HS M2 Lateral','HS M2 Lateral'],[@lateral.name,@pieces['11'].name];assert_empty @manager.definition_notes
+    assert_equal ['HS M2 Lateral']*2,both('11');assert_empty @manager.definition_notes
     # Guardar otra vez sin cambios no escribe nada.
     writes=@model.state;save('11'=>'Lateral')
     assert_equal writes,@model.state
+  end
+
+  def test_an_unnamed_copy_outside_the_change_keeps_showing_its_definition_name
+    @pieces['16'].name=''
+    save('12'=>'Reg tapa A','13'=>'Reg tapa A')
+    assert_equal ['','Tablero 2'],both('16');assert_equal ['HS M2 Reg tapa A']*2,both('12')
+  end
+
+  # Defensa: si una versión de SketchUp no copiara los atributos al hacer única la definición, se completan los
+  # que falten sin pisar ninguno que ya tenga la copia.
+  def test_missing_definition_attributes_are_completed_without_overwriting
+    NamesUniqueDouble.attributes(@tapa,{['ladb_opencutlist','cumulable']=>1,['PlanosSantoPrueba','v']=>'original'})
+    NamesUniqueDouble.enable(@pieces['12'],@model,copy_attributes:false)
+    @pieces['12'].singleton_class.send(:alias_method,:plain_unique,:make_unique)
+    @pieces['12'].define_singleton_method(:make_unique) { plain_unique;definition.set_attribute('PlanosSantoPrueba','v','de la copia');self }
+    save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')
+    copy=@pieces['12'].definition
+    assert_equal 1,copy.get_attribute('ladb_opencutlist','cumulable');assert_equal 'de la copia',copy.get_attribute('PlanosSantoPrueba','v')
+    assert_equal 'original',@tapa.get_attribute('PlanosSantoPrueba','v')
+  end
+
+  # Sin make_unique (no pasa en SketchUp; solo un objeto que no lo ofrece): el nombre queda en la instancia, con nota.
+  def test_without_make_unique_the_name_stays_in_the_instance_with_a_note
+    @pieces['12'].singleton_class.send(:remove_method,:make_unique)
+    save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')
+    assert_equal ['HS M2 Reg tapa A','HS M2 Reg tapa B'],both('12');assert_equal ['1/12'],reasons.keys
+    assert_match(/no permitió separar su definición/,reasons['1/12'])
+  end
+
+  def test_a_failed_make_unique_aborts_every_name_of_the_operation
+    @pieces['12'].define_singleton_method(:make_unique) { raise IOError,'sin memoria' }
+    run=@manager.guide_changes([edit('11'=>'Lateral','12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')],'HS')
+    @model.start_operation('Guardar',true)
+    assert_raises(IOError) { run.call }
+    @model.abort_operation
+    assert_equal ['Lateral','Tablero 1'],both('11');assert_equal ['Reg tapa','Tablero 2'],both('12')
+  end
+
+  # Nombres rápidos (vista previa del mueble + Aplicar): el mismo criterio.
+  def test_quick_names_apply_names_instance_and_definition
+    p=@manager.preview('1')
+    bases=p['rows'].select { |r| r['role']=='piece' }.to_h { |r| [r['id'],r['base']] }
+    bases['1/12']='Tapa A';bases['1/13']='Tapa B';bases['1/16']='Tapa B'
+    result=@manager.apply('token'=>p['token'],'name'=>'M2 Bajo','prefix'=>'M2','bases'=>bases)
+    refute result['noChanges']
+    assert_equal ['M2 - Lateral']*2,both('11');assert_equal ['M2 - Tapa A']*2,both('12');assert_equal ['M2 - Tapa B']*2,both('13')
+    assert_equal ['M2 - Fondo']*2,both('15');refute @pieces['12'].definition.equal?(@pieces['13'].definition)
+    assert_equal 1,@model.undo_states.length;@model.undo
+    assert_equal ['Lateral','Tablero 1'],both('11');assert @pieces['12'].definition.equal?(@tapa)
   end
 end
