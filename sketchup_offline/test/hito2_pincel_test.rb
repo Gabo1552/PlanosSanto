@@ -339,14 +339,16 @@ class Hito2FeedbackTest < Minitest::Test
     rebate_x_min_side!;click_on(@doors[0])
     assert_match(/\APintar canto · 4 cantos · Canto Blanco · Todas las iguales \(4\) · último error: Un lado no está cubierto/,Sketchup.hito2_status_texts.last)
   end
-  def test_two_line_tooltip_near_the_cursor_in_green_or_red
+  # 0.8.41 (Gabriel: «que se vea de qué está pintado al colocar el cursor arriba»):
+  # title, then what the pointed edge has TODAY, then what the click applies (green).
+  def test_tooltip_near_the_cursor_shows_current_then_new_material_in_green_or_red
     build_tool(tool_options('edge','edgeCount'=>2))
     hover_on(@doors[0]);@tool.draw(@view)
-    (first,line1,options1),(second,line2,options2)=@view.texts.last(2)
-    assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 4)',line1;assert_equal 'Canto Blanco',line2
+    (first,line1,_),(second,line2,options2),(third,line3,options3)=@view.texts.last(3)
+    assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 4)',line1;assert_equal 'Canto: Sin canto',line2;assert_equal '→ Canto Blanco',line3
     assert_equal [108.0,118.0],first.first(2).map(&:to_f) # 0.8.20: 34 px * scale 2 from (40,50), clear of the cursor badge
-    assert_operator second[1],:>,first[1]
-    assert_equal [0,128,0],rgb(options2[:color])
+    assert_operator second[1],:>,first[1];assert_operator third[1],:>,second[1]
+    assert_equal [30,30,30],rgb(options2[:color]);assert_equal [0,128,0],rgb(options3[:color])
     rebate_x_min_side!;build_tool(tool_options('edge','edgeCount'=>4));hover_on(@doors[1]);@tool.draw(@view)
     _,line,options=@view.texts.last
     assert_match(/no está cubierto por caras planas completas/,line);assert_equal [200,0,0],rgb(options[:color])
@@ -554,7 +556,7 @@ class Hito2ReviewTest < Minitest::Test
     tool!(tool_options('edge','edgeCount'=>2));@tool.instance_variable_set(:@occurrences,index)
     hover_on(@doors[0])
     assert_equal true,@tool.status['hover']['sharedTruncated'];assert_equal true,@events.last['hover']['sharedTruncated']
-    @tool.draw(@view);assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 1+)',@view.texts[-2][1]
+    @tool.draw(@view);assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 1+)',@view.texts[-3][1] # 0.8.41: title, what it has, what it gets
     assert_match(/Solo esta \(de 1\+\)\z/,Sketchup.hito2_status_texts.last)
     tool!(tool_options('edge'));hover_on(@doors[0]);refute @tool.status['hover'].key?('sharedTruncated')
   end
