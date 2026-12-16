@@ -225,7 +225,7 @@ class GuideStoreCoverageTest < Minitest::Test
   end
   def test_manual_hardware_validation_on_save_and_read
     [->(h){h[0]['quantity']=0},->(h){h[0]['quantity']=1.5},->(h){h[0]['quantity']=10_000},->(h){h[0]['quantity']='4'},->(h){h[0]['name']=''},
-     ->(h){h[0]['name']='x'*81},->(h){h[0]['name']="Bisagra\u0001"},->(h){h[0]['id']='mal id'},->(h){h[0]['id']=7},->(h){h[1]['id']='h1'},
+     ->(h){h[0]['name']='x'*161},->(h){h[0]['name']="Bisagra\u0001"},->(h){h[0]['id']='mal id'},->(h){h[0]['id']=7},->(h){h[1]['id']='h1'},
      ->(h){h[0]['extra']=true},->(h){h[0].delete('quantity')},->(h){h[0]['catalogId']=''},->(h){h.concat(Array.new(29) { |i| {'id'=>"x#{i}",'name'=>'Tornillo','quantity'=>1} })}].each do |change|
       h=Marshal.load(Marshal.dump(manual));change.call(h)
       f=edit;f['hardware']=h;refute_nil refuse_save([f])
@@ -233,6 +233,9 @@ class GuideStoreCoverageTest < Minitest::Test
       @model.attributes.clear
     end
     f=edit;f['hardware']={};refuse_save([f],/Herrajes agregados inválidos/)
+    long=Marshal.load(Marshal.dump(manual));long[0]['name']='B'*160
+    f=edit;f['hardware']=long;assert_equal 'B'*160,@store.save(@document,[f],0)['furniture'][0]['hardware'][0]['name'],'Una ficha de la biblioteca con nombre de hasta 160 caracteres se guarda'
+    @model.attributes.clear
     f=edit;f['hardware']=manual+Array.new(28) { |i| {'id'=>"x#{i}",'name'=>'Tornillo','quantity'=>1} };assert_equal 30,@store.save(@document,[f],0)['furniture'][0]['hardware'].length
   end
   def test_naming_reference_reviews_module_and_bases

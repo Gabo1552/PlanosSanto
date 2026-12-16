@@ -146,7 +146,8 @@ module PlanosSanto
       rows.each do |row|
         keys!(row, %w[id name quantity], %w[catalogId], context: 'herraje agregado')
         raise ExportError, 'Identificador de herraje inválido.' unless row['id'].is_a?(String) && row['id'].match?(/\A[0-9A-Za-z_-]{1,64}\z/)
-        text!(row['name'], 80)
+        # 160: el tope de nombre de la biblioteca (CatalogStore#text); un nombre libre se limita a 80 en la UI.
+        text!(row['name'], 160)
         raise ExportError, "Cantidad de herraje inválida: un entero de 1 a #{MAX_HARDWARE_QUANTITY}." unless row['quantity'].is_a?(Integer) && row['quantity'].between?(1, MAX_HARDWARE_QUANTITY)
         text!(row['catalogId'], 200) if row.key?('catalogId')
       end
