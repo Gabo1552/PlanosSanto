@@ -102,3 +102,6 @@
 .ux-shell .note-list:empty{display:none}
 .ux-shell .viewer-hint .help-anchor{margin-left:4px;vertical-align:middle}
 .ux-shell .view-toolbar>button+button{margin-left:0}
+.ux-shell .parts-config .table-heading{flex-wrap:wrap;row-gap:8px}
+.ux-shell .parts-config .table-heading .suggest-names,.ux-shell .parts-config .table-heading .code-plan-open{font-size:12px;padding:6px 10px;min-height:32px;white-space:nowrap}
+.ux-shell .parts-config .table-heading .code-plan-open{margin-left:0}
