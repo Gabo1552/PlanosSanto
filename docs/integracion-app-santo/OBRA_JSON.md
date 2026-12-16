@@ -2,7 +2,7 @@
 
 Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre el proyecto en 3D con cada mueble coloreado según su etapa (cortado, canteado, armado en taller, instalado en obra).
 
-- **Dónde se exporta:** pestaña **Piezas** → botón **«Paquete de obra»**, al lado de «Exportar» (CSV).
+- **Dónde se exporta:** pestaña **Piezas** → **«Más» → «Paquete de obra»**, al lado de «Exportar» (CSV). Hasta 0.8.40 era un botón suelto.
 - **Nombre sugerido:** `<modelo>.obra.json`, UTF-8 sin BOM, JSON compacto.
 - **Qué incluye:** **todos** los muebles generados en Muebles y todas sus piezas con geometría. No depende de filtros ni de secciones ocultas en Piezas (el CSV sí).
 - **Solo lectura:** exportar no modifica el `.skp`, la guía ni el pedido.
@@ -63,7 +63,7 @@ Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre e
 | `codigo` | texto (≤ 10) | Código de módulo (`M01`…) guardado en la guía o leído del nombre; `""` si no tiene. |
 | `medidas` | `{alto, ancho, profundidad}` mm | Las mismas cotas totales del plano A4: caja del mueble armado en su frente (alto según la vertical, profundidad según el frente). Redondeadas a 0,1 mm. |
 | `piezas` | lista (1 a 500) | Una entrada por **pieza física** (dos laterales iguales son dos entradas). |
-| `herrajes` | lista (0 a 50), opcional | Desde 0.8.36. Herrajes calculados por el nombre de las piezas (ver «Herraje»). Lista vacía si el mueble no tiene puertas ni cajones; ausente en paquetes de 0.8.35. |
+| `herrajes` | lista (0 a 80), opcional | Desde 0.8.36. Herrajes calculados por el nombre de las piezas y, desde 0.8.41, los agregados a mano en el módulo Herrajes (ver «Herraje»). Lista vacía si el mueble no tiene ninguno; ausente en paquetes de 0.8.35. Hasta 0.8.40 el tope era 50. |
 
 ### Pieza
 
@@ -81,7 +81,7 @@ Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre e
 
 ### Herraje
 
-Desde 0.8.36. Se calcula con el nombre de cada pieza; no se dibuja en el modelo. Es el mismo dato de la sección «Herrajes» de Piezas y de las filas «Herraje» del CSV.
+Desde 0.8.36. Se calcula con el nombre de cada pieza; no se dibuja en el modelo. Desde 0.8.41 también van los herrajes **agregados a mano** por mueble en el módulo Herrajes (se guardan con la guía, hasta 30 por mueble). Es el mismo dato del módulo «Herrajes» y de las filas «Herraje» del CSV de Piezas.
 
 | Campo | Tipo | Detalle |
 |---|---|---|
@@ -90,7 +90,8 @@ Desde 0.8.36. Se calcula con el nombre de cada pieza; no se dibuja en el modelo.
 | `cantidad` | entero > 0 | Total del mueble, en `unidad`. |
 | `unidad` | `"u"` o `"par"` | Las correderas van por par (un par por cajón). |
 | `largo` | mm o `null` | Largo de la corredera; `null` en bisagras, tiradores y correderas sin profundidad conocida. |
-| `piezas` | lista de `id` | Piezas de este mueble que llevan el herraje: puertas o frentes de cajón por su nombre o, desde 0.8.39, elegidas en Piezas («Sugeridos por la forma»). |
+| `piezas` | lista de `id` | Piezas de este mueble que llevan el herraje: puertas o frentes de cajón por su nombre o, desde 0.8.39, elegidas por la forma («Sugeridos por la forma»). Al menos una en un herraje calculado; vacía (`[]`) en uno agregado a mano. |
+| `origen` | `"manual"`, opcional | Desde 0.8.41. Solo en los agregados a mano (unidad `"u"`, `largo` `null`, `sku` de la ficha elegida o `null` si se escribió el nombre). Ausente en los calculados. Quien no lo conozca puede ignorarlo, como cualquier campo nuevo. |
 
 Reglas (a confirmar con el taller): una pieza «Puerta» lleva bisagras según su alto en el mueble (hasta 900 mm, 2; hasta 1500, 3; hasta 2000, 4; más, 5) y un tirador. Un «Frente cajón» o «Fte» lleva un par de correderas (el largo más grande entre 300, 350, 400, 450 y 500 mm que entra en la profundidad del mueble menos 50 mm) y un tirador. Si el mueble tiene «Fte», la «Del Caj» se toma como delantera de la caja y no suma.
 
@@ -154,6 +155,7 @@ Matrices con 6 decimales en rotación y 2 en traslación (error < 0,01 mm a 10 m
 | `material.color` siempre | `"#rrggbb"` o `null` | Un material pintado sin ficha o una pieza sin material no tiene color confiable. |
 | `codigo` «si hay» | `""` cuando no hay | Igual que el CSV. |
 | — | `herrajes` por mueble (0.8.36) | Para cargar la lista de herrajes de la cotización sin rearmarla a mano. Campo opcional: no cambia `schema`. |
+| — | Herrajes agregados a mano (0.8.41): `origen: "manual"` y `piezas: []` | Lo que no se calcula por pieza (tornillos, soportes, patas). Campos opcionales: no cambia `schema`. |
 | — | Z hacia arriba | Se exporta en el sistema de SketchUp; la conversión a three.js es una rotación (ver arriba). |
 
 ## Versionado

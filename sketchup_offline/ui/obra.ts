@@ -7,7 +7,7 @@ import {moduleFromName} from '../../lib/naming';
 import {OBRA_SCHEMA,obraSchema,type Obra,type ObraHerraje,type ObraPieza} from '../../lib/obra';
 import {furnitureEnvelope} from '../../lib/scene';
 import {hexColor,type CutlistData,type CutlistPiece} from './cutlistModel';
-import {computeHardware,type HardwareCatalogItem,type HardwareRoles} from './hardwareModel';
+import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareRoles} from './hardwareModel';
 
 const STALE='El listado de Piezas no corresponde a los muebles generados: volvé a generar Piezas y exportá de nuevo.';
 const round=(value:number,digits:number)=>{const factor=10**digits,result=Math.round(value*factor)/factor;return Object.is(result,-0)?0:result;};
@@ -46,6 +46,8 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
     const herrajes=computeHardware({pieces:data.pieces.filter(piece=>piece.furnitureId===entry.id)},[f],catalog,roles).lines.map((line):ObraHerraje=>({
       nombre:line.ficha?.name||line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
+    // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.
+    for(const line of manualLines(f.hardware,catalog))herrajes.push({nombre:line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:'u',largo:null,piezas:[],origen:'manual'});
     return {id:entry.id,nombre:entry.name,codigo:f.naming?.moduleCode||moduleFromName(entry.name),medidas:totals(f),piezas,herrajes};
   });
   if(used!==rows.size)throw new Error(STALE);
