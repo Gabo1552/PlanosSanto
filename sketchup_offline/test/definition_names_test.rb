@@ -138,12 +138,15 @@ class DefinitionNamesTest < Minitest::Test
     assert_equal 'original',@tapa.get_attribute('PlanosSantoPrueba','v')
   end
 
-  # Sin make_unique (no pasa en SketchUp; solo un objeto que no lo ofrece): el nombre queda en la instancia, con nota.
-  def test_without_make_unique_the_name_stays_in_the_instance_with_a_note
+  # Sin make_unique (no pasa en SketchUp; solo un objeto que no lo ofrece): los nombres quedan en las instancias, con
+  # nota, y la definición compartida no toma el nombre de solo una parte de sus piezas.
+  def test_without_make_unique_the_names_stay_in_the_instances_with_a_note
     @pieces['12'].singleton_class.send(:remove_method,:make_unique)
-    save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B')
-    assert_equal ['HS M2 Reg tapa A','HS M2 Reg tapa B'],both('12');assert_equal ['1/12'],reasons.keys
-    assert_match(/no permitió separar su definición/,reasons['1/12'])
+    save('12'=>'Reg tapa A','13'=>'Reg tapa B','16'=>'Reg tapa B','11'=>'Lateral')
+    assert_equal ['HS M2 Reg tapa A','Tablero 2'],both('12');assert_equal ['HS M2 Reg tapa B','Tablero 2'],both('13')
+    assert %w[12 13 16].all? { |id| @pieces[id].definition.equal?(@tapa) }
+    assert_equal %w[1/12 1/13 1/16],reasons.keys.sort;assert_match(/no permitió separar su definición/,reasons['1/12'])
+    assert_equal ['HS M2 Lateral']*2,both('11'),'Las demás definiciones sí se nombran'
   end
 
   def test_a_failed_make_unique_aborts_every_name_of_the_operation

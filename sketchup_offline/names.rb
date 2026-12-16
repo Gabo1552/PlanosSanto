@@ -342,14 +342,15 @@ module PlanosSanto
                  elsif untouched.empty? then touched.find { |name| name == definition.name.to_s } || touched.max_by { |name| groups[name].length }
                  elsif untouched.length == 1 && touched.include?(untouched.first) then untouched.first
                  end
-        touched.each do |name|
-          next steps << { definition: definition, name: name } if name == keeper
-          movers = groups[name].select { |user| desired.key?(entity_key(user)) }
-          if movers.all? { |user| user.respond_to?(:make_unique) } && movers.drop(1).all? { |user| user.respond_to?(:definition=) }
-            steps << { definition: definition, name: name, unique: movers }
-          else
-            movers.each { |user| notes << [user, 'SketchUp no permitió separar su definición, que comparten piezas con otros nombres.'] }
-          end
+        planned = touched.map do |name|
+          next { definition: definition, name: name } if name == keeper
+          { definition: definition, name: name, unique: groups[name].select { |user| desired.key?(entity_key(user)) } }
+        end
+        # Sin make_unique no se nombra ni la original: una definición compartida nunca lleva el nombre de solo una parte.
+        if planned.all? { |step| !step[:unique] || (step[:unique].all? { |user| user.respond_to?(:make_unique) } && step[:unique].drop(1).all? { |user| user.respond_to?(:definition=) }) }
+          steps.concat(planned)
+        else
+          members.each { |entity, _name| notes << [entity, 'SketchUp no permitió separar su definición, que comparten piezas con otros nombres.'] }
         end
       end
       { steps: assign_definition_names(steps), notes: notes }
