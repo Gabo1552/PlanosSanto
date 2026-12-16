@@ -358,6 +358,8 @@ test('Piezas: el paquete de obra lleva todos los muebles con los mismos nombres 
  const {view}=await openPieces(page);
  // Exportar se habilita cuando terminó de leer lo elegido para los herrajes (hardware_status, solo lectura).
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ // La lectura de herrajes colocados (`hardware_status`) llega después del listado: se espera antes de contar, si no la carrera la cuenta como acción del export.
+ await expect.poll(()=>calls.some(call=>call.action==='hardware_status')).toBe(true);
  const before=calls.filter(call=>!['cutlist','obra_json','cutlist_csv','ui_ready','ui_loading','quick_action_ack'].includes(call.action)).length;
  await view.getByRole('button',{name:'Exportar',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();

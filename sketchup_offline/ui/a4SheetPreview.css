@@ -10,3 +10,8 @@
 .a4-sheet-preview .a4-live-status{margin:0;padding:6px 16px 0;font-size:12px;color:#4F5F57}.a4-sheet-preview .a4-fit-detail{font-size:12px;color:#4A3410}.a4-fit-buttons{display:flex;gap:8px;flex-wrap:wrap}.a4-preview-blocked .a4-fit-fix{background:#19483D;color:#fff}.a4-preview-blocked .a4-fit-fix:hover{background:#123A31}
 .a4-sheet-meta{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:-6px}.a4-sheet-meta .a4-order-state{flex-basis:auto}.a4-sheet-preview .a4-sheet-meta .a4-live-status{padding:0;margin:0;font-size:12px;color:#4F5F57}.a4-sheet-meta .a4-sheet-size{flex-basis:auto;margin-left:auto}
 .a4-sheet-preview .a4-sheet-notice{flex-basis:100%;font-size:12px;color:#795015}
+/* 0.8.41 limpieza: «Abrir PDF» es la acción principal; descargar y copiar quedan como enlaces secundarios. */
+.a4-sheet-preview nav>a:first-child:not(.a4-link-disabled){background:#19483D;color:#fff}
+.a4-sheet-preview nav>a:first-child:not(.a4-link-disabled):hover{background:#123A31}
+.a4-sheet-preview nav>a+a,.a4-sheet-preview nav>.a4-copy-table{border-color:transparent;background:transparent;text-decoration:underline;text-underline-offset:3px}
+.a4-sheet-preview nav>a+a:hover,.a4-sheet-preview nav>.a4-copy-table:hover:not(:disabled){background:#EAF1EC}
