@@ -5,6 +5,7 @@ import {catalogComplete,completeness,cutFields,parseCut,plural,type CutField} fr
 import CatalogV2Tools,{ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type CutSettings,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,type BoardEdge,type OutsidePiece,type ProjectBoard} from './SheetOptimizationView';
+import HelpPopover from './HelpPopover';
 import './workshop.css';
 
 type Price={amount:number;currency:string;unit:string;date:string;source:string};
@@ -27,7 +28,8 @@ const discardCatalog='Hay cambios de la biblioteca sin guardar. ¿Descartarlos?'
 /** Disco, refilado y giro elegidos: se recuerdan en esta computadora (solo una comodidad; sin almacenamiento valen los sugeridos). */
 const CUT_KEY='planos-santo.maderera.corte.v1';
 function storedCut():CutSettings{try{return parseCut(window.localStorage.getItem(CUT_KEY));}catch{return parseCut(null);}}
-const METHOD_KEY='planos-santo.maderera.metodo.v1';
+const METHOD_KEY='planos-santo.maderera.metodo.v1',SETTINGS_KEY='planos-santo.maderera.ajustes-abiertos.v1';
+function storedSettingsOpen(){try{return window.localStorage.getItem(SETTINGS_KEY)==='1';}catch{return false;}}
 function storedMethod():OptimizationMethod{try{return window.localStorage.getItem(METHOD_KEY)==='experto'?'experto':'general';}catch{return 'general';}}
 function storeCut(cut:CutSettings){try{window.localStorage.setItem(CUT_KEY,JSON.stringify(cut));}catch{/* sin almacenamiento local: vale para esta sesión */}}
 /** Qué elegir en el portal de la maderera para un TXT: la placa y, si lleva, sus cantos 1 y 2. */
@@ -54,7 +56,7 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
  const title=boards?'Optimización de placas':'Biblioteca del taller';
  const subtitle=boards?'Todas las piezas de los muebles analizados, por placa: material y espesor real de la pieza':`Fichas reutilizables entre modelos · ${dirty?'Cambios sin guardar':'Sin cambios pendientes'}`;
  return <div className={embedded?"ux-workshop-embedded":"material-review-backdrop"}><section ref={dialog} className="material-review workshop-panel" role={embedded?undefined:'dialog'} aria-modal={embedded?undefined:true} aria-labelledby="workshop-title">
-  <header><div><h2 id="workshop-title">{title}</h2><p>{subtitle}</p></div><button autoFocus={!embedded} disabled={busy} onClick={close}>{embedded?'Volver al inicio':boards?'Cerrar':'Cerrar biblioteca'}</button></header>
+  {embedded&&boards?<h2 id="workshop-title" className="workshop-sr-only">{title}</h2>:<header><div><h2 id="workshop-title">{title}</h2><p>{subtitle}</p></div><button autoFocus={!embedded} disabled={busy} onClick={close}>{embedded?'Volver al inicio':boards?'Cerrar':'Cerrar biblioteca'}</button></header>}
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
    {boards?<BoardsSection optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={setNotice} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
@@ -66,7 +68,7 @@ type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>strin
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
 function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number}}){
- const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<CutSettings>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod);
+ const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<CutSettings>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
  const rotation=useRef(signature),loadSequence=useRef(0);
@@ -94,22 +96,27 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  }),'Exportando un TXT por placa…','all');
  const unsavedNote=' La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.';
  const highlight=(id:string)=>{keepFocus();void run(async()=>{await request('piece_highlight',{pieceId:id});notify('Pieza resaltada en SketchUp. Volvé a esta ventana para seguir.');},'Resaltando en SketchUp…','highlight');};
+ const cutSummary=method==='experto'?'Experto · disco 4,4 mm · refilado 10 mm total':`General · disco ${mm(cut.kerfMm)} mm · refilado ${mm(cut.trimMm)} mm${cut.allowRotate?' · gira sin veta':''}`;
+ const toggleSettings=()=>setSettingsOpen(open=>{const next=!open;try{window.localStorage.setItem(SETTINGS_KEY,next?'1':'0');}catch{/* solo de sesión */}return next;});
  return <>
-  <div className="workshop-method"><label>Método de optimización <select aria-label="Método de optimización" value={method} disabled={busy} onChange={e=>chooseMethod(e.target.value as OptimizationMethod)}><option value="general">General</option><option value="experto">Experto</option></select></label><p className="workshop-hint">Las medidas de placa se toman de su ficha en Materiales. Los materiales y espesores se optimizan por separado, juntando todos los muebles.</p>{data?.guideUnsaved&&<p className="workshop-hint" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; los nombres y códigos de las piezas salen de la última guía guardada.</p>}</div>
-  {method==='experto'?<p className="workshop-hint">Experto: disco 4,4 mm · refilado total de 10 mm por eje · lado mínimo 50 mm · giro automático sin veta. Se conservan las medidas nominales y los lados con canto. Estimación según la referencia suministrada; pendiente de contrastar con pedidos reales.</p>:<fieldset className="workshop-cut" aria-describedby="workshop-cut-help"><legend>Corte de la seccionadora</legend>
-   {(Object.keys(cutFields) as CutField[]).map(field=><label key={field}>{cutFields[field].label}<input type="number" inputMode="decimal" min={cutFields[field].range[0]} max={cutFields[field].range[1]} step="any" value={texts[field]} aria-invalid={invalid(field)||undefined} aria-describedby={invalid(field)?`workshop-cut-${field}`:undefined} onChange={e=>edit(field,e.target.value)}/>{invalid(field)&&<small id={`workshop-cut-${field}`} className="workshop-field-error">Entre {cutFields[field].range[0]} y {cutFields[field].range[1]} mm. Se sigue usando {mm(cut[field])} mm.</small>}</label>)}
-   <label className="workshop-cut-rotate"><input type="checkbox" checked={cut.allowRotate} disabled={busy} onChange={e=>choose({...cut,allowRotate:e.target.checked})}/> Girar piezas en placas sin veta (rota 1)</label>
-   <button type="button" disabled={busy} onClick={reset}>Valores sugeridos</button>
-   <small id="workshop-cut-help" className="workshop-hint">General: implementación independiente por cortes de guillotina, basada en criterios de OpenCutList; los resultados pueden diferir. Sugeridos: disco de 4 mm y 10 mm de refilado por lado. Girar solo afecta placas sin veta y piezas con cantos simétricos; con veta nunca se gira. Se recuerdan en esta computadora.</small>
-  </fieldset>}
-  <div className="workshop-order-actions"><div role="group" aria-label="Exportar" className="workshop-primary-actions"><button className="workshop-primary" disabled={busy||!ready.length} aria-busy={current==='all'||undefined} onClick={exportAll}>{label('all','Exportar todos los TXT…')}</button></div>
-   <div role="group" aria-label="Otras acciones" className="workshop-secondary-actions"><button disabled={busy} onClick={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}>{label('refresh','Actualizar desde el modelo')}</button></div></div>
-  {data&&optimization?<>
-   <p className="workshop-hint">{plural(data.boards.length,'placa','placas')} en {data.modelName}: {plural(data.boards.reduce((sum,board)=>sum+board.rowIds.length,0),'pieza','piezas')}. «Exportar todos» guarda un TXT por placa en una carpeta nueva; cada placa también tiene su botón.</p>
-   <SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} exporting={current} onExport={exportBoard} onHighlight={highlight}/>
+  <div className="workshop-toolbar">
+   <button type="button" className="workshop-settings-toggle" aria-expanded={settingsOpen} aria-controls="workshop-cut-settings" onClick={toggleSettings}><span className="workshop-settings-name">Ajustes de corte</span><span className="workshop-settings-summary">{cutSummary}</span><span className="workshop-chevron" aria-hidden="true">{settingsOpen?'▴':'▾'}</span></button>
+   <div role="group" aria-label="Acciones de la maderera" className="workshop-toolbar-actions"><button disabled={busy} onClick={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}>{label('refresh','Actualizar desde el modelo')}</button><button className="workshop-primary" disabled={busy||!ready.length} aria-busy={current==='all'||undefined} onClick={exportAll}>{label('all','Exportar todos los TXT…')}</button></div>
+  </div>
+  {settingsOpen&&<div id="workshop-cut-settings" className="workshop-settings">
+   <div className="workshop-method"><label>Método de optimización <select aria-label="Método de optimización" value={method} disabled={busy} onChange={e=>chooseMethod(e.target.value as OptimizationMethod)}><option value="general">General</option><option value="experto">Experto</option></select></label>
+    <HelpPopover title="Métodos de optimización"><p>General: implementación independiente por cortes de guillotina, basada en criterios de OpenCutList; los resultados pueden diferir. Girar solo afecta placas sin veta y piezas con cantos simétricos; con veta nunca se gira.</p><p>Experto: disco 4,4 mm, refilado total de 10 mm por eje, lado mínimo 50 mm y giro automático sin veta. Conserva las medidas nominales y los lados con canto. Estimación según la referencia suministrada; pendiente de contrastar con pedidos reales.</p><p>Las medidas de placa salen de su ficha en Materiales. Disco, refilado y giro se recuerdan en esta computadora.</p></HelpPopover></div>
+   {method==='experto'?<p className="workshop-hint">Experto: disco 4,4 mm · refilado total 10 mm por eje · lado mínimo 50 mm · giro automático sin veta.</p>:<fieldset className="workshop-cut"><legend>Corte de la seccionadora</legend>
+    {(Object.keys(cutFields) as CutField[]).map(field=><label key={field}>{cutFields[field].label}<input type="number" inputMode="decimal" min={cutFields[field].range[0]} max={cutFields[field].range[1]} step="any" value={texts[field]} aria-invalid={invalid(field)||undefined} aria-describedby={invalid(field)?`workshop-cut-${field}`:undefined} onChange={e=>edit(field,e.target.value)}/>{invalid(field)&&<small id={`workshop-cut-${field}`} className="workshop-field-error">Entre {cutFields[field].range[0]} y {cutFields[field].range[1]} mm. Se sigue usando {mm(cut[field])} mm.</small>}</label>)}
+    <label className="workshop-cut-rotate"><input type="checkbox" checked={cut.allowRotate} disabled={busy} onChange={e=>choose({...cut,allowRotate:e.target.checked})}/> Girar piezas en placas sin veta (rota 1)</label>
+    <button type="button" disabled={busy} onClick={reset}>Valores sugeridos</button>
+   </fieldset>}
+  </div>}
+  {data?.guideUnsaved&&<p className="workshop-hint workshop-note" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; el TXT usa los nombres de la última guía guardada.</p>}
+  {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} exporting={current} onExport={exportBoard} onHighlight={highlight}>
    <EdgeTotalsView plan={data.plan} catalog={data.catalog} wasteFactor={method==='experto'?1.15:1}/>
    <OutsideView items={data.outside}/>
-  </>:<Loading busy={busy} text="Leyendo las piezas de los muebles analizados…" retry={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}/>}
+  </SheetOptimizationView>:<Loading busy={busy} text="Leyendo las piezas de los muebles analizados…" retry={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}/>}
  </>;
 }
 

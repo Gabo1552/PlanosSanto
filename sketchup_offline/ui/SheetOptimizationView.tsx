@@ -1,52 +1,93 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {mm} from '../../lib/model';
 import {edgeToBuy,edgeTotals,formatMetres,plural} from './workshopRules';
-import {usable,type BoardGroup,type LayoutGroup,type MaterialOptimization,type OrderOptimization} from './sheetOptimizer';
+import {usable,type BoardGroup,type LayoutGroup,type LegendEntry,type MaterialOptimization,type OrderOptimization} from './sheetOptimizer';
 import type {Catalog,OrderPlan} from './WorkshopPanel';
+import HelpPopover from './HelpPopover';
 
 // 0.8.20 «Maderera»: lo único que queda es lo que necesita la maderera, placa por placa (material + espesor real de la
 // pieza): cuántas placas, aprovechamiento, diagramas, cantos y el botón que exporta su TXT. Sin presupuesto ni perfil.
+// 0.8.41: lista de materiales → detalle; el detalle es un visor (diagrama grande, miniaturas de cada placa y leyenda
+// con color por pieza que se resaltan entre sí). Los textos largos pasan a la ayuda «?».
 export type BoardEdge={code:number;catalogId:string;name:string;sku:string;widthMm:number|null;metres:number};
 export type BoardProblem={id:string;detail:string;reasons:string[]};
 /** Placa del proyecto como la arma Ruby (SupplierOrder#boards + Workshop#boards). */
 export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];problems:BoardProblem[];blocker:string|null;edgeNotes:number;fileName:string};
 export type OutsidePiece={id:string;detail:string;reason:'excluded'|'not_rectangular'|'no_board'|'no_axes'};
 
-const percent=new Intl.NumberFormat('es-AR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}),area=new Intl.NumberFormat('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3});
+const percent=new Intl.NumberFormat('es-AR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}),area=new Intl.NumberFormat('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3}),whole=new Intl.NumberFormat('es-AR',{style:'percent',maximumFractionDigits:0});
 /** «Melamina Blanca · 18 mm»: así se nombra una placa en pantalla, en los avisos y en el botón de su TXT. */
 export const boardLabel=(board:{name:string;thicknessMm:number})=>`${board.name} · ${mm(board.thicknessMm)} mm`;
 const usableOf=(m:MaterialOptimization)=>m.trimMode==='total'?{length:(m.lengthMm??0)-m.trimMm,width:(m.widthMm??0)-m.trimMm}:usable({lengthMm:m.lengthMm??0,widthMm:m.widthMm??0,trimMm:m.trimMm,kerfMm:m.kerfMm});
 /** Cuántas piezas de cada letra quedaron ubicadas en placas. */
 const placedCount=(m:MaterialOptimization)=>{const out=new Map<string,number>();for(const sheet of m.sheets)for(const p of sheet.placements){const key=m.keys[p.id];out.set(key,(out.get(key)||0)+1);}return out;};
 const sheetNames=(numbers:number[])=>numbers.length===1?`Placa ${numbers[0]}`:`Placas ${numbers.join(', ')} (iguales, ×${numbers.length})`;
+const shortSheetNames=(numbers:number[])=>numbers.length===1?`Placa ${numbers[0]}`:`Placas ${numbers[0]}–${numbers[numbers.length-1]}`;
 const names=(list:string[],max=3)=>{const named=list.map(d=>d.trim()||'Sin detalle');return named.length>max?`${named.slice(0,max).join(', ')} y ${named.length-max} más`:named.join(', ');};
 const domId=(key:string)=>`workshop-board-${key.replace(/[^a-zA-Z0-9-]/g,'-')}`;
+const clamp01=(value:number|null|undefined)=>Math.max(0,Math.min(1,value??0));
 /** Una placa sin problemas ni bloqueo exporta su TXT. */
 export const boardReady=(board:Pick<ProjectBoard,'problems'|'blocker'>)=>!board.problems.length&&!board.blocker;
 
-/** Diagrama de una placa: medida entera, zona de refilado y cada pieza con su letra de leyenda (y su medida si entra). */
-function SheetDiagram({material,group,total}:{material:MaterialOptimization;group:LayoutGroup;total:number}){
- const L=material.lengthMm!,W=material.widthMm!,font=Math.max(L,W)/30,stroke=Math.max(L,W)/600,{length,width}=usableOf(material);
+// Colores claros por letra de la leyenda (misma letra = mismo color en el diagrama, las miniaturas y la leyenda). Texto
+// oscuro encima: contraste mayor a 7:1 en todos.
+const PIECE_COLORS=['#cfe4d6','#d3e1f1','#f2dcc2','#e4d6ef','#f3d5d5','#d2ebea','#ebe4c3','#dde8c8','#efd8e6','#d8dbf3','#e8ddcf','#c9e7dd'];
+export const pieceColor=(legend:Pick<LegendEntry,'key'>[],key:string)=>PIECE_COLORS[Math.max(0,legend.findIndex(entry=>entry.key===key))%PIECE_COLORS.length];
+/** Barra de aprovechamiento: el número va en texto al lado, la barra es solo visual. */
+const Meter=({value,className=''}:{value:number|null;className?:string})=><span className={`workshop-meter ${className}`} aria-hidden="true"><span style={{width:`${clamp01(value)*100}%`}}/></span>;
+
+type DiagramProps={material:MaterialOptimization;group:LayoutGroup;total:number;active:string|null;onHover:(key:string|null)=>void;onPick:(key:string)=>void};
+/** Diagrama de una placa a escala: medida entera con refilado, sobrante rayado, cada pieza con su color, letra y medida
+ * (si no entra, en el globo al pasar el mouse). Los huecos entre piezas son el disco (kerf). */
+function SheetDiagram({material,group,total,active,onHover,onPick}:DiagramProps){
+ const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
+ const L=material.lengthMm!,W=material.widthMm!,big=Math.max(L,W),font=big/32,stroke=big/700,margin=big*.045,{length,width}=usableOf(material);
  const used=group.layout.usedMm2/(L*W),count=group.layout.placements.length,name=sheetNames(group.sheetNumbers);
  const label=`${name} de ${total}: ${plural(count,'pieza','piezas')}, aprovechamiento ${percent.format(used)}. Placa ${mm(L)} × ${mm(W)} mm${material.grain?', veta a lo largo':''}.`;
+ const details=new Map(material.legend.map(entry=>[entry.key,names(entry.details,2)]));
+ const trimX=material.trimMode==='total'?material.trimMm/2:material.trimMm;
  return <figure className="workshop-sheet">
-  <svg viewBox={`${-stroke} ${-stroke} ${L+2*stroke} ${W+2*stroke}`} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet">
-   <rect width={L} height={W} fill="#e7e0cf" stroke="#7d735c" strokeWidth={stroke*1.5}/>
-   <rect x={material.trimMm} y={material.trimMm} width={Math.max(0,length)} height={Math.max(0,width)} fill="#fbf9f3" stroke="#a89f88" strokeWidth={stroke} strokeDasharray={`${stroke*6} ${stroke*4}`}/>
-   {group.layout.placements.map(p=>{const key=material.keys[p.id]||'?',size=Math.min(font,p.w/(key.length+1),p.h/2.2),dims=`${mm(p.rotated?p.h:p.w)} × ${mm(p.rotated?p.w:p.h)}`,small=Math.min(font*.7,p.w/(dims.length*.62)),showDims=small>=font*.35&&p.h>=size+small*2.4;
-    return <g key={p.id}><rect x={p.x} y={p.y} width={p.w} height={p.h} fill={p.rotated?'#d5e3ea':'#d9e8dc'} stroke="#19483d" strokeWidth={stroke}/>
-     {size>=font*.25&&<text x={p.x+p.w/2} y={p.y+p.h/2-(showDims?small*.6:0)} textAnchor="middle" dominantBaseline="middle" fontSize={size} fontWeight="700" fill="#14382f">{key}{p.rotated?' ↻':''}</text>}
-     {showDims&&<text x={p.x+p.w/2} y={p.y+p.h/2+size*.55} textAnchor="middle" dominantBaseline="middle" fontSize={small} fill="#33463f">{dims}</text>}</g>;})}
+  <svg viewBox={`${-margin} ${-margin} ${L+margin+stroke*2} ${W+margin+stroke*2}`} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet" onMouseLeave={()=>onHover(null)}>
+   <defs>
+    <pattern id={`${uid}-waste`} patternUnits="userSpaceOnUse" width={big/80} height={big/80} patternTransform="rotate(45)"><rect width={big/80} height={big/80} fill="#f6f3ea"/><line x1="0" y1="0" x2="0" y2={big/80} stroke="#d3cbb6" strokeWidth={big/320}/></pattern>
+    <pattern id={`${uid}-grain`} patternUnits="userSpaceOnUse" width={big/14} height={big/70}><path d={`M0 ${big/140} Q ${big/28} ${big/110} ${big/14} ${big/140}`} fill="none" stroke="#6b5a3a" strokeOpacity=".16" strokeWidth={big/700}/></pattern>
+   </defs>
+   <g className="workshop-sheet-dims" fill="#3d4050" fontSize={font*.62}>
+    <text x={L/2} y={-margin*.32} textAnchor="middle">{mm(L)} mm</text>
+    <text x={-margin*.32} y={W/2} textAnchor="middle" transform={`rotate(-90 ${-margin*.32} ${W/2})`}>{mm(W)} mm</text>
+    {material.grain&&<text x={0} y={-margin*.32} fontWeight="700">VETA ⟶</text>}
+   </g>
+   <rect className="workshop-sheet-trim" width={L} height={W} fill="#ddd4c0" stroke="#7d735c" strokeWidth={stroke*1.5}/>
+   <rect x={trimX} y={trimX} width={Math.max(0,length)} height={Math.max(0,width)} fill={`url(#${uid}-waste)`} stroke="#8f866f" strokeWidth={stroke} strokeDasharray={`${stroke*6} ${stroke*4}`}/>
+   {group.layout.placements.map(p=>{
+    const key=material.keys[p.id]||'?',mark=p.rotated?' ↻':'',size=Math.min(font,p.w/(key.length+mark.length+.6),p.h/1.7),dims=`${mm(p.rotated?p.h:p.w)} × ${mm(p.rotated?p.w:p.h)}`;
+    const small=Math.min(font*.62,p.w/(dims.length*.6)),showKey=size>=font*.34,showDims=showKey&&small>=font*.42&&p.h>=size+small*2.1;
+    const state=active?(active===key?' is-active':' is-dim'):'';
+    return <g key={p.id} className={`workshop-piece${state}`} data-key={key} onMouseEnter={()=>onHover(key)} onClick={()=>onPick(key)}>
+     <rect x={p.x} y={p.y} width={p.w} height={p.h} fill={pieceColor(material.legend,key)} stroke="#1f3a33" strokeWidth={active===key?stroke*4:stroke}/>
+     {material.grain&&<rect x={p.x} y={p.y} width={p.w} height={p.h} fill={`url(#${uid}-grain)`} pointerEvents="none"/>}
+     <title>{`${key} · ${details.get(key)||'Sin detalle'} · ${dims} mm${p.rotated?' · girada':''}`}</title>
+     {showKey&&<text x={p.x+p.w/2} y={p.y+p.h/2-(showDims?small*.62:0)} textAnchor="middle" dominantBaseline="middle" fontSize={size} fontWeight="700" fill="#14231e">{key}{mark}</text>}
+     {showDims&&<text x={p.x+p.w/2} y={p.y+p.h/2+size*.58} textAnchor="middle" dominantBaseline="middle" fontSize={small} fill="#253530">{dims}</text>}
+    </g>;})}
   </svg>
-  <figcaption><strong>{name}</strong> · {plural(count,'pieza','piezas')} · aprovechamiento {percent.format(used)}</figcaption>
+  <figcaption><span><strong>{name}</strong> · {plural(count,'pieza','piezas')} · aprovechamiento {percent.format(used)}</span>
+   <span className="workshop-sheet-key" aria-label="Referencias del diagrama"><span><i className="is-waste" aria-hidden="true"/>Sobrante</span><span><i className="is-trim" aria-hidden="true"/>Refilado {mm(material.trimMm)} mm{material.trimMode==='total'?' total':''}</span><span>Disco {mm(material.kerfMm)} mm</span>{group.layout.placements.some(p=>p.rotated)&&<span><b aria-hidden="true">↻</b> Girada</span>}{material.grain&&<span><b aria-hidden="true">⟶</b> Veta a lo largo</span>}</span>
+  </figcaption>
  </figure>;
 }
 
+/** Miniatura de una placa para saltar rápido entre todas las del material. */
+function SheetThumb({material,group}:{material:MaterialOptimization;group:LayoutGroup}){
+ const L=material.lengthMm!,W=material.widthMm!;
+ return <svg className="workshop-thumb-svg" viewBox={`0 0 ${L} ${W}`} aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet"><rect width={L} height={W} fill="#ece6d7" stroke="#8f866f" strokeWidth={Math.max(L,W)/120}/>{group.layout.placements.map(p=><rect key={p.id} x={p.x} y={p.y} width={p.w} height={p.h} fill={pieceColor(material.legend,material.keys[p.id]||'?')} stroke="#1f3a33" strokeWidth={Math.max(L,W)/300}/>)}</svg>;
+}
+
 type BoardProps={material:MaterialOptimization;board:ProjectBoard;busy:boolean;exporting:boolean;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void};
-/** Una placa del proyecto: cifras, cantos para el portal, avisos, su TXT y sus diagramas. */
+/** Una placa del proyecto: cifras, su TXT, avisos, el visor de placas con la leyenda y sus cantos. */
 function BoardSection({material:m,board,busy,exporting,onExport,onHighlight}:BoardProps){
- const [layoutIndex,setLayoutIndex]=useState(0),[zoom,setZoom]=useState(1);
- const activeIndex=Math.min(layoutIndex,Math.max(0,m.layouts.length-1));
+ const [layoutIndex,setLayoutIndex]=useState(0),[zoom,setZoom]=useState(1),[picked,setPicked]=useState<string|null>(null),[hover,setHover]=useState<string|null>(null);
+ const activeIndex=Math.min(layoutIndex,Math.max(0,m.layouts.length-1)),current=m.layouts[activeIndex],active=hover??picked;
  const id=domId(board.key),label=boardLabel(board),ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),{length,width}=usableOf(m);
  const notes=[
   ...(m.errors||[]),...(m.warnings||[]),
@@ -56,41 +97,59 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight}:Boa
   ...(m.unsized?[`${plural(m.unsized,'pieza no tiene','piezas no tienen')} base y altura: no se optimiza${m.unsized===1?'':'n'}.`]:[]),
   ...(board.edgeNotes?[`${plural(board.edgeNotes,'pieza tiene','piezas tienen')} algún canto pintado que no se pudo leer o que no está vinculado a un canto de Materiales: ese lado va sin canto en el TXT. Revisalo en Piezas.`]:[]),
  ];
+ const placed=placedCount(m),onSheet=new Map<string,number>();for(const p of current?.layout.placements||[]){const key=m.keys[p.id];onSheet.set(key,(onSheet.get(key)||0)+1);}
+ const pick=(key:string)=>setPicked(value=>value===key?null:key);
+ const firstPiece=(key:string)=>(current?.layout.placements.find(p=>m.keys[p.id]===key)||m.sheets.flatMap(s=>s.placements).find(p=>m.keys[p.id]===key))?.id;
+ const multi=m.layouts.length>1;
+ // Primero las piezas de la placa que se ve; después las de otras placas.
+ const legendRows=m.legend.filter(entry=>placed.has(entry.key)).sort((a,b)=>Number(!onSheet.has(a.key))-Number(!onSheet.has(b.key)));
  return <section className="workshop-board" aria-labelledby={`${id}-title`}>
   <div className="workshop-board-head"><div><h3 id={`${id}-title`}>{label}</h3><p className="workshop-hint">{board.sku||'Sin SKU'} · {m.lengthMm&&m.widthMm?`placa de ${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'sin formato'} · {m.grain?'con veta a lo largo':m.grain===false?'sin veta':'veta sin cargar'}</p></div>
    <div className="workshop-board-export"><button className="workshop-primary" disabled={busy||!ready} aria-label={`Exportar TXT de ${label}`} aria-describedby={`${id}-file`} aria-busy={exporting||undefined} onClick={()=>onExport(board)}>{exporting?'Exportando TXT…':'Exportar TXT…'}</button><small id={`${id}-file`}>{ready?`Archivo: ${board.fileName}`:'No se puede exportar: resolvé los problemas de abajo.'}</small></div></div>
-  <dl className="workshop-figures">
-   <div><dt>Placas</dt><dd>{m.status==='ok'?m.sheets.length:'—'}<small>{m.lengthMm&&m.widthMm?`de ${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Sin formato'}</small></dd></div>
-   <div><dt>Aprovechamiento</dt><dd>{m.utilization===null?'—':percent.format(m.utilization)}<small>{area.format(m.netM2)} m² netos de {area.format(m.boughtM2)} m²</small></dd></div>
+  <dl className="workshop-figures workshop-board-figures">
+   <div><dt>Placas a comprar</dt><dd>{m.status==='ok'?m.sheets.length:'—'}<small>{m.lengthMm&&m.widthMm?`de ${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Sin formato'}</small></dd></div>
+   <div><dt>Aprovechamiento</dt><dd>{m.utilization===null?'—':percent.format(m.utilization)}<Meter value={m.utilization}/><small>{area.format(m.netM2)} m² netos de {area.format(m.boughtM2)} m²</small></dd></div>
    <div><dt>Piezas</dt><dd>{m.pieces+m.unsized}<small>{m.rotatable?`${plural(m.rotatable,'se puede girar','se pueden girar')} (rota 1)`:'Todas con rota 0'}</small></dd></div>
    {m.status==='ok'&&m.method==='experto'&&m.sawMetres!==undefined&&<div><dt>Recorrido de sierra estimado</dt><dd>{formatMetres(m.sawMetres)} m<small>{m.estimatedSawSteps!==undefined?`${m.estimatedSawSteps} pasos estimados`:''} · confirmar con la maderera</small></dd></div>}
   </dl>
-  <div className="workshop-board-edges"><strong>Cantos de esta placa</strong>{board.edges.length?<ul aria-label={`Cantos de ${label}`}>{board.edges.map(edge=><li key={edge.catalogId}><span className="workshop-badge is-ok">Canto {edge.code}</span> {edge.name} · {edge.sku||'Sin SKU'}{edge.widthMm?` · ancho ${mm(edge.widthMm)} mm`:''} · {formatMetres(edge.metres)} m</li>)}</ul>:<p className="workshop-hint">Sin cantos: en el TXT todos los lados van con 0.</p>}
-   {!!board.edges.length&&<small className="workshop-hint">En el TXT, 1 y 2 son estos cantos de la placa: elegilos así en el portal de la maderera.</small>}</div>
   {board.blocker&&<p className="warning workshop-board-blocker">{board.blocker}</p>}
-  {!!board.problems.length&&<div className="workshop-blocked"><p className="warning">{plural(board.problems.length,'pieza tiene problemas que impiden','piezas tienen problemas que impiden')} exportar esta placa. Corregilos en el modelo o en Materiales y tocá «Actualizar desde el modelo».</p>
+  {!!board.problems.length&&<div className="workshop-blocked"><p className="warning">{plural(board.problems.length,'pieza impide','piezas impiden')} exportar esta placa. Corregilas y tocá «Actualizar desde el modelo».</p>
    <ul aria-label={`Problemas de ${label}`}>{board.problems.map(problem=><li key={problem.id}><div><strong>{problem.detail||'Sin detalle'} · {problem.id}</strong><ul className="workshop-reasons">{problem.reasons.map(reason=><li key={reason} className="workshop-reason">{reason}</li>)}</ul></div><div className="workshop-blocked-actions"><button disabled={busy} aria-label={`Ver en el modelo ${problem.detail} · ${problem.id}`} onClick={()=>onHighlight(problem.id)}>Ver en el modelo</button></div></li>)}</ul></div>}
   {!!notes.length&&<ul className="workshop-optim-warnings" aria-label={`Avisos de ${label}`}>{notes.map(text=><li key={text}>{text}</li>)}</ul>}
-  {m.status==='ok'&&!!m.sheets.length&&<>
-   <p className="workshop-utilization" aria-label="Área aprovechada y desperdicio"><span style={{width:`${Math.max(0,Math.min(100,(m.utilization??0)*100))}%`}}/><strong>{percent.format(m.utilization??0)} aprovechado · {percent.format(1-(m.utilization??0))} sobrante y corte</strong></p><h4>Diagramas · {plural(m.sheets.length,'placa','placas')}</h4>
-   <div className="workshop-diagram-tools" aria-label="Navegar placas"><button disabled={activeIndex===0} onClick={()=>setLayoutIndex(activeIndex-1)} aria-label="Placa anterior">← Anterior</button><label>Distribución <select aria-label="Distribución de placas" value={activeIndex} onChange={e=>setLayoutIndex(Number(e.target.value))}>{m.layouts.map((group,index)=><option key={index} value={index}>{index+1} de {m.layouts.length} · placas {group.sheetNumbers.join(', ')}</option>)}</select></label><button disabled={activeIndex===m.layouts.length-1} onClick={()=>setLayoutIndex(activeIndex+1)} aria-label="Placa siguiente">Siguiente →</button><label>Vista <select aria-label="Ampliación del diagrama" value={zoom} onChange={e=>setZoom(Number(e.target.value))}><option value={1}>Ajustar</option><option value={1.5}>150 %</option><option value={2}>200 %</option></select></label></div>
-   <div className={`workshop-diagram-viewport${zoom===1?' is-fit':''}`} tabIndex={0} aria-label="Diagrama de corte, desplazable al ampliar"><div className="workshop-sheets" style={{width:`${zoom*100}%`}}>{m.layouts[activeIndex]&&<SheetDiagram material={m} group={m.layouts[activeIndex]} total={m.sheets.length}/>}</div></div>
-   <div className="material-review-table"><table className="workshop-optim-table workshop-optim-legend"><caption>Leyenda de {label}: piezas iguales comparten letra</caption><thead><tr><th scope="col">Letra</th><th scope="col" className="workshop-num">Base × altura</th><th scope="col" className="workshop-num">Cantidad</th><th scope="col">Piezas</th></tr></thead>
-    <tbody>{(placed=>m.legend.filter(entry=>placed.has(entry.key)).map(entry=><tr key={entry.key}><th scope="row">{entry.key}</th><td className="workshop-num">{mm(entry.base)} × {mm(entry.height)} mm</td><td className="workshop-num">{placed.get(entry.key)}</td><td>{names(entry.details)} <button className="workshop-piece-link" onClick={()=>{const id=m.sheets.flatMap(s=>s.placements).find(p=>m.keys[p.id]===entry.key)?.id;if(id)onHighlight(id);}} disabled={busy} aria-label={`Ver pieza ${entry.key} en SketchUp`}>Ver en el modelo</button></td></tr>))(placedCount(m))}</tbody></table></div>
-   <p className="workshop-hint">{m.grain?`Veta a lo largo de la placa (${mm(m.lengthMm!)} mm): las piezas mantienen su base en ese sentido.`:'Las piezas giradas se indican en celeste y con ↻ en el diagrama.'}</p>
-  </>}
+  {m.status==='ok'&&!!m.sheets.length&&current&&<div className="workshop-viewer">
+   <div className="workshop-diagram-tools" role="group" aria-label="Navegar placas">
+    {multi&&<button className="workshop-icon-button" disabled={activeIndex===0} onClick={()=>setLayoutIndex(activeIndex-1)} aria-label="Placa anterior"><span aria-hidden="true">‹</span></button>}
+    <strong className="workshop-viewer-title">{shortSheetNames(current.sheetNumbers)}{current.sheetNumbers.length>1?` (iguales, ×${current.sheetNumbers.length})`:''} <span>de {m.sheets.length}</span></strong>
+    {multi&&<button className="workshop-icon-button" disabled={activeIndex===m.layouts.length-1} onClick={()=>setLayoutIndex(activeIndex+1)} aria-label="Placa siguiente"><span aria-hidden="true">›</span></button>}
+    <label className="workshop-zoom">Vista <select aria-label="Ampliación del diagrama" value={zoom} onChange={e=>setZoom(Number(e.target.value))}><option value={1}>Ajustar</option><option value={1.5}>150 %</option><option value={2}>200 %</option></select></label>
+   </div>
+   {multi&&<ul className="workshop-thumbs" aria-label={`Placas de ${label}`}>{m.layouts.map((group,index)=>{const used=group.layout.usedMm2/(m.lengthMm!*m.widthMm!);return <li key={index}><button className="workshop-thumb" aria-current={index===activeIndex?'true':undefined} aria-label={`Ver ${sheetNames(group.sheetNumbers).toLocaleLowerCase('es')} de ${m.sheets.length}: aprovechamiento ${percent.format(used)}`} onClick={()=>setLayoutIndex(index)}>
+    <SheetThumb material={m} group={group}/><span className="workshop-thumb-text"><span>{shortSheetNames(group.sheetNumbers)}{group.sheetNumbers.length>1?` ×${group.sheetNumbers.length}`:''}</span><strong>{whole.format(used)}</strong></span><Meter value={used} className="is-thin"/></button></li>;})}</ul>}
+   <div className="workshop-viewer-body">
+    <div className={`workshop-diagram-viewport${zoom===1?' is-fit':''}`} tabIndex={0} aria-label="Diagrama de corte, desplazable al ampliar"><div className="workshop-sheets" style={{width:`${zoom*100}%`}}><SheetDiagram material={m} group={current} total={m.sheets.length} active={active} onHover={setHover} onPick={pick}/></div></div>
+    <div className="workshop-legend"><h4 id={`${id}-legend`}>Piezas <HelpPopover title="Leyenda de piezas"><p>Piezas con la misma medida comparten letra y color. Tocá una letra (o la pieza en el diagrama) para resaltarla; «Ver en el modelo» la marca en SketchUp.</p><p>{m.grain?`Veta a lo largo de la placa (${mm(m.lengthMm!)} mm): las piezas mantienen su base en ese sentido.`:'Las piezas giradas llevan ↻ en el diagrama.'} El TXT lleva las medidas de las piezas, no las del diagrama.</p></HelpPopover></h4>
+     <ul className="workshop-legend-list" aria-labelledby={`${id}-legend`}>{legendRows.map(entry=>{const here=onSheet.get(entry.key)||0;return <li key={entry.key} className={`${active===entry.key?'is-active':''}${here?'':' is-absent'}`} onMouseEnter={()=>setHover(entry.key)} onMouseLeave={()=>setHover(null)}>
+      <button className="workshop-legend-key" aria-pressed={picked===entry.key} aria-label={`Resaltar pieza ${entry.key}`} onClick={()=>pick(entry.key)}><span className="workshop-swatch" style={{background:pieceColor(m.legend,entry.key)}} aria-hidden="true"/>{entry.key}</button>
+      <span className="workshop-legend-text"><span className="workshop-legend-line"><strong>{mm(entry.base)} × {mm(entry.height)} mm</strong><span className="workshop-legend-count">{here?`${here} en esta · `:''}{placed.get(entry.key)} en total</span></span><small>{names(entry.details)}</small>
+       <button className="workshop-piece-link" onClick={()=>{const piece=firstPiece(entry.key);if(piece)onHighlight(piece);}} disabled={busy} aria-label={`Ver pieza ${entry.key} en SketchUp`}>Ver en el modelo</button></span>
+     </li>;})}</ul>
+    </div>
+   </div>
+  </div>}
+  <div className="workshop-board-edges"><strong>Cantos</strong>{board.edges.length?<><HelpPopover title="Cantos en el TXT"><p>En el TXT, 1 y 2 son estos cantos de la placa: elegilos así en el portal de la maderera.</p></HelpPopover><ul aria-label={`Cantos de ${label}`}>{board.edges.map(edge=><li key={edge.catalogId}><span className="workshop-badge is-ok">Canto {edge.code}</span> {edge.name} · {edge.sku||'Sin SKU'}{edge.widthMm?` · ancho ${mm(edge.widthMm)} mm`:''} · {formatMetres(edge.metres)} m</li>)}</ul></>:<span className="workshop-hint">Sin cantos: en el TXT todos los lados van con 0.</span>}</div>
  </section>;
 }
 
-type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number}};
-/** Resumen por material y espesor; solo se abre el despiece elegido. */
-export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,renderSettings,methodLabel='General',outsideCount=0,target}:Props){
+type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number};children?:ReactNode};
+/** Resumen por material y espesor; solo se abre el despiece elegido. `children` (cantos y piezas fuera) va solo en la lista. */
+export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,renderSettings,methodLabel='General',outsideCount=0,target,children}:Props){
  const [query,setQuery]=useState(''),[targetNotice,setTargetNotice]=useState('');
  const handledTarget=useRef<number|undefined>(undefined);
  const [selected,setSelected]=useState<string|null>(null),back=useRef<HTMLButtonElement>(null),cards=useRef(new Map<string,HTMLButtonElement>());
  const byKey=new Map(boards.map(board=>[board.key,board])),materials=result.materials.filter(m=>byKey.has(m.key)),ok=materials.filter(m=>m.status==='ok');
  const visibleMaterials=materials.filter(m=>`${m.name} ${m.sku} ${m.thicknessMm}`.toLocaleLowerCase('es').includes(query.trim().toLocaleLowerCase('es')));
  const current=materials.find(m=>m.key===selected),sheets=ok.reduce((sum,m)=>sum+m.sheets.length,0),net=ok.reduce((sum,m)=>sum+m.sheets.reduce((s,sheet)=>s+sheet.usedMm2,0)/1e6,0),bought=ok.reduce((sum,m)=>sum+m.boughtM2,0);
+ const partial=outsideCount>0||materials.some(m=>m.status!=='ok'||m.unsized||m.oversize.length);
  useEffect(()=>{
   if(!target||busy||handledTarget.current===target.sequence)return;
   const match=result.materials.find(m=>m.materialId===target.catalogId&&Math.abs(m.thicknessMm-target.thicknessMm)<0.01);
@@ -100,28 +159,30 @@ export default function SheetOptimizationView({result,boards,busy,exporting,onEx
  },[target,busy,result]);
  function open(key:string){setSelected(key);requestAnimationFrame(()=>back.current?.focus());}
  function close(){const key=selected;setSelected(null);requestAnimationFrame(()=>key&&cards.current.get(key)?.focus());}
- return <section className="workshop-optim" aria-labelledby="workshop-optim-title" aria-busy={busy}>
-  <div className="workshop-optim-heading"><div><h3 id="workshop-optim-title">Placas del proyecto</h3><p className="workshop-hint">{current?'Revisá las placas, piezas y cantos de este material.':'Elegí un material para ver su optimización y preparar su TXT.'}</p></div><span className="workshop-badge">{methodLabel}</span></div>
+ return <><section className="workshop-optim" aria-labelledby="workshop-optim-title" aria-busy={busy}>
+  <div className="workshop-optim-heading"><h3 id="workshop-optim-title">Placas del proyecto</h3><span className="workshop-badge">{methodLabel}</span>
+   <HelpPopover title="Cómo leer esta estimación"><p><strong>Optimización estimada · {methodLabel}.</strong> El cálculo respeta la veta y la configuración del material. La maderera puede optimizar distinto: confirmá con ella la cantidad de placas.</p><p>El TXT lleva las medidas de las piezas, no las del diagrama. Cada material y espesor se optimiza por separado, juntando todos los muebles; el formato de la placa sale de su ficha en Materiales.</p></HelpPopover></div>
   {targetNotice&&<p role="status">{targetNotice}</p>}
   {busy&&<p className="workshop-loading" role="status">Actualizando medidas y validaciones…</p>}
-  {current?<><button ref={back} className="workshop-back" onClick={close}>← Volver a materiales</button>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight}/></>:<>
-   {!!materials.length&&<dl className="workshop-figures workshop-project-totals" aria-label="Totales del proyecto"><div><dt>Materiales y espesores</dt><dd>{materials.length}</dd></div><div><dt>Placas calculadas</dt><dd>{sheets}<small>{(outsideCount>0||materials.some(m=>m.status!=='ok'||m.unsized||m.oversize.length))?'Total parcial · hay piezas sin ubicar':'Según la configuración actual'}</small></dd></div><div><dt>Aprovechamiento total</dt><dd>{bought?percent.format(net/bought):'—'}<small>{area.format(net)} m² ubicados / {area.format(bought)} m² de placas</small></dd></div></dl>}
-   {outsideCount>0&&<p className="workshop-hint">{plural(outsideCount,'pieza fuera del cálculo','piezas fuera del cálculo')}. Revisá los motivos en «Piezas fuera de las placas».</p>}
+  {current?<><button ref={back} className="workshop-back" onClick={close}><span aria-hidden="true">←</span> Volver a materiales</button>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight}/></>:<>
+   {!!materials.length&&<dl className="workshop-figures workshop-project-totals" aria-label="Totales del proyecto">
+    <div><dt>Placas a comprar</dt><dd>{sheets}<small>{partial?'Total parcial · hay piezas sin ubicar':`${plural(materials.length,'material y espesor','materiales y espesores')}`}</small></dd></div>
+    <div><dt>Superficie</dt><dd>{area.format(net)} m²<small>netos de {area.format(bought)} m² comprados</small></dd></div>
+    <div><dt>Aprovechamiento total</dt><dd>{bought?percent.format(net/bought):'—'}<Meter value={bought?net/bought:0}/></dd></div>
+   </dl>}
+   {outsideCount>0&&<p className="workshop-hint">{plural(outsideCount,'pieza fuera del cálculo','piezas fuera del cálculo')}. Mirá los motivos abajo.</p>}
    {materials.length>1&&<label className="workshop-material-search">Buscar material o SKU<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nombre, código o espesor"/></label>}
    {!!materials.length&&!visibleMaterials.length&&<p role="status">No hay materiales con esa búsqueda. <button onClick={()=>setQuery('')}>Limpiar búsqueda</button></p>}
    {materials.length?<ul className="workshop-material-grid" aria-label="Materiales y espesores del proyecto">{visibleMaterials.map(m=>{const board=byKey.get(m.key)!,ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),pending=m.status!=='ok'||m.oversize.length>0||m.unsized>0||!!m.errors?.length;return <li key={m.key}><button ref={node=>{if(node)cards.current.set(m.key,node);else cards.current.delete(m.key);}} className={`workshop-material-card${m.status==='blocked'?' is-blocked':''}`} onClick={()=>open(m.key)} aria-label={`Ver optimización de ${boardLabel(m)}`}>
     <span className="workshop-material-card-top"><strong>{boardLabel(m)}</strong><span className={`workshop-badge ${!ready||pending?'is-warning':'is-ok'}`}>{!ready?'TXT bloqueado':pending?'Revisar optimización':'TXT listo'}</span></span>
-    <span className="workshop-hint">{m.sku||'Sin SKU'} · {m.grain?'con veta':m.grain===false?'sin veta':'veta sin cargar'}</span>
-    <span className="workshop-material-format">{m.lengthMm&&m.widthMm?`${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Falta el formato de placa'}</span>
-    <span className="workshop-material-metrics"><span><strong>{m.pieces+m.unsized}</strong> piezas</span><span><strong>{m.status==='ok'?m.sheets.length:'—'}</strong> placas</span><span><strong>{m.utilization===null?'—':percent.format(m.utilization)}</strong> aprovechamiento</span></span>
+    <span className="workshop-hint">{m.sku||'Sin SKU'} · {m.grain?'con veta':m.grain===false?'sin veta':'veta sin cargar'} · <span className="workshop-material-format">{m.lengthMm&&m.widthMm?`${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Falta el formato de placa'}</span></span>
+    <span className="workshop-material-metrics"><span><strong>{m.status==='ok'?m.sheets.length:'—'}</strong> placas</span><span><strong>{m.pieces+m.unsized}</strong> piezas</span><span><strong>{m.utilization===null?"—":whole.format(m.utilization)}</strong> aprovechado</span></span>
+    <Meter value={m.utilization}/>
     {(!ready||pending)&&<span className="workshop-material-reason">{board.blocker||m.errors?.[0]||(m.status==='no_format'?'Completá largo y ancho en Materiales':m.status==='no_usable'?'Revisá el refilado':m.unsized?`${plural(m.unsized,'pieza sin medidas','piezas sin medidas')}`:board.problems.length?`${plural(board.problems.length,'pieza requiere','piezas requieren')} corrección`:m.oversize.length?`${plural(m.oversize.length,'pieza sin ubicar','piezas sin ubicar')}`:'Revisá los avisos de la optimización')}</span>}
-    <span className="workshop-material-open">Ver optimización y TXT <span aria-hidden="true">→</span></span>
    </button></li>;})}</ul>:<p className="workshop-hint">Todavía no hay piezas pintadas con placas de Materiales. Pintalas y tocá «Actualizar desde el modelo».</p>}
   </>}
-  <details className="workshop-optim-help"><summary>Cómo leer esta estimación</summary><p className="workshop-optim-note"><strong>Optimización estimada · {methodLabel}.</strong> El cálculo respeta la veta y la configuración del material. La maderera puede optimizar distinto: confirmá con ella la cantidad de placas. El TXT lleva las medidas de las piezas, no las del diagrama.</p></details>
- </section>;
+ </section>{!current&&children}</>;
 }
-
 /** Total de cantos de todo el proyecto por material de canto: metros netos de las piezas y metros enteros a comprar. */
 export function EdgeTotalsView({plan,catalog,wasteFactor=1}:{plan:Pick<OrderPlan,'rows'|'geometry'>;catalog:Catalog;wasteFactor?:number}){
  const {lines,missing,unassigned}=edgeTotals(plan,catalog);
@@ -129,7 +190,7 @@ export function EdgeTotalsView({plan,catalog,wasteFactor=1}:{plan:Pick<OrderPlan
   {lines.length?<div className="material-review-table"><table className="workshop-estimate-table"><caption className="workshop-sr-only">Cantos del proyecto: metros por material de canto</caption><thead><tr><th scope="col">Canto</th><th scope="col" className="workshop-num">Metros netos</th><th scope="col" className="workshop-num">A comprar</th><th scope="col" className="workshop-num">Lados</th><th scope="col" className="workshop-num">Piezas</th></tr></thead>
    <tbody>{lines.map(line=><tr key={line.id}><th scope="row">{line.label}<small>{line.sku}</small></th><td className="workshop-num">{formatMetres(line.metres)} m</td><td className="workshop-num">{plural(edgeToBuy(line.metres*wasteFactor),'metro','metros')}</td><td className="workshop-num">{line.sides}</td><td className="workshop-num">{line.pieces}</td></tr>)}</tbody></table></div>:<p className="workshop-hint">Todavía no hay lados con un canto de Materiales.</p>}
   {(!!missing||!!unassigned)&&<ul className="workshop-edges-notes">{!!missing&&<li>{plural(missing,'pieza con cantos no se cuenta','piezas con cantos no se cuentan')}: faltan sus medidas.</li>}{!!unassigned&&<li>{plural(unassigned,'pieza tiene','piezas tienen')} lados con canto sin producto de Materiales.</li>}</ul>}
-  <p className="workshop-footnote">Metros netos con las medidas de las piezas: arriba y abajo suman la base, izquierda y derecha la altura. {wasteFactor>1?`Incluye ${Math.round((wasteFactor-1)*100)} % de margen; a comprar, redondeado al metro entero.`:'Sin margen de desperdicio; a comprar, redondeado al metro entero.'}</p>
+  <p className="workshop-footnote">{wasteFactor>1?`Incluye ${Math.round((wasteFactor-1)*100)} % de margen. `:''}A comprar: redondeado al metro entero. <HelpPopover title="Metros de canto"><p>Metros netos con las medidas de las piezas: arriba y abajo suman la base, izquierda y derecha la altura.</p><p>{wasteFactor>1?`Incluye ${Math.round((wasteFactor-1)*100)} % de margen de desperdicio.`:'Sin margen de desperdicio.'} A comprar, redondeado al metro entero.</p></HelpPopover></p>
  </section>;
 }
 

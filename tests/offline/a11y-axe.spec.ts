@@ -56,7 +56,7 @@ async function openMaderera(page:Page){
  await generate(page);await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
  await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Maderera',exact:true}).click();
- const region=page.getByRole('region',{name:'Optimización de placas'});await expect(region.getByRole('group',{name:'Corte de la seccionadora'})).toBeVisible();return region;
+ const region=page.getByRole('region',{name:'Optimización de placas'});await region.getByRole('button',{name:/^Ajustes de corte/}).click();await expect(region.getByRole('group',{name:'Corte de la seccionadora'})).toBeVisible();return region;
 }
 // axe no resuelve el fondo cuando hay capas superpuestas (modal, encabezado fijo, SVG): se mide con colores
 // computados, tomando el primer fondo opaco de los ancestros o el <rect> que enmascara el texto SVG.

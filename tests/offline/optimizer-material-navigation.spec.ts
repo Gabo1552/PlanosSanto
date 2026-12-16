@@ -51,7 +51,34 @@ test('buscar materiales y recorrer distribuciones muestra una placa completa por
  await expect(page.getByRole('img')).toHaveCount(1);await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 1 de 2/);
  await expect(page.getByRole('button',{name:'Placa anterior'})).toBeDisabled();await page.getByRole('button',{name:'Placa siguiente'}).click();
  await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 2 de 2/);await expect(page.getByRole('button',{name:'Placa siguiente'})).toBeDisabled();
- await page.getByLabel('Distribución de placas').selectOption('0');await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 1 de 2/);
+ await page.getByRole('list',{name:'Placas de Roble de ensayo · 18 mm'}).getByRole('button',{name:/^Ver placa 1 de 2: aprovechamiento/}).click();await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 1 de 2/);
  const diagram=await page.getByRole('img').boundingBox(),viewport=await page.locator('.workshop-diagram-viewport').boundingBox();expect(diagram!.height).toBeLessThanOrEqual(viewport!.height);
  await page.getByRole('button',{name:'Ver pieza A en SketchUp'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('piece-0');
+});
+
+test('visor: miniaturas de cada placa con su aprovechamiento, pieza resaltada entre diagrama y leyenda',async({page},info)=>{
+ await page.setViewportSize({width:1366,height:800});await mount(page,info.outputDir,false,false,0,true);
+ await page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'}).click();
+ const thumbs=page.getByRole('list',{name:'Placas de Roble de ensayo · 18 mm'}).getByRole('button');
+ await expect(thumbs).toHaveCount(2);await expect(thumbs.nth(0)).toHaveAttribute('aria-current','true');await expect(thumbs.nth(0)).toContainText('9%');
+ await expect(thumbs.nth(1)).toHaveAccessibleName(/^Ver placa 2 de 2: aprovechamiento 8,9\s?%$/);
+ await thumbs.nth(1).click();await expect(thumbs.nth(1)).toHaveAttribute('aria-current','true');await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 2 de 2/);
+ await expect(page.getByRole('button',{name:'Placa siguiente'})).toBeDisabled();
+ // La pieza girada se marca con ↻ y su medida es la de la pieza (no la del lugar que ocupa).
+ const piece=page.locator('.workshop-piece[data-key="A"]');await expect(piece).toContainText('A ↻');await expect(piece).toContainText('900 × 500');
+ // Leyenda → diagrama: la letra resaltada queda marcada en la leyenda y en el diagrama.
+ const key=page.getByRole('button',{name:'Resaltar pieza A'});await key.click();await expect(key).toHaveAttribute('aria-pressed','true');
+ await expect(piece).toHaveClass(/is-active/);
+ // Diagrama → leyenda: pasar el mouse por una pieza resalta su fila.
+ await key.click();await expect(key).toHaveAttribute('aria-pressed','false');await page.mouse.move(0,0);await expect(piece).not.toHaveClass(/is-active/);
+ await piece.hover();await expect(page.locator('.workshop-legend-list>li.is-active')).toHaveCount(1);await expect(page.locator('.workshop-legend-list>li.is-active')).toContainText('900 × 500 mm');
+ await piece.click();await expect(key).toHaveAttribute('aria-pressed','true');
+ // Mismo color en el diagrama y en la leyenda.
+ const colors=await page.evaluate(()=>[getComputedStyle(document.querySelector('.workshop-piece[data-key="A"] rect')!).fill,getComputedStyle(document.querySelector('.workshop-swatch')!).backgroundColor]);expect(colors[0]).toBe(colors[1]);
+ await page.getByRole('button',{name:'Ver pieza A en SketchUp'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('second');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(violations).toEqual([]);
+ // Con una sola placa no hay miniaturas ni flechas: menos botones.
+ await page.getByRole('button',{name:'Volver a materiales'}).click();await page.getByRole('button',{name:'Ver optimización de Blanco de ensayo · 18 mm'}).click();
+ await expect(page.getByRole('list',{name:/^Placas de/})).toHaveCount(0);await expect(page.getByRole('button',{name:'Placa siguiente'})).toHaveCount(0);
 });
