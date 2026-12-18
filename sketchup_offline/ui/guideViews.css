@@ -7,3 +7,5 @@
 .guide-visibility .guide-piece-empty{margin:0;padding:10px;font-size:13px;color:#62736A}.guide-discard{font-weight:400}
 .guide-fold{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px}.guide-fold label{display:flex;align-items:center;gap:7px}
 .guide-detail-sheet{margin-top:6px}
+/* 0.8.41 limpieza: la casilla de orientación compartida va en la misma línea que su texto. */
+.guide-view-options>label.guide-shared{display:flex;align-items:center;gap:7px}

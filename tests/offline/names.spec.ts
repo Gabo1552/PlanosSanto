@@ -417,7 +417,7 @@ test('maderera: sin placas pintadas las piezas quedan fuera, no se exporta nada 
  await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toHaveText('3 piezas sin placa de Materiales: Lateral - Blanco, Base, Base ajena. Pintalas con una sola placa de Materiales.');
  await expect(region.getByText('Todavía no hay piezas pintadas con placas de Materiales.',{exact:false})).toBeVisible();
  await expect(region.getByRole('button',{name:'Exportar todos los TXT…',exact:true})).toBeDisabled();
- await region.getByRole('button',{name:'Volver al inicio',exact:true}).click();await expect(page.getByRole('region',{name:'Optimización de placas'})).toHaveCount(0);
+ await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Inicio',exact:true}).click();await expect(page.getByRole('region',{name:'Optimización de placas'})).toHaveCount(0);
  const after=await snapshot();expect(after.geometryHash).toBe(before.geometryHash);expect(after.definitions).toEqual(before.definitions);expect(after.operations).toEqual(before.operations);
  expect([...actions.values()].filter(action=>/^order_(save|export)$/.test(action))).toEqual([]);
 });
@@ -511,7 +511,8 @@ test('cabecera simple y Pintar usa el mismo acceso nativo; herramientas secundar
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Dibujar pieza',exact:true}).click();
  await expect.poll(()=>nativeActions).toEqual(['paint_in_view','create_component']);
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Materiales',exact:true}).click();
- await page.getByText('Más herramientas de materiales',{exact:true}).click();
+ // 0.8.41: las herramientas secundarias viven en el desplegable «Herramientas» del encabezado de la biblioteca.
+ await page.locator('.ux-material-tools summary').filter({hasText:/^Herramientas$/}).click();
  await expect(page.getByRole('button',{name:'Informe de materiales y cantos',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Asignar materiales por caras',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('cabecera-0825.png'),fullPage:true});

@@ -432,6 +432,28 @@ class PavMenuTest < Minitest::Test
     UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…');assert_equal 1,@model.starts.length
     UI.pav_inputbox=["mal\u0001"];menu!.choose('Renombrar pieza…');assert_equal 1,@model.starts.length;assert_match(/control/,@events.last['error'])
   end
+  # 0.8.41: «Renombrar pieza…» pone el mismo nombre en la instancia y en su definición. Si otras puertas con otro
+  # nombre comparten la definición, esta pasa a una propia en la misma operación; un Ctrl+Z vuelve todo.
+  def test_rename_names_instance_and_definition_and_separates_a_shared_definition
+    build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal ['Puerta alacena']*2,[@doors[0].name,@doors[0].definition.name]
+    refute @doors[0].definition.equal?(@board);assert @doors[1..].all? { |door| door.definition.equal?(@board) }
+    assert_equal 'Tablón de prueba',@board.name;assert_equal ['Puerta 2','Puerta 3','Puerta 4'],@doors[1..].map(&:name)
+    assert_equal [[:start,'Renombrar pieza Planos Santo',true]],@model.starts;assert_equal 1,@model.undo_states.length
+    @model.undo
+    assert_equal 'Puerta 1',@doors[0].name;assert @doors[0].definition.equal?(@board);assert_equal 'Tablón de prueba',@board.name
+  end
+  def test_rename_of_a_component_alone_in_its_definition_renames_both_without_make_unique
+    build_fixture(doors:1);paint_sheet_on_board!;build_tool(tool_options('edge'))
+    @doors[0].define_singleton_method(:make_unique) { raise 'no debe separar una definición que no comparte' }
+    UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
+    assert_equal ['Puerta sola']*2,[@doors[0].name,@board.name];assert_equal 1,@model.starts.length
+    # Solo lo que se renombra: el mismo nombre no abre operación ni toca la definición.
+    @board.name='Otra cosa';UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Otra cosa',@board.name;assert_equal 1,@model.starts.length
+    assert_equal 'El nombre no cambió.',@events.last['message']
+  end
   def test_edge_count_items_remember_and_view_toggles
     build_tool(tool_options('edge','edgeCount'=>1))
     menu!.choose('2 cantos opuestos');assert_equal 2,@tool.status['options']['edgeCount'];assert_equal [2],@remembered.map { |o| o['edgeCount'] }
@@ -1143,5 +1165,156 @@ class PinturaEnVistaToolTest < Minitest::Test
     @tool.instance_variable_set(:@on_event,lambda { |_event| raise IOError,'ventana cerrada' })
     @tool.onCancel(0,@view)
     assert_equal [nil],@tool_selections
+  end
+end
+
+# 0.8.41 (Gabriel: «mejorar interfaz de pintura para que se vea de qué está
+# pintado el material al colocar el cursor arriba»). The tooltip says what the
+# pointed piece has TODAY (ficha, «18 mm · SKU», heredado, sin pintar, canto)
+# and then what the click applies. Doubles only: nothing here is SketchUp.
+class PavHoverMaterialTest < Minitest::Test
+  include PavFixture
+  ROBLE=SHEET.merge('id'=>'55555555-5555-5555-5555-555555555555','name'=>'Roble Santana','sku'=>'ROB-18','thicknessMm'=>18)
+  def setup
+    build_fixture
+    @roble=material(993,ROBLE,Sketchup::Color.new(168,118,72));@model.materials=[@sheet,@edge,@roble]
+    @fichas_calls=0
+  end
+  def fichas
+    @fichas_calls+=1
+    {SHEET['id']=>SHEET.merge('sku'=>'MEL-18','thicknessMm'=>18),EDGE['id']=>EDGE.merge('sku'=>'CB-22','thicknessMm'=>0.45),ROBLE['id']=>ROBLE}
+  end
+  def roble_options(**patch);tool_options('sheet','catalogId'=>ROBLE['id'],'materialUuid'=>binding_of(@roble)['uuid'],**patch);end
+  def brush(options,view: PavPlainView,with_fichas: true)
+    test=self;extra=with_fichas ? {fichas:lambda { test.fichas }} : {}
+    build_tool(options,view:view,**extra)
+  end
+  def lines;@tool.tooltip_lines(false).map(&:first);end
+  def current;@tool.status['hover']['current'];end
+
+  def test_own_board_with_its_library_ficha_then_the_new_material
+    paint_sheet_on_board!;brush(roble_options);hover_on(@doors[0])
+    assert_equal ['Puerta 1 · Pieza · Solo esta (de 4)','Placa: Melamina Blanca · 18 mm · MEL-18','→ Roble Santana · 18 mm · ROB-18'],lines
+    assert_equal({'part'=>'sheet','state'=>'painted','name'=>'Melamina Blanca','detail'=>'18 mm · MEL-18','kind'=>'sheet','color'=>[240,240,235],'label'=>'Placa'},current)
+    assert_equal current,@events.last['hover']['current'],'la paleta recibe lo mismo'
+  end
+  def test_the_same_material_says_so_instead_of_an_arrow
+    paint_sheet_on_board!;brush(tool_options('sheet'));hover_on(@doors[0])
+    assert_equal '✓ Ya tiene este material',lines.last;assert_equal true,current['same']
+  end
+  def test_inherited_from_the_component_is_marked_and_never_same
+    @doors[1].material=@sheet;brush(tool_options('sheet'));hover_on(@doors[1])
+    assert_equal 'Placa: Melamina Blanca · 18 mm · MEL-18 · heredado',lines[1]
+    assert_equal 'inherited',current['state'];refute current.key?('same'),'pintar sí cambia las caras: no es «ya lo tiene»'
+  end
+  def test_unpainted_board
+    brush(roble_options);hover_on(@doors[0])
+    assert_equal 'Placa: Sin pintar',lines[1];assert_equal({'part'=>'sheet','state'=>'none','label'=>'Placa'},current)
+  end
+  def test_a_sketchup_material_without_ficha_keeps_its_name
+    laca=Sketchup::Material.new(55,'Laca gris',Sketchup::Color.new(120,124,130),1,nil)
+    @board.entities.first(2).each { |face| face.material=laca };brush(roble_options);hover_on(@doors[0])
+    assert_equal 'Placa: Laca gris · sin ficha',lines[1];assert_equal [120,124,130],current['color']
+  end
+  def test_without_the_library_it_uses_the_sketchup_names
+    paint_sheet_on_board!;brush(roble_options,with_fichas:false);hover_on(@doors[0])
+    assert_equal ['Placa: Melamina Blanca','→ Roble Santana'],lines.drop(1)
+  end
+  def test_edge_mode_shows_the_edge_band_of_the_pointed_side
+    paint_sheet_on_board!;@board.entities[2].material=@edge;@board.entities[3].material=@sheet
+    brush(tool_options('edge','edgeCount'=>1));hover_on(@doors[0],2)
+    assert_equal ['Puerta 1 · 1 canto · Solo esta (de 4)','Canto: Canto Blanco · 22 × 0,45 mm · CB-22','✓ Ya tiene este material'],lines
+    hover_on(@doors[0],3)
+    assert_equal ['Canto: Sin canto','→ Canto Blanco · 22 × 0,45 mm · CB-22'],lines.drop(1),'la placa en el canto no es un canto'
+    hover_on(@doors[0],4);assert_equal 'Canto: Sin canto',lines[1]
+  end
+  def test_a_refused_click_keeps_the_current_material_and_says_why
+    brush(tool_options('edge'));hover_on(@doors[0],2)
+    assert_equal ['Canto: Sin canto','Canto sin placa: pintá primero la placa de esta pieza.'],lines.drop(1)
+    assert_equal [200,0,0],@tool.tooltip_lines(false).last[1]
+  end
+  def test_the_eyedropper_uses_the_same_rows
+    paint_sheet_on_board!;@board.entities[2].material=@edge;brush(tool_options('sheet'))
+    @tool.onKeyDown(18,1,0,@view);hover_on(@doors[0],2)
+    assert_equal ['Puerta 1 · Cuentagotas','Canto: Canto Blanco · 22 × 0,45 mm · CB-22','→ Tomar para pintar'],lines
+    hover_on(@doors[0],4)
+    assert_equal 'Material: Sin material',lines[1];assert_match(/no tiene material para tomar/,lines[2])
+  end
+  def test_hover_reads_once_per_piece_never_writes_and_reads_the_library_only_on_activate
+    paint_sheet_on_board!;brush(roble_options);assert_equal 1,@fichas_calls
+    before=@board.entities.map { |face| [face.material,face.back_material] };undo=@model.undo_states.length
+    hover_on(@doors[0]);reads=0
+    PlanosSanto::MaterialResolver.singleton_class.send(:alias_method,:pav_observe_was,:observe_binding)
+    PlanosSanto::MaterialResolver.define_singleton_method(:observe_binding) { |material| reads+=1;pav_observe_was(material) }
+    begin
+      10.times { |i| @tool.onMouseMove(0,400+i,300,@view);@tool.draw(@view) }
+      hover_on(@doors[1]) # same definition and materials: memoized rows
+      assert_equal 0,reads,'ni el movimiento ni el dibujo releen vínculos'
+    ensure
+      PlanosSanto::MaterialResolver.singleton_class.send(:alias_method,:observe_binding,:pav_observe_was)
+    end
+    assert_equal 1,@fichas_calls,'la biblioteca no se lee en el hover'
+    assert_equal before,@board.entities.map { |face| [face.material,face.back_material] }
+    assert_empty @model.operations;assert_equal undo,@model.undo_states.length
+  end
+  def test_a_click_refreshes_what_the_palette_sees
+    brush(tool_options('sheet'));hover_on(@doors[0]);assert_equal 'none',@events.last['hover']['current']['state']
+    click_on(@doors[0]);assert @events.last['changed'];hover_on(@doors[0])
+    now=@tool.status['hover']['current']
+    assert_equal 'painted',now['state'];assert_equal 'Melamina Blanca',now['name'];assert_equal true,now['same']
+    signature=@tool.signature(@tool.status.merge('message'=>'x'))
+    refute_equal signature,@tool.signature(@tool.status.merge('message'=>'x','hover'=>@tool.status['hover'].merge('current'=>{'state'=>'none'}))),'otro material = otro evento para la paleta'
+  end
+  # Old doubles and very old APIs: text only, one line per row; no draw_text at all: nothing.
+  def test_text_only_and_draw_less_views_keep_working
+    paint_sheet_on_board!;brush(roble_options);hover_on(@doors[0]);@tool.draw(@view)
+    assert_equal lines,@view.texts.last(3).map { |_,text,| text }
+    bare=Class.new { def pick_helper;nil;end;def invalidate;end;def draw(*_args);end;attr_accessor :drawing_color }.new
+    @tool.draw(bare);assert @tool.status['active']
+  end
+  def test_the_box_has_swatches_a_state_stripe_and_lands_on_whole_pixels
+    paint_sheet_on_board!;brush(roble_options,view:PavView);hover_on(@doors[0]);@tool.draw(@view)
+    quads=@view.draws2d.select { |mode,| mode==7 }
+    box=quads.find { |_,_,color| color.to_a.first(3)==PlanosSanto::SmartPaintTool::BAND };refute_nil box
+    left,top,right,bottom=[box[1].map(&:first).min,box[1].map(&:last).min,box[1].map(&:first).max,box[1].map(&:last).max]
+    quads=quads.select { |_,points| points.all? { |x,y| x.between?(left,right) && y.between?(top,bottom) } } # the tooltip only, not the strip
+    current=quads.find { |_,_,color| color.to_a.first(3)==[240,240,235] };target=quads.find { |_,_,color| color.to_a.first(3)==[168,118,72] }
+    refute_nil current,'muestra del material actual';refute_nil target,'muestra del material nuevo'
+    assert_operator target[1][0][1],:>,current[1][0][1],'lo nuevo debajo de lo actual'
+    stripe=quads.find { |_,_,color| color.to_a.first(3)==[134,222,146] };refute_nil stripe,'franja verde: el clic pinta'
+    assert(@view.draws2d.all? { |mode,points| mode!=7 || points.flatten.all? { |value| value==value.round } })
+    texts=@view.texts.map { |point,text,options| [text,point,options] }
+    assert(texts.all? { |_,point,| point.first(2).all? { |value| value==value.round } })
+    name=texts.find { |text,| text=='Puerta 1' };assert name[2][:bold];assert_equal PlanosSanto::SmartPaintTool::LIGHT_TEXT,name[2][:color].to_a.first(3)
+    assert(texts.any? { |text,| text=='Melamina Blanca' });assert(texts.any? { |text,| text==' · 18 mm · MEL-18' })
+    assert_equal PlanosSanto::SmartPaintTool::MUTED_TEXT,texts.find { |text,| text=='Placa: ' }[2][:color].to_a.first(3)
+  end
+  def test_unpainted_swatch_is_hollow_and_a_refusal_turns_the_stripe_red
+    brush(tool_options('edge'),view:PavView);hover_on(@doors[0],2);@tool.draw(@view)
+    hollow=@view.draws2d.find { |mode,_,color| mode==2 && color.to_a.first(3)==PlanosSanto::SmartPaintTool::MUTED_TEXT }
+    refute_nil hollow,'«Sin canto»: muestra vacía'
+    assert(@view.draws2d.any? { |mode,_,color| mode==7 && color.to_a.first(3)==[255,138,128] },'franja roja')
+  end
+  def test_the_current_swatch_shows_the_texture_of_the_material
+    @sheet.define_singleton_method(:texture) { PinturaEnVistaToolTest::FakeTexture.new(512,256) }
+    paint_sheet_on_board!;brush(roble_options,view:PinturaEnVistaToolTest::TextureView);hover_on(@doors[0]);@tool.draw(@view);@tool.draw(@view)
+    assert_equal 1,@view.loaded.length,'una textura por material'
+    refute_empty @view.textured
+    @tool.deactivate(@view);assert_equal [701],@view.released
+  end
+  def test_the_pointed_piece_gets_an_orange_frame_and_a_red_one_when_refused
+    paint_sheet_on_board!;brush(roble_options);hover_on(@doors[0]);@view.draws.clear;@tool.draw(@view)
+    frame=@view.draws.select { |mode,_,color| mode==1 && !color.is_a?(String) && color.to_a.first(3)==PlanosSanto::SmartPaintTool::ORANGE }
+    assert_equal 1,frame.length;assert_equal 2*4*2,frame.first[1],'los 4 lados de las 2 caras que pinta el clic, sin las diagonales'
+    @board.entities.first(2).each { |face| face.material=nil;face.back_material=nil }
+    brush(tool_options('edge'));hover_on(@doors[0],2);@view.draws.clear;@tool.draw(@view)
+    assert(@view.draws.any? { |mode,_,color| mode==1 && !color.is_a?(String) && color.to_a.first(3)==[220,30,30] })
+  end
+  def test_numbers_are_written_the_argentine_way
+    tool=brush(roble_options)
+    assert_equal '18',tool.mm_number(18);assert_equal '19,05',tool.mm_number(19.05);assert_equal '0,45',tool.mm_number(0.45)
+    assert_nil tool.mm_number('x');assert_nil tool.mm_number(0)
+    assert_equal '22 × 0,45 mm · CB-22',tool.ficha_detail('kind'=>'edge','widthMm'=>22,'thicknessMm'=>0.45,'sku'=>' CB-22 ')
+    assert_nil tool.ficha_detail('kind'=>'sheet')
   end
 end

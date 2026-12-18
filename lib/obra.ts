@@ -26,16 +26,18 @@ const pieza=z.object({
   id:text(1000).min(1),codigo:text(40),nombre:text(200),material,
   medidas:z.tuple([positive,positive,positive]),caja,transform,
 }).strict();
-/** 0.8.36: herrajes calculados por el nombre de las piezas (Puerta, Frente cajón). `piezas`: ids de las piezas que los llevan. */
+/** 0.8.36: herrajes calculados por el nombre de las piezas (Puerta, Frente cajón). `piezas`: ids de las piezas que los llevan.
+ * 0.8.41: `origen: 'manual'` marca un herraje agregado a mano en el módulo Herrajes: es del mueble, sin pieza (`piezas` vacío).
+ * Sin `origen`, calculado (como en 0.8.36 a 0.8.40). */
 const herraje=z.object({
   nombre:text(200).min(1),sku:text(160).nullable(),cantidad:z.number().int().positive().max(100000),unidad:z.enum(['u','par']),
-  largo:positive.nullable(),piezas:z.array(text(1000).min(1)).min(1),
-}).strict();
+  largo:positive.nullable(),piezas:z.array(text(1000).min(1)),origen:z.literal('manual').optional(),
+}).strict().refine(h=>h.origen==='manual'||h.piezas.length>0,'Un herraje calculado necesita las piezas que lo llevan.');
 const mueble=z.object({
   id:text(1000).min(1),nombre:text(120).min(1),codigo:text(10),
   medidas:z.object({alto:number.nonnegative(),ancho:number.nonnegative(),profundidad:number.nonnegative()}).strict(),
   piezas:z.array(pieza).min(1).max(OBRA_MAX_PIECES),
-  herrajes:z.array(herraje).max(50).optional(),
+  herrajes:z.array(herraje).max(80).optional(),
 }).strict();
 export const obraSchema=z.object({
   schema:z.literal(OBRA_SCHEMA),version:z.string().regex(/^\d+\.\d+\.\d+$/),modelo:text(200),exportado:z.iso.datetime(),unidades:z.literal('mm'),

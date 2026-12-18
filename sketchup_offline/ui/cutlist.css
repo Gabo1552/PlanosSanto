@@ -12,6 +12,8 @@
 .cutlist button:disabled{opacity:.55;cursor:not-allowed}
 .cutlist :is(button,input,select,[tabindex]):focus-visible{outline:3px solid #1f5fbf;outline-offset:1px}
 .cutlist .primary{background:var(--cl-action);border-color:var(--cl-action);color:#fff}
+/* Sin esto, el hover general de .cutlist button dejaba el texto blanco sobre casi blanco. */
+.cutlist .primary:hover:not(:disabled){background:var(--cl-action-dark);border-color:var(--cl-action-dark);color:#fff}
 .cutlist-icon{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .cutlist .eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;color:#6b5844}
 .cutlist-empty{max-width:640px;padding:24px 28px}
@@ -158,30 +160,25 @@
   body.cutlist-printing .ux-rail,body.cutlist-printing .ux-topbar,body.cutlist-printing .ux-skip{display:none!important}
   body.cutlist-printing .offline-app:before{content:none!important;display:none!important}
   body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff}
-  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
+  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
   body.cutlist-printing .cutlist-group,body.cutlist-printing .cutlist-summary tr{break-inside:avoid}
   body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
 
-/* Herrajes calculados por nombre (0.8.36). */
-.cutlist-hardware{margin-top:12px}
-.cutlist-hardware-sources{font-size:12px;color:var(--cl-muted)}
+/* Herrajes (0.8.36-0.8.39): piezas compartidas con el módulo Herrajes (hardware.css). */
 .cutlist-hardware-notes{margin:6px 0 0;padding:0;list-style:none;font-size:12px}
 .cutlist-hardware-notes li{display:flex;gap:6px;align-items:flex-start;margin:2px 0;color:var(--cl-warn-ink)}
-.cutlist-hardware-table .cutlist-warn{margin-left:6px}
-/* Herrajes en 3D (0.8.37). */
-.cutlist-hardware-model{margin-top:10px;padding-top:8px;border-top:1px solid var(--cl-line)}
-.cutlist-hardware-model h4{margin:0 0 4px;font-size:13px}
-.cutlist-hardware-placed,.cutlist-hardware-hint{margin:4px 0;font-size:12px;color:var(--cl-muted)}
 .cutlist-hinge-sides{margin:6px 0;padding:6px 8px;border:1px solid var(--cl-line);border-radius:6px}
 .cutlist-hinge-sides legend{font-size:12px;font-weight:600}
 .cutlist-hinge-side{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:3px 0;font-size:12px}
 .cutlist-hinge-side>span{flex:1 1 180px}
 .cutlist-hardware-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
-/* Sugerencias por la forma y elecciones (0.8.39). */
-.cutlist-hardware-suggestions,.cutlist-hardware-chosen{margin-top:10px;padding-top:8px;border-top:1px solid var(--cl-line)}
-.cutlist-hardware-suggestions h4,.cutlist-hardware-chosen h4{margin:0 0 4px;font-size:13px}
-.cutlist-hardware-suggestions ul,.cutlist-hardware-chosen ul{list-style:none;margin:6px 0 0;padding:0}
-.cutlist-hardware-suggestions li,.cutlist-hardware-chosen li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--cl-line);font-size:12px}
-.cutlist-hardware-suggestions li small{display:block;color:var(--cl-muted);font-size:11px;margin-top:2px}
-.cutlist-hardware-hint{margin:4px 0;font-size:12px;color:var(--cl-muted)}
+
+/* 0.8.41: encabezado más corto (Más, Opciones solo ícono), plegar/expandir en un botón y acceso a Herrajes. */
+.cutlist .cutlist-menu-text{gap:4px}
+.cutlist .cutlist-options-trigger{width:30px;padding:0}
+.cutlist-fold-all{align-self:flex-end}
+.cutlist-hardware-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 14px;padding:6px 10px;border:1px solid var(--cl-line);border-left:4px solid var(--cl-other);border-radius:4px;background:#fafaf8;color:var(--cl-muted)}
+.cutlist-hardware-link .cutlist-type{width:22px;height:22px}
+.cutlist .cutlist-link-button{margin-left:auto;border-color:transparent;background:transparent;color:#1f5c8a;font-weight:600;padding:2px 6px}
+.cutlist .cutlist-link-button:hover:not(:disabled){border-color:#c5ccc4;background:#fff;color:#174669}

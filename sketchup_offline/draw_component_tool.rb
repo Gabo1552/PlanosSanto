@@ -380,6 +380,9 @@ module PlanosSanto
         component=group.to_component
         raise ExportError,'SketchUp no pudo convertir el dibujo en componente.' unless component&.valid?
         component.definition.name=unique_name
+        # 0.8.41: el nombre también en la instancia (Info. de entidad muestra los dos campos). Si «Pieza» ya era de
+        # otra definición, la definición lleva el sufijo de SketchUp («Pieza#1») y la instancia el nombre exacto.
+        component.name=NAME
       end
       finish(component)
     end
@@ -478,7 +481,7 @@ module PlanosSanto
       definition=component.definition
       entities=definition.entities.to_a
       painted=entities.grep(Sketchup::Face).any? { |face| face.material || face.back_material }
-      [painted,component.material.nil?,attribute_names(component),definition.name.to_s,definition.instances.length,entities.length]
+      [painted,component.material.nil?,attribute_names(component),component.name.to_s,definition.name.to_s,definition.instances.length,entities.length]
     end
 
     def attribute_names(entity)

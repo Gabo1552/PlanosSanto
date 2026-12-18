@@ -147,7 +147,10 @@ module PlanosSanto
     # usable for the mode (ready or installable); pick_material.(catalog_id,mode)
     # -> options, installing when needed (an explicit choice); native_material.(material)
     # -> options for a material chosen in SketchUp's Materials tray (ExportError if unusable).
-    def initialize(model, service:, options:, on_event:, guard:, remember:nil, switch_mode:nil, clock:nil, timing:nil, select_material:nil, recents:nil, eyedropper_key:nil, swatches:nil, pick_material:nil, native_material:nil)
+    # fichas.() -> {catalogId=>{'name','kind','sku','thicknessMm','widthMm'}}: the
+    # workshop library, read with the recents (never on hover) to name what a
+    # face is painted with («Roble Santana · 18 mm»). nil -> SketchUp names.
+    def initialize(model, service:, options:, on_event:, guard:, remember:nil, switch_mode:nil, clock:nil, timing:nil, select_material:nil, recents:nil, eyedropper_key:nil, swatches:nil, pick_material:nil, native_material:nil, fichas:nil)
       @model=model;@service=service;@on_event=on_event;@guard=guard;@remember=remember;@switch_mode=switch_mode;@timing=timing
       @clock=clock || lambda { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       @options=copy(options);@queued_targets=[];@queued_overlays={};@active=false;@generation=0
@@ -155,6 +158,7 @@ module PlanosSanto
       @copy_triangles=[]
       @select_material=select_material;@recents_source=recents;@recents=[];@eyedropper_key=self.class.eyedropper_key!(eyedropper_key || 'alt')
       @swatches_source=swatches;@pick_material=pick_material;@native_material=native_material;@strip_rows=[]
+      @fichas_source=fichas;@fichas={};@outline=[]
       @sampling=false;@depth=0;@stack_key=nil;@stack_count=1;@missing=false;@missing_state=nil;@hidden_by_tool=[]
     end
     COPY_DRAW_LIMIT=200
@@ -326,7 +330,7 @@ module PlanosSanto
     def signature(event)
       hover=event['hover'] || {};verdict=hover['verdict'] || {}
       [event['message'],event['error'],hover['pieceId'],hover['faceId'],hover['sharedCount'],hover['sharedTruncated'],verdict['ok'],verdict['reason'],hover['edgeCount'],hover['scope'],event['mode'],
-       event['sampling'],hover['depth'],(event['missing'] || {})['withoutSheet']]
+       event['sampling'],hover['depth'],(event['missing'] || {})['withoutSheet'],(hover['current'] || {}).values_at('state','name','detail')]
     end
     def schedule_flush
       return if @flush_scheduled || !(defined?(UI) && UI.respond_to?(:start_timer))
@@ -351,16 +355,129 @@ module PlanosSanto
       @options['mode']=='sheet' ? 'Pieza' : @options['mode']=='remove_edge' ? 'Quitar canto' : edge_label(edge_count)
     end
     # Name/color of the active native material by its UUID; no catalog I/O.
+    # With the library (fichas) it carries the ficha's name and «18 mm · SKU».
     def material_info
       uuid=@options['materialUuid']
       return nil if uuid.to_s.empty? || !@model.respond_to?(:materials) || !defined?(MaterialResolver)
-      key=[uuid,@generation]
+      key=[uuid,@generation,@options['catalogId'],@fichas.object_id]
       return @material_info[1] if @material_info && @material_info[0]==key
       material=@model.materials.to_a.find { |m| MaterialResolver.observe_binding(m).dig('binding','uuid')==uuid }
-      info=material && {'name'=>(material.respond_to?(:display_name) ? material.display_name : material.name).to_s,'color'=>material.color}
+      ficha=material && @fichas[@options['catalogId'].to_s]
+      info=material && {'name'=>ficha_name(ficha) || material_name(material),'color'=>material.color,'detail'=>ficha && ficha_detail(ficha),'materialUuid'=>uuid}
       @material_info=[key,info];info
     rescue StandardError
       nil
+    end
+    def material_name(material);(material.respond_to?(:display_name) ? material.display_name : material.name).to_s;end
+    def rgb_of(color)
+      return nil unless color
+      rgb=color.respond_to?(:red) ? [color.red,color.green,color.blue] : color.to_a.first(3)
+      rgb.length==3 && rgb.all? { |value| value.is_a?(Numeric) } ? rgb.map { |value| value.to_i.clamp(0,255) } : nil
+    rescue StandardError
+      nil
+    end
+    # ---- 0.8.41 (Gabriel: «que se vea de qué está pintado el material al
+    # colocar el cursor arriba»). The library is read with the recents (activate,
+    # options, mode or material changes), never on hover; a failure leaves the
+    # SketchUp names.
+    FICHA_KEYS=%w[name kind sku thicknessMm widthMm].freeze
+    def refresh_fichas!
+      return unless @fichas_source
+      list=@fichas_source.call
+      @fichas=(list.is_a?(Hash) ? list : {}).each_with_object({}) do |(id,row),all|
+        all[id.to_s]=row.slice(*FICHA_KEYS) if row.is_a?(Hash)
+      end
+      @material_rows=nil
+    rescue StandardError
+      @fichas={}
+    end
+    def ficha_name(ficha);name=ficha.is_a?(Hash) ? ficha['name'].to_s.strip : '';name.empty? ? nil : name;end
+    # 18 -> «18», 19.05 -> «19,05», 0.45 -> «0,45» (Argentina).
+    def mm_number(value)
+      number=Float(value)
+      return nil unless number.finite? && number>0
+      text=format('%.2f',number.round(2)).sub(/\.?0+\z/,'')
+      text.tr('.',',')
+    rescue ArgumentError,TypeError
+      nil
+    end
+    # Plate «18 mm», edge «22 × 0,45 mm», then the SKU when there is one.
+    def ficha_detail(ficha)
+      return nil unless ficha.is_a?(Hash)
+      thick=mm_number(ficha['thicknessMm']);wide=mm_number(ficha['widthMm'])
+      size=if ficha['kind']=='edge' && thick && wide then "#{wide} × #{thick} mm"
+           elsif thick then "#{thick} mm"
+           end
+      sku=ficha['sku'].to_s.strip[0,24]
+      text=[size,sku.empty? ? nil : sku].compact.join(' · ')
+      text.empty? ? nil : text
+    end
+    # What a material is, for the tooltip and the palette: the ficha when it is
+    # linked (and known), the SketchUp name otherwise. Read only; memoized per
+    # material and transaction generation (a hover never re-reads attributes).
+    def material_row(material)
+      return nil unless material
+      @material_rows=nil if @material_rows && (@material_rows_generation!=@generation || @material_rows.length>256)
+      @material_rows_generation=@generation;@material_rows||={}
+      @material_rows[material.object_id] ||= begin
+        observation=defined?(MaterialResolver) ? MaterialResolver.observe_binding(material) : {'status'=>'absent'}
+        binding=observation['status']=='valid' ? observation['binding'] : nil
+        ficha=binding && @fichas[binding['catalogId'].to_s]
+        {'name'=>ficha_name(ficha) || material_name(material),'detail'=>ficha ? ficha_detail(ficha) : (binding ? nil : 'sin ficha'),
+         'kind'=>binding && binding['kind'],'materialUuid'=>binding && binding['uuid'],'color'=>rgb_of(material.respond_to?(:color) ? material.color : nil)}
+      end
+    rescue StandardError
+      {'name'=>material_name(material),'detail'=>nil,'kind'=>nil,'materialUuid'=>nil,'color'=>nil}
+    end
+    def face_area(face)
+      return face.area.to_f if face.respond_to?(:area)
+      mesh=face.mesh(0);points=mesh.points.map(&:to_a)
+      mesh.polygons.sum do |polygon|
+        a,b,c=polygon.first(3).map { |index| points[index.abs-1] }
+        u=[0,1,2].map { |i| b[i]-a[i] };v=[0,1,2].map { |i| c[i]-a[i] }
+        Math.sqrt((u[1]*v[2]-u[2]*v[1])**2+(u[2]*v[0]-u[0]*v[2])**2+(u[0]*v[1]-u[1]*v[0])**2)/2
+      end
+    rescue StandardError
+      0.0
+    end
+    # What the pointed piece is painted with TODAY (read only, once per hover
+    # key): in Pintar piezas the board (the faces the click would paint, else
+    # the largest face), in the edge modes the pointed edge face, with the
+    # eyedropper the pointed face. Own material first (front, then back), else
+    # the one inherited from a group or component on the path.
+    CURRENT_LABELS={'sheet'=>'Placa','edge'=>'Canto','sample'=>'Material'}.freeze
+    def current_part;@sampling ? 'sample' : (@options['mode']=='sheet' ? 'sheet' : 'edge');end
+    def current!(target,faces=nil)
+      @current_material=nil
+      part=current_part
+      candidates=if part=='sheet'
+                   faces && !faces.empty? ? faces : entities_for(target['_instances'].last).grep(Sketchup::Face).max_by(2) { |face| face_area(face) }
+                 else [target['_face']]
+                 end
+      own=candidates.lazy.map { |face| face.material || face.back_material }.find(&:itself)
+      inherited=own ? nil : @verdicts.inherited(target['_instances'])
+      material=own || inherited
+      row=material_row(material)
+      # An edge face showing the board (or nothing) has no edge band.
+      row=nil if part=='edge' && (own.nil? || (row && row['kind']=='sheet'))
+      current={'part'=>part,'state'=>row ? (own ? 'painted' : 'inherited') : 'none'}
+      if row
+        current.merge!(row.slice('name','detail','kind','color'))
+        @current_material=[row['materialUuid'] || "native-#{material.object_id}",material]
+      end
+      kind=row && row['kind']
+      current['label']=part=='sample' && %w[sheet edge].include?(kind) ? CURRENT_LABELS[kind] : CURRENT_LABELS[part]
+      current['same']=true if row && own && part!='sample' && @options['mode']!='remove_edge' && !row['materialUuid'].to_s.empty? && row['materialUuid']==@options['materialUuid']
+      @hover['current']=current if @hover
+      current
+    rescue StandardError
+      @current_material=nil
+      @hover['current']={'part'=>current_part,'state'=>'unknown','label'=>CURRENT_LABELS[current_part]} if @hover
+    end
+    def current_text(current)
+      return 'No se pudo leer el material' if current['state']=='unknown'
+      return {'sheet'=>'Sin pintar','edge'=>'Sin canto'}.fetch(current['part'],'Sin material') if current['state']=='none'
+      current['name'].to_s
     end
     def status_text!
       return unless immediate? && defined?(Sketchup) && Sketchup.respond_to?(:status_text=)
@@ -395,49 +512,150 @@ module PlanosSanto
     # TEXT_SIZE, beside the cursor badge (34 logical px from the hot spot) and
     # kept inside the view. Without draw2d (doubles, very old API) only the
     # text is drawn, in the 0.8.19 dark colours.
+    # 0.8.41: rows, most important first. Over a piece:
+    #   Puerta 1 · 2 cantos · Solo esta (de 4)        name, then mode and scope
+    #   [■] Placa: Melamina Blanca · 18 mm · heredado  what it has TODAY
+    #   [▦] → Roble Santana · 18 mm                    what the click applies
+    #   (Falta: … with «Resaltar lo que falta»)
+    # A row is [text,rgb,extra]: text is the whole line (drawn as is without
+    # draw2d); extra[:segments] are [text,role] parts and extra[:swatch] the
+    # sample drawn before them in the box.
     TIP_OFFSET=34
     TIP_PAD=8
+    MUTED_TEXT=[164,170,200].freeze
+    # Light on the navy box; the 0.8.19 dark colours for the text-only fallback.
+    def tip_colors(boxed)
+      return {plain:LIGHT_TEXT,muted:MUTED_TEXT,good:[134,222,146],bad:[255,138,128],warn:[255,196,112]} if boxed
+      {plain:[30,30,30],muted:[96,96,104],good:[0,128,0],bad:[200,0,0],warn:[150,84,0]}
+    end
+    def tip_row(segments,colors,role=nil,swatch:nil)
+      segments=segments.reject { |text,_| text.to_s.empty? }
+      role||=(segments.find { |_,kind| !%i[muted label].include?(kind) } || [nil,:plain])[1]
+      [segments.map(&:first).join,colors[role==:strong ? :plain : role] || colors[:plain],{segments:segments,swatch:swatch,role:role}]
+    end
     def tooltip_lines(boxed)
-      plain=boxed ? LIGHT_TEXT : [30,30,30];good=boxed ? [134,222,146] : [0,128,0];bad_rgb=boxed ? [255,138,128] : [200,0,0]
+      colors=tip_colors(boxed)
       if @strip_hover && (row=@strip_rows[@strip_hover])
-        text="#{row['name']} · clic#{@strip_hover<@recents.length ? " o #{@strip_hover+1}" : ''}"
-        text+=' · se instala al elegirlo' if row['state']=='installable'
-        return [[text,plain]]
+        ficha=@fichas[row['catalogId'].to_s];detail=ficha && ficha_detail(ficha)
+        hint=["clic#{@strip_hover<@recents.length ? " o #{@strip_hover+1}" : ''}",row['state']=='installable' ? 'se instala al elegirlo' : nil].compact.join(' · ')
+        return [tip_row([[row['name'].to_s,:strong],[detail ? " · #{detail}" : '',:muted],[" · #{hint}",:muted]],colors,swatch:{'color'=>row['color'],'materialUuid'=>row['materialUuid']})]
       end
-      return [[bar_hint(@bar_hover),plain]] if @bar_hover
+      return [[bar_hint(@bar_hover),colors[:plain]]] if @bar_hover
       return [] unless @hover
-      info=material_info;sample=@hover['sample']
-      line1=[@hover['name'].to_s.empty? ? 'Pieza sin nombre' : @hover['name'],sample ? 'Cuentagotas' : mode_short]
-      line1 << scope_label(@hover['sharedCount'],@hover['sharedTruncated']) unless sample
-      line1=line1.join(' · ')
-      depth=@hover['depth'];line1+=" (#{depth['index']+1} de #{depth['count']} · ↑/↓)" if depth # PINTURA-11
-      bad=sample ? sample['status']!='valid' : blocked?
-      line2=if sample then bad ? @sample_reason.to_s : "Tomar: #{sample['name']}"
-            else blocked? ? @hover['verdict']['reason'].to_s : info ? info['name'] : (@options['mode']=='remove_edge' ? 'Restaura la placa' : 'Sin material')
-            end
-      lines=[[line1,plain],[line2,bad ? bad_rgb : good]]
+      sample=@hover['sample'];current=@hover['current']
+      name=@hover['name'].to_s.empty? ? 'Pieza sin nombre' : @hover['name'].to_s
+      meta=[sample ? 'Cuentagotas' : mode_short]
+      meta << scope_label(@hover['sharedCount'],@hover['sharedTruncated']) unless sample
+      depth=@hover['depth'];depth_text=depth ? " (#{depth['index']+1} de #{depth['count']} · ↑/↓)" : '' # PINTURA-11
+      lines=[tip_row([[name,:strong],[" · #{meta.join(' · ')}#{depth_text}",:muted]],colors,:plain)]
+      lines << current_row(current,colors) if current
+      lines << action_row(sample,current,colors)
       line3=missing_line(@hover['pieceId']) # F-PINT-C
-      lines << [line3,line3.start_with?('Falta') ? bad_rgb : good] if line3
+      lines << [line3,line3.start_with?('Falta') ? colors[:bad] : colors[:good]] if line3
       lines
+    end
+    def current_row(current,colors)
+      tags=[current['detail'],current['state']=='inherited' ? 'heredado' : nil].compact.join(' · ')
+      known=%w[painted inherited].include?(current['state'])
+      swatch=known ? {'color'=>current['color'],'current'=>true} : {'empty'=>true}
+      tip_row([["#{current['label']}: ",:label],[current_text(current),known ? :plain : :muted],[tags.empty? ? '' : " · #{tags}",:muted]],colors,:plain,swatch:swatch)
+    end
+    # The click's result: the material it applies, «ya lo tiene», the refusal, or what is missing.
+    def action_row(sample,current,colors)
+      if sample
+        return [@sample_reason.to_s,colors[:bad],{role: :bad}] if sample['status']!='valid' || @sample_reason
+        return tip_row([['→ Tomar para pintar',:good]],colors)
+      end
+      return [@hover['verdict']['reason'].to_s,colors[:bad],{role: :bad}] if blocked?
+      return tip_row([['→ Restaura la placa',:good]],colors) if @options['mode']=='remove_edge'
+      info=material_info
+      return tip_row([['→ Elegí un material en la tira',:warn]],colors) unless info
+      return tip_row([['✓ Ya tiene este material',:good]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']}) if current && current['same']
+      tip_row([['→ ',:good],[info['name'],:good],[info['detail'] ? " · #{info['detail']}" : '',:muted]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']})
+    end
+    def tip_accent(lines)
+      roles=lines.map { |_,_,extra| extra.is_a?(Hash) ? extra[:role] : nil }
+      return tip_colors(true)[:bad] if roles.include?(:bad)
+      return tip_colors(true)[:warn] if roles.include?(:warn)
+      return tip_colors(true)[:good] if @hover && roles.include?(:good)
+      nil
     end
     def draw_tooltip(view)
       return unless immediate? && @mouse && view.respond_to?(:draw_text)
-      scale=ui_scale;klass=point_class;boxed=view.respond_to?(:draw2d)
+      boxed=view.respond_to?(:draw2d)
       lines=tooltip_lines(boxed);return if lines.empty?
+      return draw_tooltip_box(view,lines) if boxed
+      scale=ui_scale;klass=point_class
       line=(em_px(TEXT_SIZE)*1.45).round;pad=(TIP_PAD*scale).round # whole pixels: sharp text
       width=lines.map { |text,_| text_width(view,text) }.max.ceil
       x=(@mouse[0]+TIP_OFFSET*scale).round;y=(@mouse[1]+TIP_OFFSET*scale).round
-      # Near the bottom strip or the right edge the tooltip goes above or left
-      # of the cursor, inside the view.
       y=(@mouse[1]-12*scale).round-lines.length*line-pad if view.respond_to?(:vpheight) && y+lines.length*line+pad>view.vpheight.to_f
       x=(@mouse[0]-12*scale).round-width-pad if view.respond_to?(:vpwidth) && x+width+pad>view.vpwidth.to_f && @mouse[0]-12*scale-width-pad>=0
-      if boxed
-        box=[x-pad,y-pad/2,x+width+pad,y+lines.length*line+pad/2]
-        fill(view,box,BAND,235);outline(view,box,BAND_LINE,line_px(1))
-      end
       lines.each_with_index { |(text,rgb),index| view.draw_text(klass.new(x,y+index*line,0),text,text_options(view).merge(color:text_color(rgb))) }
     rescue StandardError
       nil
+    end
+    TIP_MAX_NAME=320 # logical px for a name in the box; longer ones end in «…»
+    # The box: navy, a 3 px state stripe on the left (green paints, red refused,
+    # amber missing material), a hairline under the title, whole pixels
+    # everywhere; near the bottom strip or the right edge it opens above or
+    # left of the cursor, inside the view.
+    def draw_tooltip_box(view,lines)
+      s=ui_scale;em=em_px(TEXT_SIZE)
+      line=(em*1.55).round;pad_x=(10*s).round;pad_y=(6*s).round;stripe=line_px(3)
+      swatch=[(em*1.05).round,4].max;gap=(7*s).round
+      rows=lines.map do |text,rgb,extra|
+        extra=extra.is_a?(Hash) ? extra : {}
+        segments=(extra[:segments] || [[text,:plain]]).map do |part,role|
+          part=fit_text(view,part,TIP_MAX_NAME*s) if extra[:segments] && %i[strong plain good].include?(role) && part.length>3
+          [part,role,role==:strong,text_width(view,part,TEXT_SIZE,role==:strong)]
+        end
+        lead=extra[:swatch] ? swatch+gap : 0
+        {segments:segments,swatch:extra[:swatch],lead:lead,width:lead+segments.sum { |row| row[3] },rgb:rgb,plain:extra[:segments].nil?}
+      end
+      accent=tip_accent(lines)
+      content=rows.map { |row| row[:width] }.max.ceil
+      box_w=(accent ? stripe : 0)+2*pad_x+content;box_h=rows.length*line+2*pad_y
+      left=(@mouse[0]+(TIP_OFFSET-TIP_PAD)*s).round;top=(@mouse[1]+(TIP_OFFSET-TIP_PAD)*s).round
+      if view.respond_to?(:vpwidth) && left+box_w>view.vpwidth.to_f
+        flipped=(@mouse[0]-12*s).round-box_w
+        left=flipped>=0 ? flipped : [view.vpwidth.to_i-box_w,0].max
+      end
+      # Between the bars and the strip of the in-view brush, never over them.
+      bands=(ui_layout(view) || {})[:bands] || {};floor=bands[:strip] ? bands[:strip][1] : view.respond_to?(:vpheight) ? view.vpheight.to_f : nil
+      ceiling=bands[:top_bottom].to_i
+      margin=(4*s).round
+      top=[[(@mouse[1]-12*s).round,floor.to_i-margin].min-box_h,ceiling].max if floor && top+box_h>floor-margin
+      box=[left,top,left+box_w,top+box_h]
+      fill(view,box,BAND,240);outline(view,box,BAND_LINE,line_px(1))
+      fill(view,[left,top,left+stripe,top+box_h],accent) if accent
+      x=left+(accent ? stripe : 0)+pad_x
+      fill(view,[x,top+pad_y+line,box[2]-pad_x,top+pad_y+line+line_px(1)],BAND_LINE) if @hover && rows.length>1 && !@strip_hover && !@bar_hover
+      colors=tip_colors(true)
+      rows.each_with_index do |row,index|
+        cy=top+pad_y+index*line+line/2
+        draw_tip_swatch(view,[x,cy-swatch/2,x+swatch,cy-swatch/2+swatch],row[:swatch]) if row[:swatch]
+        tx=x+row[:lead]
+        row[:segments].each do |part,role,bold,width|
+          rgb=row[:plain] ? row[:rgb] : (role==:label ? colors[:muted] : colors[role==:strong ? :plain : role] || colors[:plain])
+          draw_label(view,part,tx,cy,rgb,bold:bold,align: :left);tx+=width
+        end
+      end
+    rescue StandardError
+      nil
+    end
+    # A material sample: its texture when SketchUp can draw it, its colour
+    # otherwise; hollow for «Sin pintar» / «Sin canto».
+    def draw_tip_swatch(view,rect,swatch)
+      rect=rect.map(&:round)
+      unless swatch['empty']
+        texture=if swatch['current'] && @current_material then material_texture(view,*@current_material)
+                elsif !swatch['materialUuid'].to_s.empty? then swatch_texture(view,swatch)
+                end
+        drawn=texture && draw_texture(view,rect,texture)
+        fill(view,rect,swatch['color'] || [200,200,200]) unless drawn
+      end
+      outline(view,rect,swatch['empty'] ? MUTED_TEXT : [255,255,255],line_px(1))
     end
     CURSORS={'piece'=>'paint-piece.png','edge'=>'paint-edge.png','remove'=>'paint-remove.png','blocked'=>'paint-blocked.png','sample'=>'paint-sample.png'}.freeze
     # 0.8.20 (cursor «chico y pixelado»): the hot spot of every cursor, in the
@@ -484,7 +702,7 @@ module PlanosSanto
     def invalidate(view);view.invalidate if view && view.respond_to?(:invalidate);end
     def clear
       @service.cancel
-      @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@pick_cache=nil;@triangles=[];@normal_line=[];@copy_triangles=[];@queued_targets=[];@queued_overlays={}
+      @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@pick_cache=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[];@queued_targets=[];@queued_overlays={}
     end
     def verify_guard!
       raise ExportError,'El modelo o la guía cambió. Volvé a abrir el pintado.' if @guard && @guard.call==false
@@ -612,28 +830,25 @@ module PlanosSanto
         @hover['sharedTruncated']=true if @shared_truncated
         @hover['depth']={'index'=>@depth,'count'=>@stack_count} if @stack_count>1
         verdict=verdict_for(target)
+        current!(target,verdict && verdict['ok'] ? verdict['faces'] : nil)
         if verdict
           @hover['expandedFaceIds']=verdict['expandedFaceIds'];@hover['verdict']={'ok'=>verdict['ok'],'reason'=>verdict['reason']}
           faces=verdict['ok'] ? verdict['faces'] : @options['mode']=='sheet' ? entities_for(target['_instances'].last).grep(Sketchup::Face) : [target['_face']]
           overlay_faces(target,faces)
           if verdict['ok'] && scope=='all'
-            main=[@triangles,@normal_line];own=target['_instances']
+            main=[@triangles,@normal_line,@outline];own=target['_instances']
             copies.reject { |path| path==own }.first(COPY_DRAW_LIMIT).each do |path|
-              overlay_faces(target.merge('_instances'=>path),faces);@copy_triangles.concat(@triangles)
+              overlay_faces(target.merge('_instances'=>path),faces,outline:false);@copy_triangles.concat(@triangles)
             end
-            @triangles,@normal_line=main
+            @triangles,@normal_line,@outline=main
           end
           emit(verdict['ok'] ? (@options['mode']=='sheet' ? 'Clic para pintar esta pieza. Escape termina.' : 'Clic para pintar este canto. Escape termina.') : 'No se puede pintar acá.',error:verdict['reason'],hover:true)
           return
         end
         if @options['mode']=='sheet'
-          triangles=[]
-          entities_for(target['_instances'].last).grep(Sketchup::Face).each do |face|
-            build_overlay(target.merge('_face'=>face));triangles.concat(@triangles)
-          end
-          @triangles=triangles;@normal_line=[]
+          overlay_faces(target,entities_for(target['_instances'].last).grep(Sketchup::Face))
         else
-          build_overlay(target)
+          build_overlay(target);@outline=@face_outline
         end
         emit(@options['mode']=='sheet' ? 'Clic para pintar esta pieza. Escape termina.' : 'Clic para pintar este canto. Escape termina.',hover:true)
         return
@@ -646,10 +861,12 @@ module PlanosSanto
       build_preview_overlay(target,result)
       emit((result['warnings'] || []).join(' ').empty? ? 'Cara preparada; revisá la ruta y hacé clic para aplicar.' : result['warnings'].join(' '),hover:true)
     end
-    def overlay_faces(target,faces)
-      triangles=[];normals=[]
-      faces.each { |face| build_overlay(target.merge('_face'=>face));triangles.concat(@triangles);normals.concat(@normal_line) }
+    # outline:false for the copies («Todas las iguales»): only the pointed piece gets the frame.
+    def overlay_faces(target,faces,outline:true)
+      triangles=[];normals=[];edges=[]
+      faces.each { |face| build_overlay(target.merge('_face'=>face));triangles.concat(@triangles);normals.concat(@normal_line);edges.concat(@face_outline) if outline }
       @triangles=triangles;@normal_line=@options['mode']=='sheet' ? [] : normals
+      @outline=edges if outline
     end
     def build_preview_overlay(target,result)
       expanded=result.fetch('expandedTargets',[]).find { |row| row['pieceId']==target['pieceId'] }
@@ -671,7 +888,7 @@ module PlanosSanto
       # guard and the model pick; over them there is no piece pick at all.
       if (item=ui_item(view,x,y))
         @ui_hover=item;@bar_hover=%i[tab count none nav].include?(item[0]) ? item[1] : nil;@strip_hover=item[0]==:cell ? item[1] : nil
-        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
         emit(ui_hint(item),hover: :clear)
         return invalidate(view)
       end
@@ -679,7 +896,7 @@ module PlanosSanto
       verify_guard!
       target=hit(view,x,y)
       unless target
-        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
         @service.cancel;emit('Apuntá a una cara de una pieza.',hover: :clear);invalidate(view);return
       end
       key=[target['pieceId'],immediate? && @options['mode']=='sheet' && !@sampling ? nil : target['faceIds'],@generation,@depth,@stack_count]
@@ -690,7 +907,7 @@ module PlanosSanto
       end
       invalidate(view)
     rescue StandardError=>error
-      @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+      @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
       @failed_key=error.is_a?(ExportError) ? nil : key
       @service.cancel;emit('No se puede preparar esta cara.',error:error.message,hover: :clear);invalidate(view)
     end
@@ -719,7 +936,7 @@ module PlanosSanto
       result=@service.preview(service_options(targets));authorized!(result)
       verify_guard!
       applied=@service.apply('token'=>result.fetch('token'),'confirmed'=>true)
-      @queued_targets=[];@queued_overlays={};@hover=nil;@target=nil;@preview=nil;@hit_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+      @queued_targets=[];@queued_overlays={};@hover=nil;@target=nil;@preview=nil;@hit_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
       emit(applied['changed'] ? 'Pintado aplicado. Podés deshacerlo con Undo.' : 'Las caras ya tenían ese material.',changed:applied['changed']==true)
     end
     def timed!(ok,changed)
@@ -895,7 +1112,7 @@ module PlanosSanto
       stop_sampling
       case reason
       when 2
-        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@pick_cache=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+        @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@pick_cache=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
         @generation+=1;invalidate(view)
       when 1 then nil
       else
@@ -939,14 +1156,14 @@ module PlanosSanto
     end
     # PINTURA-07: temporary eyedropper while the key is held.
     def start_sampling(view)
-      @sampling=true;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[]
+      @sampling=true;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
       emit("Cuentagotas: hacé clic en una cara para tomar su material. Soltá #{key_label} para volver al pincel.")
       onMouseMove(0,*@mouse,view) if @mouse && view
       invalidate(view)
     end
     def stop_sampling
       return false unless @sampling
-      @sampling=false;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@normal_line=[];@copy_triangles=[];true
+      @sampling=false;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[];true
     end
     def onKeyUp(key,_repeat,_flags,view)
       return false unless @sampling && eyedropper_codes.include?(key)
@@ -974,7 +1191,8 @@ module PlanosSanto
       info=sample_info(target);@sample_reason=info['reason']
       @hover={'pieceId'=>target['pieceId'],'faceId'=>target['faceIds'].first,'name'=>target['name'],'side'=>@options['side'],'sample'=>info.slice('name','status','catalogId','kind')}
       @hover['depth']={'index'=>@depth,'count'=>@stack_count} if @stack_count>1
-      build_overlay(target)
+      current!(target)
+      build_overlay(target);@outline=@face_outline
       emit(info['reason'] ? 'No se puede tomar este material.' : "Clic para tomar «#{info['name']}»; no pinta.",error:info['reason'],hover:true)
     end
     def sample_click(view,x,y)
@@ -1014,6 +1232,7 @@ module PlanosSanto
     def recents_on?;immediate? && !@recents_source.nil? && !@select_material.nil? && !material_mode.nil?;end
     def refresh_recents!
       @recents=[];@strip_rows=[];@strip_page=0;@ui_layout=nil
+      refresh_fichas!
       return unless recents_on?
       list=@recents_source.call(material_mode)
       @recents=(list.is_a?(Array) ? list : []).select { |row| row.is_a?(Hash) && row['catalogId'].is_a?(String) && !row['catalogId'].empty? }.first(RECENT_LIMIT).map do |row|
@@ -1114,13 +1333,20 @@ module PlanosSanto
     TEXT_SIZE=13 # pt: tabs, cells, hints and tooltip (17 logical px)
     COUNT_TEXT=14 # pt: «1 2 4»
     NAV_TEXT=18 # pt: ‹ ›
+    # 0.8.41: Santo Carpintero navy (the palette's #000028 family) instead of
+    # the 0.8.17 brown; orange stays as the one «active» accent.
     ORANGE=[240,128,20].freeze
-    BAND=[56,50,45].freeze
-    BAND_HOVER=[86,78,70].freeze
-    BAND_LINE=[96,88,80].freeze
-    SUB_BAND=[247,246,243].freeze
-    LIGHT_TEXT=[238,234,228].freeze
-    DARK_TEXT=[34,32,30].freeze
+    BAND=[18,22,54].freeze
+    BAND_HOVER=[40,46,92].freeze
+    BAND_LINE=[64,70,116].freeze
+    SUB_BAND=[243,244,249].freeze
+    LIGHT_TEXT=[238,240,248].freeze
+    DARK_TEXT=[22,24,48].freeze
+    NAV_FILL=[32,37,78].freeze
+    COUNT_FILL=[232,234,242].freeze
+    COUNT_HOVER=[221,225,238].freeze
+    COUNT_LINE=[192,197,218].freeze
+    NONE_LINE=[96,102,140].freeze
     def ui_on?;in_view? && immediate? && %w[sheet edge remove_edge].include?(@options['mode']);end
     def edge_modes?;%w[edge remove_edge].include?(@options['mode']);end
     def strip_on?;ui_on? && %w[sheet edge].include?(@options['mode']);end
@@ -1423,13 +1649,21 @@ module PlanosSanto
     # the material already in the model (Texture#image_rep); never scaled up
     # from a small preview. Released when the tool is deactivated.
     TEXTURE_MAX_PIXELS=2048*2048
+    TEXTURE_LIMIT=64
     def swatch_texture(view,row)
       uuid=row['materialUuid'].to_s
       return nil if uuid.empty? || !view.respond_to?(:load_texture) || !defined?(MaterialResolver) || !@model.respond_to?(:materials)
       @textures||={}
       return @textures[uuid] if @textures.key?(uuid)
-      @textures[uuid]=nil # a failure is not retried on every frame
-      material=@model.materials.to_a.find { |m| MaterialResolver.observe_binding(m).dig('binding','uuid')==uuid }
+      material_texture(view,uuid,@model.materials.to_a.find { |m| MaterialResolver.observe_binding(m).dig('binding','uuid')==uuid })
+    end
+    # Same cache for a material already in hand (the tooltip's «what it has today»).
+    def material_texture(view,key,material)
+      return nil unless view.respond_to?(:load_texture)
+      @textures||={}
+      return @textures[key] if @textures.key?(key)
+      return nil if @textures.length>=TEXTURE_LIMIT # many textured materials hovered: colour from here on
+      @textures[key]=nil # a failure is not retried on every frame
       texture=material && material.respond_to?(:texture) ? material.texture : nil
       return nil unless texture && texture.respond_to?(:image_rep)
       if texture.respond_to?(:image_width) && texture.respond_to?(:image_height)
@@ -1440,7 +1674,7 @@ module PlanosSanto
       id=view.load_texture(rep)
       return nil unless id
       @texture_view=view
-      @textures[uuid]=[id,rep.width.to_f,rep.height.to_f]
+      @textures[key]=[id,rep.width.to_f,rep.height.to_f]
     rescue StandardError
       nil
     end
@@ -1482,7 +1716,7 @@ module PlanosSanto
       bands=layout[:bands];s=ui_scale
       fill(view,bands[:top],BAND,245)
       draw_label(view,bands[:title],UI_MARGIN*s,bands[:top][3]/2,LIGHT_TEXT,bold:true,align: :left) if bands[:title]
-      draw_label(view,bands[:hint],bands[:top][2]-UI_MARGIN*s-text_width(view,bands[:hint]),bands[:top][3]/2,[200,194,186],align: :left) if bands[:hint]
+      draw_label(view,bands[:hint],bands[:top][2]-UI_MARGIN*s-text_width(view,bands[:hint]),bands[:top][3]/2,MUTED_TEXT,align: :left) if bands[:hint]
       if bands[:sub]
         fill(view,bands[:sub],SUB_BAND,240)
         label,x,y=bands[:sub_label];draw_label(view,label,x,y,DARK_TEXT,bold:true,align: :left)
@@ -1506,13 +1740,13 @@ module PlanosSanto
         draw_label(view,fit_text(view,label,width-16*s),cx,cy,active ? [255,255,255] : LIGHT_TEXT,bold:active)
       when :count
         active=bar_active?(key)
-        fill(view,rect,active ? [255,255,255] : hover ? [232,229,224] : [236,234,230])
-        outline(view,rect,active ? ORANGE : [200,196,190],line_px(active ? 2 : 1))
+        fill(view,rect,active ? [255,255,255] : hover ? COUNT_HOVER : COUNT_FILL)
+        outline(view,rect,active ? ORANGE : COUNT_LINE,line_px(active ? 2 : 1))
         draw_label(view,label,cx,cy,DARK_TEXT,size:COUNT_TEXT,bold:active)
       when :none
         active=material_missing?
         fill(view,rect,[250,250,250])
-        outline(view,rect,active ? ORANGE : hover ? [255,255,255] : [120,112,104],line_px(active ? 3 : 1))
+        outline(view,rect,active ? ORANGE : hover ? [255,255,255] : NONE_LINE,line_px(active ? 3 : 1))
         draw_label(view,fit_text(view,label,width-16*s),cx,cy,DARK_TEXT)
       when :cell
         row=@strip_rows[key];color=row['color'] || [200,200,200]
@@ -1526,7 +1760,7 @@ module PlanosSanto
         label_plate(view,text,cx,cy,color,active) if textured
         draw_label(view,text,cx,cy,contrast(color),bold:active)
       when :nav
-        fill(view,rect,hover ? BAND_HOVER : [70,64,58])
+        fill(view,rect,hover ? BAND_HOVER : NAV_FILL)
         draw_label(view,label,cx,cy,LIGHT_TEXT,size:NAV_TEXT,bold:true)
       end
     end
@@ -1619,7 +1853,14 @@ module PlanosSanto
       name=NameManager.clean(answer.first,80)
       entity=piece_entity!(target,'renombró') # the dialog is modal: check again
       return emit('El nombre no cambió.') if name==entity.name.to_s
-      operation!('Renombrar pieza Planos Santo') { entity.name=name }
+      # 0.8.41: el mismo nombre en la instancia y en su definición (make_unique solo de esta pieza si otras piezas
+      # con otro nombre la comparten), en una sola operación.
+      names=NameManager.new(@model);plan=names.definition_plan([[entity,name]])
+      operation!('Renombrar pieza Planos Santo') do
+        entity.name=name
+        raise ExportError,'SketchUp no aceptó el nombre de la pieza.' unless entity.name==name
+        names.write_definition_names!(plan)
+      end
       after_write!("Pieza renombrada: #{name}. Ctrl+Z deshace.")
     end
     def set_edge_count(count)
@@ -1787,10 +2028,15 @@ module PlanosSanto
     def build_overlay(target)
       transformation=target['_instances'].inject(Geom::Transformation.new) { |world,entity| world*entity.transformation }.to_a
       mesh=target['_face'].mesh(0);points=mesh.points.map { |point| world_point(point,transformation) }
-      @triangles=mesh.polygons.flat_map do |polygon|
-        indices=polygon.map { |index| index.abs-1 }
+      polygons=mesh.polygons.map { |polygon| polygon.map { |index| index.abs-1 } }
+      @triangles=polygons.flat_map do |indices|
         (1...(indices.length-1)).flat_map { |i| [points[indices[0]],points[indices[i]],points[indices[i+1]]] }
       end
+      # The face border for the hover frame: triangle sides used once (the
+      # triangulation's inner diagonals are shared by two triangles).
+      sides=Hash.new(0)
+      polygons.each { |indices| indices.each_with_index { |a,i| sides[[a,indices[(i+1)%indices.length]].minmax]+=1 } }
+      @face_outline=sides.select { |_,count| count==1 }.keys.flat_map { |a,b| [points[a],points[b]] }
       @normal_line=[]
       if @triangles.length>=3
         a,b,c=@triangles.first(3).map(&:to_a)
@@ -1808,6 +2054,16 @@ module PlanosSanto
           @normal_line=[klass.new(*center),klass.new(*finish)]
         end
       end
+    end
+    # 0.8.41: a crisp frame around what the click paints (orange like the active
+    # tab, red when refused), so the pointed piece reads at a glance whatever
+    # its colour; the fill keeps previewing the new material.
+    def draw_outline(view)
+      return if (@outline || []).empty?
+      view.line_width=line_px(2) if view.respond_to?(:line_width=)
+      view.drawing_color=rgba(blocked? ? [220,30,30] : ORANGE,255)
+      view.draw(Object.const_defined?(:GL_LINES) ? Object.const_get(:GL_LINES) : 1,@outline)
+      view.line_width=1 if view.respond_to?(:line_width=)
     end
     def duplicate_points(points)
       klass=defined?(Geom::Point3d) ? Geom::Point3d : Sketchup::Point
@@ -1830,6 +2086,7 @@ module PlanosSanto
         view.draw(Object.const_defined?(:GL_TRIANGLES) ? Object.const_get(:GL_TRIANGLES) : 4,@triangles)
         view.drawing_color='blue'
         view.draw(Object.const_defined?(:GL_LINES) ? Object.const_get(:GL_LINES) : 1,@normal_line) unless @normal_line.empty?
+        draw_outline(view) if immediate?
       end
       # 2D interface last, over the overlays: bars, strip, tooltip.
       ui_on? ? draw_ui(view) : draw_strip(view)

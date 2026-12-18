@@ -134,10 +134,11 @@ class NamesCoverageTest < Minitest::Test
     edit=guide_edit(names:['Lateral','Base']);edit['pieces'] << {'id'=>'1/13','name'=>'Interior','code'=>'P03'}
     edit['naming']['bases'] << {'id'=>'1/13','base'=>'Interior'}
     # Punto 20: the mixed row is skipped with its notice; the other rows rename.
-    original=@left.name
+    original=@left.name;board=@left.definition;NamesUniqueDouble.enable(@left,@model)
     @manager.guide_changes([edit],'').call
-    assert_equal ['1/13'],@manager.skipped.map { |row| row['id'] };assert_equal ['1/11'],@manager.definition_notes.map { |row| row['id'] };assert_match(/caras propias y subgrupos/,@manager.skipped[0]['reason'])
-    assert_equal 'Lateral',@left.name;refute_equal 'Interior',@container.name
+    assert_equal ['1/13'],@manager.skipped.map { |row| row['id'] };assert_empty @manager.definition_notes;assert_match(/caras propias y subgrupos/,@manager.skipped[0]['reason'])
+    assert_equal ['Lateral']*2,[@left.name,@left.definition.name];refute_equal 'Interior',@container.name
+    @left.definition=board
     @container.entities.pop;@left.name=original
     run=@manager.guide_changes([guide_edit(names:['Lateral','Base'])],'');@left.locked_for_names=true
     assert_match(/bloqueó/,assert_raises(PlanosSanto::ExportError){run.call}.message);@left.locked_for_names=false

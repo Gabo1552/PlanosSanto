@@ -97,12 +97,14 @@ class GroupedPiecesTest < Minitest::Test
   # the other names are saved in one operation. A failed write still aborts all.
   def test_locked_member_is_skipped_and_failed_write_leaves_entire_group_unchanged
     piece=@model.entities[0].entities[1].entities[0];piece.locked_for_names=true
+    left=@model.entities[0].entities[0];NamesUniqueDouble.enable(left,@model);board=left.definition
     saved=save;assert_equal 1,saved['revision'];assert_equal 1,@model.undo_states.length
-    assert_equal ['1/13/12'],@session.skipped_names.map { |row| row['id'] };assert_equal ['1/11'],@session.definition_notes.map { |row| row['id'] };assert_match(/bloqueado/,@session.skipped_names[0]['reason'])
-    assert_equal 'Base',piece.name;assert_equal 'VF M01 PT',@model.entities[0].entities[0].name
-    @model.undo;assert_equal 'Lateral - Blanco',@model.entities[0].entities[0].name;regenerate
+    # 0.8.41: 1/11 se separa de la definición que comparte con otras piezas y la nombra igual que la instancia.
+    assert_equal ['1/13/12'],@session.skipped_names.map { |row| row['id'] };assert_empty @session.definition_notes;assert_match(/bloqueado/,@session.skipped_names[0]['reason'])
+    assert_equal 'Base',piece.name;assert_equal ['VF M01 PT']*2,[left.name,left.definition.name]
+    @model.undo;assert_equal 'Lateral - Blanco',left.name;assert_same board,left.definition;regenerate
     piece.locked_for_names=false;piece.fail_name_write=true
-    assert_raises(IOError){save};assert_equal 'Lateral - Blanco',@model.entities[0].entities[0].name
+    assert_raises(IOError){save};assert_equal 'Lateral - Blanco',@model.entities[0].entities[0].name;assert_same board,left.definition
     assert_equal 'Base',piece.name;assert_empty @model.attributes;assert_equal :abort,@model.operations.last[0]
   end
   def test_strict_boolean_name_base_consistency_and_unique_immutable_physical_codes_are_still_required

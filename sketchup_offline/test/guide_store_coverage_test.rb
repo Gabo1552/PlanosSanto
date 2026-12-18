@@ -203,6 +203,41 @@ class GuideStoreCoverageTest < Minitest::Test
     f=edit;f['dimensionDisplay']=[];refuse_save([f],/cotas del mueble/)
     f=edit;f['dimensionDisplay']=display;stored(guide([f]));assert_equal display,@store.read['furniture'][0]['dimensionDisplay']
   end
+  # --- Herrajes agregados a mano (0.8.41) ------------------------------------------------------------
+  # Campos que acepta la lectura de versiones anteriores a 0.8.41 (keys! de GuideStore#read hasta 0.8.40).
+  PRE_0841_FURNITURE_KEYS=%w[id explosion zoom pieces notes hiddenDimensions dimensionDisplay presentation naming groupIdentical].freeze
+  def manual;[{'id'=>'h1','name'=>'Bisagra codo 0','quantity'=>4,'catalogId'=>'ficha-bisagra'},{'id'=>'h2','name'=>'Tornillo 4x16','quantity'=>24}];end
+  def test_manual_hardware_is_stored_read_back_and_cleared_without_leaving_the_field
+    f=edit;f['hardware']=manual;saved=@store.save(@document,[f],0)['furniture'][0]
+    assert_equal manual,saved['hardware'];assert_equal saved,@store.read['furniture'][0]
+    assert_equal manual,@store.save(@document,[edit],1)['furniture'][0]['hardware'],'Una edición sin el campo conserva lo guardado'
+    f=edit;f['hardware']=[];cleared=@store.save(@document,[f],2)['furniture'][0]
+    refute cleared.key?('hardware'),'Sin herrajes agregados no se guarda el campo: la guía sigue abriendo en versiones anteriores'
+    assert_empty cleared.keys-PRE_0841_FURNITURE_KEYS
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('hardware'),'Lo borrado no vuelve'
+  end
+  def test_old_guide_without_manual_hardware_reads_and_saves_without_gaining_the_field
+    old=edit;old['hiddenDimensions']=[{'pieceId'=>'1/11','role'=>'largo'}];old['dimensionDisplay']=display;old['groupIdentical']=false;stored(guide([old]))
+    assert_equal old,@store.read['furniture'][0],'Una guía anterior abre igual'
+    saved=@store.save(@document,[old],3)['furniture'][0]
+    refute saved.key?('hardware');assert_empty saved.keys-PRE_0841_FURNITURE_KEYS
+    assert_equal old,saved
+  end
+  def test_manual_hardware_validation_on_save_and_read
+    [->(h){h[0]['quantity']=0},->(h){h[0]['quantity']=1.5},->(h){h[0]['quantity']=10_000},->(h){h[0]['quantity']='4'},->(h){h[0]['name']=''},
+     ->(h){h[0]['name']='x'*161},->(h){h[0]['name']="Bisagra\u0001"},->(h){h[0]['id']='mal id'},->(h){h[0]['id']=7},->(h){h[1]['id']='h1'},
+     ->(h){h[0]['extra']=true},->(h){h[0].delete('quantity')},->(h){h[0]['catalogId']=''},->(h){h.concat(Array.new(29) { |i| {'id'=>"x#{i}",'name'=>'Tornillo','quantity'=>1} })}].each do |change|
+      h=Marshal.load(Marshal.dump(manual));change.call(h)
+      f=edit;f['hardware']=h;refute_nil refuse_save([f])
+      f=edit;f['hardware']=h;stored(guide([f]));refute_nil refuse_read(//)
+      @model.attributes.clear
+    end
+    f=edit;f['hardware']={};refuse_save([f],/Herrajes agregados inválidos/)
+    long=Marshal.load(Marshal.dump(manual));long[0]['name']='B'*160
+    f=edit;f['hardware']=long;assert_equal 'B'*160,@store.save(@document,[f],0)['furniture'][0]['hardware'][0]['name'],'Una ficha de la biblioteca con nombre de hasta 160 caracteres se guarda'
+    @model.attributes.clear
+    f=edit;f['hardware']=manual+Array.new(28) { |i| {'id'=>"x#{i}",'name'=>'Tornillo','quantity'=>1} };assert_equal 30,@store.save(@document,[f],0)['furniture'][0]['hardware'].length
+  end
   def test_naming_reference_reviews_module_and_bases
     naming={'moduleCode'=>'M01','bases'=>[{'id'=>'1/11','base'=>'Lateral'},{'id'=>'1/13/12','base'=>'Base'}],
             'reference'=>{'upAxis'=>2,'frontAxis'=>1,'frontSign'=>-1,'confirmed'=>true,'upSign'=>1},

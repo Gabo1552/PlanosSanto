@@ -111,15 +111,19 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
         <button type="button" aria-pressed={tool==='orbit'} disabled={disabled} onClick={()=>setTool('orbit')}>Girar el mueble</button>
         <button type="button" aria-pressed={tool==='move'} disabled={disabled} onClick={()=>setTool('move')}>Mover piezas</button>
       </div>
-      <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw-90)})} aria-label="Girar 90° a la izquierda">Girar −90°</button>
-      <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw+90)})} aria-label="Girar 90° a la derecha">Girar +90°</button>
-      <button type="button" disabled={disabled} onClick={()=>setCamera(undefined)}>Frente</button>
-      <button type="button" disabled={disabled} onClick={()=>setCamera(back)}>Atrás</button>
-      <button type="button" disabled={disabled} onClick={()=>turn({pitch:89})}>Arriba</button>
-      <button type="button" disabled={disabled||zoom>=ZOOM[1]} onClick={()=>zoomBy(1.25)} aria-label="Acercar">+</button>
-      <button type="button" disabled={disabled||zoom<=ZOOM[0]} onClick={()=>zoomBy(1/1.25)} aria-label="Alejar">−</button>
       <button type="button" aria-pressed={exploded} disabled={disabled} onClick={()=>setExploded(value=>!value)}>Separar piezas</button>
-      <button type="button" disabled={disabled||!changed} onClick={reset}>Restablecer</button>
+      <div className="piece-viewer-group" role="group" aria-label="Orientación">
+        <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw-90)})} aria-label="Girar 90° a la izquierda" title="Girar 90° a la izquierda"><span aria-hidden="true">↺</span></button>
+        <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw+90)})} aria-label="Girar 90° a la derecha" title="Girar 90° a la derecha"><span aria-hidden="true">↻</span></button>
+        <button type="button" disabled={disabled} onClick={()=>setCamera(undefined)}>Frente</button>
+        <button type="button" disabled={disabled} onClick={()=>setCamera(back)}>Atrás</button>
+        <button type="button" disabled={disabled} onClick={()=>turn({pitch:89})}>Arriba</button>
+      </div>
+      <div className="piece-viewer-group" role="group" aria-label="Zoom">
+        <button type="button" disabled={disabled||zoom<=ZOOM[0]} onClick={()=>zoomBy(1/1.25)} aria-label="Alejar" title="Alejar">−</button>
+        <button type="button" disabled={disabled||zoom>=ZOOM[1]} onClick={()=>zoomBy(1.25)} aria-label="Acercar" title="Acercar">+</button>
+      </div>
+      <button type="button" className="piece-viewer-reset" disabled={disabled||!changed} onClick={reset}>Restablecer</button>
     </div>
     <div ref={stage} className={`piece-viewer-stage${dragging?' is-dragging':''}${tool==='move'?' is-moving':''}`} tabIndex={0} role="application" aria-roledescription="visor 3D"
       aria-label={`Visor 3D de ${f.name}. Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"

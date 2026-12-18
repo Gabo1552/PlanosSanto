@@ -6,8 +6,10 @@ require_relative 'exporter' unless defined?(PlanosSanto::Exporter)
 require_relative 'guide_store'
 
 module PlanosSanto
-  # Instance names and (0.8.38) the definition name of piece components when it is safe: the «Definición» field of
-  # Entity Info, the one OpenCutList lists. No geometry writes, make_unique or observers.
+  # Instance names and (0.8.41) the same name in the definition of piece components renamed in that operation: the
+  # «Definición» field of Entity Info, the one OpenCutList lists. The only model change besides names and Planos
+  # Santo metadata is make_unique of a renamed piece component whose definition pieces with another name share,
+  # inside the same named operation (one Ctrl+Z undoes it). No geometry writes and no observers.
   class NameManager
     DICT = 'PlanosSantoNombres'
     PIECE_KEY = 'piece_v1'
@@ -295,54 +297,169 @@ module PlanosSanto
       end
     end
 
-    # 0.8.38: en un componente el nombre va también en su definición (campo «Definición» de Info. de entidad, el que
-    # lista OpenCutList). Solo cuando todas las apariciones de esa definición en el modelo quedan con el mismo nombre y
-    # ninguna otra definición se llama igual: SketchUp no repite nombres de definición y una definición compartida
-    # cambia en todas sus copias. Los grupos no tienen ese campo. `entries`: [[ruta, nombre final]] de lo que se nombra.
-    # Devuelve [[definición, nombre]] a escribir; lo que no se puede queda en #definition_notes con el motivo.
+    # 0.8.41: en un componente el nombre va también en su definición (campo «Definición» de Info. de entidad, el que
+    # lista OpenCutList). `entries`: [[ruta, nombre final]] de lo que se nombra. Devuelve el plan que ejecuta
+    # #write_definition_names! dentro de la operación; lo que no se puede queda en #definition_notes con el motivo.
     def definition_names(entries, snapshot)
-      desired = entries.to_h
-      key = ->(definition) { definition_key(definition) }
-      component = ->(entity) { component?(entity) }
-      uses = Hash.new { |hash, k| hash[k] = [] }
-      snapshot[:index].each_value { |node| uses[key.call(node['_entity'].definition)] << node if component.call(node['_entity']) }
-      plans = {}
-      entries.each do |route, name|
+      routes = Hash.new { |hash, k| hash[k] = [] }
+      pairs = entries.filter_map do |route, name|
         entity = snapshot[:index][route]&.fetch('_entity')
-        next unless component.call(entity)
-        definition = entity.definition
-        k = key.call(definition)
-        next if plans.key?(k)
-        names = uses[k].map { |node| desired.fetch(node['id'], applied_name(node['_entity'])) }.uniq
-        if names != [name]
-          uses[k].each { |node| note_definition(node['id'], "Su definición «#{definition.name}» la comparten piezas con nombres distintos. Para que OpenCutList la liste con este nombre, hacé única la definición en SketchUp o usá el mismo nombre.") if desired.key?(node['id']) }
-          plans[k] = nil
+        next unless entity
+        routes[entity_key(entity)] << route
+        [entity, name]
+      end
+      plan = definition_plan(pairs)
+      plan[:notes].each { |entity, reason| routes[entity_key(entity)].each { |route| note_definition(route, reason) } }
+      plan
+    end
+
+    # 0.8.41: el mismo nombre en la instancia y en la definición de cada componente de `entries` ([[instancia,
+    # nombre]]; los grupos no tienen campo «Definición» y se ignoran). Las piezas que comparten definición y quedan
+    # con el mismo nombre la siguen compartiendo. Si la comparten piezas con otro nombre, las que se nombran pasan a
+    # una definición propia (make_unique; las copias con el mismo nombre comparten esa nueva definición). Las
+    # instancias que no se nombran nunca cambian de definición. Si otra definición ya se llama así, SketchUp no
+    # repite el nombre: la definición queda «Nombre#1» (la instancia lleva el nombre exacto) y la otra no se toca.
+    # Solo cuenta lo que se renombra en esta operación (nombre final distinto del actual de la instancia): una pieza
+    # que conserva su nombre no se separa ni cambia de definición, aunque la comparta con piezas de otro nombre, y un
+    # guardado sin cambios de nombre no escribe definiciones.
+    # Solo lee el modelo: #write_definition_names! escribe el plan dentro de la operación del llamador.
+    def definition_plan(entries)
+      @walked = nil
+      desired = {}
+      entries.each do |entity, name|
+        next unless component?(entity) && valid?(entity) && !locked?(entity) && entity.name.to_s != name
+        desired[entity_key(entity)] ||= [entity, name]
+      end
+      steps = []; notes = []
+      final = ->(user) { desired.key?(entity_key(user)) ? desired[entity_key(user)][1] : applied_name(user) }
+      desired.values.group_by { |entity, _name| definition_key(entity.definition) }.each_value do |members|
+        definition = members.first[0].definition
+        users = users_of(definition)
+        members.each { |entity, _name| users << entity unless users.any? { |user| entity_key(user) == entity_key(entity) } }
+        groups = users.group_by { |user| final.call(user) }
+        touched = members.map { |_entity, name| name }.uniq
+        untouched = users.reject { |user| desired.key?(entity_key(user)) }.map { |user| final.call(user) }.uniq
+        # La definición original queda con un solo grupo de nombre: el único, el que ya la nombra o el más numeroso.
+        # Con instancias que no se nombran, solo si todas ellas ya llevan ese mismo nombre.
+        keeper = if groups.length == 1 then touched.first
+                 elsif untouched.empty? then touched.find { |name| name == definition.name.to_s } || touched.max_by { |name| groups[name].length }
+                 elsif untouched.length == 1 && touched.include?(untouched.first) then untouched.first
+                 end
+        planned = touched.map do |name|
+          next { definition: definition, name: name } if name == keeper
+          { definition: definition, name: name, unique: groups[name].select { |user| desired.key?(entity_key(user)) } }
+        end
+        # Sin make_unique no se nombra ni la original: una definición compartida nunca lleva el nombre de solo una parte.
+        if planned.all? { |step| !step[:unique] || (step[:unique].all? { |user| user.respond_to?(:make_unique) } && step[:unique].drop(1).all? { |user| user.respond_to?(:definition=) }) }
+          steps.concat(planned)
+        else
+          members.each { |entity, _name| notes << [entity, 'SketchUp no permitió separar su definición, que comparten piezas con otros nombres.'] }
+        end
+      end
+      { steps: assign_definition_names(steps), notes: notes }
+    end
+
+    # Nombre final de cada definición: el pedido si está libre; si otra definición ajena ya lo usa, el sufijo «#n»
+    # que pone SketchUp (y se conserva el que ya tenía de un guardado anterior). Sin pasos que no cambian nada.
+    def assign_definition_names(steps)
+      renamed = steps.reject { |step| step[:unique] }.map { |step| definition_key(step[:definition]) }
+      taken = {}
+      all_definitions.each { |definition| taken[definition.name.to_s] = true unless renamed.include?(definition_key(definition)) }
+      suffixed = ->(step) { !step[:unique] && step[:definition].name.to_s.match?(/\A#{Regexp.escape(step[:name])}#\d+\z/) }
+      ordered = steps.sort_by.with_index { |step, i| [!step[:unique] && step[:definition].name.to_s == step[:name] ? 0 : (suffixed.call(step) ? 1 : 2), i] }
+      ordered.each do |step|
+        base = step[:name]; current = step[:unique] ? nil : step[:definition].name.to_s
+        step[:target] = if !taken[base] then base
+                        elsif suffixed.call(step) && !taken[current] then current
+                        else
+                          n = 1; n += 1 while taken["#{base}##{n}"]; "#{base}##{n}"
+                        end
+        taken[step[:target]] = true
+      end
+      steps.reject { |step| !step[:unique] && step[:definition].name.to_s == step[:target] }
+    end
+
+    # Ejecuta un plan de #definition_plan / #definition_names. Va dentro de la operación del llamador.
+    def write_definition_names!(plan)
+      @walked = nil
+      steps = plan[:steps].map(&:dup)
+      steps.each do |step|
+        next unless step[:unique]
+        step[:unique].each { |entity| raise ExportError, 'Una pieza se bloqueó o dejó de existir.' unless valid?(entity) && !locked?(entity) }
+        first, *rest = step[:unique]
+        source = first.definition
+        first.make_unique
+        created = first.definition
+        raise ExportError, 'SketchUp no pudo separar la definición de la pieza.' if created.nil? || definition_key(created) == definition_key(source)
+        rest.each do |entity|
+          entity.definition = created
+          raise ExportError, 'SketchUp no pudo separar la definición de la pieza.' unless definition_key(entity.definition) == definition_key(created)
+        end
+        copy_definition_attributes(source, created)
+        step[:definition] = created
+      end
+      pending = steps.dup
+      until pending.empty?
+        ready = pending.find { |step| pending.none? { |other| !other.equal?(step) && other[:definition].name.to_s == step[:target] } }
+        unless ready
+          # Dos definiciones del plan intercambian nombres: una toma uno provisorio dentro de la misma operación.
+          held = pending.first[:definition]
+          n = 1; n += 1 while pending.any? { |step| step[:target] == "#{held.name}~#{n}" } || all_definitions.any? { |d| d.name.to_s == "#{held.name}~#{n}" }
+          held.name = "#{held.name}~#{n}"
           next
         end
-        plans[k] = [definition, name]
-      end
-      plans = plans.values.compact.reject { |definition, name| definition.name.to_s == name }
-      count = Hash.new(0)
-      plans.each { |_definition, name| count[name] += 1 }
-      renamed = plans.map { |definition, _name| key.call(definition) }
-      others = (@model.respond_to?(:definitions) ? @model.definitions.to_a : []) + snapshot[:index].each_value.map { |node| node['_entity'].definition }
-      taken = others.reject { |definition| renamed.include?(key.call(definition)) }.map { |definition| definition.name.to_s }
-      plans.reject do |definition, name|
-        next false if count[name] == 1 && !taken.include?(name)
-        uses[key.call(definition)].each { |node| note_definition(node['id'], "Ya hay otra definición llamada «#{name}» y SketchUp no repite nombres de definición.") if desired.key?(node['id']) }
-        true
+        ready[:definition].name = ready[:target]
+        actual = ready[:definition].name.to_s
+        raise ExportError, "SketchUp no aceptó el nombre de la definición «#{ready[:target]}»." unless actual == ready[:target] || actual.match?(/\A#{Regexp.escape(ready[:name])}#\d+\z/)
+        pending.reject! { |step| step.equal?(ready) }
       end
     end
 
-    def write_definition_names!(plans)
-      plans.each do |definition, name|
-        definition.name = name
-        raise ExportError, "SketchUp no aceptó el nombre de la definición «#{name}»." unless definition.name == name
+    # SketchUp copia los atributos de la definición al hacerla única; por si alguna versión no lo hiciera, se
+    # completan solo los que falten (nunca se sobrescribe un valor existente).
+    def copy_definition_attributes(source, created)
+      return unless source.respond_to?(:attribute_dictionaries) && created.respond_to?(:get_attribute) && created.respond_to?(:set_attribute)
+      (source.attribute_dictionaries || []).each do |dictionary|
+        dictionary.each_pair do |key, value|
+          created.set_attribute(dictionary.name, key, value) if created.get_attribute(dictionary.name, key).nil?
+        end
       end
     end
 
-    # 0.8.38: filas nombradas en la instancia porque su definición no podía llevar el nombre: [{'id','reason'}].
-    # No son errores (la pieza sí se nombró): la ventana las muestra aparte de #skipped.
+    def entity_key(entity)
+      entity.respond_to?(:persistent_id) ? [:pid, entity.persistent_id] : [:object, entity.object_id]
+    end
+
+    # Componentes que usan la definición, incluidas las referencias dentro de definiciones sin colocar.
+    def users_of(definition)
+      list = definition.respond_to?(:instances) ? definition.instances.to_a : walked[:instances].select { |e| definition_key(e.definition) == definition_key(definition) }
+      list.select { |entity| entity.respond_to?(:definition) && entity.respond_to?(:name) && component?(entity) && valid?(entity) }.uniq { |entity| entity_key(entity) }
+    end
+
+    def all_definitions
+      @model.respond_to?(:definitions) ? @model.definitions.to_a : walked[:definitions]
+    end
+
+    # Sin DefinitionList ni ComponentDefinition#instances (dobles de prueba): se recorre el modelo.
+    def walked
+      @walked ||= begin
+        instances = []; definitions = {}
+        visit = lambda do |entities|
+          @reader.containers(entities).each do |entity|
+            instances << entity
+            key = definition_key(entity.definition)
+            next if definitions.key?(key)
+            definitions[key] = entity.definition
+            visit.call(@reader.entities_of(entity))
+          end
+        end
+        visit.call(@model.entities)
+        { instances: instances, definitions: definitions.values }
+      end
+    end
+
+    # Filas que quedaron con el nombre solo en la instancia: [{'id','reason'}]. No son errores (la pieza sí se
+    # nombró): la ventana las muestra aparte de #skipped. Desde 0.8.41 solo si SketchUp no permite make_unique.
     def definition_notes
       (@definition_notes || []).uniq { |row| row['id'] }
     end
@@ -438,7 +555,7 @@ module PlanosSanto
         guide['revision'] += 1 if guide_changed
         encoded_guide = JSON.generate(guide)
         raise ExportError, 'La guía actualizada supera el límite.' if encoded_guide.bytesize > GuideStore::LIMIT
-        if !updates.empty? || guide_changed || !definitions.empty?
+        if !updates.empty? || guide_changed || !definitions[:steps].empty?
           raise ExportError, 'No se pudo iniciar la operación.' unless @model.start_operation('Renombrar mueble Planos Santo', true)
           started = true
           updates.each do |change|
@@ -453,7 +570,7 @@ module PlanosSanto
           raise ExportError, 'No se pudo confirmar el renombrado.' unless @model.commit_operation
           started = false
         end
-        { 'changed' => updates.length + definitions.length, 'noChanges' => updates.empty? && !guide_changed && definitions.empty?,
+        { 'changed' => updates.length + definitions[:steps].length, 'noChanges' => updates.empty? && !guide_changed && definitions[:steps].empty?,
           'guideNamesUpdated' => guide_changed, 'preview' => preview(root['id']) }
       rescue StandardError
         @model.abort_operation if started

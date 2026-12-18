@@ -62,6 +62,7 @@ class DrawComponentToolTest < Minitest::Test
     assert_equal [:start,'Dibujar pieza',true,false,false],@model.operations.first
     assert_equal %i[start commit],ops
     assert_equal 'Pieza',component.definition.name
+    assert_equal 'Pieza',component.name,'0.8.41: el mismo nombre en la instancia y en la definición'
     assert_equal [600.0,400.0,18.0],size_mm(component)
     assert_axes component,vec(1,0,0),vec(0,1,0),vec(0,0,1),pt(0,0,0)
     assert_equal 6,component.definition.entities.grep(Sketchup::Face).length
@@ -298,6 +299,7 @@ class DrawComponentToolTest < Minitest::Test
       @tool=PlanosSanto::DrawComponentTool.new(@model);@model.select_tool(@tool)
       draw_floor;click(600,400)
       assert_equal 'Pieza#2',piece.definition.name,native.to_s
+      assert_equal 'Pieza',piece.name,'La instancia lleva el nombre exacto; la definición, el sufijo de SketchUp'
       assert_equal 1,@model.definitions.count { |definition| definition.name=='Pieza#2' }
     end
   end
@@ -363,6 +365,7 @@ class DrawComponentToolTest < Minitest::Test
       'material de la instancia'=>lambda { |c| c.material='Roble' },
       'atributo propio'=>lambda { |c| c.set_attribute('Taller','nota','revisar') },
       'definición renombrada'=>lambda { |c| c.definition.name='Lateral' },
+      'instancia renombrada'=>lambda { |c| c.name='Lateral' },
       'otra instancia'=>lambda { |c| @model.entities.items << Sketchup::ComponentInstance.new(@model,c.definition) },
       'geometría agregada'=>lambda { |c| c.definition.entities.add_face(pt(0,0,0),pt(10,0,0),pt(10,10,0)) }
     }

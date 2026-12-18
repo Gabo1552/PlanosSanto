@@ -35,11 +35,13 @@ async function saveGuide(page:Page){
 }
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
-test('maderera embebida: región sin diálogo, «Volver al inicio» y estado anunciado siempre montado',async({page},info)=>{
+test('maderera embebida: región sin diálogo, sin botones de salida duplicados y estado anunciado siempre montado',async({page},info)=>{
  await boot(page,info.outputDir);await saveGuide(page);
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Maderera',exact:true}).click();
  const region=page.getByRole('region',{name:'Optimización de placas'});await expect(region).toBeVisible();await expect(page.getByRole('dialog')).toHaveCount(0);
- await expect(region).not.toHaveAttribute('aria-busy');await expect(region.getByRole('button',{name:'Volver al inicio',exact:true})).toBeVisible();
+ await expect(region).not.toHaveAttribute('aria-busy');
+ // 0.8.41: el riel ya lleva a Inicio; la sección no repite título ni «Volver al inicio».
+ await expect(region.getByRole('button',{name:'Volver al inicio',exact:true})).toHaveCount(0);await expect(region.getByRole('heading',{name:'Optimización de placas'})).toHaveClass(/workshop-sr-only/);
  await expect(region.getByRole('button',{name:/^Cerrar/})).toHaveCount(0);
  const status=region.getByRole('status');await expect(status).toHaveCount(1);await expect(status).toHaveAttribute('aria-live','polite');
  // Sin placas pintadas no hay TXT que exportar: el botón queda deshabilitado y el estado sigue montado al actualizar.

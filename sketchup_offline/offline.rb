@@ -536,6 +536,7 @@ module PlanosSanto
       # Hito 7 (PINTURA-04/07): recientes y cuentagotas de la vista eligen sin instalar.
       advanced={select_material:lambda { |catalog_id,mode| tool_guard!(generation,in_view);smart_select_material(catalog_id,mode) },
         recents:lambda { |mode| generation==(@tool_generation || 0) ? smart_recent_materials(mode) : [] },
+        fichas:lambda { generation==(@tool_generation || 0) ? smart_fichas : {} },
         eyedropper_key:smart_settings['eyedropperKey'] || 'alt'}
       if in_view
         # Pintura en vista: the strip lists the library and the Materials tray chooses too.
@@ -1697,6 +1698,19 @@ module PlanosSanto
     # Recents strip: remembered ids of the mode that are ready in THIS model, with
     # the catalog name and the native colour [r,g,b]. Never installs; a failing
     # item is skipped so one broken entry never hides the others.
+    # 0.8.41: the library fichas the brush names in its tooltip («Roble · 18 mm · SKU»).
+    # Read with the recents (activate, options, mode/material changes), never on hover.
+    def smart_fichas
+      directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
+      (CatalogStore.new(directory:directory).read['items'] || []).each_with_object({}) do |item,all|
+        next unless item.is_a?(Hash) && item['id'].is_a?(String) && %w[sheet edge].include?(item['kind'])
+        all[item['id']]=item.slice('name','kind','sku','thicknessMm','widthMm')
+      end
+    rescue StandardError => error
+      warn("Planos Santo: no se pudieron leer las fichas para el pincel: #{error.class}")
+      {}
+    end
+
     def smart_recent_materials(mode)
       return [] unless %w[sheet edge].include?(mode)
       ids=(smart_settings['recentMaterials'] || {})[mode] || []

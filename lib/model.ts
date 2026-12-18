@@ -39,7 +39,7 @@ const rawNode: z.ZodType<RawNode> = z.lazy(() => z.object({
 export const rawDocumentSchema = z.object({
   version: z.literal(1), units: z.enum(['mm', 'in']), name: z.string().min(1).max(120),
   furniture: z.array(rawNode).min(1).max(MAX_FURNITURE),
-  exporter:z.object({name:z.literal('Planos Santo Ruby'),version:z.enum(['0.2.0','0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.6.2','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.7.0','0.7.1','0.7.2','0.7.3','0.7.4','0.7.5','0.8.0','0.8.1','0.8.2','0.8.3','0.8.4','0.8.5','0.8.6','0.8.7','0.8.8','0.8.9','0.8.10','0.8.11','0.8.12','0.8.13','0.8.14','0.8.15','0.8.16','0.8.17','0.8.18','0.8.19','0.8.20','0.8.21','0.8.22','0.8.23','0.8.24','0.8.25','0.8.26','0.8.27','0.8.28','0.8.29','0.8.30','0.8.31','0.8.32','0.8.33','0.8.34','0.8.35','0.8.36','0.8.37','0.8.38','0.8.39','0.8.40']),sketchupVersion:z.string().max(100),modelGuid:z.string().min(1).max(200),modelName:z.string().max(200),exportedAt:z.iso.datetime(),selectionPaths:z.array(z.string()).min(1).max(MAX_FURNITURE),reviewed:z.literal(true),warnings:z.array(z.string().max(500)).max(500)}).optional(),
+  exporter:z.object({name:z.literal('Planos Santo Ruby'),version:z.enum(['0.2.0','0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.6.2','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.7.0','0.7.1','0.7.2','0.7.3','0.7.4','0.7.5','0.8.0','0.8.1','0.8.2','0.8.3','0.8.4','0.8.5','0.8.6','0.8.7','0.8.8','0.8.9','0.8.10','0.8.11','0.8.12','0.8.13','0.8.14','0.8.15','0.8.16','0.8.17','0.8.18','0.8.19','0.8.20','0.8.21','0.8.22','0.8.23','0.8.24','0.8.25','0.8.26','0.8.27','0.8.28','0.8.29','0.8.30','0.8.31','0.8.32','0.8.33','0.8.34','0.8.35','0.8.36','0.8.37','0.8.38','0.8.39','0.8.40','0.8.41']),sketchupVersion:z.string().max(100),modelGuid:z.string().min(1).max(200),modelName:z.string().max(200),exportedAt:z.iso.datetime(),selectionPaths:z.array(z.string()).min(1).max(MAX_FURNITURE),reviewed:z.literal(true),warnings:z.array(z.string().max(500)).max(500)}).optional(),
 });
 export type RawDocument = z.infer<typeof rawDocumentSchema>;
 export type Piece = { id: string; code: string; name: string; definition?: string; mesh: Mesh; transform: number[]; dimensions: Vec3; quantity: 1; warnings: string[]; metadata?:NodeMetadata };
@@ -72,7 +72,16 @@ export type DimensionDisplay=z.infer<typeof dimensionDisplaySchema>;
 export function normalizeDimensionDisplay(d:DimensionDisplay|undefined):DimensionDisplay{
   return {...(d?.shownPieces?.length?{shownPieces:d.shownPieces}:{}),...(d?.hiddenTotals?.length?{hiddenTotals:d.hiddenTotals}:{}),...(d?.totalOffsets?.length?{totalOffsets:d.totalOffsets}:{})};
 }
-export type Furniture = { referenceTransform?:number[]; groupIdentical?:boolean; groupName?:string; id: string; name: string; pieces: Piece[]; notes: Note[]; hiddenDimensions?:HiddenDimension[]; dimensionDisplay?:DimensionDisplay; presentation?:Presentation; naming?:PieceNaming; explosion: number; zoom: number };
+/**
+ * 0.8.41: herrajes agregados a mano en el módulo Herrajes, por mueble (además de los calculados por el nombre o la forma
+ * de las piezas). `catalogId`: ficha de herraje de la biblioteca, si se eligió una; `name` queda guardado igual por si la
+ * ficha se borra. Se guardan con la guía (guide_store.rb): una lista vacía no se guarda, así la guía sigue abriendo en
+ * versiones anteriores.
+ */
+export type ManualHardware={id:string;name:string;quantity:number;catalogId?:string};
+export const MANUAL_HARDWARE_MAX=30;
+export const MANUAL_HARDWARE_QUANTITY_MAX=9999;
+export type Furniture = { hardware?:ManualHardware[]; referenceTransform?:number[]; groupIdentical?:boolean; groupName?:string; id: string; name: string; pieces: Piece[]; notes: Note[]; hiddenDimensions?:HiddenDimension[]; dimensionDisplay?:DimensionDisplay; presentation?:Presentation; naming?:PieceNaming; explosion: number; zoom: number };
 export type Project = { id: string; name: string; source: 'demo' | 'skp' | 'sketchup-ruby'; createdAt: string; updatedAt: string; revision: number; furniture: Furniture[]; importedDocument?:RawDocument };
 export const editSchema = z.object({
   revision: z.number().int().nonnegative(),
