@@ -59,7 +59,7 @@ Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre e
 | Campo | Tipo | Detalle |
 |---|---|---|
 | `id` | texto | Ruta de `persistent_id` de SketchUp desde la raíz del modelo, separada por `/` (`"101"`, o `"7/101"` si el mueble está dentro de otro grupo). Estable mientras no se borre y se vuelva a crear el grupo. |
-| `nombre` | texto (1 a 120) | **Idéntico a la columna «Mueble» del CSV de Piezas.** Es la clave con la que App Santo empareja con `ObraModulo`. |
+| `nombre` | texto (1 a 120) | **Idéntico a la columna «Mueble» del CSV de Piezas.** Es la clave con la que App Santo empareja con `ObraModulo`. Desde 0.8.42 es el nombre que muestra la ventana (también si se editó y no se guardó la guía), igual que el PDF; antes, el de la última guía guardada. |
 | `codigo` | texto (≤ 10) | Código de módulo (`M01`…) guardado en la guía o leído del nombre; `""` si no tiene. |
 | `medidas` | `{alto, ancho, profundidad}` mm | Las mismas cotas totales del plano A4: caja del mueble armado en su frente (alto según la vertical, profundidad según el frente). Redondeadas a 0,1 mm. |
 | `piezas` | lista (1 a 500) | Una entrada por **pieza física** (dos laterales iguales son dos entradas). |
