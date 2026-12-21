@@ -444,6 +444,27 @@ test('Piezas: si no se puede leer lo elegido para los herrajes, se exporta igual
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
 });
 
+test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el nombre y no con lo leído antes',async({page},info)=>{
+ // Revisión del PR 41: lo elegido leído antes (la Puerta marcada «sin herrajes») no debe seguir mandando cuando la
+ // relectura falla y el aviso dice que los herrajes salen por el nombre.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ fake.hardware_status=()=>{
+  const pieces=((replies.get('cutlist')?.result as {pieces?:{name:string;ids:string[]}[]})?.pieces)||[];
+  return {status:[],roles:Object.fromEntries(pieces.filter(piece=>/Puerta/.test(piece.name)).flatMap(piece=>piece.ids).map(id=>[id,'none']))};
+ };
+ const {view}=await openPieces(page);
+ await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
+ fake.hardware_status=()=>({__error:'falla sintética'});
+ await page.keyboard.press('Control+s');
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
+ await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
+ expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[4],row[7]])).toEqual([['Bisagra cazoleta 35 mm – Puerta','2'],['Tirador – Puerta','1']]);
+ delete fake.hardware_status;
+});
+
 // 0.8.42 (FUN-01/02): una sola fuente de nombres y códigos. El CSV y el paquete de obra llevan lo que muestra la ventana
 // (lo mismo que el PDF), aunque la guía no se haya guardado, y Piezas vuelve a leer al guardar estando en el módulo.
 const csvRows=async()=>(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));

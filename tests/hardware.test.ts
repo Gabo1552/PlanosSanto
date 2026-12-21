@@ -50,6 +50,14 @@ describe('Herrajes: cálculo sobre el listado',()=>{
     const other=[{...pieces[0],furnitureId:'202',furnitureName:'Placard'},pieces[1]];
     expect(computeHardware({pieces:other},[],[],{'101/3':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas (largo a definir)',2],['Tirador',2]]);
   });
+  it('FUN-03: una «Del Caj» elegida como cajón no deja sin contar a la otra «Del Caj» del mueble',()=>{
+    // Revisión del PR 41: dos «Del Caj» sin frente aparte; elegir una no es un frente externo.
+    const inner=data().pieces.find(p=>p.id==='101/5')!;
+    const pieces=[{...inner,id:'101/5',ids:['101/5']},{...inner,id:'101/6',ids:['101/6']}];
+    const count=(roles:Record<string,'drawer'>)=>computeHardware({pieces},project(),[],roles).lines.map(l=>[l.name,l.quantity]);
+    expect(count({})).toEqual(count({'101/5':'drawer'}));
+    expect(count({'101/5':'drawer'})[0][1]).toBe(2);
+  });
   it('sin los muebles generados: bisagras por el lado más largo y corredera sin largo, con aviso',()=>{
     const result=computeHardware({pieces:data().pieces.filter(p=>['202/3','101/3'].includes(p.id))});
     expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Bisagra cazoleta 35 mm',2,'Sin ficha en la biblioteca'],['Par de correderas (largo a definir)',2,'Sin largo de corredera'],['Tirador',3,'Sin ficha en la biblioteca']]);
@@ -101,5 +109,19 @@ describe('Herrajes: fichas de la biblioteca',()=>{
     expect(()=>parseObra(foreign)).toThrow(/ajena/);
     const old=structuredClone(obra);for(const m of old.muebles)delete m.herrajes;
     expect(()=>parseObra(old)).not.toThrow();
+  });
+});
+
+describe('Herrajes: lado de las bisagras elegido en la sesión',()=>{
+  it('se olvida al analizar otro modelo y se conserva en el mismo (revisión del PR 41)',async()=>{
+    (globalThis as {window?:unknown}).window??={}; // bridge.ts se registra en window al importarse
+    const {scopeSessionSides,resetSessionSides,rememberSessionSide,sessionSidesSnapshot}=await import('../sketchup_offline/ui/hardwareState');
+    resetSessionSides();
+    scopeSessionSides('modelo-a');rememberSessionSide('101/3','right');
+    scopeSessionSides(undefined);scopeSessionSides('modelo-a');
+    expect(sessionSidesSnapshot()).toEqual({'101/3':'right'});
+    scopeSessionSides('modelo-b');
+    expect(sessionSidesSnapshot()).toEqual({});
+    resetSessionSides();
   });
 });

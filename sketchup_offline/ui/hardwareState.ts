@@ -28,9 +28,15 @@ export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.so
 
 /** FUN-06: el lado de las bisagras elegido en esta sesión vive fuera del panel, para que no se pierda al ir a otro
  * módulo y volver (el modelo solo guarda el lado de lo ya colocado). Por pieza física; dura lo que dura el diálogo. */
-let sessionSides:Record<string,HingeSide>={};
+let sessionSides:Record<string,HingeSide>={},sessionModel:string|undefined;
 /** Solo para pruebas: olvida los lados elegidos en la sesión. */
-export const resetSessionSides=()=>{sessionSides={};};
+export const resetSessionSides=()=>{sessionSides={};sessionModel=undefined;};
+/** Los ids de pieza son del modelo analizado: al analizar otro modelo (otro GUID) se olvidan los lados elegidos. */
+export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined)sessionSides={};sessionModel=modelGuid;};
+/** Solo para pruebas: los lados elegidos en la sesión. */
+export const sessionSidesSnapshot=()=>({...sessionSides});
+/** Solo para pruebas: elige un lado como lo haría el panel. */
+export const rememberSessionSide=(id:string,side:HingeSide)=>{sessionSides={...sessionSides,[id]:side};};
 
 export type HardwareStateOptions={hardwareStatus:()=>Promise<HardwareStatusReply>;loadCatalog:()=>Promise<HardwareCatalogItem[]>;
   /** Leer la biblioteca aunque ninguna pieza lleve herrajes (lo agregado a mano o el selector de fichas la necesitan). */
@@ -58,7 +64,8 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
     let live=true;
     setRolesState({ready:false,error:''});
     hardwareStatus().then(({status,roles:chosen})=>{if(!live)return;setPlaced(status);setRoles(chosen);setRolesState({ready:true,error:''});setSides(old=>({...Object.assign({},...status.map(row=>row.sides)),...old}));},
-      value=>{if(live)setRolesState({ready:false,error:`No se pudo leer lo elegido para los herrajes: ${value instanceof Error?value.message:String(value)}`});});
+      // Sin poder leer lo elegido, los herrajes salen por el nombre: no se usa lo leído antes (podía estar viejo).
+      value=>{if(live){setRoles({});setRolesState({ready:false,error:`No se pudo leer lo elegido para los herrajes: ${value instanceof Error?value.message:String(value)}`});}});
     return()=>{live=false;};
   },[data,hardwareStatus,setSides]);
   // Deshacer o Rehacer en SketchUp: Ruby avisa el estado nuevo.

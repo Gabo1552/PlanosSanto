@@ -11,6 +11,7 @@ import { layoutWarnings, markedFront, type View } from '../../lib/scene';
 import { request } from './bridge';
 import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor,type QuickIntent} from './quickActions';
 import {ensureRuntime,fitWindowOnce,setWindowFolded} from './runtime';
+import { scopeSessionSides } from './hardwareState';
 import { countPieces, editsFor, guideIssues, guideNotices, mergeGuide, modelGuidOf, withoutCodeHistory, type Generated, type Guide, type GuideFurniture } from './guide';
 import { a4Furniture, createOfflinePdf, decode64, encode64, type OrderReferences, type PartialReferences } from './pdf';
 import regularFont from '../assets/DejaVuSans.ttf';
@@ -515,6 +516,8 @@ export default function App(){
   }
   const saveBlock=blockReason('save'),exportBlock=blockReason('export'),paintBlock=blockReason('paint'),navBlock=blockReason('nav'),toolsBlock=blockReason('tools');
   const guidePending=contextChanged||modelAnalysisStale?'Análisis desactualizado':dirty?'Guía sin guardar':filePending?'Falta guardar el SKP':undefined;
+  // Lado de las bisagras elegido en la sesión (FUN-06): de este modelo, no del analizado antes.
+  scopeSessionSides(modelGuidOf(project));
   const pending:Record<Module,string|undefined>={home:undefined,materials:libraryDirty?'Cambios de biblioteca sin guardar':undefined,furniture:guidePending,pieces:undefined,hardware:dirty&&hardwareEdited?'Herrajes sin guardar':undefined,order:workshopDirty?'Biblioteca o pedido sin guardar':undefined,guides:guidePending};
   // UX-02: the inline discard confirmation is not a dialog for shortcuts: a shortcut cancels it (edits kept) and acts.
   // UX-14: at most two notices at once, by priority: confirmation, progress, error, message (it comes back later).
