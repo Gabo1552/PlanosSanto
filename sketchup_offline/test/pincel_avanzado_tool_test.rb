@@ -85,6 +85,10 @@ module UI
   def self.scale_factor;2.0;end
   def self.start_timer(_delay,_repeat,&_block);1;end
   def self.inputbox(prompts,defaults,title);(self.pav_inputbox_calls||=[]) << [prompts,defaults,title];pav_inputbox;end
+  # 0.8.42 (HER-04): 6 = IDYES, 7 = IDNO; pav_no_messagebox simulates an API without the question.
+  class << self;attr_accessor :pav_messagebox,:pav_messages,:pav_no_messagebox;end
+  def self.messagebox(text,type);(self.pav_messages||=[]) << [text,type];pav_messagebox || 7;end
+  def self.respond_to?(name,include_all=false);name.to_sym==:messagebox && pav_no_messagebox ? false : super;end
 end
 
 module PavFixture
@@ -1316,5 +1320,178 @@ class PavHoverMaterialTest < Minitest::Test
     assert_nil tool.mm_number('x');assert_nil tool.mm_number(0)
     assert_equal '22 × 0,45 mm · CB-22',tool.ficha_detail('kind'=>'edge','widthMm'=>22,'thicknessMm'=>0.45,'sku'=>' CB-22 ')
     assert_nil tool.ficha_detail('kind'=>'sheet')
+  end
+end
+
+# 0.8.42 «Correcciones críticas» del pincel en vista (HER-03/04/05/06/07/10/16/17/18), con dobles de la API.
+class PavCorrecciones0842Test < Minitest::Test
+  include PavFixture
+  def setup
+    build_fixture;paint_sheet_on_board!
+    UI.pav_messages=[];UI.pav_messagebox=nil;UI.pav_no_messagebox=nil;UI.pav_inputbox_calls=[];Sketchup.pav_status_texts=[]
+  end
+  def teardown;UI.pav_no_messagebox=nil;UI.pav_messagebox=nil;end
+  # A second «Bajo mesada» that shares the definition of the first one: its doors are the same entities.
+  def share_module!
+    @copy=Sketchup::Group.new(2,'Bajo mesada copia',@root.definition,Geom::Transformation.translation(0,500,0))
+    @model.entities << @copy
+  end
+  # Hardware placed by Planos Santo: a root group PlanosSantoHerrajes holding a component with faces.
+  def place_hardware!
+    hinge=Fixture.board_definition;hinge.name='Bisagra codo 0'
+    hinge.entities.each_with_index { |face,index| face.material=nil;face.define_singleton_method(:persistent_id) { 900+index } }
+    @hardware_item=Sketchup::ComponentInstance.new(81,'Bisagra',hinge)
+    @hardware_item.set_attribute(PlanosSanto::HardwareModel::DICTIONARY,'role','item')
+    @hardware=Sketchup::Group.new(80,'Herrajes · Bajo mesada',Sketchup::Definition.new('Herrajes','herrajes',[@hardware_item]))
+    @hardware.set_attribute(PlanosSanto::HardwareModel::DICTIONARY,'role','group')
+    @model.entities << @hardware
+  end
+  def menu!(door=@doors[0])
+    hover_on(door);menu=PavMenu.new;assert_equal true,@tool.getMenu(menu,0,400,300,@view);menu
+  end
+
+  # ---- HER-04: renombrar u ocultar dentro de un módulo con copias pregunta antes.
+  def test_rename_inside_a_module_with_copies_asks_and_no_leaves_the_model_untouched
+    share_module!;build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];UI.pav_messagebox=7
+    menu!.choose('Renombrar pieza…')
+    text,type=UI.pav_messages.last
+    assert_equal 'Esta pieza está dentro de «Bajo mesada», que tiene 2 copias. Se va a renombrar en las 2. ¿Seguir?',text
+    assert_equal 4,type,'MB_YESNO'
+    assert_equal 'Puerta 1',@doors[0].name;assert_empty @model.operations
+    assert_match(/Cancelado: no se renombró nada/,@events.last['message'])
+    UI.pav_messagebox=6;menu!.choose('Renombrar pieza…')
+    assert_equal 'Puerta alacena',@doors[0].name;assert_equal 1,@model.starts.length
+  end
+  def test_hide_inside_a_module_with_copies_asks_and_without_messagebox_it_refuses
+    share_module!;build_tool(tool_options('edge'))
+    menu!.choose('Ocultar esta pieza')
+    assert_equal 'Esta pieza está dentro de «Bajo mesada», que tiene 2 copias. Se va a ocultar en las 2. ¿Seguir?',UI.pav_messages.last.first
+    refute @doors[0].hidden?;assert_empty @model.operations
+    UI.pav_no_messagebox=true;menu!.choose('Ocultar esta pieza')
+    refute @doors[0].hidden?;assert_empty @model.operations
+    assert_match(/no permite preguntar antes de cambiarlas todas/,@events.last['error'])
+    UI.pav_no_messagebox=nil;UI.pav_messagebox=6;menu!.choose('Ocultar esta pieza')
+    assert @doors[0].hidden?;assert_equal [[:start,'Ocultar pieza Planos Santo',true]],@model.starts
+  end
+  def test_a_module_alone_in_the_model_does_not_ask
+    build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…');menu!(@doors[1]).choose('Ocultar esta pieza')
+    assert_empty UI.pav_messages;assert_equal 'Puerta alacena',@doors[0].name;assert @doors[1].hidden?
+  end
+  # ---- HER-16: el mensaje dice que se separó de sus copias.
+  def test_rename_says_the_piece_left_its_copies
+    build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Pieza renombrada y separada de sus 3 copias: Puerta alacena. Ctrl+Z deshace.',@events.last['message']
+    build_fixture(doors:1);paint_sheet_on_board!;build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Pieza renombrada: Puerta sola. Ctrl+Z deshace.',@events.last['message']
+  end
+  def test_rename_shows_the_notes_of_the_plan
+    build_tool(tool_options('edge'))
+    @doors.each { |door| door.singleton_class.send(:remove_method,:make_unique) }
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Pieza renombrada: Puerta alacena. SketchUp no permitió separar su definición, que comparten piezas con otros nombres. Ctrl+Z deshace.',@events.last['message']
+  end
+
+  # ---- HER-05/HER-06: los herrajes colocados no son piezas.
+  def test_placed_hardware_is_not_highlighted_as_missing
+    place_hardware!;build_tool(tool_options('sheet'))
+    @tool.set_view_options('highlightMissing'=>true)
+    assert_equal({'enabled'=>true,'withoutSheet'=>0,'evaluated'=>4,'truncated'=>false},@tool.status['missing'])
+    assert_empty @tool.instance_variable_get(:@occurrences).paths(@hardware_item.definition,@tool.generation)
+  end
+  def test_hover_and_click_on_hardware_say_it_is_hardware_and_do_not_paint
+    place_hardware!;build_tool(tool_options('sheet'))
+    face=@hardware_item.definition.entities.first;stack!([[@hardware,@hardware_item,face],face])
+    @tool.onMouseMove(0,400,300,@view)
+    assert_equal({'ok'=>false,'reason'=>PlanosSanto::SmartPaintTool::HARDWARE},@tool.status['hover']['verdict'])
+    assert_equal 'Esto es un herraje dibujado por Planos Santo, no una pieza.',@events.last['error']
+    assert_equal 'blocked',@tool.cursor_name
+    @tool.onLButtonDown(0,400,300,@view)
+    assert_equal PlanosSanto::SmartPaintTool::HARDWARE,@events.last['error'];assert_empty @model.operations
+    assert_nil face.material
+  end
+  def test_the_service_names_hardware_in_shop_words
+    place_hardware!
+    face=@hardware_item.definition.entities.first;face.define_singleton_method(:persistent_id) { 900 }
+    error=assert_raises(PlanosSanto::ExportError) do
+      @smart.apply_immediate(tool_options('sheet').merge('targets'=>[{'pieceId'=>'80/81','faceIds'=>['900']}]))
+    end
+    assert_equal PlanosSanto::SmartPaint::HARDWARE,error.message
+    assert_equal PlanosSanto::SmartPaintTool::HARDWARE,PlanosSanto::SmartPaint::HARDWARE
+    error=assert_raises(PlanosSanto::ExportError) do
+      @smart.apply_immediate(tool_options('sheet').merge('targets'=>[{'pieceId'=>'1/999','faceIds'=>['900']}]))
+    end
+    assert_equal 'Elegí una pieza hoja válida.',error.message
+  end
+  # ---- HER-03: «Solo esta» dentro de un módulo con copias se avisa en el hover.
+  def test_solo_esta_inside_a_module_with_copies_is_blocked_on_hover_with_what_to_do
+    @board.entities.first(2).each { |face| face.material=nil;face.back_material=nil }
+    share_module!;build_tool(tool_options('sheet'))
+    hover_on(@doors[0])
+    reason='Está dentro de «Bajo mesada» (2 copias): hacé único el módulo para pintar solo esta.'
+    assert_equal({'ok'=>false,'reason'=>reason},@tool.status['hover']['verdict'])
+    click_on(@doors[0]);assert_equal reason,@events.last['error'];assert_empty @model.operations
+    # «Todas las iguales» paints every copy: nothing to refuse there.
+    build_tool(tool_options('sheet','scope'=>'all','allowShared'=>true));hover_on(@doors[0])
+    assert_equal true,@tool.status['hover']['verdict']['ok']
+  end
+
+  # ---- HER-10: las teclas 1–6 eligen solo entre los recientes y nunca instalan.
+  def test_number_keys_never_reach_library_rows_nor_install
+    installs=[];test=self
+    nueva={'catalogId'=>'44444444-4444-4444-4444-444444444444','materialUuid'=>'','name'=>'Roble nuevo','state'=>'installable'}
+    build_tool(tool_options('sheet'),swatches:lambda { |_mode| [nueva] },pick_material:lambda { |id,mode| installs << [id,mode];test.tool_options(mode) })
+    assert_equal 3,@tool.instance_variable_get(:@strip_rows).length
+    assert @tool.onKeyDown(51,1,0,@view)
+    assert_empty installs;assert_empty @selected
+    assert_equal binding_of(@sheet)['uuid'],@tool.status['options']['materialUuid']
+    assert @tool.onKeyDown(50,1,0,@view);assert_equal [[OTHER['catalogId'],'sheet']],@selected;assert_empty installs
+  end
+
+  # ---- HER-17: la transparencia que puso el pincel se devuelve al terminar.
+  def test_transparency_set_by_the_brush_is_restored_when_it_stops
+    options={'ModelTransparency'=>false};@model.define_singleton_method(:rendering_options) { options }
+    build_tool(tool_options('sheet'));hover_on(@doors[0])
+    menu=PavMenu.new;@tool.getMenu(menu,0,400,300,@view);menu.choose('Transparencia (rayos X)')
+    assert_equal true,options['ModelTransparency']
+    @tool.stop(@view);assert_equal false,options['ModelTransparency']
+    # Turned off again by hand before leaving: nothing to put back.
+    build_tool(tool_options('sheet'));@tool.toggle_view_transparency;options['ModelTransparency']=false
+    @tool.deactivate(@view);assert_equal false,options['ModelTransparency']
+    # Toggled twice: nothing to restore.
+    build_tool(tool_options('sheet'));@tool.toggle_view_transparency;@tool.toggle_view_transparency
+    assert_equal false,options['ModelTransparency'];@tool.deactivate(@view);assert_equal false,options['ModelTransparency']
+    # Palette brush: deactivate (another tool chosen) restores too.
+    build_tool(tool_options('sheet'));@tool.toggle_view_transparency;assert_equal true,options['ModelTransparency']
+    @tool.deactivate(@view);assert_equal false,options['ModelTransparency']
+    assert_empty @model.operations
+  end
+
+  # ---- HER-18: el cuentagotas se cierra si las banderas del mouse ya no traen la tecla.
+  def test_sampling_stops_when_the_mouse_flags_no_longer_carry_the_key
+    build_tool(tool_options('sheet'))
+    alt=PlanosSanto::SmartPaintTool::ALT_MASK
+    @tool.onKeyDown(18,1,0,@view);assert @tool.status['sampling']
+    stack!(entry(@doors[0]));@tool.onMouseMove(0,400,300,@view)
+    assert @tool.status['sampling'],'sin haber visto la tecla en las banderas, no se adivina'
+    @tool.onMouseMove(alt,401,300,@view);assert @tool.status['sampling']
+    @tool.onMouseMove(0,402,300,@view);refute @tool.status['sampling']
+    assert_nil @tool.status['hover']['sample'],'el hover vuelve a ser del pincel'
+    # The internal re-hover (start_sampling) never closes it.
+    @tool.onKeyDown(18,1,0,@view);assert @tool.status['sampling']
+  end
+
+  # ---- HER-07: el último mensaje queda 3 segundos en la barra de estado.
+  def test_the_last_message_stays_three_seconds_in_the_status_bar
+    now=100.0;build_tool(tool_options('sheet'),clock:lambda { now })
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Pieza renombrada y separada de sus 3 copias: Puerta alacena. Ctrl+Z deshace.',Sketchup.pav_status_texts.last
+    now+=1;stack!(entry(@doors[1]));@tool.onMouseMove(0,410,300,@view)
+    assert_equal 'Pieza renombrada y separada de sus 3 copias: Puerta alacena. Ctrl+Z deshace.',Sketchup.pav_status_texts.last
+    now+=2.5;@tool.onMouseMove(0,420,300,@view);stack!(entry(@doors[2]));@tool.onMouseMove(0,430,300,@view)
+    assert_match(/\APintar pieza · Melamina Blanca · /,Sketchup.pav_status_texts.last)
   end
 end

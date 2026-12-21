@@ -337,7 +337,24 @@ class Hito2FeedbackTest < Minitest::Test
     assert_equal count,Sketchup.hito2_status_texts.length
     build_tool(tool_options('edge','scope'=>'all','allowShared'=>true))
     rebate_x_min_side!;click_on(@doors[0])
+    # 0.8.42 (HER-07): the refusal stays 3 s in the bar, then the summary keeps it as «último error».
+    assert_match(/\ANo se aplicó el pintado\. Un lado no está cubierto/,Sketchup.hito2_status_texts.last)
+    flashes=UI.hito2_timers.select { |delay,| delay==PlanosSanto::SmartPaintTool::STATUS_FLASH }
+    assert_equal [[3.0,false]],flashes.map { |row| row.first(2) }
+    flashes.each { |row| row.last.call }
     assert_match(/\APintar canto · 4 cantos · Canto Blanco · Todas las iguales \(4\) · último error: Un lado no está cubierto/,Sketchup.hito2_status_texts.last)
+  end
+  # HER-07: only the timer of the message on screen clears it; hovers never flash.
+  def test_a_newer_message_is_not_cleared_by_the_timer_of_an_older_one
+    build_tool(tool_options('edge','scope'=>'all','allowShared'=>true));hover_on(@doors[0])
+    assert_empty UI.hito2_timers.select { |delay,| delay==PlanosSanto::SmartPaintTool::STATUS_FLASH }
+    rebate_x_min_side!;click_on(@doors[0]);first=UI.hito2_timers.last
+    click_on(@doors[1]);second=UI.hito2_timers.last
+    first.last.call;assert_match(/\ANo se aplicó el pintado/,Sketchup.hito2_status_texts.last)
+    second.last.call;assert_match(/· último error: /,Sketchup.hito2_status_texts.last)
+    @tool.deactivate(@view);count=Sketchup.hito2_status_texts.length
+    UI.hito2_timers.select { |delay,| delay==PlanosSanto::SmartPaintTool::STATUS_FLASH }.each { |row| row.last.call }
+    assert_equal count,Sketchup.hito2_status_texts.length,'inactive: never over another tool'
   end
   # 0.8.41 (Gabriel: «que se vea de qué está pintado al colocar el cursor arriba»):
   # title, then what the pointed edge has TODAY, then what the click applies (green).
@@ -587,7 +604,8 @@ class Hito2ReviewTest < Minitest::Test
     block=lambda do # a fresh rebated board each time: the click is refused with a reason
       @board=Fixture.board_definition;@board.entities.each_with_index { |f,i| f.define_singleton_method(:persistent_id) { 100+i };f.material=@sheet;f.back_material=@sheet }
       @doors.each { |door| door.definition=@board };rebate_x_min_side!;@model.observers.each { |o| o.onTransactionCommit(@model) }
-      click_on(@doors[0]);assert_match(/último error/,Sketchup.hito2_status_texts.last)
+      click_on(@doors[0]);UI.hito2_timers.select { |delay,| delay==PlanosSanto::SmartPaintTool::STATUS_FLASH }.each { |row| row.last.call }
+      assert_match(/último error/,Sketchup.hito2_status_texts.last)
     end
     block.call
     @tool.update_options(tool_options('edge'));refute_match(/último error/,Sketchup.hito2_status_texts.last)
