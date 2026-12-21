@@ -690,6 +690,10 @@ module PlanosSanto
         reply(id, result: true)
         return
       end
+      # RB-03: UI.start_timer can re-enter handle while a native panel (savepanel…) is open. A repeat of
+      # the request in progress (same id) gets no answer: the real result arrives when the panel closes,
+      # and bridge.ts keeps the first reply it receives for each id.
+      return if @busy && @request_id == id
       raise ExportError, 'Esperá a que termine la operación actual.' if @busy
       @busy = true
       @request_id = id
@@ -838,7 +842,23 @@ module PlanosSanto
       end
     end
 
+    # RB-02: with a group or component open for editing (Model#active_path), SketchUp reports the open
+    # instances in world coordinates and the exporter would compose them twice (wrong sizes, grain and
+    # hardware). These actions read the furniture geometry: they stop before reading the model.
+    OPEN_CONTEXT_MESSAGE='Cerrá el grupo o componente que estás editando (Esc o clic afuera) y volvé a intentar.'
+    GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist obra_json hardware_place piece_grain
+      order_plan order_save order_check order_export order_references order_references_partial order_edges
+      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt].freeze
+    def closed_context!(action)
+      return unless GEOMETRY_ACTIONS.include?(action)
+      model=action=='scan' || !@model ? (Sketchup.respond_to?(:active_model) ? Sketchup.active_model : nil) : @model
+      path=model.respond_to?(:active_path) ? model.active_path : nil
+      path=path.respond_to?(:to_a) ? path.to_a : []
+      raise ExportError,OPEN_CONTEXT_MESSAGE unless path.empty?
+    end
+
     def dispatch_action(action, data)
+      closed_context!(action)
       stop_smart_tool(refresh:false) if @smart_state && @smart_state['active'] && @smart_state['mode']=='highlight' && %w[generate save pdf names_apply names_preview].include?(action)
       # 0.8.17 (punto 2 de Gabriel): these used to answer «Detené Pintura
       # Inteligente…». Now the brush stops by itself and the action goes on.

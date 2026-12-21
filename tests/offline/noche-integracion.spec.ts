@@ -44,7 +44,7 @@ test('Paleta rápida en la ventana principal: los atajos del shell no actúan y 
  await expect(palette.locator('.immediate-notice')).toHaveText('Elegí un material y pintá las piezas del modelo.');
  await expect(page.getByRole('button',{name:'Pintar pieza',exact:true})).toBeEnabled();
  const saves=count('save'),scans=count('scan');
- for(const key of ['Alt+2','Alt+5','Control+s','Control+Shift+E','?'])await page.keyboard.press(key);
+ for(const key of ['Alt+2','Alt+7','Control+s','Control+Shift+E','?'])await page.keyboard.press(key);
  await expect(palette).toBeVisible();await expect(page.locator('.ux-shell')).toBeHidden();
  expect(count('save')).toBe(saves);expect(count('pdf')).toBe(0);expect(count('scan')).toBe(scans);
  // Tab y Ctrl+Tab del pincel viven en el viewport: en la paleta, Tab conserva la navegación normal.

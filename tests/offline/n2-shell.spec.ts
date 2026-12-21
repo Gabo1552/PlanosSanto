@@ -59,14 +59,15 @@ test('axe no encuentra violaciones serious ni critical en las vistas del shell',
  found.push(...await axe(page,'Inicio'));
  await page.keyboard.press('Alt+2');await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');found.push(...await axe(page,'Materiales'));
  await expect(page.getByRole('navigation',{name:'Filtrar biblioteca'}).getByRole('button',{name:'Por completar',exact:true})).toHaveAccessibleDescription(/^\d+ material(es)?$/);await expect(page.getByRole('group',{name:'Materiales visuales del taller'})).toBeAttached();
- await page.keyboard.press('Alt+4');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');found.push(...await axe(page,'Maderera'));
- await page.keyboard.press('Alt+5');await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();found.push(...await axe(page,'Planos A4 vacío'));
+ await page.keyboard.press('Alt+7');await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();found.push(...await axe(page,'Planos A4 vacío'));
+ // UX-03: Maderera genera las guías sola al entrar, como Piezas y Herrajes.
+ await page.keyboard.press('Alt+6');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');await expect(page.getByRole('region',{name:'Optimización de placas'})).toBeVisible();found.push(...await axe(page,'Maderera'));
  await generated(page);found.push(...await axe(page,'Muebles'));
  await page.getByLabel('Nombre P01',{exact:true}).fill('');await expect(page.locator('.warnings').first()).toBeVisible();found.push(...await axe(page,'Muebles con advertencias'));
  await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));await page.keyboard.press('Control+Shift+E');await expect(page.getByRole('alert')).toBeVisible();found.push(...await axe(page,'Aviso de error'));
  await page.getByRole('button',{name:/^Generar guías/}).first().click();await expect(page.locator('.ux-confirm')).toBeVisible();found.push(...await axe(page,'Confirmación'));
  await page.getByRole('button',{name:'Seguir editando',exact:true}).click();
- await page.keyboard.press('Alt+5');await expect(page.locator('.a4-sheet-preview')).toBeVisible();found.push(...await axe(page,'Planos A4'));
+ await page.keyboard.press('Alt+7');await expect(page.locator('.a4-sheet-preview')).toBeVisible();found.push(...await axe(page,'Planos A4'));
  await page.locator('.ux-module-heading').click();await page.keyboard.press('Shift+?');await expect(page.getByRole('dialog',{name:'Atajos y diagnóstico'})).toBeVisible();found.push(...await axe(page,'Ayuda'));
  expect(found).toEqual([]);
 });

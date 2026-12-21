@@ -165,6 +165,48 @@ class NativeControllerTest < Minitest::Test
     assert_equal({'cancelled'=>true},pdf_messages.last['result'])
   end
 
+  # RB-03: a timer re-entering handle with the same id (savepanel open) must not answer «Esperá…» before the real result.
+  def test_reentrant_repeat_of_the_pending_request_gets_no_reply
+    UI.stub(:savepanel,lambda { |*_args|
+      _model,data=save_payload
+      @controller.handle(JSON.generate({'version'=>1,'id'=>'pdf-test','action'=>'pdf','data'=>{'furniture'=>data['furniture']}}))
+      nil
+    }) { pdf_request }
+    assert_equal ['waiting_user','working',nil],pdf_messages.map { |m| m['phase'] }
+    assert_equal 1,pdf_messages.count { |m| m.key?('result') || m.key?('error') }
+    assert_equal({'cancelled'=>true},pdf_messages.last['result'])
+    assert_nil pdf_messages.last['error']
+  end
+
+  def reply_for(id)
+    messages.reverse.find { |m| m['id']==id && !m.key?('phase') }
+  end
+
+  # RB-02: with a group or component open for editing, the actions that read the furniture geometry
+  # answer with a clear error and do not read the model.
+  def test_open_edit_context_blocks_geometry_actions_before_reading_the_model
+    model=NativeModelDouble.new(Fixture.model)
+    model.define_singleton_method(:path) { '' }
+    Sketchup.define_singleton_method(:active_model) { model }
+    model.active_path=[model.entities[0]]
+    PlanosSanto::NativeSession.stub(:new,lambda { |*_args| flunk('no debe leer el modelo') }) do
+      @controller.handle(JSON.generate({'version'=>1,'id'=>'scan-open','action'=>'scan'}))
+    end
+    assert_includes reply_for('scan-open')['error'],'Cerrá el grupo o componente que estás editando'
+    refute @controller.instance_variable_get(:@busy)
+    model.active_path=nil
+    @controller.handle(JSON.generate({'version'=>1,'id'=>'scan-closed','action'=>'scan'}))
+    assert reply_for('scan-closed')['result']
+    model.active_path=[model.entities[0]]
+    %w[generate cutlist maderera_boards order_references_partial save pdf].each do |action|
+      @controller.handle(JSON.generate({'version'=>1,'id'=>"open-#{action}",'action'=>action,'data'=>{'ids'=>['1']}}))
+      assert_includes reply_for("open-#{action}")['error'],'Cerrá el grupo o componente que estás editando',action
+    end
+    model.active_path=[]
+    @controller.handle(JSON.generate({'version'=>1,'id'=>'generate-closed','action'=>'generate','data'=>{'ids'=>['1']}}))
+    assert reply_for('generate-closed')['result']
+  end
+
   def test_existing_model_save_and_validation_failures_do_not_suspend_deadline
     _model,data=save_payload
     data['saveFile']=true
