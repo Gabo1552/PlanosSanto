@@ -45,8 +45,9 @@ module PlanosSanto
       [board['thicknessMm'],*Array(board['thicknessesMm'])].select { |t| t.is_a?(Numeric) && t.finite? && t>0 }.uniq
     end
 
-    def initialize(document,fingerprint,catalog,material_proposal: nil, maderera: nil)
-      @document=document;@fingerprint=fingerprint;@catalog=catalog;@nodes={};@material_proposal=material_proposal
+    # names (0.8.42): nombre de pieza por id de la guía de la ventana; manda sobre el nombre del modelo en el detalle propuesto.
+    def initialize(document,fingerprint,catalog,material_proposal: nil, maderera: nil, names: nil)
+      @document=document;@fingerprint=fingerprint;@catalog=catalog;@nodes={};@material_proposal=material_proposal;@names=names || {}
       # Hito 4: only an approved supplier profile changes defaults, cut sizes or the estimate.
       @maderera=MaderaProfile.applies?(maderera) ? maderera : nil
       Exporter.each_node(document['furniture']) { |node| @nodes[node['id']]=node if node['mesh'] }
@@ -72,7 +73,7 @@ module PlanosSanto
     def proposal
       {'schema'=>1,'fingerprint'=>@fingerprint,'catalogRevision'=>@catalog['revision'],'maderera'=>MaderaProfile.binding(@maderera),'profile'=>@maderera ? @maderera.slice('encoding','decimal','header') : {'encoding'=>'utf8','decimal'=>'.','header'=>false},
        'rows'=>@nodes.values.map do |node|
-         self.class.normalize_row({'id'=>node['id'],'detail'=>node['name'].to_s[0,MAX_DETAIL]}.merge(@material_proposal ? @material_proposal.call(node['id']) : {}))
+         self.class.normalize_row({'id'=>node['id'],'detail'=>(@names[node['id']] || node['name']).to_s[0,MAX_DETAIL]}.merge(@material_proposal ? @material_proposal.call(node['id']) : {}))
        end,
        'geometry'=>@nodes.transform_values { |node| geometry(node) }}
     end

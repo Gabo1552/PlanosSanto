@@ -340,5 +340,15 @@ module PlanosSanto
       result
     end
 
+    # 0.8.42 (FUN-01): la guía vigente de la ventana, con lo editado sin guardar, para que Piezas, el CSV, el paquete
+    # de obra, Herrajes y la maderera usen los mismos nombres y códigos que el PDF. Se valida igual que al guardar
+    # (mismos muebles y piezas del documento generado, códigos guardados sin cambiar salvo renumeración) y nunca se
+    # escribe. `names`: el nombre de grupo editado (groupName) por mueble, que validate no conserva.
+    def window_guide(document, edits)
+      furniture = validate(document, edits)
+      names = edits.each_with_object({}) { |f, out| out[f['id']] = f['groupName'] if f.key?('groupName') }
+      { 'version' => 1, 'furniture' => furniture, 'names' => names }
+    end
+
   end
 end

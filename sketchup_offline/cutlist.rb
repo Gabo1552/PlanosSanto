@@ -24,7 +24,9 @@ module PlanosSanto
     CSV_MAX_BYTES=5*1024*1024
 
     # Punto de entrada del controlador: arma el pedido como Workshop#order, sin validarlo.
-    def self.for_model(model,session,directory:)
+    # window: la guía de la ventana ya validada (GuideStore#window_guide), con lo editado sin guardar; sin ella, la
+    # última guía guardada (0.8.42: las dos dan nombres y códigos por la misma cuenta).
+    def self.for_model(model,session,directory:,window: nil)
       raise ExportError,'Primero generá las guías en Muebles.' unless session&.document
       session.check_current!
       workshop=Workshop.new(model,session,directory:directory)
@@ -36,7 +38,7 @@ module PlanosSanto
       end
       service=SupplierOrder.new(session.document,session.fingerprint,catalog,
         material_proposal:lambda { |id| workshop.native_proposal(report,id,catalog) },maderera:workshop.active_maderera)
-      guide=begin
+      guide=window || begin
         GuideStore.new(model).read
       rescue ExportError
         {}
@@ -50,7 +52,7 @@ module PlanosSanto
         snapshot ||= NameManager.new(model).inventory(geometry:false)
         grain.blocker(ids,snapshot:snapshot,catalog:catalog)
       end
-      build(session.document,service,report,catalog,guide:guide,stored:stored_draft(model),grain_check:check)
+      build(session.document,service,report,catalog,guide:guide,stored:stored_draft(model),grain_check:check).merge('namesFrom'=>window ? 'window' : 'saved')
     end
 
     # Exportar CSV: la UI arma el texto (lo que se ve en la pestaña) y Ruby solo lo valida y lo escribe
@@ -100,6 +102,9 @@ module PlanosSanto
       end
       guide_pieces={}
       Array(guide['furniture']).each { |furniture| Array(furniture['pieces']).each { |piece| guide_pieces[piece['id']]=piece if piece.is_a?(Hash) } }
+      # Nombre de mueble editado en la ventana (guía sin guardar); sin él, el del grupo en SketchUp.
+      names=guide['names'].is_a?(Hash) ? guide['names'] : {}
+      furniture_name=lambda { |root| names[root['id']].is_a?(String) ? names[root['id']] : root['name'] }
       roots={};nodes={}
       document.fetch('furniture',[]).each do |root|
         Exporter.each_node([root]) { |node| next unless node['mesh'];roots[node['id']]=root;nodes[node['id']]=node }
@@ -113,14 +118,14 @@ module PlanosSanto
         guide_piece=guide_pieces[id];code=codes[id].to_s
         code=guide_piece['code'].to_s if code.empty? && guide_piece
         name=guide_piece && !guide_piece['name'].to_s.strip.empty? ? guide_piece['name'] : nodes[id]['name']
-        piece(work,kept,geometry.fetch(id),planner,context).merge('code'=>code,'name'=>name,'furnitureId'=>roots[id]['id'],'furnitureName'=>roots[id]['name'])
+        piece(work,kept,geometry.fetch(id),planner,context).merge('code'=>code,'name'=>name,'furnitureId'=>roots[id]['id'],'furnitureName'=>furniture_name.call(roots[id]))
       end
       pieces=group(entries)
       pieces.each { |piece| piece['grainBlock']=grain_block(piece,grain_check) }
       order=document.fetch('furniture',[]).each_with_index.to_h { |root,index| [root['id'],index] }
       pieces.sort_by! { |piece| [order[piece['furnitureId']] || 0,piece['code'].empty? ? 1 : 0,natural(piece['code']),piece['name'].to_s,piece['id']] }
       {'schema'=>1,'complete'=>report['complete']==true,'readOnly'=>true,'modelName'=>(document['name'] || document['modelName']).to_s,'unit'=>'mm',
-       'furniture'=>document.fetch('furniture',[]).map { |root| {'id'=>root['id'],'name'=>root['name']} },
+       'furniture'=>document.fetch('furniture',[]).map { |root| {'id'=>root['id'],'name'=>furniture_name.call(root)} },
        'sections'=>sections(pieces,context),'edgeSections'=>edge_sections(pieces,context),'pieces'=>pieces}
     end
 

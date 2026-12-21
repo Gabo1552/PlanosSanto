@@ -24,7 +24,7 @@ export type HardwarePanelProps={
   furniture?:Furniture[];
   /** Cambia lo agregado a mano de un mueble (queda sin guardar hasta Guardar guía). Sin él, la lista es de solo lectura. */
   onChangeManual?:(furnitureId:string,rows:ManualHardware[])=>void;
-  /** La guía tiene cambios sin guardar. */
+  /** Hay herrajes agregados a mano sin guardar (0.8.42: lo lleva App, así el aviso sigue al volver al módulo). */
   unsaved?:boolean;
   onGoToFurniture?:()=>void;
   onEditMaterial?:(catalogId:string)=>void;
@@ -60,7 +60,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
 export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,unsaved=false,onGoToFurniture,onEditMaterial,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
-  const [furnitureId,setFurnitureId]=useState(''),[editedHere,setEditedHere]=useState(false);
+  const [furnitureId,setFurnitureId]=useState('');
   const sequence=useRef(0),uid=useId();
   const refresh=useCallback(async()=>{
     if(!ready)return;
@@ -119,7 +119,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   });
   function changeManual(id:string,rows:ManualHardware[],text:string){
     if(!onChangeManual)return;
-    onChangeManual(id,rows);setEditedHere(true);setError('');setNotice(text);
+    onChangeManual(id,rows);setError('');setNotice(text);
   }
 
   if(!ready)return <section className="cutlist hardware cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">HERRAJES</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>Los herrajes se calculan con las piezas de los muebles generados.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={onGoToFurniture}>Ir a Muebles</button>}</section>;
@@ -146,7 +146,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
       {notice&&<p className="cutlist-notice" role="status">{notice}</p>}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
-      {unsaved&&editedHere&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
+      {unsaved&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
       {unconfirmed.length>0&&<p className="hardware-hint" role="note">Para sugerir por la forma en {unconfirmed.join(', ')}, confirmá el frente en Muebles.</p>}
       {data&&!data.furniture.length&&<p className="cutlist-none">Los muebles generados no tienen piezas.</p>}

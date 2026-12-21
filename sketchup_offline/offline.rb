@@ -715,6 +715,15 @@ module PlanosSanto
       raise ExportError, 'Cambió el modelo activo. Volvé a analizar.' unless @session && !@context_invalid && Sketchup.active_model.equal?(@model)
     end
 
+    # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
+    # al exportar el PDF), validada como al guardar contra los muebles generados (quien la usa revisa que sigan vigentes).
+    # nil sin ella: se sigue usando la última guía guardada.
+    def window_guide(data)
+      return nil unless data.is_a?(Hash) && data.key?('furniture')
+      raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+      GuideStore.new(@model).window_guide(@session.document,data['furniture'])
+    end
+
     def skm_importer
       directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
       @skm_import ||= SkmImport.new(catalog:CatalogStore.new(directory:directory),directory:directory)
@@ -926,7 +935,15 @@ module PlanosSanto
       when 'catalog_load','catalog_save','catalog_add','catalog_import','catalog_import_model','catalog_export','order_plan','order_save','order_check','order_export','order_references','order_references_partial','order_edges','order_audit','order_propose','order_confirm_bulk','order_apply','ocl_open','maderera_boards','maderera_txt'
         active!
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
-        workshop=Workshop.new(@model,@session,directory:directory)
+        # 0.8.42: la maderera (lista de placas y TXT) nombra las piezas con la guía de la ventana si llega (`furniture`).
+        # La optimización no depende de los nombres: una guía de la ventana que no valida no la frena (queda la guardada
+        # y, con cambios sin guardar, el aviso guideUnsaved).
+        window=begin
+          %w[maderera_boards maderera_txt].include?(action) ? window_guide(data) : nil
+        rescue ExportError
+          nil
+        end
+        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window)
         case action
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
@@ -945,7 +962,7 @@ module PlanosSanto
         when 'ocl_open' then OclGateway.open(data.fetch('tab'))
         else
           # Maderera (optimización por placa y TXT) solo lee el modelo: no frena por una guía sin guardar.
-          # Nombres y códigos salen de la última guía guardada; el resultado lo avisa con guideUnsaved.
+          # Sin la guía de la ventana, nombres y códigos salen de la última guía guardada; el resultado lo avisa con guideUnsaved.
           maderera=%w[maderera_boards maderera_txt].include?(action)
           raise ExportError,'Guardá los cambios de la guía antes de preparar el pedido.' if @dirty && !maderera
           result=case action
@@ -978,12 +995,13 @@ module PlanosSanto
               workshop.write_board(prepared,path)
             end
           end
-          maderera && @dirty && result.is_a?(Hash) && !result['cancelled'] ? result.merge('guideUnsaved'=>true) : result
+          maderera && @dirty && !window && result.is_a?(Hash) && !result['cancelled'] ? result.merge('guideUnsaved'=>true) : result
         end
       when 'cutlist'
-        # Vista «Piezas»: solo lectura, no escribe el modelo ni el pedido.
+        # Vista «Piezas»: solo lectura, no escribe el modelo ni el pedido. 0.8.42: con la guía de la ventana
+        # (`furniture`), nombres y códigos son los que se ven (lo mismo que el PDF), aunque no se haya guardado.
         active!
-        Cutlist.for_model(@model,@session,directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory)
+        Cutlist.for_model(@model,@session,directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory,window:window_guide(data))
       when 'cutlist_csv'
         # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá solo se elige el archivo y se escribe.
         active!
@@ -998,9 +1016,11 @@ module PlanosSanto
         raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
         @session.check_current!
         text=data.fetch('json')
-        PlanosSanto::ObraPackage.check(text,@session.document)
+        # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
+        names=(window_guide(data) || {}).fetch('names',{})
+        PlanosSanto::ObraPackage.check(text,@session.document,names:names)
         target=with_user_dialog { UI.savepanel('Exportar paquete de obra (JSON)',nil,PlanosSanto::ObraPackage.file_name(data['modelName'])) }
-        target ? PlanosSanto::ObraPackage.write(text,target,@session.document) : {'cancelled'=>true}
+        target ? PlanosSanto::ObraPackage.write(text,target,@session.document,names:names) : {'cancelled'=>true}
       when 'hardware_status'
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
         active!
