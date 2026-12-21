@@ -6,6 +6,7 @@ import CatalogV2Tools,{ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type CutSettings,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,type BoardEdge,type OutsidePiece,type ProjectBoard} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
+import type {GuideFurniture} from './guide';
 import './workshop.css';
 
 type Price={amount:number;currency:string;unit:string;date:string;source:string};
@@ -35,7 +36,11 @@ function storeCut(cut:CutSettings){try{window.localStorage.setItem(CUT_KEY,JSON.
 /** Qué elegir en el portal de la maderera para un TXT: la placa y, si lleva, sus cantos 1 y 2. */
 const portalHint=(file:Pick<TxtFile,'name'|'thicknessMm'|'edges'>)=>`En el portal elegí ${file.name} de ${mm(file.thicknessMm)} mm${file.edges.length?`, ${file.edges.map(edge=>`canto ${edge.code} ${edge.sku||edge.name}`).join(' y ')}`:' sin cantos'}.`;
 
-export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number}}){
+/** windowGuide (0.8.42): la guía que muestra la ventana (ediciones sin guardar incluidas). Con ella la maderera nombra las
+ * piezas igual que el PDF; si falta o tiene un nombre incompleto, Ruby usa la última guía guardada y lo avisa. */
+type WindowGuide=()=>GuideFurniture[]|undefined;
+const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
+export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
  const boards=initialTab==='order';
  const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
@@ -59,7 +64,7 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   {embedded&&boards?<h2 id="workshop-title" className="workshop-sr-only">{title}</h2>:<header><div><h2 id="workshop-title">{title}</h2><p>{subtitle}</p></div><button autoFocus={!embedded} disabled={busy} onClick={close}>{embedded?'Volver al inicio':boards?'Cerrar':'Cerrar biblioteca'}</button></header>}
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
-   {boards?<BoardsSection optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={setNotice} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {boards?<BoardsSection windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={setNotice} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
@@ -67,13 +72,13 @@ type Run=(operation:()=>Promise<void>,label?:string,action?:string)=>Promise<voi
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string)=>void};
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
-function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number}}){
+function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
  const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<CutSettings>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
  const rotation=useRef(signature),loadSequence=useRef(0);
  const [texts,setTexts]=useState<Record<CutField,string>>(()=>({kerfMm:String(cut.kerfMm),trimMm:String(cut.trimMm)}));
- const load=useCallback(async()=>{const sequence=++loadSequence.current,rotate=effectiveCut.allowRotate;setValidatedRotation(undefined);const result=await request<BoardsResult>('maderera_boards',{rotate,...(method==='experto'?{method}:{})});if(sequence===loadSequence.current&&rotation.current===signature){setData(result);setValidatedRotation(signature);}},[effectiveCut.allowRotate,method,signature]);
+ const load=useCallback(async()=>{const sequence=++loadSequence.current,rotate=effectiveCut.allowRotate;setValidatedRotation(undefined);const result=await request<BoardsResult>('maderera_boards',{rotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});if(sequence===loadSequence.current&&rotation.current===signature){setData(result);setValidatedRotation(signature);}},[effectiveCut.allowRotate,method,signature,windowGuide]);
  useEffect(()=>{void run(load,'Leyendo las piezas de los muebles analizados…','refresh');},[run,load]);
  const choose=(next:CutSettings)=>{rotation.current=`${method}:${method==='experto'?true:next.allowRotate}`;setCut(next);storeCut(next);};
  const chooseMethod=(next:OptimizationMethod)=>{rotation.current=`${next}:${next==='experto'?true:cut.allowRotate}`;setMethod(next);try{window.localStorage.setItem(METHOD_KEY,next);}catch{/* selección solo de sesión */}};
@@ -86,11 +91,11 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  // Si el modelo cambió entre la lista y la exportación, Ruby frena: la lista se vuelve a leer para mostrar lo vigente.
  const refreshAfter=async(operation:()=>Promise<void>)=>{try{await operation();}catch(e){try{await load();}catch{/* el error original es el que se muestra */}throw e;}};
  const exportBoard=(board:ProjectBoard)=>{keepFocus();void run(()=>refreshAfter(async()=>{
-  const result=await request<TxtResult>('maderera_txt',{key:board.key,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{})});
+  const result=await request<TxtResult>('maderera_txt',{key:board.key,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   notify(result.cancelled?'Exportación cancelada.':`TXT de ${boardLabel(board)} guardado en ${result.path}: ${plural(result.pieces,'pieza','piezas')} en ${plural(result.textRows,'línea','líneas')}. ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`);
  }),`Exportando el TXT de ${boardLabel(board)}…`,board.key);};
  const exportAll=()=>void run(()=>refreshAfter(async()=>{
-  const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{})});
+  const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   if(result.cancelled){notify('Exportación cancelada.');return;}
   notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en ${result.directory}: ${result.files.map(file=>file.file).join(', ')}.${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`);
  }),'Exportando un TXT por placa…','all');

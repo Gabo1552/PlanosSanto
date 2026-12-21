@@ -357,3 +357,38 @@ test('Herrajes: al quitar uno agregado a mano el foco va a la fila siguiente y e
  await expect(otro.getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true})).toBeFocused();
  expect(await axe(page,'quitar herraje a mano')).toEqual([]);
 });
+
+// 0.8.42 (FUN-01, FUN-13): Herrajes lee los nombres de la ventana (una pieza renombrada «Puerta» sin guardar ya suma
+// bisagras), y el aviso y el punto del riel de herrajes sin guardar siguen al volver al módulo, solo por herrajes.
+test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guardar al volver al módulo',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');
+ let {view,card}=await openHardware(page);
+ await expect(view.locator('.cutlist-totals')).toHaveText('0 calculados · 0 agregados a mano');
+ const badge=rail(page,'Herrajes').locator('.ux-rail-badge');
+ // Renombrar una pieza en Muebles (sin guardar): la guía queda sin guardar, pero no hay herrajes sin guardar.
+ await rail(page,'Muebles').click();
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Puerta');
+ await expect(rail(page,'Muebles').locator('.ux-rail-badge')).toHaveCount(1);
+ await expect(badge).toHaveCount(0);
+ replies.delete('cutlist');
+ ({view,card}=await openHardware(page));
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano');
+ await expect(view.getByText('Herrajes agregados sin guardar',{exact:false})).toHaveCount(0);
+ // Agregar a mano: aviso y punto del riel. Siguen al ir a Piezas y volver.
+ const otro=card('Otro mueble');
+ await otro.getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true}).click();
+ const form=otro.getByRole('form',{name:'Agregar herraje a Otro mueble'});
+ // Sin fichas de herraje en la biblioteca, el campo es el nombre libre.
+ await form.getByLabel('Herraje',{exact:true}).fill('Pata regulable');await form.getByLabel('Cant.',{exact:true}).fill('4');
+ await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ const note=()=>page.locator('section.hardware').getByRole('note').filter({hasText:'Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).'});
+ await expect(note()).toBeVisible();await expect(badge).toHaveCount(1);
+ await expect(rail(page,'Herrajes')).toHaveAttribute('title',/Herrajes sin guardar/);
+ await rail(page,'Piezas').click();await expect(page.locator('section.hardware')).toHaveCount(0);
+ await openHardware(page);
+ await expect(note()).toBeVisible();await expect(badge).toHaveCount(1);
+ // Guardar guía apaga los dos.
+ await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
+ await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
+ await expect(note()).toHaveCount(0);await expect(badge).toHaveCount(0);
+});

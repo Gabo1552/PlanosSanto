@@ -24,7 +24,7 @@ export type HardwarePanelProps={
   furniture?:Furniture[];
   /** Cambia lo agregado a mano de un mueble (queda sin guardar hasta Guardar guía). Sin él, la lista es de solo lectura. */
   onChangeManual?:(furnitureId:string,rows:ManualHardware[])=>void;
-  /** La guía tiene cambios sin guardar. */
+  /** Hay herrajes agregados a mano sin guardar (0.8.42: lo lleva App, así el aviso sigue al volver al módulo). */
   unsaved?:boolean;
   onGoToFurniture?:()=>void;
   onEditMaterial?:(catalogId:string)=>void;
@@ -60,7 +60,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
 export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,unsaved=false,onGoToFurniture,onEditMaterial,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
-  const [furnitureId,setFurnitureId]=useState(''),[editedHere,setEditedHere]=useState(false);
+  const [furnitureId,setFurnitureId]=useState('');
   const sequence=useRef(0),uid=useId(),root=useRef<HTMLElement>(null);
   // UX-17: al quitar uno agregado a mano, el foco va a la fila siguiente (o la anterior, o a Agregar) y el aviso ofrece Deshacer.
   const [undo,setUndo]=useState<{furnitureId:string;rows:ManualHardware[];manualId:string;label:string}|null>(null);
@@ -129,7 +129,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   });
   function changeManual(id:string,rows:ManualHardware[],text:string){
     if(!onChangeManual)return;
-    onChangeManual(id,rows);setEditedHere(true);setError('');setNotice(text);setUndo(null);
+    onChangeManual(id,rows);setError('');setNotice(text);setUndo(null);
   }
   function removeManual(card:{id:string;name:string;generated?:Furniture;manual:{id:string;name:string}[]},line:{id:string;name:string}){
     const rows=card.generated?.hardware||[],index=card.manual.findIndex(row=>row.id===line.id),next=card.manual[index+1]||card.manual[index-1];
@@ -168,7 +168,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice}</p>
         {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
-      {unsaved&&editedHere&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
+      {unsaved&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
       {unconfirmed.length>0&&<p className="hardware-hint" role="note">Para sugerir por la forma en {unconfirmed.join(', ')}, confirmá el frente en Muebles.</p>}
       {data&&!data.furniture.length&&<p className="cutlist-none">Los muebles generados no tienen piezas.</p>}

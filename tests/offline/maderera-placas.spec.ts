@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {readFile,readdir,mkdir} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 
 // 0.8.20 «Maderera» (pedido de Gabriel): la sección queda solo con la optimización de las placas de todo el proyecto
 // (material + espesor real de la pieza) y un TXT por placa en el formato que acepta la maderera. Sin perfil de maderera,
@@ -219,16 +219,18 @@ test('Piezas abre directamente la optimización del material y espesor y permite
  await page.screenshot({path:info.outputPath('maderera-0825.png'),fullPage:true});
 });
 
-test('con la guía sin guardar, Maderera optimiza igual y el TXT avisa que usa los nombres guardados',async({page},info)=>{
+test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres que muestra la ventana',async({page},info)=>{
  await boot(page,info.outputDir);await library({});
  // Guías generadas y sin guardar: antes Ruby frenaba con «Guardá los cambios de la guía antes de preparar el pedido».
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByRole('button',{name:'Guardar guía',exact:true})).toBeEnabled();
+ // 0.8.42 (FUN-01): un nombre cambiado sin guardar llega al TXT, como al PDF.
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral de la ventana');
  await rail(page,'Maderera').click();
  const region=page.getByRole('region',{name:'Optimización de placas'});
  await expect(region.getByRole('list',{name:'Materiales y espesores del proyecto'})).toBeVisible();
  await expect(page.getByText('Guardá los cambios de la guía antes de preparar el pedido.')).toHaveCount(0);
- await expect(region.getByRole('note')).toContainText('La guía tiene cambios sin guardar. La optimización no depende de ellos');
+ await expect(region.getByText('La guía tiene cambios sin guardar',{exact:false})).toHaveCount(0);
  const optim=region.getByRole('region',{name:'Placas del proyecto'});
  await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  const board=optim.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
@@ -237,8 +239,9 @@ test('con la guía sin guardar, Maderera optimiza igual y el TXT avisa que usa l
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true}).click();
  const status=region.getByRole('status').first();
  await expect(status).toContainText(`guardado en ${join(info.outputDir,fileName)}: 3 piezas`);
- await expect(status).toContainText('La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.');
+ await expect(status).not.toContainText('última guía guardada');
  expect(validate(join(info.outputDir,fileName))).toEqual(ok);
+ expect(readFileSync(join(info.outputDir,fileName),'utf8').split('\r\n').map(line=>line.split('\t')[3])).toContain('Lateral de la ventana');
  expect(await axe(page)).toEqual([]);
  // El pedido viejo, que escribe su borrador en el modelo, sigue pidiendo guardar la guía.
  const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'order_plan',data:{}}));
