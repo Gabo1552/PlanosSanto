@@ -26,7 +26,7 @@ test('Hoja 2: se agrega sola sin casilla ni bloqueo; el paginador lista 1a, 1b, 
  await expect(preview.getByRole('alert')).toHaveCount(0);
  await expect(preview.getByTestId('a4-sheet-fit')).toContainText(/^El listado sigue en la hoja 2\. Necesita \d+ mm de 127 mm: .+ Para que entre en una sola hoja: /);
  const sheet=preview.getByRole('combobox',{name:'Hoja visible',exact:true});
- await expect(sheet.locator('option')).toHaveText([/^Hoja 1a de 2 · /,/^Hoja 1b de 2 · /,/^Hoja 1c de 2 · /,/^Hoja 2 de 2 · /]);
+ await expect(sheet.locator('option')).toHaveText([/^Hoja 1a \(1 de 4\) · /,/^Hoja 1b \(2 de 4\) · /,/^Hoja 1c \(3 de 4\) · /,/^Hoja 2 \(4 de 4\) · /]);
  await expect(preview.getByTestId('a4-sheet-size')).toContainText('4 hojas');
  await expect(sheet).toHaveValue('0');
  // The second furniture opens on its own (only) page; going back to the first opens its page 1a.

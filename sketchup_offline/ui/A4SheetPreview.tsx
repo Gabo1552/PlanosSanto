@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState,type KeyboardEvent} from 'react';
 import type {Furniture,Project} from '../../lib/model';
 import type {View} from '../../lib/scene';
 import type {TextureImages} from '../../lib/textures';
-import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,exportTableTsv,metricFont,previewFileName,referenceCoverage,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
+import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
 import logo from '../assets/santo-carpintero.png?inline';
@@ -130,7 +130,7 @@ export default function A4SheetPreview({project,textures,references,pending,disa
     <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con despiece completo en hoja 2`:`${project.furniture.length} ${project.furniture.length===1?'mueble · 1 hoja':'muebles · una hoja por mueble'}`}</p></div>
       {!disabled&&pages>1&&sheet&&<div className="a4-sheet-pager" role="group" aria-label="Hojas" title="Cambiar de hoja: RePág / AvPág o Alt + ← / →">
         <button type="button" disabled={shown===0} aria-keyshortcuts="PageUp Alt+ArrowLeft" onClick={()=>go(shown-1)}><span aria-hidden="true">‹</span> Anterior</button>
-        <select aria-label="Hoja visible" value={shown} onChange={e=>go(Number(e.target.value))}>{sheet.list.map((p,i)=><option key={`${p.furnitureId}#${p.label}`} value={i}>Hoja {p.label} de {furnitureCount} · {p.name}</option>)}</select>
+        <select aria-label="Hoja visible" value={shown} onChange={e=>go(Number(e.target.value))}>{sheet.list.map((p,i)=><option key={`${p.furnitureId}#${p.label}`} value={i}>{sheetNumber(p.label,i+1,sheet.list.length)} · {p.name}</option>)}</select>
         <button type="button" disabled={shown>=pages-1} aria-keyshortcuts="PageDown Alt+ArrowRight" onClick={()=>go(shown+1)}>Siguiente <span aria-hidden="true">›</span></button>
       </div>}
       <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}

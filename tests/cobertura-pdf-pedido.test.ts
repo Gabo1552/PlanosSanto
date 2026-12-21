@@ -205,10 +205,11 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   const error=await fitError(project);
   expect(error.kind).toBe('table');expect(error.reason).toBe('P0000001: el identificador no entra en la columna ID.');expect(error.action).toBe('Acortá el código de la pieza.');
  });
- it('una medida que no entra en su columna bloquea en lugar de pisar la vecina',async()=>{
+ // SAL-01 (0.8.42): ya no bloquea; una medida que no entra ni achicada lleva el listado a la hoja 2, con el aviso en 1a.
+ it('una medida que no entra en su columna ni achicada pasa el listado a la hoja 2 en lugar de bloquear',async()=>{
   const project=single();project.furniture[0].pieces[0].dimensions=[123456789.12,450,18];
-  const error=await fitError(project);
-  expect(error.reason).toBe('P01: una medida o cantidad no entra en su columna.');
+  const fit=await fitAdvice(project);
+  expect(fit.detail).toBe('P01: una medida o cantidad no entra en su columna del listado.');expect(fit.action).toBe('Revisá la medida o la cantidad de esa pieza.');
  });
  it('un nombre de mueble o de proyecto de más de una línea no entra en el encabezado',async()=>{
   const project=single();project.furniture[0].name='Bajo mesada con cajonera, especiero extraíble y cesto de residuos de la cocina principal';

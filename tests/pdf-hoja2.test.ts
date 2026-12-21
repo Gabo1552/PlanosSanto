@@ -38,10 +38,11 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   expect(pages.every(p=>p.furnitureId===f.id&&p.name===f.name)).toBe(true);
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(pages.length);
   const first=pageText(bytes,1);
-  expect(first).toContain('Hoja 1a de 1 · 45 piezas');expect(first).toContain('VISTA INTERIOR');expect(first).toContain('LISTADO COMPLETO DE PIEZAS');
+  expect(first).toContain(`Hoja 1a (1 de ${pages.length}) · 45 piezas`);expect(first.split(`Hoja 1a (1 de ${pages.length})`).length).toBe(3);expect(first).not.toMatch(/Hoja 1a de 1\b/);expect(first).toContain('VISTA INTERIOR');expect(first).toContain('LISTADO COMPLETO DE PIEZAS');
   expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b, agrupado por placa.');
-  expect(first).toContain('NOTAS Y OBSERVACIONES DE ARMADO');expect(first).toContain('1a / 1');
-  const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2);expect(value).toContain(`Hoja ${page.label} de 1 · 45 piezas`);expect(value).toContain(`${page.label} / 1`);expect(value).toContain('Corte');expect(value).toContain('Cantos');return value;}).join(' ');
+  expect(first).toContain('NOTAS Y OBSERVACIONES DE ARMADO');
+  // SAL-10: «de N» counts the PDF pages, in the header and in the footer (it counted furniture: «Hoja 1b de 1»).
+  const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Corte');expect(value).toContain('Cantos');return value;}).join(' ');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);
   expect(codes.sort()).toEqual(f.pieces.map(p=>p.code).sort());
   expect(detail).toContain('Sin pedido · 45 piezas');expect(detail).toContain('Pieza 45');
@@ -65,7 +66,8 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   const project=many(6),big=many(45).furniture[0];project.furniture.push({...big,id:'otro',name:'Alacena grande'});
   const {bytes,pages}=await createOfflinePdfPages(project,regular,mono);
   expect(pages.map(p=>p.label).slice(0,3)).toEqual(['1','2a','2b']);expect(pages.filter(p=>p.furnitureId==='otro').every(p=>p.label.startsWith('2'))).toBe(true);
-  expect(pageText(bytes,2)).toContain('Hoja 2a de 2 · 45 piezas');
+  expect(pageText(bytes,1)).toContain(`Hoja 1 de ${pages.length} · 6 piezas`);expect(pageText(bytes,2)).toContain(`Hoja 2a (2 de ${pages.length}) · 45 piezas`);
+  expect(pageText(bytes,pages.length)).toContain(`Hoja ${pages[pages.length-1].label} (${pages.length} de ${pages.length})`);
   // The plain wrapper keeps returning the same bytes' page count for App.tsx.
   expect((await PDFDocument.load(await createOfflinePdf(project,regular,mono))).getPageCount()).toBe(pages.length);
  },60000);
