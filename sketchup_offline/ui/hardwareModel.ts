@@ -91,8 +91,9 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
  */
 export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={}):HardwareResult{
   const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[];
-  // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», la «Del Caj» es la delantera de la caja.
-  const withFront=new Set(data.pieces.filter(piece=>FRONT.test(piece.name)).map(piece=>piece.furnitureId));
+  // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza elegida como frente de
+  // cajón (en Piezas o por la forma, FUN-03), la «Del Caj» es la delantera de la caja.
+  const withFront=new Set(data.pieces.filter(piece=>FRONT.test(piece.name)||piece.ids.some(id=>roles[id]==='drawer')).map(piece=>piece.furnitureId));
   const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[])=>{
     const key=`${kind}:${lengthMm??''}`;
     let line=lines.get(key);
@@ -102,7 +103,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);}else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length});
   };
   for(const piece of data.pieces){
-    // Cada pieza física: lo elegido en Piezas o, si no, el nombre («Del Caj» no suma si el mueble tiene «Fte»).
+    // Cada pieza física: lo elegido en Piezas o, si no, el nombre («Del Caj» no suma si el mueble tiene otro frente).
     const doors:string[]=[],drawers:string[]=[];
     for(const id of piece.ids){
       const chosen=roles[id];

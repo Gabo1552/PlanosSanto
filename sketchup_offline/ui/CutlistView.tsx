@@ -140,6 +140,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   // Herrajes (0.8.36 a 0.8.41): lo elegido por pieza y las fichas, para sumarlos al CSV y al paquete de obra.
   const manualWithFicha=!!obraFurniture?.some(f=>f.hardware?.some(row=>row.catalogId));
   const {catalog,roles,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:manualWithFicha});
+  // FUN-09: el CSV y el paquete esperan a leer lo elegido por pieza; si no se pudo leer, salen igual (por el nombre) con aviso.
+  const rolesSettled=rolesState.ready||!!rolesState.error,rolesMissing=rolesState.error?' Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.':'';
   useEffect(()=>{try{localStorage.setItem(OPTIONS_KEY,JSON.stringify(options));}catch{/* almacenamiento bloqueado: las opciones duran esta sesión */}},[options]);
   useEffect(()=>{
     if(!showOptions)return;
@@ -295,24 +297,24 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     </td>;
   }
   async function exportCsv(only?:{sheets:CutlistSection[];edges:CutlistEdgeSection[]}){
-    if(!data||(!only&&!rolesState.ready))return;
+    if(!data||(!only&&!rolesSettled))return;
     setExporting(true);setNotice('');setError('');
     try{
       const result=await saveCsv(cutlistCsv(only?.sheets||shownSheets,only?.edges||shownEdges,only?[]:hardware.lines,only?[]:manual),data.modelName);
-      if(!result?.cancelled)setNotice(`CSV guardado${result?.path?` en ${result.path}`:''}.`);
+      if(!result?.cancelled)setNotice(`CSV guardado${result?.path?` en ${result.path}`:''}.${only?'':rolesMissing}`);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
 
   // Paquete de obra: todas las piezas de todos los muebles generados (no solo lo que se ve), para App Santo.
   async function exportObra(){
-    if(!rolesState.ready)return;
+    if(!rolesSettled)return;
     if(!data||!obraFurniture)return;
     setExporting(true);setNotice('');setError('');
     try{
       const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles});
       const result=await saveObra(JSON.stringify(obra),data.modelName);
-      if(!result?.cancelled)setNotice([`Paquete de obra guardado${result?.path?` en ${result.path}`:''}.`,...obraNameIssues(obra)].join(' '));
+      if(!result?.cancelled)setNotice([`Paquete de obra guardado${result?.path?` en ${result.path}`:''}.`,...obraNameIssues(obra)].join(' ')+rolesMissing);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
@@ -331,10 +333,10 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       <h2 id={`${uid}-title`}>Listado de piezas</h2>
       <div className="cutlist-actions">
         <button type="button" className="cutlist-generate" disabled={loading} title="Volver a leer las piezas del modelo" onClick={()=>void refresh()}><Icon name="refresh"/>Generar</button>
-        <button type="button" disabled={!data||exporting||!rolesState.ready} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar</button>
+        <button type="button" disabled={!data||exporting||!rolesSettled} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
           {label:'Imprimir',disabled:!data,onSelect:print},
-          {label:'Paquete de obra',disabled:!data||!obraFurniture?.length||exporting||!rolesState.ready,onSelect:()=>void exportObra()},
+          {label:'Paquete de obra',disabled:!data||!obraFurniture?.length||exporting||!rolesSettled,onSelect:()=>void exportObra()},
         ]}/>
         {canRestore&&!lookVisible&&restoreButton}
         <span className="cutlist-options-anchor"><button ref={optionsTrigger} type="button" className="cutlist-options-trigger" aria-label="Opciones" title="Opciones del listado" aria-expanded={showOptions} aria-controls={`${uid}-options`} onClick={()=>setShowOptions(value=>!value)}><Icon name="options"/></button>
@@ -364,7 +366,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
-      {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} El CSV y el paquete esperan.</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
+      {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
       {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">
         <caption className="sr-only">Resumen por material</caption>
         <thead><tr><th scope="col" rowSpan={sigma.length?2:1} className="type">Tipo</th><th scope="col" rowSpan={sigma.length?2:1}>Espesor / Material</th><th scope="col" rowSpan={sigma.length?2:1} className="qty">Cantidad</th>{sigma.length>0&&<th scope="colgroup" colSpan={sigma.length}>Σ</th>}</tr>

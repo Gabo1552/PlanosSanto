@@ -27,6 +27,9 @@
 .hardware-add-qty input{min-width:0;width:80px}
 .hardware-problem{flex-basis:100%;color:var(--cl-red);font-size:12px}
 .hardware-hint{font-size:12px;color:var(--cl-muted)}
+.hardware-notice{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.hardware-notice>.cutlist-notice{flex:1 1 auto;margin:0}
+.hardware .hardware-notice>.cutlist-link-button{margin-left:0}
 .hardware-unsaved{padding:6px 10px;border-left:4px solid #b07a1e;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-busy{color:var(--cl-muted)}
 .hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}

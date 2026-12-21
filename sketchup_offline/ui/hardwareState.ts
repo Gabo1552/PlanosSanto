@@ -1,7 +1,7 @@
 // Estado de herrajes que comparten Piezas (CSV y paquete de obra) y el módulo Herrajes (0.8.41): fichas de la
 // biblioteca, lo elegido por pieza (puerta, frente de cajón o ninguno, guardado en el modelo), lo dibujado en el modelo
 // y el lado de las bisagras. Las acciones Ruby son las de 0.8.36 a 0.8.39; acá solo se leen y se avisan los cambios.
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,type SetStateAction} from 'react';
 import {request} from './bridge';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
@@ -26,6 +26,12 @@ export const defaultLoadCatalog=async()=>{
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
 export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.some(id=>roles[id]==='door'||roles[id]==='drawer'||(!roles[id]&&!!hardwareRole(piece.name)));
 
+/** FUN-06: el lado de las bisagras elegido en esta sesión vive fuera del panel, para que no se pierda al ir a otro
+ * módulo y volver (el modelo solo guarda el lado de lo ya colocado). Por pieza física; dura lo que dura el diálogo. */
+let sessionSides:Record<string,HingeSide>={};
+/** Solo para pruebas: olvida los lados elegidos en la sesión. */
+export const resetSessionSides=()=>{sessionSides={};};
+
 export type HardwareStateOptions={hardwareStatus:()=>Promise<HardwareStatusReply>;loadCatalog:()=>Promise<HardwareCatalogItem[]>;
   /** Leer la biblioteca aunque ninguna pieza lleve herrajes (lo agregado a mano o el selector de fichas la necesitan). */
   wantCatalog?:boolean};
@@ -33,7 +39,8 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
   // Fichas de la biblioteca: sin ellas los herrajes salen igual, con el nombre genérico y el aviso «Sin ficha».
   const [catalog,setCatalog]=useState<HardwareCatalogItem[]>([]);
   // Lo dibujado en el modelo, el lado de las bisagras elegido por puerta y lo elegido por pieza.
-  const [placed,setPlaced]=useState<HardwareStatus[]>([]),[sides,setSides]=useState<Record<string,HingeSide>>({}),[roles,setRoles]=useState<HardwareRoles>({});
+  const [placed,setPlaced]=useState<HardwareStatus[]>([]),[sides,setSidesState]=useState<Record<string,HingeSide>>(()=>sessionSides),[roles,setRoles]=useState<HardwareRoles>({});
+  const setSides=useCallback((update:SetStateAction<Record<string,HingeSide>>)=>setSidesState(old=>{const next=typeof update==='function'?update(old):update;sessionSides=next;return next;}),[]);
   // Lo elegido se lee con cada listado: hasta tenerlo, lo que depende de los herrajes (CSV, paquete, colocar) espera.
   const [rolesState,setRolesState]=useState<{ready:boolean;error:string}>({ready:false,error:''});
   const needsHardware=!!data?.pieces.some(piece=>pieceHasRole(piece,roles));
@@ -53,7 +60,7 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
     hardwareStatus().then(({status,roles:chosen})=>{if(!live)return;setPlaced(status);setRoles(chosen);setRolesState({ready:true,error:''});setSides(old=>({...Object.assign({},...status.map(row=>row.sides)),...old}));},
       value=>{if(live)setRolesState({ready:false,error:`No se pudo leer lo elegido para los herrajes: ${value instanceof Error?value.message:String(value)}`});});
     return()=>{live=false;};
-  },[data,hardwareStatus]);
+  },[data,hardwareStatus,setSides]);
   // Deshacer o Rehacer en SketchUp: Ruby avisa el estado nuevo.
   useEffect(()=>{
     const changed=(event:Event)=>{const detail=(event as CustomEvent<{status?:HardwareStatus[];roles?:unknown}>).detail;if(Array.isArray(detail?.status))setPlaced(detail.status);if(detail?.roles)setRoles(validRoles(detail.roles));};

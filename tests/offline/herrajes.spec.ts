@@ -298,3 +298,62 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  expect(herrajes.filter(h=>!h.origen).map(h=>h.nombre)).toEqual(['Bisagra cazoleta 35 mm','Tirador']);
  expect(obra.muebles.find(m=>m.nombre==='Bajo Mesada')!.herrajes||[]).toEqual([]);
 });
+
+test('Herrajes: el lado de las bisagras elegido sigue al ir a Piezas y volver',async({page},info)=>{
+ // FUN-06: el lado era estado del panel y se perdía al cambiar de módulo; ahora dura la sesión del diálogo.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {card}=await openHardware(page);
+ const door=()=>card('Otro mueble').getByRole('radiogroup',{name:/^Bisagras de Puerta/});
+ await expect(door().getByRole('radio',{name:/Izquierda/})).toBeChecked();
+ await door().getByRole('radio',{name:/Derecha/}).check();
+ await rail(page,'Piezas').click();
+ await expect(rail(page,'Piezas')).toHaveAttribute('aria-current','page');
+ await expect(page.locator('section.hardware')).toHaveCount(0);
+ await rail(page,'Herrajes').click();
+ await expect(rail(page,'Herrajes')).toHaveAttribute('aria-current','page');
+ await expect(door().getByRole('radio',{name:/Derecha/})).toBeChecked();
+ await expect(door().getByRole('radio',{name:/Izquierda/})).not.toBeChecked();
+ // Y es lo que se coloca.
+ let sent:{placements:{side:string}[]}[]=[];
+ fake.hardware_place=data=>{sent=data.furniture as typeof sent;return {placed:2,status:[]};};
+ await page.locator('section.hardware').getByRole('button',{name:'Colocar en el modelo',exact:true}).click();
+ await expect.poll(()=>sent.length).toBe(1);
+ expect(sent[0].placements.map(p=>p.side)).toEqual(['right','right']);
+});
+
+test('Herrajes: al quitar uno agregado a mano el foco va a la fila siguiente y el aviso ofrece Deshacer',async({page},info)=>{
+ // UX-17: antes el foco quedaba en el body.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page);
+ const otro=card('Otro mueble');
+ await otro.getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true}).click();
+ const form=otro.getByRole('form',{name:'Agregar herraje a Otro mueble'});
+ for(const name of ['Tornillo','Tarugo','Escuadra']){
+  const withFichas=await form.locator('select').count()>0;
+  if(withFichas)await form.getByLabel('Herraje',{exact:true}).selectOption({label:'Otro (escribir nombre)'});
+  await form.getByLabel(withFichas?'Nombre':'Herraje',{exact:true}).fill(name);await form.getByRole('button',{name:'Agregar',exact:true}).click();
+ }
+ await form.getByRole('button',{name:'Cerrar',exact:true}).click();
+ const names=otro.locator('tr.is-manual .hardware-name');
+ await expect(names).toHaveText(['Tornillo','Tarugo','Escuadra']);
+ // La del medio: el foco va a la siguiente.
+ await otro.getByRole('button',{name:'Quitar Tarugo de Otro mueble',exact:true}).click();
+ await expect(names).toHaveText(['Tornillo','Escuadra']);
+ await expect(otro.getByRole('button',{name:'Quitar Escuadra de Otro mueble',exact:true})).toBeFocused();
+ await expect(view.locator('.cutlist-notice')).toHaveText('Tarugo quitado de Otro mueble.');
+ // Deshacer la devuelve en su lugar, con el foco en ella.
+ await view.getByRole('button',{name:'Deshacer',exact:true}).click();
+ await expect(names).toHaveText(['Tornillo','Tarugo','Escuadra']);
+ await expect(view.locator('.cutlist-notice')).toHaveText('Tarugo vuelve a Otro mueble.');
+ await expect(view.getByRole('button',{name:'Deshacer',exact:true})).toHaveCount(0);
+ await expect(otro.getByRole('button',{name:'Quitar Tarugo de Otro mueble',exact:true})).toBeFocused();
+ // La última: el foco va a la anterior; sin ninguna, a Agregar herraje.
+ await otro.getByRole('button',{name:'Quitar Escuadra de Otro mueble',exact:true}).click();
+ await expect(otro.getByRole('button',{name:'Quitar Tarugo de Otro mueble',exact:true})).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(otro.getByRole('button',{name:'Quitar Tornillo de Otro mueble',exact:true})).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(otro.locator('tr.is-manual')).toHaveCount(0);
+ await expect(otro.getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true})).toBeFocused();
+ expect(await axe(page,'quitar herraje a mano')).toEqual([]);
+});

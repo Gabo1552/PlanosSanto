@@ -420,22 +420,25 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  await expect(page.getByRole('heading',{level:2,name:'Herrajes',exact:true})).toBeVisible();
 });
 
-test('Piezas: hasta leer lo elegido para los herrajes no se exporta',async({page},info)=>{
- // 0.8.39: si `hardware_status` falla, el CSV y el paquete de obra saldrían sin lo elegido: quedan desactivados con un aviso.
- // El aviso de confirmar el frente se ve en el módulo Herrajes (herrajes.spec.ts).
+test('Piezas: si no se puede leer lo elegido para los herrajes, se exporta igual con aviso',async({page},info)=>{
+ // FUN-09 (antes 0.8.39 los dejaba desactivados): si `hardware_status` falla, el CSV y el paquete de obra salen con los
+ // herrajes por el nombre de las piezas y un aviso. El aviso de confirmar el frente se ve en Herrajes (herrajes.spec.ts).
  await boot(page,info.outputDir,'materials-cutlist');
  fake.hardware_status=()=>({__error:'falla sintética'});
  const {view}=await openPieces(page);
- await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética El CSV y el paquete esperan.');
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeDisabled();
- await view.getByRole('button',{name:'Más',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeDisabled();
- await page.keyboard.press('Escape');
- delete fake.hardware_status;
- await view.getByRole('button',{name:'Reintentar'}).click();
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.');
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ await expect(view.locator('.cutlist-notice')).toContainText('Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.');
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeEnabled();
- await page.keyboard.press('Escape');
+ await page.getByRole('menuitem',{name:'Paquete de obra',exact:true}).click();
+ await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
+ await expect(view.locator('.cutlist-notice')).toContainText('Paquete de obra guardado');
+ await expect(view.locator('.cutlist-notice')).toContainText('Los herrajes elegidos por pieza no se pudieron leer');
+ delete fake.hardware_status;
+ await view.getByRole('button',{name:'Reintentar'}).click();
  await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
+ await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
 });

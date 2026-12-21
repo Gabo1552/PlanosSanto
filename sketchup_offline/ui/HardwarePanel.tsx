@@ -61,7 +61,10 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [furnitureId,setFurnitureId]=useState(''),[editedHere,setEditedHere]=useState(false);
-  const sequence=useRef(0),uid=useId();
+  const sequence=useRef(0),uid=useId(),root=useRef<HTMLElement>(null);
+  // UX-17: al quitar uno agregado a mano, el foco va a la fila siguiente (o la anterior, o a Agregar) y el aviso ofrece Deshacer.
+  const [undo,setUndo]=useState<{furnitureId:string;rows:ManualHardware[];manualId:string;label:string}|null>(null);
+  const focusAfter=useRef<{furnitureId:string;manualId:string|null}|null>(null);
   const refresh=useCallback(async()=>{
     if(!ready)return;
     const current=++sequence.current;setLoading(true);setError('');
@@ -98,9 +101,16 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const sidesChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>row.sides[door.pieceId]&&row.sides[door.pieceId]!==door.side)));
   const calculatedCount=cards.reduce((sum,card)=>sum+card.computed.lines.length,0),manualCount=cards.reduce((sum,card)=>sum+card.manual.length,0);
   const canPlace=!busy&&!loading&&rolesState.ready&&plans.some(plan=>plan.placements.length);
+  useEffect(()=>{
+    const target=focusAfter.current,card=target&&root.current?.querySelector(`section.hardware-card[data-furniture="${CSS.escape(target.furnitureId)}"]`);
+    if(!target||!card)return;
+    focusAfter.current=null;
+    const row=target.manualId?card.querySelector<HTMLElement>(`tr[data-manual="${CSS.escape(target.manualId)}"] button[aria-label^="Quitar "]`):null;
+    (row||card.querySelector<HTMLElement>('.hardware-add-toggle button:not(:disabled), .hardware-add select, .hardware-add input'))?.focus();
+  },[cards]);
 
   async function run(operation:()=>Promise<string>){
-    setBusy(true);setNotice('');setError('');
+    setBusy(true);setNotice('');setError('');setUndo(null);
     try{setNotice(await operation());}catch(value){setError(message(value));}
     finally{setBusy(false);}
   }
@@ -119,12 +129,23 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   });
   function changeManual(id:string,rows:ManualHardware[],text:string){
     if(!onChangeManual)return;
-    onChangeManual(id,rows);setEditedHere(true);setError('');setNotice(text);
+    onChangeManual(id,rows);setEditedHere(true);setError('');setNotice(text);setUndo(null);
+  }
+  function removeManual(card:{id:string;name:string;generated?:Furniture;manual:{id:string;name:string}[]},line:{id:string;name:string}){
+    const rows=card.generated?.hardware||[],index=card.manual.findIndex(row=>row.id===line.id),next=card.manual[index+1]||card.manual[index-1];
+    focusAfter.current={furnitureId:card.id,manualId:next?.id??null};
+    changeManual(card.id,rows.filter(row=>row.id!==line.id),`${line.name} quitado de ${card.name}.`);
+    setUndo({furnitureId:card.id,rows,manualId:line.id,label:`${line.name} vuelve a ${card.name}.`});
+  }
+  function undoRemove(){
+    if(!undo)return;
+    focusAfter.current={furnitureId:undo.furnitureId,manualId:undo.manualId};
+    changeManual(undo.furnitureId,undo.rows,undo.label);
   }
 
   if(!ready)return <section className="cutlist hardware cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">HERRAJES</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>Los herrajes se calculan con las piezas de los muebles generados.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={onGoToFurniture}>Ir a Muebles</button>}</section>;
 
-  return <section className="cutlist hardware" aria-labelledby={`${uid}-title`} aria-busy={loading||busy||undefined}>
+  return <section ref={root} className="cutlist hardware" aria-labelledby={`${uid}-title`} aria-busy={loading||busy||undefined}>
     <header className="cutlist-head">
       <h2 id={`${uid}-title`}>Herrajes</h2>
       <div className="cutlist-actions">
@@ -144,7 +165,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       </div>
       {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
-      {notice&&<p className="cutlist-notice" role="status">{notice}</p>}
+      {notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice}</p>
+        {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
       {unsaved&&editedHere&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
@@ -176,7 +198,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
                   onCommit={value=>changeManual(card.id,(card.generated?.hardware||[]).map(row=>row.id===line.id?{...row,quantity:value}:row),`${line.name}: ${formatMm(value)} en ${card.name}.`)}/></td>
                 <td><span className="hardware-tag is-manual">A mano</span></td>
                 <td className="hardware-tools">{onChangeManual&&<button type="button" className="cutlist-icon-button" aria-label={`Quitar ${line.name} de ${card.name}`} title="Quitar"
-                  onClick={()=>changeManual(card.id,(card.generated?.hardware||[]).filter(row=>row.id!==line.id),`${line.name} quitado de ${card.name}.`)}><Cross/></button>}</td>
+                  onClick={()=>removeManual(card,line)}><Cross/></button>}</td>
               </tr>)}
             </tbody>
           </table></div>}

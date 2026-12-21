@@ -39,6 +39,17 @@ describe('Herrajes: cálculo sobre el listado',()=>{
     const pieces=data().pieces.filter(p=>p.id==='101/5');
     expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',1],['Tirador',1]]);
   });
+  it('FUN-03: un frente elegido como cajón (por la forma o en Piezas) también deja sin contar la «Del Caj» del mueble',()=>{
+    // «Frente» no dice cajón por el nombre: elegido como frente de cajón, el cajón es uno (1 par y 1 tirador, no 2).
+    const pieces=[{...data().pieces.find(p=>p.id==='101/3')!,id:'101/3',ids:['101/3'],name:'Frente',quantity:1},data().pieces.find(p=>p.id==='101/5')!];
+    const result=computeHardware({pieces},project(),[],{'101/3':'drawer'});
+    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',1],['Tirador',1]]);
+    expect(result.lines[0].sources.map(sourceText)).toEqual(['Frente']);
+    // La «Del Caj» elegida a mano como cajón sí suma (lo elegido manda), y en otro mueble no influye.
+    expect(computeHardware({pieces},project(),[],{'101/3':'drawer','101/5':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',2],['Tirador',2]]);
+    const other=[{...pieces[0],furnitureId:'202',furnitureName:'Placard'},pieces[1]];
+    expect(computeHardware({pieces:other},[],[],{'101/3':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas (largo a definir)',2],['Tirador',2]]);
+  });
   it('sin los muebles generados: bisagras por el lado más largo y corredera sin largo, con aviso',()=>{
     const result=computeHardware({pieces:data().pieces.filter(p=>['202/3','101/3'].includes(p.id))});
     expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Bisagra cazoleta 35 mm',2,'Sin ficha en la biblioteca'],['Par de correderas (largo a definir)',2,'Sin largo de corredera'],['Tirador',3,'Sin ficha en la biblioteca']]);
