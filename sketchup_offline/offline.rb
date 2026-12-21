@@ -1329,7 +1329,8 @@ module PlanosSanto
       when 'smart_toggle_transparency'
         active! # PINTURA-14: opción de vista, sin operación ni Undo.
         raise ExportError,'Esta versión de SketchUp no permite cambiar la transparencia desde el pincel.' unless SmartPaintTool.respond_to?(:toggle_transparency)
-        value=SmartPaintTool.toggle_transparency(@model)==true
+        # HER-17: con el pincel activo, el cambio queda a cargo de la herramienta, que lo devuelve al salir.
+        value=(@smart_tool.respond_to?(:toggle_view_transparency) ? @smart_tool.toggle_view_transparency : SmartPaintTool.toggle_transparency(@model))==true
         @smart_state=(@smart_state || {}).merge('transparency'=>value)
         {'transparency'=>value,'toolState'=>smart_state}
       when 'smart_eyedropper_key'

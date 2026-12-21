@@ -2005,6 +2005,7 @@ module PlanosSanto
       (@transparency_saved=true;@transparency_before=before==true) unless @transparency_saved
       @transparency_set=value
       emit(value ? 'Transparencia activada: se ve a través de las piezas.' : 'Transparencia desactivada.')
+      value
     end
     def restore_transparency!
       return false unless @transparency_saved
