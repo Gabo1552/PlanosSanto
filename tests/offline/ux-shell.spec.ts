@@ -39,7 +39,7 @@ test('atajos: Alt+número cambia de módulo y Ctrl+S guarda con las mismas prote
  await boot(page,info.outputDir);
  await expect(rail(page,'Muebles')).toHaveAttribute('aria-keyshortcuts','Alt+3');await expect(rail(page,'Muebles')).toHaveAttribute('title',/Alt\+3/);
  await expect(page.getByRole('button',{name:'Guardar guía',exact:true})).toHaveAttribute('aria-keyshortcuts','Control+S');
- await page.keyboard.press('Alt+4');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
+ await page.keyboard.press('Alt+7');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-keyshortcuts','Alt+7');
  await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');
  await page.keyboard.press('Control+s');await expect(page.getByRole('alert')).toContainText('No se puede guardar. Primero generá las guías en Muebles.');expect(count('save')).toBe(0);
  await page.keyboard.press('Control+Shift+E');await expect(page.getByRole('alert')).toContainText('No se puede exportar');expect(count('pdf')).toBe(0);
@@ -88,9 +88,13 @@ test('confirmación integrada al descartar cambios: Escape conserva, el botón n
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
  const reanalyze=page.getByRole('button',{name:'Volver a analizar',exact:true});const scans=count('scan');await reanalyze.click();
  const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y volver a analizar'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
- await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();await page.keyboard.press('Control+s');expect(count('save')).toBe(0);
+ await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();await expect(name).toHaveValue('Nombre a conservar');expect(count('scan')).toBe(scans);
  await reanalyze.click();await confirm.getByRole('button',{name:'Descartar y analizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();
+ // UX-02: con la confirmación abierta los atajos siguen vivos: Ctrl+S la cancela (conserva la edición) y guarda.
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await name.fill('Nombre a guardar');await reanalyze.click();await expect(confirm).toBeVisible();
+ const saves=count('save');await page.keyboard.press('Control+s');await expect(confirm).toHaveCount(0);await expect.poll(()=>count('save')).toBe(saves+1);
+ await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(name).toHaveValue('Nombre a guardar');
  held=new Promise(done=>{release=done;});await openOptions(page);await page.getByRole('button',{name:'Ayuda: Atajos y diagnóstico',exact:true}).click();await page.getByRole('button',{name:'Ver diagnóstico',exact:true}).click();
  const busy=page.locator('.ux-busy');await expect(busy).toHaveAttribute('role','status');await expect(busy).toContainText('Comprobando instalación…');await expect(busy.locator('.ux-spinner')).toHaveCount(1);await expect(busy).toContainText(/· [23] s/,{timeout:4000});
  await expect(rail(page,'Muebles')).toBeDisabled();await expect(rail(page,'Muebles')).toHaveAttribute('title',/Esperá a que termine «Comprobando instalación»/);release();await expect(busy).toHaveCount(0);
@@ -109,4 +113,62 @@ test('un aviso de éxito que desaparece con el puntero o el foco encima no deja 
  await expect(saved).toBeVisible();await page.clock.fastForward(21000);await expect(saved).toBeVisible();await expect(saved).toHaveClass(/warning/);
  await saved.getByRole('button',{name:'Cerrar aviso',exact:true}).click();await expect(saved).toHaveCount(0);await page.mouse.move(5,5);
  await quick(page,{sequence:1,action:'home',message:'Aviso informativo de prueba'});const notice=page.getByRole('status').filter({hasText:'Aviso informativo de prueba'});await expect(notice).toBeVisible();await page.clock.fastForward(21000);await expect(notice).toHaveCount(0);
+});
+
+// 0.8.42 Correcciones críticas: confirmar descarte solo por ediciones del operador (UX-01, FUN-11), la confirmación no deja
+// la app muerta (UX-02), Maderera sin guías (UX-03), Alt+N en el orden del riel (UX-08) y avisos por sección (UX-14).
+test('una guía recién generada o la opción Sincronizar nombres no piden descartar cambios',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await openOptions(page);await page.getByRole('checkbox',{name:'Sincronizar nombres de grupos y piezas en SketchUp',exact:true}).uncheck();
+ await expect(page.locator('.ux-project-chip')).toContainText('Sin guía');await expect(page.locator('.ux-project-chip')).not.toContainText('Cambios pendientes');
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
+ const confirm=page.locator('.ux-confirm'),scans=count('scan'),generates=count('generate');
+ await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+1);await expect(confirm).toHaveCount(0);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+2);await expect(confirm).toHaveCount(0);
+ // Con la guía guardada sin edición posterior tampoco hay nada que perder.
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect(confirm).toBeVisible();
+ await confirm.getByRole('button',{name:'Seguir editando',exact:true}).click();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await openOptions(page);await page.getByRole('checkbox',{name:'Sincronizar nombres de grupos y piezas en SketchUp',exact:true}).check();await page.keyboard.press('Escape');
+ await expect(page.locator('#save-state')).not.toHaveText('sin guardar');
+ const rescans=count('scan');await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(rescans+1);await expect(confirm).toHaveCount(0);
+});
+
+test('la confirmación de descarte se cancela al cambiar de sección y Alt+N sigue el orden del riel',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
+ const confirm=page.locator('.ux-confirm');await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect(confirm).toBeVisible();
+ for(const [key,label] of [['Alt+4','Piezas'],['Alt+5','Herrajes'],['Alt+6','Maderera'],['Alt+7','Planos A4'],['Alt+1','Inicio'],['Alt+2','Materiales'],['Alt+3','Muebles']] as const){
+  await page.keyboard.press(key);await expect(rail(page,label)).toHaveAttribute('aria-current','page');await expect(rail(page,label)).toHaveAttribute('aria-keyshortcuts',key);await expect(confirm).toHaveCount(0);
+ }
+ await expect(name).toHaveValue('Nombre a conservar');
+ await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect(confirm).toBeVisible();
+ await rail(page,'Maderera').click();await expect(confirm).toHaveCount(0);await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);
+});
+
+test('Maderera sin guías las genera sola; sin muebles elegidos muestra un estado neutro que lleva a Muebles',async({page},info)=>{
+ await boot(page,info.outputDir);const generates=count('generate');
+ await page.keyboard.press('Alt+6');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
+ await expect.poll(()=>count('generate')).toBe(generates+1);await expect(page.getByRole('region',{name:'Optimización de placas'})).toBeVisible();
+ await expect(page.getByRole('alert')).toHaveCount(0);await expect(page.getByText('No se pudo cargar esta sección',{exact:false})).toHaveCount(0);
+ // Sin muebles elegidos no hay nada que generar: estado vacío neutro, sin franjas rojas ni Reintentar.
+ await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(page.locator('.tree-node').first()).toBeVisible();
+ const checked=page.locator('.tree-node > label input[type=checkbox]:checked');while(await checked.count())await checked.first().uncheck();
+ await page.keyboard.press('Alt+6');const empty=page.getByRole('region',{name:'Primero generá las guías en Muebles'});await expect(empty).toBeVisible();
+ await expect(page.getByRole('alert')).toHaveCount(0);await expect(page.getByRole('button',{name:'Reintentar',exact:true})).toHaveCount(0);
+ await empty.getByRole('button',{name:'Ir a Muebles',exact:true}).click();await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
+});
+
+test('los avisos de éxito no pasan a otra sección y se ven como máximo dos a la vez',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const done=page.locator('.ux-notice').filter({hasText:'Guías generadas'});await expect(done).toBeVisible();
+ await page.keyboard.press('Alt+7');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');await expect(done).toHaveCount(0);
+ await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(done).toBeVisible();await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
+ // Un error que sigue vigente (cambió el modelo activo) se suma al aviso de éxito y a la confirmación: se ven dos.
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:{contextChanged:true}})));const alert=page.getByRole('alert');await expect(alert).toContainText('Cambió el modelo activo');
+ await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await expect(page.locator('.ux-confirm')).toBeVisible();
+ await expect(page.locator('.ux-notices > *')).toHaveCount(2);await expect(alert).toBeVisible();await expect(done).toHaveCount(0);
+ // Al cambiar de sección el error vigente queda; la confirmación se cancela.
+ await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');await expect(alert).toContainText('Cambió el modelo activo');await expect(page.locator('.ux-confirm')).toHaveCount(0);
 });

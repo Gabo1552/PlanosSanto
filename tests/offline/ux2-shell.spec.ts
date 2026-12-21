@@ -107,21 +107,21 @@ test('el riel conserva el foco durante una operación y explica el bloqueo al ta
 
 test('ayuda global: ? abre atajos y diagnóstico desde cualquier módulo, y el diagnóstico se copia',async({page},info)=>{
  await boot(page,info.outputDir);await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'https://planos-santo.test'});
- await page.keyboard.press('Alt+4');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
+ await page.keyboard.press('Alt+6');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
  await page.locator('.ux-module-heading').click();await page.keyboard.press('Shift+?');const help=page.getByRole('dialog',{name:'Atajos y diagnóstico'});await expect(help).toBeVisible();
- const shortcuts=help.locator('.ux-shortcuts');for(const [keys,label] of [['Alt+1','Inicio'],['Alt+2','Materiales'],['Alt+3','Muebles'],['Alt+4','Maderera'],['Alt+5','Planos A4'],['Ctrl+S','Guardar guía'],['Ctrl+Shift+E','Exportar PDF A4'],['Escape','Cancelar o cerrar']])await expect(shortcuts.locator('div').filter({hasText:keys}).filter({hasText:label}).first()).toBeVisible();
- await expect(help).toContainText('En un campo de una línea funcionan Ctrl+S, Ctrl+Shift+E y Alt+1 a Alt+5; ? no, para que puedas escribirlo.');await expect(help).toContainText('No envía tu modelo.');await help.getByRole('button',{name:'Ver diagnóstico',exact:true}).click();await expect(help.locator('.ux-diagnostic')).toContainText('extensionVersion');
+ const shortcuts=help.locator('.ux-shortcuts');for(const [keys,label] of [['Alt+1','Inicio'],['Alt+2','Materiales'],['Alt+3','Muebles'],['Alt+4','Piezas'],['Alt+5','Herrajes'],['Alt+6','Maderera'],['Alt+7','Planos A4'],['Ctrl+S','Guardar guía'],['Ctrl+Shift+E','Exportar PDF A4'],['Escape','Cancelar o cerrar']])await expect(shortcuts.locator('div').filter({hasText:keys}).filter({hasText:label}).first()).toBeVisible();
+ await expect(help).toContainText('En un campo de una línea funcionan Ctrl+S, Ctrl+Shift+E y Alt+1 a Alt+7; ? no, para que puedas escribirlo.');await expect(help).toContainText('No envía tu modelo.');await help.getByRole('button',{name:'Ver diagnóstico',exact:true}).click();await expect(help.locator('.ux-diagnostic')).toContainText('extensionVersion');
  await help.getByRole('button',{name:'Copiar diagnóstico',exact:true}).click();await expect(help.getByRole('status')).toContainText(/Diagnóstico copiado|quedó seleccionado/);
  await page.keyboard.press('Escape');await expect(help).toHaveCount(0);await expect(page.getByRole('button',{name:'Ayuda: Atajos y diagnóstico',exact:true})).toBeFocused();
  await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('');await name.pressSequentially('Lateral?');await expect(name).toHaveValue('Lateral?');await expect(help).toHaveCount(0);
- await page.keyboard.press('Alt+4');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
+ await page.keyboard.press('Alt+6');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');
  await expect(page.locator('#furniture-chooser')).not.toContainText('Ver diagnóstico');
 });
 
 test('un solo h1, estados vacíos con el siguiente paso y plurales correctos',async({page},info)=>{
  await boot(page,info.outputDir);
  const steps=page.locator('.ux-next-steps strong');await expect(steps).toHaveText(['1. Materiales','2. Muebles','3. Piezas','4. Herrajes','5. Maderera','6. Planos A4']);
- await page.keyboard.press('Alt+5');await expect(page.locator('h1')).toHaveCount(1);await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();
+ await page.keyboard.press('Alt+7');await expect(page.locator('h1')).toHaveCount(1);await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();
  await page.getByRole('checkbox',{name:'Otro mueble',exact:false}).first().uncheck();
  await page.getByRole('button',{name:'Generar 1 guía',exact:true}).click();await expect(page.locator('.a4-sheet-preview')).toBeVisible();await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');
  await expect(page.locator('h1')).toHaveCount(1);await expect(page.locator('.guide-heading h2')).toBeVisible();
@@ -150,7 +150,7 @@ test('el foco vuelve a Proponer nombres, las advertencias no se releen enteras y
 test('si el pedido no está listo la hoja A4 se ve igual, sin materiales, con un aviso que lleva al pedido',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);
  await toggleOptions(page);await page.getByRole('checkbox',{name:/Incluir materiales y cantos/}).check();await toggleOptions(page);
- await page.keyboard.press('Alt+5');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Hoja sin materiales');await expect(notice).toContainText('Guardá primero el borrador revisado del pedido.');
+ await page.keyboard.press('Alt+7');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Hoja sin materiales');await expect(notice).toContainText('Guardá primero el borrador revisado del pedido.');
  await expect(page.locator('.a4-sheet-preview')).not.toContainText('Guardá primero el borrador revisado del pedido.');await expect(page.locator('.a4-sheet-preview nav[aria-label="Acciones de vista previa"]')).toBeVisible({timeout:20000});
  await notice.getByRole('button',{name:'Abrir Maderera',exact:true}).click();await expect(page.getByRole('dialog',{name:'Optimización de placas'})).toBeVisible();
 });
@@ -167,6 +167,6 @@ test('una advertencia sticky no se arrastra a otra sección',async({page},info)=
  await boot(page,info.outputDir);await generated(page);
  await toggleOptions(page);await page.getByRole('checkbox',{name:'Guardar también el archivo SKP'}).uncheck();await toggleOptions(page);
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();const warning=page.getByRole('status').filter({hasText:'Falta guardar el archivo .skp'});await expect(warning).toBeVisible();
- await page.keyboard.press('Alt+4');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');await expect(warning).toHaveCount(0);
+ await page.keyboard.press('Alt+6');await expect(rail(page,'Maderera')).toHaveAttribute('aria-current','page');await expect(warning).toHaveCount(0);
  await openOptions(page);await expect(page.locator('.ux-last-notice p')).toContainText('Falta guardar el archivo .skp');
 });

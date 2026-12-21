@@ -12,10 +12,11 @@ export function isQuickIntent(value:unknown):value is QuickIntent{
   &&(intent.scanRequired===undefined||typeof intent.scanRequired==='boolean')
   &&(intent.refreshWarning===undefined||typeof intent.refreshWarning==='string');
 }
-export type ShellModule='home'|'materials'|'furniture'|'order'|'guides';
+export type ShellModule='home'|'materials'|'furniture'|'pieces'|'hardware'|'order'|'guides';
 export type Shortcut='save'|'export'|'help'|ShellModule;
 export type ShortcutEvent={key:string;code?:string;ctrlKey:boolean;metaKey?:boolean;shiftKey:boolean;altKey:boolean;defaultPrevented:boolean;repeat?:boolean;target?:unknown};
-export const moduleShortcuts:ShellModule[]=['home','materials','furniture','order','guides'];
+/** UX-08: Alt+1…Alt+7 follow the rail order (App.tsx `modules`). */
+export const moduleShortcuts:ShellModule[]=['home','materials','furniture','pieces','hardware','order','guides'];
 /** Global shell shortcuts. Pure: the caller still checks that the matching button is enabled. */
 export function shortcutFor(event:ShortcutEvent,dialogOpen=false):Shortcut|undefined{
  if(event.defaultPrevented||dialogOpen||event.repeat)return undefined;
@@ -26,7 +27,7 @@ export function shortcutFor(event:ShortcutEvent,dialogOpen=false):Shortcut|undef
  if(event.key==='?'&&!command&&!event.altKey&&!typing)return 'help';
  if(command&&!event.altKey&&!event.shiftKey&&key==='s')return 'save';
  if(command&&!event.altKey&&event.shiftKey&&key==='e')return 'export';
- if(event.altKey&&!command&&!event.shiftKey){const digit=/^Digit([1-5])$/.exec(event.code||'')?.[1]||(/^[1-5]$/.test(event.key)?event.key:undefined);if(digit)return moduleShortcuts[Number(digit)-1];}
+ if(event.altKey&&!command&&!event.shiftKey){const digit=/^Digit([1-7])$/.exec(event.code||'')?.[1]||(/^[1-7]$/.test(event.key)?event.key:undefined);if(digit)return moduleShortcuts[Number(digit)-1];}
  return undefined;
 }
 export type ShellNoticeAction={label:string;kind:'analyze'};

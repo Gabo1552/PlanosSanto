@@ -1,15 +1,16 @@
 import {describe,expect,it} from 'vitest';
-import {isQuickIntent,noticeActionFor,shortcutFor} from '../sketchup_offline/ui/quickActions';
+import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor} from '../sketchup_offline/ui/quickActions';
 describe('Atajos globales del shell',()=>{
  const base={key:'',ctrlKey:false,shiftKey:false,altKey:false,defaultPrevented:false};
- it('Ctrl+S guarda, Ctrl+Shift+E exporta y Alt+1…5 cambian de módulo',()=>{
+ it('Ctrl+S guarda, Ctrl+Shift+E exporta y Alt+1…7 siguen el orden del riel',()=>{
   expect(shortcutFor({...base,key:'s',ctrlKey:true})).toBe('save');expect(shortcutFor({...base,key:'S',metaKey:true})).toBe('save');
   expect(shortcutFor({...base,key:'E',ctrlKey:true,shiftKey:true})).toBe('export');
-  expect(['1','2','3','4','5'].map(n=>shortcutFor({...base,key:n,code:`Digit${n}`,altKey:true}))).toEqual(['home','materials','furniture','order','guides']);
+  expect(['1','2','3','4','5','6','7'].map(n=>shortcutFor({...base,key:n,code:`Digit${n}`,altKey:true}))).toEqual(['home','materials','furniture','pieces','hardware','order','guides']);
+  expect(moduleShortcuts).toEqual(['home','materials','furniture','pieces','hardware','order','guides']);
   expect(shortcutFor({...base,key:'¡',code:'Digit1',altKey:true})).toBe('home');
  });
  it('no confunde combinaciones parecidas',()=>{
-  for(const event of [{key:'s'},{key:'s',ctrlKey:true,shiftKey:true},{key:'s',ctrlKey:true,altKey:true},{key:'e',ctrlKey:true},{key:'6',code:'Digit6',altKey:true},{key:'1',code:'Digit1',altKey:true,ctrlKey:true},{key:'1',code:'Digit1'}])expect(shortcutFor({...base,...event})).toBeUndefined();
+  for(const event of [{key:'s'},{key:'s',ctrlKey:true,shiftKey:true},{key:'s',ctrlKey:true,altKey:true},{key:'e',ctrlKey:true},{key:'8',code:'Digit8',altKey:true},{key:'1',code:'Digit1',altKey:true,ctrlKey:true},{key:'1',code:'Digit1'}])expect(shortcutFor({...base,...event})).toBeUndefined();
  });
  it('respeta eventos ya atendidos, repeticiones, textareas, selects, listas y diálogos abiertos',()=>{
   const save={...base,key:'s',ctrlKey:true};
@@ -17,8 +18,8 @@ describe('Atajos globales del shell',()=>{
   for(const target of [{tagName:'TEXTAREA'},{tagName:'select'},{tagName:'DIV',isContentEditable:true},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'listbox':null}])expect(shortcutFor({...save,target})).toBeUndefined();
   expect(shortcutFor({...save,target:{tagName:'INPUT',getAttribute:()=>null}})).toBe('save');
  });
- it('en un campo de una línea actúan Ctrl+S, Ctrl+Shift+E y Alt+1…5; en notas, listas y menús ninguno (contrato de la ayuda)',()=>{
-  const events=[{...base,key:'s',ctrlKey:true},{...base,key:'E',ctrlKey:true,shiftKey:true},{...base,key:'4',code:'Digit4',altKey:true}];
+ it('en un campo de una línea actúan Ctrl+S, Ctrl+Shift+E y Alt+1…7; en notas, listas y menús ninguno (contrato de la ayuda)',()=>{
+  const events=[{...base,key:'s',ctrlKey:true},{...base,key:'E',ctrlKey:true,shiftKey:true},{...base,key:'6',code:'Digit6',altKey:true}];
   const input={tagName:'INPUT',type:'text',getAttribute:()=>null};
   expect(events.map(event=>shortcutFor({...event,target:input}))).toEqual(['save','export','order']);
   for(const target of [{tagName:'TEXTAREA'},{tagName:'SELECT'},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'menu':null}])expect(events.map(event=>shortcutFor({...event,target}))).toEqual([undefined,undefined,undefined]);
