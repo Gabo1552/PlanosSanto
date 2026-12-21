@@ -2,6 +2,7 @@
 require 'json'
 require 'time'
 require 'fileutils'
+require_relative 'hardware_model'
 
 module PlanosSanto
   # Public SketchUp Tool. Hover, picking and queued selection never write model
@@ -104,7 +105,15 @@ module PlanosSanto
 
   # Copies of each definition in the model, rebuilt once per transaction
   # generation. Walks instances only (never faces) and never writes.
+  # 0.8.42 (HER-05): the hardware Planos Santo draws (HardwareModel groups,
+  # PlanosSantoHerrajes) is skipped with its contents, as the exporter does:
+  # it is not a piece, so it is never «lo que falta pintar».
   class OccurrenceIndex
+    def self.hardware?(entity)
+      HardwareModel.group?(entity)
+    rescue StandardError
+      false
+    end
     LIMIT=20000
     attr_reader :builds
     def initialize(model,limit:LIMIT);@model=model;@limit=limit;@builds=0;@truncated=false;end
@@ -124,6 +133,7 @@ module PlanosSanto
       walk=lambda do |entities,prefix|
         entities.each do |entity|
           next unless entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance)
+          next if OccurrenceIndex.hardware?(entity)
           return @truncated=true if (count+=1)>@limit
           path=prefix+[entity];(@paths[entity.definition] ||= []) << path
           walk.call(entity.is_a?(Sketchup::Group) ? entity.entities : entity.definition.entities,path) if prefix.length<32
@@ -169,7 +179,38 @@ module PlanosSanto
     def edge_count;@options['mode']=='sheet' ? 1 : @options.fetch('edgeCount',1);end
     def verdict_for(target)
       return nil unless immediate? && @verdicts.available?
+      refusal=refusal_for(target)
+      return {'ok'=>false,'reason'=>refusal,'expandedFaceIds'=>[],'faces'=>[]} if refusal
       @verdicts.for(target,mode:@options['mode'],edge_count:edge_count,generation:@generation)
+    end
+    # 0.8.42 (HER-05/HER-06/HER-03): what the service would refuse anyway, told
+    # on the hover in shop words. Cheap: the path, the piece's own entities and
+    # the occurrence index of this generation; never geometry nor the catalog.
+    HARDWARE='Esto es un herraje dibujado por Planos Santo, no una pieza.'.freeze
+    NOT_LEAF='Esto tiene caras sueltas y piezas adentro: no es una pieza. Apuntá a una pieza de adentro o separá esas caras en una pieza propia.'.freeze
+    def refusal_for(target)
+      instances=target['_instances']
+      return HARDWARE if instances.any? { |entity| OccurrenceIndex.hardware?(entity) }
+      return NOT_LEAF if entities_for(instances.last).any? { |entity| instance?(entity) && !OccurrenceIndex.hardware?(entity) }
+      return nil unless scope=='unique'
+      shared=shared_container(instances)
+      shared && "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): hacé único el módulo para pintar solo esta."
+    end
+    def copies_text(count);count==1 ? '1 copia' : "#{count} copias";end
+    def entity_name(entity)
+      name=entity.name.to_s
+      name=entity.definition.name.to_s if name.empty? && entity.respond_to?(:definition)
+      name.empty? ? 'un módulo sin nombre' : name
+    end
+    # HER-03/HER-04: the outermost container on the path that appears more than
+    # once in the model (its copies share what is inside), how many times, and
+    # in how many places the piece itself appears (nested copies multiply).
+    def shared_container(instances)
+      parents=instances[0...-1]
+      return nil if parents.empty?
+      counts=parents.map { |entity| @occurrences.paths(entity.definition,@generation).length }
+      index=counts.index { |count| count>1 }
+      index && {entity:parents[index],name:entity_name(parents[index]),count:counts[index],total:[counts.last,counts[index]].max}
     end
     def copy(value);JSON.parse(JSON.generate(value));end
     def immediate?;@options['immediate']==true || @options['immediatePiece']==true;end
@@ -272,9 +313,10 @@ module PlanosSanto
       if keep
         @model.remove_observer(@observer) if @observer && @model.respond_to?(:remove_observer)
         @observer=nil
-        UI.start_timer(TRAY_GRACE,false) { unobserve_materials! unless @active }
+        UI.start_timer(TRAY_GRACE,false) { (unobserve_materials!;restore_transparency!) unless @active }
       else
         unobserve!
+        restore_transparency! unless tray
       end
       stop_sampling;@depth=0;@stack_key=nil;@active=false;@ui_hover=nil;@bar_hover=nil;@strip_hover=nil;clear
       release_textures(view)
@@ -308,6 +350,7 @@ module PlanosSanto
       event['error']=error if error || immediate?
       event['changed']=changed unless changed.nil?
       @last_error=error if error && !hover
+      flash_status!(error ? "#{message} #{error}" : message) unless hover || (error.nil? && changed.nil?)
       status_text!
       return event unless @on_event
       signature=signature(event)
@@ -479,18 +522,42 @@ module PlanosSanto
       return {'sheet'=>'Sin pintar','edge'=>'Sin canto'}.fetch(current['part'],'Sin material') if current['state']=='none'
       current['name'].to_s
     end
+    # HER-07: the result of an action (a click, a menu action, an error) stays
+    # in SketchUp's status bar for STATUS_FLASH seconds, then the usual summary.
+    # Each message has its own one-shot timer, which only clears its own
+    # message; only while the brush is active (never over another tool's bar).
+    STATUS_FLASH=3.0
+    def flash_status!(text)
+      return unless immediate?
+      flash=@status_flash=[text.to_s,@clock.call+STATUS_FLASH]
+      return unless defined?(UI) && UI.respond_to?(:start_timer)
+      UI.start_timer(STATUS_FLASH,false) do
+        if @status_flash.equal?(flash)
+          @status_flash=nil
+          status_text! if @active
+        end
+      end
+    rescue StandardError
+      nil
+    end
     def status_text!
       return unless immediate? && defined?(Sketchup) && Sketchup.respond_to?(:status_text=)
       label=MODE_LABELS[@options['mode']].to_s
       label+=" · #{edge_label(edge_count)}" if @options['mode']=='edge'
-      info=material_info
+      info=material_info # also while a message is shown: the memo stays warm for the hover
+      if @status_flash
+        return status_line!(@status_flash[0]) if @clock.call<@status_flash[1]
+        @status_flash=nil
+      end
       parts=[label,info ? info['name'] : (@options['mode']=='remove_edge' ? 'Restaura la placa' : 'Sin material'),@hover ? scope_label(@hover['sharedCount'],@hover['sharedTruncated']) : scope_label(@shared_count,@shared_truncated)]
       parts << "último error: #{@last_error}" if @last_error
-      text=parts.join(' · ')
-      return if text==@status_text
-      @status_text=text;Sketchup.status_text=text
+      status_line!(parts.join(' · '))
     rescue StandardError
       nil
+    end
+    def status_line!(text)
+      return if text==@status_text
+      @status_text=text;Sketchup.status_text=text
     end
     def rgba(color,alpha)
       rgb=color.respond_to?(:red) ? [color.red,color.green,color.blue] : color.to_a.first(3)
@@ -537,7 +604,7 @@ module PlanosSanto
       colors=tip_colors(boxed)
       if @strip_hover && (row=@strip_rows[@strip_hover])
         ficha=@fichas[row['catalogId'].to_s];detail=ficha && ficha_detail(ficha)
-        hint=["clic#{@strip_hover<@recents.length ? " o #{@strip_hover+1}" : ''}",row['state']=='installable' ? 'se instala al elegirlo' : nil].compact.join(' · ')
+        hint=["clic#{@strip_hover<recent_rows ? " o #{@strip_hover+1}" : ''}",row['state']=='installable' ? 'se instala al elegirlo' : nil].compact.join(' · ')
         return [tip_row([[row['name'].to_s,:strong],[detail ? " · #{detail}" : '',:muted],[" · #{hint}",:muted]],colors,swatch:{'color'=>row['color'],'materialUuid'=>row['materialUuid']})]
       end
       return [[bar_hint(@bar_hover),colors[:plain]]] if @bar_hover
@@ -882,8 +949,9 @@ module PlanosSanto
       @triangles=triangles;@normal_line=normals
       @hover['expandedFaceIds']=ids if @hover
     end
-    def onMouseMove(_flags,x,y,view)
+    def onMouseMove(flags,x,y,view)
       @mouse=[x,y];key=nil
+      sampling_released!(flags)
       # Pintura en vista (0.8.17): the bars and the strip are resolved BEFORE the
       # guard and the model pick; over them there is no piece pick at all.
       if (item=ui_item(view,x,y))
@@ -953,6 +1021,7 @@ module PlanosSanto
         if (item=ui_item(view,x,y))
           ui_click(item);return invalidate(view)
         end
+        sampling_released!(flags)
         if material_missing? && !(@sampling || sample_flag?(flags))
           emit(NO_MATERIAL);return invalidate(view)
         end
@@ -1101,7 +1170,7 @@ module PlanosSanto
         # PINTURA-04: 1..6 without modifiers = click on that recents square.
         return true if repeated || (flags.to_i & (SHIFT_MASK|CTRL_MASK|ALT_MASK))!=0
         verify_guard!
-        choose_recent(key-49);invalidate(view);true
+        choose_recent(key-49,keyboard:true);invalidate(view);true
       end
     rescue StandardError=>error
       @service.cancel;emit('No se aplicó la selección.',error:error.message);invalidate(view)
@@ -1127,7 +1196,7 @@ module PlanosSanto
     # model) or an explicit stop: never selected again by the tray grace.
     def stop(view=nil)
       @stopped=true;@tray_pick_at=nil
-      unobserve!;stop_sampling;clear;release_textures(view);@active=false;emit('Pintado cancelado; no se aplicaron las caras pendientes.')
+      unobserve!;stop_sampling;clear;release_textures(view);@active=false;restore_transparency!;emit('Pintado cancelado; no se aplicaron las caras pendientes.')
       invalidate(view)
     end
     # ---- Hito 7 (DISENO_AVANZADO.md §2): immediate mode only. Hover, drawing,
@@ -1158,17 +1227,31 @@ module PlanosSanto
     def start_sampling(view)
       @sampling=true;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[]
       emit("Cuentagotas: hacé clic en una cara para tomar su material. Soltá #{key_label} para volver al pincel.")
-      onMouseMove(0,*@mouse,view) if @mouse && view
+      onMouseMove(nil,*@mouse,view) if @mouse && view
       invalidate(view)
     end
     def stop_sampling
+      @sample_flag_seen=false
       return false unless @sampling
       @sampling=false;@hover=nil;@target=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[];true
+    end
+    # HER-18: a lost keyUp (focus taken by a dialog, the key released outside
+    # the view) left the eyedropper on. Once SketchUp's mouse flags have shown
+    # the held key, flags without it mean it was released. Internal calls pass
+    # nil flags; a platform that never reports the key keeps the old behaviour.
+    def sampling_released!(flags)
+      return false unless @sampling && flags.is_a?(Integer)
+      if sample_flag?(flags)
+        @sample_flag_seen=true;return false
+      end
+      return false unless @sample_flag_seen
+      stop_sampling;emit("#{MODE_LABELS[@options['mode']]}: hacé clic en una pieza. Escape termina.")
+      true
     end
     def onKeyUp(key,_repeat,_flags,view)
       return false unless @sampling && eyedropper_codes.include?(key)
       stop_sampling;emit("#{MODE_LABELS[@options['mode']]}: hacé clic en una pieza. Escape termina.")
-      onMouseMove(0,*@mouse,view) if @mouse && view
+      onMouseMove(nil,*@mouse,view) if @mouse && view
       invalidate(view);true
     rescue StandardError=>error
       emit('No se pudo volver al pincel.',error:error.message);true
@@ -1293,11 +1376,20 @@ module PlanosSanto
     rescue StandardError
       nil
     end
-    def choose_recent(index)
+    # The recents lead the strip (some may have left it: project materials only).
+    def recent_rows
+      ids=@recents.map { |row| row['catalogId'] }
+      @strip_rows.take_while { |row| ids.include?(row['catalogId']) }.length
+    end
+    # HER-10: keys 1–6 choose only among the recents and never install; a click
+    # on the strip may install a library material (an explicit choice).
+    def choose_recent(index,keyboard:false)
+      return false if keyboard && index>=recent_rows
       row=recents_on? && @strip_rows[index]
       return false unless row
       verify_guard!
-      install=row['state']=='installable' || row['materialUuid'].empty?
+      install=!keyboard && (row['state']=='installable' || row['materialUuid'].empty?)
+      raise ExportError,'Ese material todavía no está en este modelo: elegilo con un clic en la tira.' if keyboard && (row['state']!='ready' || row['materialUuid'].empty?)
       options=install && @pick_material ? @pick_material.call(row['catalogId'],material_mode) : @select_material.call(row['catalogId'],material_mode)
       raise ExportError,'No se pudo preparar el material elegido.' unless options.is_a?(Hash) && options['mode']==material_mode
       adopt_options!(options)
@@ -1768,7 +1860,7 @@ module PlanosSanto
     def change_depth(delta,view)
       return emit('No hay otra pieza bajo el cursor.') unless @mouse && @stack_count>1
       @depth+=delta;@hit_key=nil;@hover_sent_at=nil
-      onMouseMove(0,*@mouse,view)
+      onMouseMove(nil,*@mouse,view)
     end
     # PINTURA-13: only the immediate brush replaces SketchUp's context menu.
     def respond_to?(name,include_all=false)
@@ -1777,7 +1869,7 @@ module PlanosSanto
     end
     def getMenu(menu,_flags=0,x=nil,y=nil,view=nil)
       return false unless immediate?
-      onMouseMove(0,x,y,view) if view && x && y && @mouse!=[x,y]
+      onMouseMove(nil,x,y,view) if view && x && y && @mouse!=[x,y]
       target=@hover && @target && @hover['pieceId']==@target['pieceId'] ? @target : nil
       item=lambda do |text,checked=nil,&action|
         id=menu.add_item(text) { menu_action(view,&action) }
@@ -1826,8 +1918,26 @@ module PlanosSanto
     def after_write!(message)
       @generation+=1;@last_error=nil;clear;emit(message,changed:true)
     end
+    # HER-04: inside a container with copies, the name and the visibility of a
+    # piece live in the shared definition: every copy changes. Ask first.
+    def confirm_copies!(target,verb,participle)
+      shared=shared_container(target['_instances'])
+      return true unless shared
+      where=shared[:total]==shared[:count] ? "en las #{shared[:count]}" : "en sus #{shared[:total]} apariciones"
+      unless defined?(UI) && UI.respond_to?(:messagebox)
+        raise ExportError,"Esta pieza está dentro de «#{shared[:name]}», que tiene #{copies_text(shared[:count])}, y esta versión de SketchUp no permite preguntar antes de cambiarlas todas. No se #{participle} nada."
+      end
+      yes=Object.const_defined?(:IDYES) ? Object.const_get(:IDYES) : 6
+      buttons=Object.const_defined?(:MB_YESNO) ? Object.const_get(:MB_YESNO) : 4
+      text="Esta pieza está dentro de «#{shared[:name]}», que tiene #{copies_text(shared[:count])}. Se va a #{verb} #{where}. ¿Seguir?"
+      return true if UI.messagebox(text,buttons)==yes
+      emit("Cancelado: no se #{participle} nada; el modelo quedó como estaba.")
+      false
+    end
     def hide_piece!(target)
       entity=piece_entity!(target,'ocultó')
+      return unless confirm_copies!(target,'ocultar','ocultó')
+      entity=piece_entity!(target,'ocultó') # the question is modal: check again
       operation!('Ocultar pieza Planos Santo') { entity.hidden=true }
       @hidden_by_tool << entity unless @hidden_by_tool.any? { |other| other.equal?(entity) }
       after_write!('Pieza oculta. «Mostrar las piezas ocultadas desde el pincel» la vuelve a mostrar; Ctrl+Z deshace.')
@@ -1853,15 +1963,25 @@ module PlanosSanto
       name=NameManager.clean(answer.first,80)
       entity=piece_entity!(target,'renombró') # the dialog is modal: check again
       return emit('El nombre no cambió.') if name==entity.name.to_s
+      return unless confirm_copies!(target,'renombrar','renombró')
+      entity=piece_entity!(target,'renombró')
       # 0.8.41: el mismo nombre en la instancia y en su definición (make_unique solo de esta pieza si otras piezas
       # con otro nombre la comparten), en una sola operación.
       names=NameManager.new(@model);plan=names.definition_plan([[entity,name]])
+      # HER-16: say when the piece leaves the definition it shared, and why it could not.
+      step=plan[:steps].find { |row| row[:unique] && row[:unique].any? { |user| user.equal?(entity) } }
+      separated=step ? [names.users_of(step[:definition]).length-step[:unique].length,0].max : 0
+      notes=plan[:notes].map { |_entity,note| note.to_s }.uniq
       operation!('Renombrar pieza Planos Santo') do
         entity.name=name
         raise ExportError,'SketchUp no aceptó el nombre de la pieza.' unless entity.name==name
         names.write_definition_names!(plan)
       end
-      after_write!("Pieza renombrada: #{name}. Ctrl+Z deshace.")
+      done=if separated>1 then "Pieza renombrada y separada de sus #{separated} copias: #{name}."
+           elsif separated==1 then "Pieza renombrada y separada de su copia: #{name}."
+           else "Pieza renombrada: #{name}."
+           end
+      after_write!([done,*notes,'Ctrl+Z deshace.'].join(' '))
     end
     def set_edge_count(count)
       return emit('Los cantos por clic se eligen en modo canto.') unless %w[edge remove_edge].include?(@options['mode']) && EDGE_COUNTS.include?(count)
@@ -1877,9 +1997,25 @@ module PlanosSanto
       options['ModelTransparency']=value
       value
     end
+    # HER-17: rendering options are saved with the model. The value the brush
+    # found is put back when it ends, unless someone changed it meanwhile.
     def toggle_view_transparency
+      before=transparency
       value=self.class.toggle_transparency(@model)
+      (@transparency_saved=true;@transparency_before=before==true) unless @transparency_saved
+      @transparency_set=value
       emit(value ? 'Transparencia activada: se ve a través de las piezas.' : 'Transparencia desactivada.')
+    end
+    def restore_transparency!
+      return false unless @transparency_saved
+      @transparency_saved=false
+      return false if @transparency_set==@transparency_before
+      options=@model.rendering_options
+      return false unless options['ModelTransparency']==@transparency_set
+      options['ModelTransparency']=@transparency_before
+      true
+    rescue StandardError
+      false
     end
     def transparency
       return nil unless @model.respond_to?(:rendering_options)

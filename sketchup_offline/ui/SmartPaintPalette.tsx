@@ -28,7 +28,7 @@ type PrepareResult={prepared:Prepared;paintStates?:Record<string,PaintState>;vis
 type Result={toolState:ToolState;scan?:unknown;scanRequired?:boolean;refreshWarning?:string;prepared?:Prepared;paintStates?:Record<string,PaintState>;visuals?:{materials:NativeMaterial[]}};
 export type PaintTarget={catalogId:string;name:string;kind:'sheet'|'edge';thicknessMm:number|null;assign?:boolean};
 const immediateDefaults={immediate:true,immediatePiece:true,paintScope:'piece' as const,side:'both' as const,scope:'unique' as const,batch:false};
-const defaults:Settings={paintScope:'face',edgeCount:1,mode:'sheet',catalogId:'',sourceMaterialUuid:'',replacementKind:'sheet',axes:[0,1],side:'front',scope:'all',batch:false};
+const defaults:Settings={paintScope:'face',edgeCount:1,mode:'sheet',catalogId:'',sourceMaterialUuid:'',replacementKind:'sheet',axes:[0,1],side:'front',scope:'unique',batch:false};
 const edgeModes=(mode?:string)=>mode==='edge'||mode==='remove_edge';
 const edgeCountOf=(value:unknown):EdgeCount|undefined=>value===1||value===2||value===4?value:undefined;
 const depthOf=(hover?:Hover|null)=>{const depth=hover?.depth;return depth&&Number.isInteger(depth.index)&&Number.isInteger(depth.count)&&depth.count>1&&depth.index>=0&&depth.index<depth.count?depth:undefined;};

@@ -22,7 +22,7 @@ module PlanosSanto
   # Model#start_operation con transparent (7); Group#to_component (7);
   # Model#active_path y #edit_transform (7); String#to_l, Sketchup.format_length,
   # Sketchup.vcb_label=/vcb_value= (6). Protegidas con respond_to?/defined?:
-  # DefinitionList#unique_name, Model#axes (2016), Sketchup::RegionalSettings
+  # ComponentDefinition#instances, Model#axes (2016), Sketchup::RegionalSettings
   # (2017), constantes VK_* y GL_LINES.
   class DrawComponentTool
     MM = 1 / 25.4
@@ -379,10 +379,10 @@ module PlanosSanto
         group.transformation=geometry[:transformation]
         component=group.to_component
         raise ExportError,'SketchUp no pudo convertir el dibujo en componente.' unless component&.valid?
+        # 0.8.42 (HER-21): el mismo nombre en la instancia y en la definición (Info. de entidad muestra los dos),
+        # numerado: «Pieza 1», «Pieza 2»… el primero que no usa ninguna definición ni ninguna instancia.
         component.definition.name=unique_name
-        # 0.8.41: el nombre también en la instancia (Info. de entidad muestra los dos campos). Si «Pieza» ya era de
-        # otra definición, la definición lleva el sufijo de SketchUp («Pieza#1») y la instancia el nombre exacto.
-        component.name=NAME
+        component.name=component.definition.name.to_s
       end
       finish(component)
     end
@@ -460,18 +460,15 @@ module PlanosSanto
       raise ExportError,'SketchUp extruyó la caja fuera de su lugar.' unless inside
     end
 
+    # «Pieza N» con el primer N libre entre los nombres de definiciones y de instancias del modelo.
     def unique_name
-      definitions=@model.definitions
-      if definitions.respond_to?(:unique_name)
-        name=begin
-          definitions.unique_name(NAME)
-        rescue StandardError
-          nil
-        end
-        return name if name.is_a?(String) && !name.empty? && !definitions[name]
+      taken={}
+      @model.definitions.each do |definition|
+        taken[definition.name.to_s]=true
+        next unless definition.respond_to?(:instances)
+        definition.instances.each { |instance| taken[instance.name.to_s]=true if instance.respond_to?(:name) }
       end
-      return NAME unless definitions[NAME]
-      (1..9999).each { |index| candidate="#{NAME}##{index}";return candidate unless definitions[candidate] }
+      (1..99_999).each { |index| candidate="#{NAME} #{index}";return candidate unless taken[candidate] }
       raise ExportError,'No hay un nombre libre para la pieza.'
     end
 
