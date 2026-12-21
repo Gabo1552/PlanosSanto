@@ -43,6 +43,8 @@ Origen: revisión integral de la 0.8.41 (seis áreas, 114 hallazgos). Esta candi
 - **Quitar un herraje a mano:** el foco pasa a la fila siguiente y el aviso ofrece «Deshacer».
 - **Exportar sin lo elegido por pieza:** si no se puede leer lo elegido para los herrajes, el CSV y el paquete se exportan igual, con aviso (antes quedaban deshabilitados).
 
+- **Correcciones de la revisión del PR:** una «Del Caj» elegida como cajón no deja sin contar a las otras «Del Caj» del mueble; el lado elegido se olvida al analizar otro modelo (se conserva al volver a analizar el mismo); si la relectura de lo elegido falla, los herrajes salen por el nombre y no con lo leído antes.
+
 ## 6. Flujo (UX-01, UX-02, UX-03, UX-08, UX-14, FUN-05, FUN-11)
 
 - «Descartar cambios» solo aparece si hay ediciones del operador; una guía recién generada (o generada sola) ya no la pide. «Sincronizar nombres» es una preferencia y no marca la guía.
