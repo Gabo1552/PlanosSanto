@@ -31,8 +31,22 @@ module PlanosSanto
       entity.is_a?(Sketchup::Group) && entity.respond_to?(:get_attribute) && entity.get_attribute(DICTIONARY, 'role') == 'group'
     end
 
+    # RB-17 (0.8.46): también los grupos que el operador metió dentro de otro grupo (se buscan por atributo en las
+    # definiciones de grupo del modelo, no solo en la raíz). Cada uno una vez.
     def groups(model)
-      model.entities.select { |entity| group?(entity) && (!entity.respond_to?(:valid?) || entity.valid?) }
+      root = model.entities.select { |entity| group?(entity) && live?(entity) }
+      nested = []
+      if model.respond_to?(:definitions) && model.definitions.respond_to?(:each)
+        model.definitions.each do |definition|
+          next unless definition.respond_to?(:group?) && definition.group? && definition.respond_to?(:instances)
+          definition.instances.each { |entity| nested << entity if group?(entity) && live?(entity) }
+        end
+      end
+      (root + nested).uniq
+    end
+
+    def live?(entity)
+      !entity.respond_to?(:valid?) || entity.valid?
     end
 
     def items(group)
@@ -40,15 +54,37 @@ module PlanosSanto
     end
 
     # Lo colocado, por mueble: cantidad de bisagras y correderas y el lado de las bisagras de cada puerta.
+    # Un mueble con más de un grupo (uno conservado por lo agregado a mano, o uno copiado) suma en una sola fila.
     def status(model)
-      groups(model).map do |group|
-        found = items(group)
-        sides = {}
-        found.each { |item| sides[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side') if item.get_attribute(DICTIONARY, 'kind') == 'hinge' }
-        { 'furnitureId' => group.get_attribute(DICTIONARY, 'furnitureId'), 'furnitureName' => group.get_attribute(DICTIONARY, 'furnitureName'),
-          'hinges' => found.count { |item| item.get_attribute(DICTIONARY, 'kind') == 'hinge' },
-          'runners' => found.count { |item| item.get_attribute(DICTIONARY, 'kind') == 'runner' }, 'sides' => sides }
+      rows = {}
+      groups(model).each do |group|
+        id = group.get_attribute(DICTIONARY, 'furnitureId')
+        row = rows[id] ||= { 'furnitureId' => id, 'furnitureName' => group.get_attribute(DICTIONARY, 'furnitureName'), 'hinges' => 0, 'runners' => 0, 'sides' => {} }
+        items(group).each do |item|
+          kind = item.get_attribute(DICTIONARY, 'kind')
+          row['hinges'] += 1 if kind == 'hinge'
+          row['runners'] += 1 if kind == 'runner'
+          row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side') if kind == 'hinge'
+        end
       end
+      rows.values
+    end
+
+    # RB-17: quita lo que dibujó la extensión. Si el operador agregó algo propio al grupo, el grupo queda con eso
+    # (solo se borran los herrajes marcados); si no, se borra el grupo entero, como antes. Devuelve cuántos quitó.
+    def clear(group)
+      generated = items(group)
+      if group.entities.select { |entity| !generated.include?(entity) && live?(entity) }.empty?
+        group.erase!
+      else
+        generated.each { |item| item.erase! if live?(item) }
+      end
+      generated.length
+    end
+
+    # Un grupo que quedó solo con lo que agregó el operador: quitar no tiene nada que hacer ahí.
+    def only_own?(group)
+      items(group).empty? && !group.entities.select { |entity| live?(entity) }.empty?
     end
 
     # `request`: [{'id'=>mueble, 'placements'=>[{pieceId, kind, side, lengthMm, matrix}]}] contra los muebles generados.
@@ -58,7 +94,7 @@ module PlanosSanto
       operation(model, 'Colocar herrajes') do
         layer = tag(model)
         plan.each do |entry|
-          groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }.each(&:erase!)
+          groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }.each { |group| clear(group) }
           next if entry[:placements].empty?
           group = model.entities.add_group
           group.name = "Herrajes · #{entry[:name]}"
@@ -80,9 +116,9 @@ module PlanosSanto
     # Quita los herrajes de esos muebles (todos si `ids` es nil). Sin nada que quitar no abre operación.
     def remove(model, ids = nil)
       raise ExportError, 'Elegí qué muebles.' unless ids.nil? || (ids.is_a?(Array) && ids.all? { |id| id.is_a?(String) })
-      found = groups(model).select { |group| ids.nil? || ids.include?(group.get_attribute(DICTIONARY, 'furnitureId')) }
+      found = groups(model).select { |group| (ids.nil? || ids.include?(group.get_attribute(DICTIONARY, 'furnitureId'))) && !only_own?(group) }
       removed = found.sum { |group| items(group).length }
-      operation(model, 'Quitar herrajes') { found.each(&:erase!) } unless found.empty?
+      operation(model, 'Quitar herrajes') { found.each { |group| clear(group) } } unless found.empty?
       { 'removed' => removed, 'status' => status(model) }
     end
 

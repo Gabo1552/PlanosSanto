@@ -12,8 +12,8 @@ module PlanosSanto
   class MaterialLibrary
     MAX_BYTES = 8 * 1024 * 1024
     def initialize(model, catalog:, directory: CatalogStore.default_directory)
-      @model, @catalog, @directory = model, catalog, directory
-      @path = File.join(directory, 'material-assets.json')
+      @model, @catalog, @directory = model, catalog, LocalFiles.utf8(directory)
+      @path = File.join(@directory, 'material-assets.json')
     end
 
     def assets

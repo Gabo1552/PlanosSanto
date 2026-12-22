@@ -105,3 +105,7 @@
 .ux-shell .parts-config .table-heading{flex-wrap:wrap;row-gap:8px}
 .ux-shell .parts-config .table-heading .suggest-names,.ux-shell .parts-config .table-heading .code-plan-open{font-size:12px;padding:6px 10px;min-height:32px;white-space:nowrap}
 .ux-shell .parts-config .table-heading .code-plan-open{margin-left:0}
+/* 0.8.46 (UX-04): «Actualizar y conservar cambios» es la acción principal; descartar queda como secundaria. */
+.ux-shell .ux-stale-actions{display:flex;flex:none;flex-wrap:wrap;gap:8px}
+.ux-shell .ux-confirm.ux-confirm-keep{border-color:var(--info-line);border-left-color:var(--navy);background:var(--info-bg);color:var(--info-ink)}
+.ux-shell .ux-confirm .ux-confirm-discard{color:var(--danger-ink);border-color:var(--danger-line)}

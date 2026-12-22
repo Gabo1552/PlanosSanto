@@ -65,10 +65,7 @@ module PlanosSanto
       target=target.to_s
       target+='.csv' unless target.downcase.end_with?('.csv')
       bytes="﻿"+body.delete_prefix("﻿")
-      Tempfile.create(['.planos-santo-','.csv'],File.dirname(target)) do |file|
-        file.binmode;file.write(bytes);file.flush;file.fsync;file.close
-        File.rename(file.path,target)
-      end
+      LocalFiles.write_atomic(bytes,target,'.csv')
       {'path'=>target,'bytes'=>bytes.bytesize}
     end
 

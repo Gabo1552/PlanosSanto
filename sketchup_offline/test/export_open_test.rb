@@ -17,6 +17,8 @@ module UI
   def self.savepanel(*_args);nil;end
   def self.select_directory(**_args);nil;end
   def self.openURL(_url);true;end
+  # 0.8.46 (RB-15): 6 = IDYES, 7 = IDNO; cada prueba elige la respuesta con un stub.
+  def self.messagebox(*_args);7;end
 end
 module Sketchup
   class << self;attr_accessor :export_open_model;end
@@ -167,4 +169,77 @@ class ExportOpenTest < Minitest::Test
     assert_equal 'file:///tmp/Obra%20P%C3%A9rez/Plano%20%231%25.pdf',PlanosSanto::OfflineController.file_url('/tmp/Obra Pérez/Plano #1%.pdf')
     assert_equal 'file:///tmp/Obras/',PlanosSanto::OfflineController.file_url('/tmp/Obras',folder:true)
   end
+
+  # 0.8.46 (RB-15): «plano» tipeado sin extensión se guarda como «plano.pdf». Si ese archivo ya existía, el diálogo
+  # de Windows no preguntó (el nombre no tenía extensión): ahora pregunta antes de reemplazarlo, en las cuatro salidas.
+  def asking(answer)
+    questions=[]
+    result=UI.stub(:messagebox,lambda { |text,buttons| questions << [text,buttons];answer }) { yield }
+    [result,questions]
+  end
+  def test_an_existing_file_reached_by_adding_the_extension_asks_before_replacing_it
+    target=File.join(@dir,'plano.pdf');File.binwrite(target,'anterior')
+    kept,questions=asking(7) { export_pdf('Obra-A4.pdf',File.join(@dir,'plano')).first }
+    assert_equal({'cancelled'=>true},kept,'«No» cancela: no se escribe nada ni queda para abrir')
+    assert_equal [["Ya existe «plano.pdf» en esa carpeta.\n¿Reemplazarlo?",4]],questions
+    assert_equal 'anterior',File.binread(target)
+    replaced,questions=asking(6) { export_pdf('Obra-A4.pdf',File.join(@dir,'plano')).first }
+    assert_equal 1,questions.length
+    assert_equal target,replaced['path']
+    assert_equal PDF,File.binread(target)
+    opening { dispatch('open_export','id'=>replaced['openId']) }
+    assert_equal ["file://#{@dir}/plano.pdf"],@opened,'«Abrir» sigue andando después de reemplazar'
+  end
+
+  def test_a_name_typed_with_its_extension_or_a_new_file_does_not_ask
+    File.binwrite(File.join(@dir,'plano.pdf'),'anterior')
+    result,questions=asking(7) { export_pdf('Obra-A4.pdf',File.join(@dir,'plano.PDF')).first }
+    assert_empty questions,'Con la extensión tipeada ya preguntó el diálogo del sistema'
+    assert_equal File.join(@dir,'plano.PDF'),result['path']
+    fresh,questions=asking(7) { export_pdf('Obra-A4.pdf',File.join(@dir,'nuevo')).first }
+    assert_empty questions
+    assert_equal File.join(@dir,'nuevo.pdf'),fresh['path']
+  end
+
+  def test_csv_obra_package_and_txt_also_ask_before_replacing
+    csv=File.join(@dir,'Piezas.csv');File.binwrite(csv,'anterior')
+    result,questions=asking(7) { UI.stub(:savepanel,lambda { |*_args| File.join(@dir,'Piezas') }) { dispatch('cutlist_csv','csv'=>"Mueble\r\n",'modelName'=>'Cocina') } }
+    assert_equal({'cancelled'=>true},result);assert_equal 'anterior',File.binread(csv)
+    assert_match(/«Piezas\.csv»/,questions.first.first)
+    result,=asking(6) { UI.stub(:savepanel,lambda { |*_args| File.join(@dir,'Piezas') }) { dispatch('cutlist_csv','csv'=>"Mueble\r\n",'modelName'=>'Cocina') } }
+    assert_equal csv,result['path'];assert_equal "\uFEFFMueble\r\n",File.read(csv,encoding:'UTF-8')
+
+    txt=File.join(@dir,'Obra-Melamina-18mm.txt');File.binwrite(txt,'anterior')
+    fake=FakeWorkshop.new(@dir)
+    result,questions=asking(7) do
+      PlanosSanto::Workshop.stub(:new,fake) { UI.stub(:savepanel,lambda { |*_args| File.join(@dir,'Obra-Melamina-18mm') }) { dispatch('maderera_txt','key'=>'k') } }
+    end
+    assert_equal({'cancelled'=>true},result);assert_equal 'anterior',File.binread(txt)
+    assert_match(/«Obra-Melamina-18mm\.txt»/,questions.first.first)
+
+    obra=File.join(@dir,'Cocina.obra.json');File.binwrite(obra,'anterior')
+    names=[]
+    result,questions=asking(7) do
+      UI.stub(:savepanel,lambda { |*_args| File.join(@dir,'Cocina') }) do
+        PlanosSanto::ObraPackage.stub(:check,lambda { |*_args,**_opts| names << :checked;{} }) { dispatch('obra_json','json'=>'{}','modelName'=>'Cocina') }
+      end
+    end
+    assert_equal [:checked],names
+    assert_equal({'cancelled'=>true},result);assert_equal 'anterior',File.binread(obra)
+    assert_match(/«Cocina\.obra\.json»/,questions.first.first)
+  end
+
+  def test_a_file_open_in_another_program_gives_a_clear_message
+    target=File.join(@dir,'plano.pdf')
+    error=File.stub(:rename,->(*_args) { raise Errno::EACCES,target }) do
+      assert_raises(PlanosSanto::ExportError) { export_pdf('Obra-A4.pdf',target) }
+    end
+    assert_equal 'No se pudo guardar «plano.pdf»: está abierto en otro programa (Excel, Acrobat) o la carpeta no deja escribir. Cerralo y probá de nuevo.',error.message
+    assert_empty Dir.children(@dir).grep(/planos-santo/),'El temporal no queda en la carpeta'
+    missing=assert_raises(PlanosSanto::ExportError) do
+      UI.stub(:savepanel,lambda { |*_args| File.join(@dir,'no-existe','Piezas.csv') }) { dispatch('cutlist_csv','csv'=>"Mueble\r\n",'modelName'=>'Cocina') }
+    end
+    assert_equal 'No se pudo guardar «Piezas.csv»: la carpeta ya no existe. Elegí otra.',missing.message
+  end
+
 end

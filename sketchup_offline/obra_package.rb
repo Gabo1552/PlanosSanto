@@ -2,6 +2,7 @@
 require 'json'
 require 'tempfile'
 require_relative 'exporter' unless defined?(PlanosSanto::Exporter)
+require_relative 'catalog_store'
 
 module PlanosSanto
   # «Paquete de obra» (0.8.35, planos-santo.obra.v1) para el visor 3D de App Santo. La UI lo arma con el listado
@@ -44,10 +45,7 @@ module PlanosSanto
       target=target.to_s
       target+='.obra.json' unless target.downcase.end_with?('.json')
       bytes=text.dup.force_encoding(Encoding::UTF_8)
-      Tempfile.create(['.planos-santo-','.json'],File.dirname(target)) do |file|
-        file.binmode;file.write(bytes);file.flush;file.fsync;file.close
-        File.rename(file.path,target)
-      end
+      LocalFiles.write_atomic(bytes,target,'.json')
       {'path'=>target,'bytes'=>bytes.bytesize}
     end
 

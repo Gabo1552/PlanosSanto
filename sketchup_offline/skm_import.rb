@@ -17,7 +17,7 @@ module PlanosSanto
     MAX_PREVIEW=512*512*4+512+64*1024
     THUMBNAIL_BUDGET=8*1024*1024
     def initialize(catalog:,directory:CatalogStore.default_directory)
-      @catalog=catalog;@directory=directory;@pending=nil
+      @catalog=catalog;@directory=LocalFiles.utf8(directory);@pending=nil
     end
     def safe_name(value,fallback)
       name=value.to_s.encode('UTF-8',invalid: :replace,undef: :replace,replace:'').unicode_normalize(:nfc).strip
