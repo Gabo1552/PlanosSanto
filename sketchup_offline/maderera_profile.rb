@@ -157,7 +157,7 @@ module PlanosSanto
     MAX_BYTES=1024*1024
     MAX_PROFILES=50
     def initialize(directory: CatalogStore.default_directory)
-      @directory=directory;@path=File.join(directory,'maderera-profiles.json')
+      @directory=LocalFiles.utf8(directory);@path=File.join(@directory,'maderera-profiles.json')
     end
     def empty;{'schema'=>1,'revision'=>0,'activeId'=>nil,'profiles'=>[]};end
     DAMAGED='El archivo de perfiles de maderera está dañado; no se sobrescribió. Restaurá una copia de seguridad.'

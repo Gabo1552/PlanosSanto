@@ -53,9 +53,12 @@ module Sketchup
     end
   end
   class ComponentDefinition < Entity
-    attr_accessor :name
+    attr_accessor :name, :group_instances
     attr_reader :entities
     def initialize(model, name); super(model); @name = name; @entities = Entities.new(model); end
+    # 0.8.46: definiciones de grupo con sus instancias, para buscar grupos de herrajes fuera de la raíz.
+    def group?; !group_instances.nil?; end
+    def instances; group_instances || []; end
   end
   class ComponentInstance < Entity
     attr_accessor :name, :layer
@@ -75,6 +78,7 @@ module Sketchup
     attr_accessor :items
     def initialize(model); @model = model; @items = []; end
     def find(&block); @items.find(&block); end
+    def each(&block); @items.each(&block); end
     def add(name); ComponentDefinition.new(@model, name).tap { |definition| @items << definition }; end
   end
   class Model
@@ -262,4 +266,42 @@ class HardwareModelTest < Minitest::Test
     @model.set_attribute(H::DICTIONARY, H::ROLES_KEY, JSON.generate('101/1' => 'door', '101/3' => 'tirador', '101/4' => ['door']))
     assert_equal({ '101/1' => 'door' }, H.roles(@model))
   end
+
+  # 0.8.46 (RB-17): lo que el operador agregó a mano dentro del grupo de herrajes no se borra al volver a colocar ni al
+  # quitar; solo se borran los herrajes que dibujó la extensión (y el grupo, si queda vacío).
+  def test_placing_again_or_removing_keeps_what_the_operator_added_to_the_group
+    H.place(@model, @document, request)
+    placard = hardware_groups.first
+    screw = placard.entities.add(Sketchup::Entity.new(@model))
+    H.place(@model, @document, [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'right', 500.0)] }])
+    assert placard.valid?, 'El grupo con algo propio queda'
+    assert_equal [screw], placard.entities.items, 'Solo se borraron los herrajes dibujados'
+    rows = H.status(@model).select { |row| row['furnitureId'] == '202' }
+    assert_equal [{ 'furnitureId' => '202', 'furnitureName' => 'Placard', 'hinges' => 1, 'runners' => 0, 'sides' => { '202/2' => 'right' } }], rows,
+                 'Una sola fila por mueble aunque haya dos grupos'
+    result = H.remove(@model, ['202'])
+    assert_equal 1, result['removed']
+    assert placard.valid?
+    assert_equal [screw], placard.entities.items
+    assert_equal [{ 'furnitureId' => '202', 'furnitureName' => 'Placard', 'hinges' => 0, 'runners' => 0, 'sides' => {} }],
+                 result['status'].select { |row| row['furnitureId'] == '202' }, 'El grupo con lo propio sigue, sin herrajes colocados'
+    count = @model.operations.length
+    assert_equal 0, H.remove(@model, ['202'])['removed'], 'Un grupo con solo lo propio no se vuelve a quitar'
+    assert_equal count, @model.operations.length
+  end
+
+  def test_hardware_groups_moved_inside_another_group_are_still_found
+    H.place(@model, @document, request)
+    placard = hardware_groups.first
+    @model.entities.items.delete(placard)
+    holder = @model.entities.add(Sketchup::Group.new(@model, Sketchup::ComponentDefinition.new(@model, 'Mueble del operador')))
+    holder.entities.add(placard)
+    placard.definition.group_instances = [placard]
+    @model.definitions.items << placard.definition
+    assert_equal %w[101 202], H.status(@model).map { |row| row['furnitureId'] }.sort
+    H.place(@model, @document, [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'right', 500.0)] }])
+    refute placard.valid?, 'El grupo viejo, aunque esté adentro de otro, se reemplaza'
+    assert_equal [{ '202/2' => 'right' }], H.status(@model).select { |row| row['furnitureId'] == '202' }.map { |row| row['sides'] }
+  end
+
 end

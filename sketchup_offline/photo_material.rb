@@ -86,7 +86,7 @@ module PlanosSanto
     # Close the copy before decoding: on Windows ImageRep#load_file fails while
     # Ruby still holds the file open (0.8.13 native F0).
     def temporary(bytes,extension)
-      Tempfile.create(['.planos-photo-',extension]) do |file|
+      Tempfile.create(['.planos-photo-',extension],LocalFiles.tmpdir) do |file|
         file.binmode;file.write(bytes);file.flush;file.close
         yield file.path
       end
@@ -162,7 +162,7 @@ module PlanosSanto
         rep=thumbnail_rep(rep,width,height)
         raise ExportError,'No se pudo generar la vista previa de la imagen.' unless rep && rep.width==width && rep.height==height
       end
-      Tempfile.create(['.planos-preview-','.png']) do |file|
+      Tempfile.create(['.planos-preview-','.png'],LocalFiles.tmpdir) do |file|
         path=file.path;file.close
         raise ExportError,'No se pudo generar la vista previa de la imagen.' if rep.save_file(path)==false || !File.file?(path)
         bytes=File.binread(path,MAX_THUMBNAIL+1)
@@ -222,7 +222,7 @@ module PlanosSanto
     end
     def thumbnail_bytes(material)
       raise ExportError,'Esta instalación no permite generar miniaturas del material real.' unless material.respond_to?(:write_thumbnail)
-      Tempfile.create(['.planos-material-thumb-','.png']) do |file|
+      Tempfile.create(['.planos-material-thumb-','.png'],LocalFiles.tmpdir) do |file|
         path=file.path;file.close
         # 512 px for sharp tiles; 256 px (0.8.17) only if SketchUp refuses the larger size.
         written=[THUMBNAIL_SIDE,LEGACY_THUMBNAIL_SIDE].any? do |side|
@@ -427,7 +427,7 @@ module PlanosSanto
     def rotated_png(path,degrees,limit)
       bytes=File.binread(path,MAX_BYTES+1)
       rep=rotate_rep(load_image(path,expected:image_info(bytes)),degrees)
-      Tempfile.create(['.planos-rotated-','.png']) do |file|
+      Tempfile.create(['.planos-rotated-','.png'],LocalFiles.tmpdir) do |file|
         target=file.path;file.close
         raise ExportError,'No se pudo guardar la imagen girada.' if rep.save_file(target)==false || !File.file?(target)
         raise ExportError,'La imagen girada supera el tamaño permitido.' if File.size(target)>limit

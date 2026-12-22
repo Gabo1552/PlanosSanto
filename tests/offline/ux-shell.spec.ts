@@ -73,7 +73,9 @@ test('motivo visible del bloqueo de exportar y avisos que se cierran o traen la 
  const alert=page.getByRole('alert');
  const scans=count('scan');await quick(page,{sequence:1,action:'guides',scanRequired:true,refreshWarning:'El modelo cambió. Volvé a analizar antes de continuar.'});
  await expect(alert).toContainText('El modelo cambió');await alert.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});if(await confirm.count())await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(alert).toHaveCount(0);
+ // 0.8.46 (UX-04): con la edición sin guardar, la opción principal la conserva; descartar queda como secundaria.
+ const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(alert).toHaveCount(0);
+ await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral editado');
 });
 
 test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; los errores quedan',async({page},info)=>{
@@ -87,8 +89,10 @@ test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; 
 test('confirmación integrada al descartar cambios: Escape conserva, el botón nombra la acción y el progreso muestra segundos',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
  const reanalyze=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true});const scans=count('scan');await reanalyze.click();
- const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
- await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
+ // 0.8.46 (UX-04): la confirmación ofrece conservar (principal, con el foco) o descartar (secundaria).
+ const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('se conservan los nombres, códigos, notas, frentes marcados y piezas ocultas que editaste en 2 muebles');await expect(confirm).toContainText('Descartar los pierde');
+ await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar','Actualizar y conservar cambios']);
+ await expect(confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();await expect(name).toHaveValue('Nombre a conservar');expect(count('scan')).toBe(scans);
  await reanalyze.click();await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();
  // UX-02: con la confirmación abierta los atajos siguen vivos: Ctrl+S la cancela (conserva la edición) y guarda.

@@ -13,7 +13,7 @@ import { request } from './bridge';
 import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor,type QuickIntent} from './quickActions';
 import {ensureRuntime,fitWindowOnce,setWindowFolded} from './runtime';
 import { loadA4Hardware, scopeSessionSides, useA4Hardware } from './hardwareState';
-import { countPieces, editsFor, guideIssues, guideNotices, mergeGuide, modelGuidOf, withoutCodeHistory, type Generated, type Guide, type GuideFurniture } from './guide';
+import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, mergeGuide, modelGuidOf, withoutCodeHistory, type Generated, type Guide, type GuideFurniture } from './guide';
 import { a4Furniture, createOfflinePdf, decode64, encode64, previewFileName, type OrderReferences, type PartialReferences } from './pdf';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
@@ -79,7 +79,8 @@ function ModuleIcon({name}:{name:string}){
 }
 type NoticeAction={label:string;kind:'analyze'|'generate'|'module'|'save'|'workshop';module?:Module};
 type Tone='success'|'warning'|'info';
-type Confirm={title:string;detail:string;confirmLabel:string;run:()=>void;opener?:HTMLElement|null};
+// 0.8.46 (UX-04): `keep` is the primary, non destructive choice (the confirm label becomes the secondary one).
+type Confirm={title:string;detail:string;confirmLabel:string;run:()=>void;keep?:{label:string;run:()=>void};opener?:HTMLElement|null};
 type Block='save'|'export'|'paint'|'nav'|'tools';
 const moduleLabel=(id:Module)=>modules.find(([value])=>value===id)![1];
 const plural=(count:number,one:string,many:string)=>`${count} ${new Intl.PluralRules('es').select(count)==='one'?one:many}`;
@@ -154,10 +155,11 @@ export default function App(){
   const setError=useCallback((text:string,action?:NoticeAction)=>{setErrorText(text);setErrorAction(action);remember(text,'error');},[remember]),setMessage=useCallback((text:string,action?:NoticeAction,tone:Tone='success')=>{setMessageText(text);setMessageAction(action);setMessageTone(tone);remember(text,tone);if(!text)setNoticeHold(false);},[remember]);
   const showToolNotice=useCallback((text:string)=>{setToolNotice(text);remember(text,'info');},[remember]);
   useEffect(()=>{if(!toolNotice)return;const timer=setTimeout(()=>setToolNotice(''),TOOL_NOTICE_TIMEOUT);return()=>clearTimeout(timer);},[toolNotice]);
-  const [pendingConfirm,setPendingConfirm]=useState<Confirm>();const confirmCancel=useRef<HTMLButtonElement>(null),shortcutHandler=useRef<(event:KeyboardEvent)=>void>(()=>{}),focusAfterBusy=useRef<HTMLElement|null>(null);
+  const [pendingConfirm,setPendingConfirm]=useState<Confirm>();const confirmCancel=useRef<HTMLButtonElement>(null),confirmKeep=useRef<HTMLButtonElement>(null),shortcutHandler=useRef<(event:KeyboardEvent)=>void>(()=>{}),focusAfterBusy=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(!message||messageAction||noticeHold||messageTone==='warning')return;const timer=setTimeout(()=>setMessage(''),NOTICE_TIMEOUT);return()=>clearTimeout(timer);},[message,messageAction,messageTone,noticeHold,setMessage]);
   useEffect(()=>{if(!busy)return;const start=Date.now(),timer=setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return()=>{clearInterval(timer);setElapsed(0);};},[busy]);
-  useEffect(()=>{if(pendingConfirm)confirmCancel.current?.focus();},[pendingConfirm]);
+  // A confirmation with a safe primary choice (UX-04: keep the edits) starts on it; a discard-only one on «Seguir editando».
+  useEffect(()=>{if(pendingConfirm)(pendingConfirm.keep?confirmKeep:confirmCancel).current?.focus();},[pendingConfirm]);
   useEffect(()=>{const target=focusAfterBusy.current;if(busy||!target)return;focusAfterBusy.current=null;requestAnimationFrame(()=>{const active=document.activeElement;if(target.isConnected&&!(target as HTMLButtonElement).disabled&&target.getClientRects().length>0&&(!active||active===document.body))target.focus();});},[busy]);
   useEffect(()=>{const key=(event:KeyboardEvent)=>shortcutHandler.current(event);document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[]);
   const [dirty,setDirty]=useState(false),[diagnostic,setDiagnostic]=useState('');
@@ -286,11 +288,18 @@ export default function App(){
     if(mode==='selected'&&!result.selected.length)setMessage('No hay grupos o componentes seleccionados en SketchUp. Seleccionalos en el modelo y volvé a usar la selección.',undefined,'warning');
   },[setMessage]);
   function askDiscard(title:string,confirmLabel:string,run:()=>void){const count=project?.furniture.length||0;setPendingConfirm({title,confirmLabel,run,opener:document.activeElement as HTMLElement|null,detail:`Se pierden los nombres, notas y ajustes de vista que no guardaste${count?` en ${count} ${count===1?'mueble':'muebles'}`:''}. La guía guardada en el modelo no cambia.`});}
-  function closeConfirm(confirmed:boolean){const current=pendingConfirm;setPendingConfirm(undefined);if(!current)return;const opener=current.opener,heading=document.querySelector<HTMLElement>('.ux-module-heading'),target=opener&&opener.isConnected&&opener!==document.body&&!opener.closest('.ux-confirm')?opener:heading;if(confirmed){focusAfterBusy.current=target;current.run();}
+  function closeConfirm(confirmed:boolean|'keep'){const current=pendingConfirm;setPendingConfirm(undefined);if(!current)return;const opener=current.opener,heading=document.querySelector<HTMLElement>('.ux-module-heading'),target=opener&&opener.isConnected&&opener!==document.body&&!opener.closest('.ux-confirm')?opener:heading;if(confirmed){focusAfterBusy.current=target;if(confirmed==='keep'&&current.keep)current.keep.run();else current.run();}
     // Without a usable opener focus lands on the module heading, never on body; a disabled opener waits for the busy effect.
     requestAnimationFrame(()=>{const active=document.activeElement;if(active&&active!==document.body)return;target?.focus();if(document.activeElement===target){if(focusAfterBusy.current===target)focusAfterBusy.current=null;}else if(!confirmed)heading?.focus();});}
+  // 0.8.46 (UX-04): with guides open, the edits can be kept when the model is read again. That is the primary choice;
+  // discarding them is the secondary one. Without guides there is nothing to keep: only the discard confirmation.
+  function askUpdate(mode?:'all'|'selected'){
+    const count=project?.furniture.length||0;
+    setPendingConfirm({title:'Tenés cambios sin guardar',confirmLabel:'Descartar y actualizar',run:()=>void analyze(mode,true),keep:{label:'Actualizar y conservar cambios',run:()=>void updateKeepingNow.current(mode)},opener:document.activeElement as HTMLElement|null,
+      detail:`Al actualizar desde el modelo se conservan los nombres, códigos, notas, frentes marcados y piezas ocultas que editaste${count?` en ${plural(count,'mueble','muebles')}`:''}. Las piezas nuevas entran con el próximo código libre y las que ya no están salen de la guía. Descartar los pierde; la guía guardada en el modelo no cambia.`});
+  }
   async function analyze(mode?:'all'|'selected',confirmed=false){
-    if(userEdited.current&&!confirmed){askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(mode,true));return;}
+    if(userEdited.current&&!confirmed){if(project)askUpdate(mode);else askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(mode,true));return;}
     await run('Analizando modelo…',async()=>{
       await ensureRuntime();
       acceptScan(await request<Scan>('scan'),mode);
@@ -387,31 +396,42 @@ export default function App(){
     });
   }
   // Points 18 and 23: rebuilds the guides of `selection` from the live model keeping the unsaved edits by id
-  // (names, codes, notes, views). Pieces that appeared get the next free code; a note whose piece is gone stays
-  // only if it was already saved as orphan (the store never accepts a new one) and the rest is reported.
-  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number};
-  async function refreshGuides(selection:string[],rescan:boolean,source:Project|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
+  // (keepWindowEdits in guide.ts says exactly what is kept when pieces appeared or are gone).
+  // `rescan`: read the model first (true) or use a scan already read (0.8.46, «Actualizar y conservar cambios»).
+  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;missing:number};
+  async function refreshGuides(selection:string[],rescan:boolean|Scan,source:Project|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
     let chosen=selection;
     if(rescan){
-      const fresh=await request<Scan>('scan'),available=new Set(allIds(fresh.tree.roots));
+      const fresh=rescan===true?await request<Scan>('scan'):rescan,available=new Set(allIds(fresh.tree.roots));
       chosen=selection.filter(id=>available.has(id));
       if(!chosen.length)throw new Error('Los muebles de la guía ya no están en el modelo. Elegilos de nuevo en Muebles.');
       setScan(fresh);setModelAnalysisStale(false);
     }
     const result=await request<Generated>('generate',{ids:chosen});
-    const local:GuideFurniture[]=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)):[];
-    const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]});
-    const pending=new Map(source?.furniture.filter(f=>f.groupName!==undefined).map(f=>[f.id,f.groupName!])||[]);
-    const code=workCodeNow.current;merged.project.furniture=autoModules(merged.project.furniture.map(f=>{const groupName=pending.get(f.id);return ensureGuide(groupName===undefined?withNaming(f,code):withNaming({...f,name:groupName,groupName},code,moduleFromName(groupName)||f.naming?.moduleCode||''));}),code);
-    let dropped=0;const kept:Record<string,Note[]>={};
-    for(const [id,notes] of Object.entries(merged.orphans)){const saved=result.guide.furniture.find(f=>f.id===id)?.notes||[];kept[id]=notes.filter(note=>{const ok=saved.some(old=>old.id===note.id&&old.pieceId===note.pieceId&&JSON.stringify(old.anchor)===JSON.stringify(note.anchor));if(!ok)dropped++;return ok;});}
-    const unsaved=Object.fromEntries(merged.project.furniture.map(f=>{const saved=result.guide.furniture.find(g=>g.id===f.id);return [f.id,f.pieces.filter(p=>!saved?.pieces.some(old=>old.id===p.id)).map(p=>p.id)];}));
-    setIds(chosen);setProject(merged.project);setOrphans(kept);setUnsavedCodes(unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
-    if(!merged.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(merged.project.furniture[0].id);setPieceId('');setNoteId('');}
-    const changed=editsFor(merged.project,kept).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
-    setDirty(changed);void request('dirty',{value:changed}).catch(()=>{});
-    return {project:merged.project,orphans:kept,fingerprint:result.fingerprint,revision:result.guide.revision,dropped};
+    const kept=keepWindowEdits(result,chosen,source,sourceOrphans,workCodeNow.current,renumbered);
+    setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
+    if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}
+    setDirty(kept.changed);void request('dirty',{value:kept.changed}).catch(()=>{});
+    return {project:kept.project,orphans:kept.orphans,fingerprint:result.fingerprint,revision:result.guide.revision,dropped:kept.dropped,missing:selection.length-chosen.length};
   }
+  // 0.8.46 (UX-04) «Actualizar y conservar cambios»: reads the model again and rebuilds the open guides with the window
+  // edits applied by id (keepWindowEdits). «Marcar todos» and «Usar selección» change which furniture, as when analyzing.
+  async function updateKeeping(mode?:'all'|'selected'){
+    const source=project;if(!source){await analyze(mode,true);return;}
+    await run('Actualizando desde el modelo…',async()=>{
+      await ensureRuntime();
+      const fresh=await request<Scan>('scan');
+      const roots=fresh.tree.roots.filter(n=>n.children.length>0&&countPieces(n)>0).map(n=>n.id);
+      const current=selectionChanged&&ids.length?ids:source.furniture.map(f=>f.id);
+      const wanted=mode==='selected'&&fresh.selected.length?fresh.selected:mode==='all'&&roots.length?roots:current;
+      const kept=await refreshGuides(wanted,fresh,source);
+      setPinned([...new Set([...fresh.selected,...kept.project.furniture.map(f=>f.id)])]);
+      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',kept.missing?` ${plural(kept.missing,'mueble ya no está','muebles ya no están')} en el modelo: no se conservó lo editado ahí.`:'',droppedNotice(kept.dropped)].join('');
+      setMessage(`Actualizado desde el modelo. Se conservaron los cambios sin guardar.${notes}`,undefined,notes?'warning':'success');
+    });
+  }
+  // The confirmation is not modal: names typed while it is open must be kept too, so it calls the latest version.
+  const updateKeepingNow=useRef(updateKeeping);updateKeepingNow.current=updateKeeping;
   const droppedNotice=(count:number)=>count?` ${count===1?'Se quitó 1 nota':`Se quitaron ${count} notas`} sin guardar cuya pieza ya no está en el modelo.`:'';
   async function save(closeAfterSave=false,replacement?:Furniture,projectOverride?:Project,saveFile=saveSkp){
     if(contextChanged){setError('Cambió el modelo activo. Volvé al modelo original para guardar esta guía o analizá el nuevo después de conservar tus cambios.');return false;}
@@ -699,8 +719,8 @@ export default function App(){
     {showPaint&&<PaintPanel initialPieceId={paintPieceId} onClose={()=>{setShowPaint(false);paintTrigger.current?.focus();}} onApplied={acceptPaintScan}/>}
     {showMaterials&&<MaterialReview onClose={()=>{setShowMaterials(false);materialTrigger.current?.focus();}}/>}
 
-    <div className="ux-stale-slot" hidden={!showStale}><StaleBanner stale={modelAnalysisStale&&!contextChanged} deferred={scanDeferred&&!scan&&!contextChanged&&!DEFERRED_SCAN_ACTIONS.has(destination)} busy={!!busy} onStaleChange={setModelAnalysisStale} onReanalyze={()=>void analyze()}/></div>
-    <div className="ux-notices">{pendingConfirm&&<div role="alertdialog" aria-modal="false" aria-labelledby="ux-confirm-title" aria-describedby="ux-confirm-detail" className="ux-confirm" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeConfirm(false);}}}><div><strong id="ux-confirm-title">{pendingConfirm.title}</strong><p id="ux-confirm-detail">{pendingConfirm.detail}</p></div><div className="ux-confirm-actions"><button ref={confirmCancel} type="button" onClick={()=>closeConfirm(false)}>Seguir editando</button><button type="button" className="danger" onClick={()=>closeConfirm(true)}>{pendingConfirm.confirmLabel}</button></div></div>}
+    <div className="ux-stale-slot" hidden={!showStale}><StaleBanner stale={modelAnalysisStale&&!contextChanged} deferred={scanDeferred&&!scan&&!contextChanged&&!DEFERRED_SCAN_ACTIONS.has(destination)} busy={!!busy} keepEdits={dirty&&!!project} onStaleChange={setModelAnalysisStale} onReanalyze={()=>void(dirty&&project?updateKeeping():analyze())} onDiscard={()=>askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(undefined,true))}/></div>
+    <div className="ux-notices">{pendingConfirm&&<div role="alertdialog" aria-modal="false" aria-labelledby="ux-confirm-title" aria-describedby="ux-confirm-detail" className={`ux-confirm${pendingConfirm.keep?' ux-confirm-keep':''}`} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeConfirm(false);}}}><div><strong id="ux-confirm-title">{pendingConfirm.title}</strong><p id="ux-confirm-detail">{pendingConfirm.detail}</p></div><div className="ux-confirm-actions"><button ref={confirmCancel} type="button" onClick={()=>closeConfirm(false)}>Seguir editando</button><button type="button" className={pendingConfirm.keep?'ux-confirm-discard':'danger'} onClick={()=>closeConfirm(true)}>{pendingConfirm.confirmLabel}</button>{pendingConfirm.keep&&<button ref={confirmKeep} type="button" className="primary" onClick={()=>closeConfirm('keep')}>{pendingConfirm.keep.label}</button>}</div></div>}
     {busy&&<div role="status" className="status ux-busy"><span className="ux-spinner" aria-hidden="true"/><span>{busy}</span>{elapsed>=2&&<span className="ux-busy-time" aria-hidden="true"> · {elapsed} s</span>}</div>}
     {showError&&<div role="alert" className="error ux-notice"><span>{error}</span>{errorAction&&<button type="button" className="ux-notice-action" onClick={()=>runNoticeAction(errorAction)}>{errorAction.label}</button>}<button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>setError('')}>×</button></div>}
     {showMessage&&<div role="status" className={`${messageTone==='warning'?'warning':'success'} ux-notice`} data-tone={messageTone} onPointerEnter={()=>setNoticeHold(true)} onPointerLeave={()=>setNoticeHold(false)} onFocus={()=>setNoticeHold(true)} onBlur={()=>setNoticeHold(false)}><span>{message}</span>{messageAction&&<button type="button" className="ux-notice-action" onClick={()=>runNoticeAction(messageAction)}>{messageAction.label}</button>}{exportedNotice&&exportedNotice.text===message&&<ExportOpenActions file={exportedNotice.file} className="ux-notice-action" onError={text=>setError(text)}/>}<button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>{setMessage('');setNoticeHold(false);}}>×</button></div>}</div>

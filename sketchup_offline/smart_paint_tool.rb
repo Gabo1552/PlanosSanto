@@ -88,7 +88,8 @@ module PlanosSanto
         File.delete(path+'.1') if File.exist?(path+'.1')
         File.rename(path,path+'.1')
       end
-      File.open(path,'a') { |file| file.write(JSON.generate(entry)+"\n") }
+      # RB-17: binario para que Windows no convierta el salto de línea ni la codificación.
+      File.open(path,'ab') { |file| file.write(JSON.generate(entry)+"\n") }
     rescue StandardError=>error
       warn("Planos Santo pincel: no se pudo registrar el tiempo del clic (#{error.class}).")
     end

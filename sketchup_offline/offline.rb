@@ -844,6 +844,12 @@ module PlanosSanto
     # anotado con un id al azar; la ventana solo manda ese id, nunca una ruta. Se recuerdan los últimos 20 de esta sesión.
     EXPORT_OPEN_ACTIONS=%w[pdf cutlist_csv obra_json maderera_txt].freeze
     EXPORT_OPEN_LIMIT=20
+    # RB-15: el archivo elegido con la extensión agregada; nil si se canceló el diálogo o no se quiso reemplazar.
+    def export_path(title,name,extension,also: [])
+      path=UI.savepanel(title,nil,name)
+      path && LocalFiles.export_target(path,extension,also:also)
+    end
+
     def remember_export(result)
       return result unless result.is_a?(Hash) && result['cancelled']!=true
       folder=!result.key?('path') && result['directory'].is_a?(String)
@@ -1019,7 +1025,8 @@ module PlanosSanto
           path= with_user_dialog { UI.openpanel('Importar biblioteca o candidatos JSON',nil,'JSON|*.json||') }
           return {'cancelled'=>true} unless path
           raise ExportError,'El archivo supera 8 MiB.' if File.size(path)>CatalogStore::MAX_BYTES
-          workshop.import_catalog(JSON.parse(File.read(path)),data.fetch('revision'))
+          # RB-16: UTF-8 con o sin BOM, sin depender de la codificación de Windows.
+          workshop.import_catalog(JSON.parse(LocalFiles.read_utf8(path)),data.fetch('revision'))
         when 'catalog_export'
           path= with_user_dialog { UI.savepanel('Exportar biblioteca del taller',nil,'biblioteca-planos-santo.json') }
           return {'cancelled'=>true} unless path
@@ -1056,7 +1063,7 @@ module PlanosSanto
               workshop.export_boards(rotate,path,method:method)
             else
               prepared=workshop.board_export(data.fetch('key'),rotate,method:method)
-              path=with_user_dialog { UI.savepanel('Guardar TXT para la maderera',nil,prepared['fileName']) }
+              path=with_user_dialog { export_path('Guardar TXT para la maderera',prepared['fileName'],'.txt') }
               return {'cancelled'=>true} unless path
               workshop.write_board(prepared,path)
             end
@@ -1073,7 +1080,7 @@ module PlanosSanto
         active!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
-        target=with_user_dialog { UI.savepanel('Exportar piezas CSV',nil,Cutlist.csv_file_name(data['modelName'])) }
+        target=with_user_dialog { export_path('Exportar piezas CSV',Cutlist.csv_file_name(data['modelName']),'.csv') }
         target ? Cutlist.write_csv(text,target) : {'cancelled'=>true}
       when 'obra_json'
         # 0.8.35 «Paquete de obra» de Piezas para App Santo: la UI arma el JSON; acá se compara con los muebles
@@ -1085,7 +1092,7 @@ module PlanosSanto
         # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
         names=(window_guide(data) || {}).fetch('names',{})
         PlanosSanto::ObraPackage.check(text,@session.document,names:names)
-        target=with_user_dialog { UI.savepanel('Exportar paquete de obra (JSON)',nil,PlanosSanto::ObraPackage.file_name(data['modelName'])) }
+        target=with_user_dialog { export_path('Exportar paquete de obra (JSON)',PlanosSanto::ObraPackage.file_name(data['modelName']),'.obra.json',also:['.json']) }
         target ? PlanosSanto::ObraPackage.write(text,target,@session.document,names:names) : {'cancelled'=>true}
       when 'hardware_status'
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
@@ -2096,13 +2103,10 @@ module PlanosSanto
       raise ExportError, 'PDF demasiado grande.' unless encoded.is_a?(String) && encoded.bytesize <= 40 * 1024 * 1024
       bytes = Base64.strict_decode64(encoded)
       raise ExportError, 'El documento PDF no es válido.' unless bytes.start_with?('%PDF-') && bytes.byteslice([bytes.bytesize - 1024, 0].max, 1024).to_s.include?('%%EOF') && bytes.bytesize <= 30 * 1024 * 1024
-      target = with_user_dialog { UI.savepanel('Exportar guías PDF A4', nil, self.class.pdf_file_name(name)) }
+      # RB-15: si el nombre tipeado no traía «.pdf» y «plano.pdf» ya existe, pregunta antes de reemplazarlo.
+      target = with_user_dialog { export_path('Exportar guías PDF A4', self.class.pdf_file_name(name), '.pdf') }
       return { 'cancelled' => true } unless target
-      target += '.pdf' unless target.downcase.end_with?('.pdf')
-      Tempfile.create(['.planos-santo-', '.pdf'], File.dirname(target)) do |file|
-        file.binmode; file.write(bytes); file.flush; file.fsync; file.close
-        File.rename(file.path, target)
-      end
+      LocalFiles.write_atomic(bytes, target, '.pdf')
       { 'path' => target, 'bytes' => bytes.bytesize }
     end
   end

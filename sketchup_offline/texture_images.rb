@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require 'base64'
 require 'tmpdir'
+require_relative 'catalog_store'
 
 module PlanosSanto
   # 0.8.40: la imagen real de la textura de cada material que pinta el plano, para que la guía A4 y el visor dibujen
@@ -25,7 +26,7 @@ module PlanosSanto
       textures = {}
       skipped = []
       total = 0
-      Dir.mktmpdir('planos-santo-texturas') do |dir|
+      Dir.mktmpdir('planos-santo-texturas', LocalFiles.tmpdir) do |dir|
         ids.uniq.each_with_index do |id, index|
           texture = by_id[id] && by_id[id].texture
           bytes = texture && image_bytes(texture, File.join(dir, "textura-#{index}#{extension(texture)}"))

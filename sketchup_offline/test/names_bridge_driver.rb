@@ -121,6 +121,16 @@ STDIN.each_line do |line|
     view=model.respond_to?(:active_view) ? model.active_view : nil
     controller.reply(msg['id'],result:{'camera'=>view&.camera&.to_h,'transitions'=>view ? view.camera_calls.map(&:last) : [],
       'selection'=>model.selection.to_a.map(&:persistent_id),'activePath'=>(model.active_path || []).map(&:persistent_id)})
+  when '__names_add_piece'
+    # 0.8.46 (UX-04): una pieza nueva en el primer mueble después de generar las guías (persistent id 15).
+    root=model.entities[0];left=root.entities[0]
+    root.entities << Sketchup::ComponentInstance.new(15,msg.fetch('data',{}).fetch('name','Estante agregado'),left.definition,Geom::Transformation.translation(40,0,0))
+    controller.reply(msg['id'],result:true)
+  when '__names_remove_piece'
+    # 0.8.46 (UX-04): la pieza se borra del modelo (sale del análisis), no solo queda inválida.
+    id=msg.fetch('data',{}).fetch('persistentId')
+    remove=lambda { |entities| entities.delete_if { |e| e.respond_to?(:persistent_id) && e.persistent_id==id };entities.each { |e| remove.call(e.definition.entities) if e.respond_to?(:definition) } }
+    remove.call(model.entities);controller.reply(msg['id'],result:true)
   when '__names_geometry'
     model.entities[0].transformation=Geom::Transformation.translation(3,2,1);controller.reply(msg['id'],result:true)
   else
