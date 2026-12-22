@@ -36,7 +36,7 @@ async function boot(page:Page,folder:string){
 }
 async function save(page:Page){await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();}
 function unchanged(before:Snapshot,after:Snapshot){expect(after.geometryHash).toBe(before.geometryHash);expect(after.visibility).toEqual(before.visibility);expect(after.definitions).toEqual(before.definitions);expect(after.definitionGuids).toEqual(before.definitionGuids);}
-async function pdf(page:Page,folder:string){await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();const path=resolve(folder,'PlanosSanto-A4.pdf'),info=execFileSync('pdfinfo',[path],{encoding:'utf8'}),text=execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(info).toMatch(/Pages:\s+1/);expect(info).toMatch(/Page size:\s+841\.89\d* x 595\.27\d* pts \(A4\)/);return {path,text};}
+async function pdf(page:Page,folder:string){await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();const path=resolve(folder,'PlanosSanto-A4.pdf'),info=execFileSync('pdfinfo',[path],{encoding:'utf8'}),text=execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(info).toMatch(/Pages:\s+1/);expect(info).toMatch(/Page size:\s+841\.89\d* x 595\.27\d* pts \(A4\)/);return {path,text};}
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
 test('A4 UX: 1/2 vistas y clic para ocultar por ruta conservan modelo, tabla y guardado',async({page},info)=>{

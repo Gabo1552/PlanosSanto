@@ -104,7 +104,7 @@ class NamesCoverageTest < Minitest::Test
     assert_equal 'Lateral Ñ',@left.name;assert_equal 'Base',@base.name
     assert_equal 'Lateral Ñ',JSON.parse(@left.get_attribute(NM::DICT,NM::PIECE_KEY))['base']
     edit['pieces'][0].merge!('id'=>'1/98','code'=>'')
-    assert_equal '1/98: La pieza ya no existe. Volvé a analizar el modelo.',assert_raises(PlanosSanto::ExportError){@manager.guide_changes([edit],'')}.message
+    assert_equal '1/98: La pieza ya no existe. Actualizá desde el modelo.',assert_raises(PlanosSanto::ExportError){@manager.guide_changes([edit],'')}.message
   end
   def test_duplicated_prefix_is_rejected_unless_the_ui_sends_the_exact_composed_name
     edit=guide_edit(code:'VF',names:['VF M01 VF M01 Lateral','VF M01 Base'])

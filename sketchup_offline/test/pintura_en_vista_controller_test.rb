@@ -250,8 +250,8 @@ class PinturaEnVistaControllerTest < Minitest::Test
     # edit no longer freezes a running brush. Installing from the strip still waits.
     with_tool { tool.args[:guard].call }
     error=assert_raises(PlanosSanto::ExportError) { with_tool { tool.args[:pick_material].call('nueva','sheet') } }
-    assert_match(/biblioteca o pedido antes de instalar/,error.message);assert_includes @installable,'nueva'
-    assert_match(/biblioteca o pedido/,@controller.paint_block_reason('sheet'))
+    assert_match(/la biblioteca antes de instalar/,error.message);assert_includes @installable,'nueva'
+    assert_match(/cambios de la biblioteca antes de pintar/,@controller.paint_block_reason('sheet'))
     assert_equal 1,@controller.paint_validation('sheet') # MF_GRAYED
   end
 

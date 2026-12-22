@@ -22,7 +22,11 @@ module Sketchup
   end
 end
 module UI
-  def self.savepanel(title, *_args)
+  # 0.8.45 (UX-09): nombre propuesto en cada diálogo y URLs que se mandan a abrir (no se abre nada).
+  class << self;attr_reader :proposed_names,:opened_urls;end
+  def self.openURL(url);(@opened_urls||=[]) << url;true;end
+  def self.savepanel(title, *args)
+    (@proposed_names||=[]) << args[1]
     return File.join(ARGV.fetch(0), 'materiales-cantos.json') if title.include?('materiales') && ARGV[1]=='materials'
     return File.join(ARGV.fetch(0),'biblioteca-exportada.json') if title.include?('biblioteca')
     title.include?('PDF') ? File.join(ARGV.fetch(0), 'PlanosSanto-A4.pdf') : nil
@@ -63,6 +67,8 @@ STDIN.each_line do |line|
     model.entities[0].name=msg.fetch('data',{}).fetch('name','Alacena externa');controller.reply(msg['id'],result:true)
   when '__names_undo'
     model.undo;controller.reply(msg['id'],result:true)
+  when '__export_open_log'
+    controller.reply(msg['id'],result:{'proposed'=>UI.proposed_names||[],'opened'=>UI.opened_urls||[]})
   when '__names_geometry'
     model.entities[0].transformation=Geom::Transformation.translation(3,2,1);controller.reply(msg['id'],result:true)
   else

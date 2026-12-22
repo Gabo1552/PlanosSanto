@@ -91,7 +91,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  grain=await send('__grain_inspect') as Record<string,Grain>;expect(grain['11'].axis).toBe(-1);
 
  // Bloqueos: un contenedor bloqueado deja el aviso en la fila y sin botones; un fallo al girar queda en la fila.
- await send('__names_lock',{persistentId:'2'});await view.getByRole('button',{name:'Generar',exact:true}).click();
+ await send('__names_lock',{persistentId:'2'});await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
  await expect(other.locator('.cutlist-grain-blocked')).toHaveText('La pieza o un contenedor está bloqueado.');
  await expect(other.getByRole('button',{name:/Girar veta/})).toHaveCount(0);
  await send('__names_lock',{persistentId:'12'});
@@ -106,7 +106,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await send('__names_undo');grain=await send('__grain_inspect') as Record<string,Grain>;expect(grain['11'].axis).toBe(1);
  await send('__names_undo');grain=await send('__grain_inspect') as Record<string,Grain>;
  expect(grain['11'].axis).toBeNull();expect(grain['11'].definition).toBe(grain['21'].definition);expect(grain['11'].positioned).toBe(0);
- await view.getByRole('button',{name:'Generar',exact:true}).click();
+ await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
  await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');
  expect(found).toEqual([]);
 });

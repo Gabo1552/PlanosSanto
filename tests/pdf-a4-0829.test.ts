@@ -72,7 +72,7 @@ describe('0.8.29 · listado A4 siempre agrupado',()=>{
    expect(new Set(rows.flatMap(r=>r.piece.memberIds)).size).toBe(f.pieces.length);
   }
   const tsv=exportTableTsv(module()).text.split('\r\n');
-  expect(tsv[0]).toBe('Mueble\tID\tNombre\tLargo\tAncho\tEsp.\tCant.\tTambién');expect(tsv[1].split('\t').slice(1)).toEqual(['P01','Lateral','700','450','18','2','P02']);
+  expect(tsv[0]).toBe('Mueble\tCódigo\tNombre\tLargo\tAncho\tEsp.\tCant.\tTambién');expect(tsv[1].split('\t').slice(1)).toEqual(['P01','Lateral','700','450','18','2','P02']);
  });
  it('con IDs a la vista la fila usa el ID de su primera pieza y el dibujo lo marca una vez con ×N, igual en el visor',async()=>{
   const project=module('both'),f=project.furniture[0];f.pieces[1].definition='otra definición';f.presentation!.hideIds=false;

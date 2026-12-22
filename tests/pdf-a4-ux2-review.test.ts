@@ -24,7 +24,7 @@ describe('Revisión UX2 planos A4',()=>{
   const project=groupsProject(6),f=project.furniture[0];f.presentation!.guide!.foldTable=true;
   const table=exportTableTsv(project),lines=table.text.trimEnd().split('\r\n');
   expect(table.rows).toBe(listRows(f).length);expect(table.rows).toBe(1);
-  expect(lines[0]).toBe('Mueble\tID\tNombre\tLargo\tAncho\tEsp.\tCant.\tTambién');
+  expect(lines[0]).toBe('Mueble\tCódigo\tNombre\tLargo\tAncho\tEsp.\tCant.\tTambién');
   expect(lines[1].split('\t')).toEqual([f.name,'P01','Lateral','720','560','18','6','P02, P03, P04, P05, P06']);
   const references=Object.fromEntries(f.pieces.map((p,i)=>[p.id,i<4?asymmetric:{...asymmetric,edgeMap:[1,1,1,1]}]));
   const split=exportTableTsv(project,references).text.trimEnd().split('\r\n').slice(1).map(line=>line.split('\t'));
@@ -52,7 +52,7 @@ describe('Revisión UX2 planos A4',()=>{
    if(withOrder.error){
     // A guide that fits without the order never fails with the generic «acortá observaciones» lever alone.
     expect(withOrder.error).toMatchObject({kind:'legend',furnitureId:f.id});expect(withOrder.error.reason).toMatch(/leyenda de cantos/);
-    expect(withOrder.error.action).toMatch(/«Incluir materiales y cantos del pedido»/);expect(withOrder.error.detail).toMatch(/^Necesita \d+ mm de 36 mm\.$/);blamed=true;
+    expect(withOrder.error.action).toMatch(/«Imprimir placa y cantos»/);expect(withOrder.error.detail).toMatch(/^Necesita \d+ mm de 36 mm\.$/);blamed=true;
     break;
    }else if(!compact&&text(withOrder.bytes!).replace(/\s+/g,' ').includes('Cantos Arr·Aba·Izq·Der por placa: TEST-18 / 18 mm: 1 = EDGE-P, 2 = EDGE-S · OTRA / 18 mm: 1 = EDGE-Q, 2 = EDGE-R · 0 = sin canto.'))compact=true;
   }

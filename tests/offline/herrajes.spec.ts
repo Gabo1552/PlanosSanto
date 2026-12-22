@@ -282,7 +282,7 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  await rail(page,'Piezas').click();
  const pieces=page.locator('section.cutlist:not(.hardware)');
  await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados · 2 agregados a mano. Suman al CSV.Ver herrajes');
- await pieces.getByRole('button',{name:'Exportar',exact:true}).click();
+ await pieces.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  expect((await csvRows()).filter(row=>row[0]==='Herraje').map(row=>[row[1],row[3],row[4],row[5],row[7]])).toEqual([
   ['Bisagra cazoleta 35 mm','A','Bisagra cazoleta 35 mm – Puerta','Otro mueble','2'],['Tirador','A','Tirador – Puerta','Otro mueble','1'],

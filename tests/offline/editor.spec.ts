@@ -93,7 +93,7 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del di�
   await expect(page.locator('[data-dimension]')).toHaveCount(3);
   expect(await page.locator('[data-dimension]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-mm')))).toEqual(originalMeasures);
   await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();
-  await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+  await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
   const path=resolve(info.outputDir,'PlanosSanto-A4.pdf'),bytes=await readFile(path),pdf=await PDFDocument.load(bytes);
   expect(pdf.getPageCount()).toBe(2);for(const p of pdf.getPages()){expect(p.getWidth()*25.4/72).toBeCloseTo(297,6);expect(p.getHeight()*25.4/72).toBeCloseTo(210,6);}
   const text=execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
@@ -182,7 +182,7 @@ test('cotas: totales por defecto; activar una de pieza y ocultar una total, guar
   await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Falta guardar el archivo .skp',{exact:false})).toBeVisible();
   await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-total=profundidad]')).toHaveCount(0);expect(await page.locator('tbody').innerText()).toBe(table);
-  await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
   const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');
   const drawing=execFileSync('pdftotext',['-f','1','-l','1','-x','22','-y','70','-W','262','-H','458','-raw',pdfPath,'-'],{encoding:'utf8'});
   expect(drawing).toMatch(/609,6\s+mm/);expect(drawing).toMatch(/alto\s+\d/);expect(drawing).toMatch(/ancho\s+\d/);expect(drawing).not.toContain('profundidad');

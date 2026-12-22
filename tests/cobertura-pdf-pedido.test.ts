@@ -67,12 +67,12 @@ describe('Filas del listado A4 y pedido',()=>{
   expect(error).toBeInstanceOf(A4FitError);
   const fit=error as A4FitError;
   expect(fit.kind).toBe('order');expect(fit.furniture).toBe(f.name);expect(fit.furnitureId).toBe(f.id);
-  expect(fit.reason).toBe(`${a.code} y ${b.code} comparten el ID ${a.code} pero tienen placa o cantos distintos en el pedido.`);
+  expect(fit.reason).toBe(`${a.code} y ${b.code} comparten el código ${a.code} pero tienen placa o cantos distintos en Maderera.`);
   expect(fit.message).toContain('Qué hacer: Desactivá Agrupar componentes iguales');
  });
  it('si las piezas agrupadas ya comparten código físico el mensaje no repite el ID',()=>{
   const f=laterales(),[a,b]=f.pieces;b.code=a.code;
-  expect(()=>listRows(f,{[a.id]:placa,[b.id]:'MDF crudo'})).toThrow(`${a.code}: las piezas agrupadas tienen placa o cantos distintos en el pedido.`);
+  expect(()=>listRows(f,{[a.id]:placa,[b.id]:'MDF crudo'})).toThrow(`${a.code}: las piezas agrupadas tienen placa o cantos distintos en Maderera.`);
  });
  it('una pieza agrupada sin asignación y otra con asignación tampoco se mezclan',()=>{
   const f=laterales();expect(()=>listRows(f,{[f.pieces[0].id]:placa})).toThrow(A4FitError);
@@ -125,14 +125,14 @@ describe('Planilla TSV para la maderera',()=>{
   const {text,rows,furniture}=exportTableTsv(project,{[f.pieces[0].id]:placa,[f.pieces[1].id]:'MDF crudo'});
   const lines=text.split('\r\n');
   expect(text.endsWith('\r\n')).toBe(true);expect(rows).toBe(f.pieces.length);expect(furniture).toBe(1);
-  expect(lines[0].split('\t')).toEqual(['Mueble','ID','Nombre','Largo','Ancho','Esp.','Cant.','Placa','Cantos']);
+  expect(lines[0].split('\t')).toEqual(['Mueble','Código','Nombre','Largo','Ancho','Esp.','Cant.','Placa','Cantos']);
   expect(lines[1].split('\t')).toEqual([f.name,'P01',f.pieces[0].name,'1234,5','450','18','1','MDF Blanco 18 mm','1·1·0·2']);
   expect(lines[2].split('\t').slice(-2)).toEqual(['MDF crudo','']);
   expect(lines[3].split('\t').slice(-2)).toEqual(['','']);
  });
  it('sin pedido no agrega Placa ni Cantos; con filas plegadas agrega También',()=>{
   const project=single(),f=project.furniture[0];
-  expect(exportTableTsv(project).text.split('\r\n')[0]).toBe('Mueble\tID\tNombre\tLargo\tAncho\tEsp.\tCant.');
+  expect(exportTableTsv(project).text.split('\r\n')[0]).toBe('Mueble\tCódigo\tNombre\tLargo\tAncho\tEsp.\tCant.');
   f.pieces[1].name=f.pieces[0].name;f.presentation!.guide!.foldTable=true;
   const lines=exportTableTsv(project).text.split('\r\n');
   expect(lines[0].split('\t')).toContain('También');
@@ -203,7 +203,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
  it('un código de pieza demasiado ancho para la columna ID bloquea con su acción',async()=>{
   const project=single();project.furniture[0].pieces[0].code='P0000001';
   const error=await fitError(project);
-  expect(error.kind).toBe('table');expect(error.reason).toBe('P0000001: el identificador no entra en la columna ID.');expect(error.action).toBe('Acortá el código de la pieza.');
+  expect(error.kind).toBe('table');expect(error.reason).toBe('P0000001: el código no entra en su columna.');expect(error.action).toBe('Acortá el código de la pieza.');
  });
  // SAL-01 (0.8.42): ya no bloquea; una medida que no entra ni achicada lleva el listado a la hoja 2, con el aviso en 1a.
  it('una medida que no entra en su columna ni achicada pasa el listado a la hoja 2 en lugar de bloquear',async()=>{
@@ -233,7 +233,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   const references=Object.fromEntries(f.pieces.map(p=>[p.id,placa]));
   const legend=await fitError(project,references);
   expect(legend.kind).toBe('legend');
-  expect(legend.reason).toBe('Las notas y observaciones no dejan lugar a la leyenda de cantos del pedido debajo de las vistas.');
+  expect(legend.reason).toBe('Las notas y observaciones no dejan lugar a la leyenda de cantos debajo de las vistas.');
   // 0.8.29: la leyenda compacta (7 pt) tiene hasta 36 mm debajo de las vistas.
   expect(legend.detail).toMatch(/^Necesita \d+ mm de 36 mm\.$/);
   // Sin pedido entra: la leyenda de cantos era la que sobraba.
@@ -245,7 +245,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   const references=Object.fromEntries(f.pieces.map(p=>[p.id,{...placa,board:'Melamina Blanco Nieve 18 mm de primera calidad con veta horizontal'}]));
   const advice=await fitAdvice(project,references);
   expect(advice.detail).toMatch(/^Necesita \d+ mm de \d+ mm/);
-  expect(advice.action).toBe('Desactivá «Incluir materiales y cantos del pedido» en Opciones de guardado o activá «Agrupar por medidas en el listado A4».');
+  expect(advice.action).toBe('Desactivá «Imprimir placa y cantos» en Opciones de guardado o activá «Agrupar por medidas en el listado A4».');
  });
  it('un listado largo de componentes iguales sugiere agruparlos antes que acortar nombres',async()=>{
   const project=single(),f=project.furniture[0],template=f.pieces[0];
@@ -308,7 +308,7 @@ describe('Contenido impreso de la tabla con pedido',()=>{
   const text=pdfText(await createOfflinePdf(project,regular,mono,undefined,{[f.pieces[0].id]:{...placa,principal:null,secondary:null}}));
   expect(text).toContain('1 = sin asignar');expect(text).toContain('2 = sin asignar');expect(text).toContain('1·1·0·2');
  });
- it('el glifo de cantos admite piezas altas, apaisadas y sin base × altura del pedido',async()=>{
+ it('el glifo de cantos admite piezas altas, apaisadas y sin base × altura del TXT',async()=>{
   const project=single(),[a,b,c]=project.furniture[0].pieces;
   const references={[a.id]:{...placa,base:100,height:2400},[b.id]:{...placa,base:2400,height:60},[c.id]:{...placa,base:undefined,height:undefined}};
   const text=pdfText(await createOfflinePdf(project,regular,mono,undefined,references));

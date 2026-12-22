@@ -65,7 +65,7 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
   </div>;
 }
 /** Render the actual export bytes: never a second approximation of the printed sheet. */
-/** `pending`: piece ids included in the order whose rows are still under review (printed «pendiente de pedido»). */
+/** `pending`: piece ids included in the order whose rows are still under review (printed «pendiente en Maderera»). */
 /** `hardware` (FUN-07): lo elegido por pieza y las fichas para el bloque «Herrajes»; sin él, salen por el nombre. */
 /** 0.8.45 (UX-13): the controls that fix the sheet live in another tab. `onReveal` shows them (synchronously) before
  *  «Ir a corregir» focuses one; `onProblem` tells the editor the last composed sheet does not fit, to flag that tab. */
@@ -136,7 +136,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
     return()=>cancelAnimationFrame(frame);
   },[pendingFix,activeFurnitureId,status,onReveal]);
   return <section className="a4-sheet-preview" aria-label="Vista previa del PDF A4" aria-keyshortcuts={pages>1?'PageUp PageDown Alt+ArrowLeft Alt+ArrowRight':undefined} onKeyDown={keys}>
-    <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con despiece completo en hoja 2`:`${project.furniture.length} ${project.furniture.length===1?'mueble · 1 hoja':'muebles · una hoja por mueble'}`}</p></div>
+    <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con el listado completo en hoja 2`:`${project.furniture.length} ${project.furniture.length===1?'mueble · 1 hoja':'muebles · una hoja por mueble'}`}</p></div>
       {!disabled&&pages>1&&sheet&&<div className="a4-sheet-pager" role="group" aria-label="Hojas" title="Cambiar de hoja: RePág / AvPág o Alt + ← / →">
         <button type="button" disabled={shown===0} aria-keyshortcuts="PageUp Alt+ArrowLeft" onClick={()=>go(shown-1)}><span aria-hidden="true">‹</span> Anterior</button>
         <select aria-label="Hoja visible" value={shown} onChange={e=>go(Number(e.target.value))}>{sheet.list.map((p,i)=><option key={`${p.furnitureId}#${p.label}`} value={i}>{sheetNumber(p.label,i+1,sheet.list.length)} · {p.name}</option>)}</select>
@@ -145,7 +145,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
       <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}
         <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
       <div className="a4-sheet-meta">
-        <div className="a4-order-state" data-order={references?(missing||waiting?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?'✓':'○'}</span> {references?`Con placa y cantos del pedido · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} de pedido`:''}`:'Sin datos del pedido'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza excluida del pedido se imprime sin material.':`${missing} piezas excluidas del pedido se imprimen sin material.`}</p>}</div>
+        <div className="a4-order-state" data-order={references?(missing||waiting?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?'✓':'○'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}`:'Sin placa ni cantos'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}</div>
         <p className="a4-live-status" role="status" aria-live="polite">{live}</p>
         {!disabled&&sheet&&!fresh&&<small id={blockedId} className="a4-link-reason">Esperá a que la hoja esté actualizada</small>}
         {!disabled&&sheet&&<small className="a4-sheet-size" data-testid="a4-sheet-size">{summary}</small>}

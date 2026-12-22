@@ -50,14 +50,14 @@ test('configuración integrada: grupo y piezas se editan viendo el dibujo y se s
  // The wide Muebles workspace places the drawing on the right; compact windows keep it on the left.
  expect(chart!.x+chart!.width<field!.x||field!.x+field!.width<chart!.x).toBe(true);expect(Math.max(chart!.y,field!.y)).toBeLessThan(Math.min(chart!.y+chart!.height,field!.y+field!.height));
  await page.getByLabel('Nombre P02',{exact:true}).fill('Puerta derecha');
- await page.getByLabel('Nombre del grupo',{exact:true}).fill('M01 Estantería izq. Util.');
+ await page.getByLabel('Nombre del mueble',{exact:true}).fill('M01 Estantería izq. Util.');
  await expect(page.getByLabel('Módulo de este mueble')).toHaveValue('M01');
  expect(await snapshot()).toEqual(before);
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const after=await snapshot();expect(after.names['1']).toBe('M01 Estantería izq. Util.');expect(after.names['12']).toBe('Puerta derecha');
  expect(after.geometryHash).toBe(before.geometryHash);expect(after.definitions).toEqual(before.definitions);expect(after.operations.filter(op=>op[0]==='start')).toHaveLength(1);
  await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await expect(page.getByLabel('Nombre del grupo',{exact:true})).toHaveValue('M01 Estantería izq. Util.');await expect(page.getByLabel('Nombre P02',{exact:true})).toHaveValue('Puerta derecha');
+ await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('M01 Estantería izq. Util.');await expect(page.getByLabel('Nombre P02',{exact:true})).toHaveValue('Puerta derecha');
  await page.screenshot({path:'artifacts/configuracion-integrada-061.png',fullPage:true});
 });
 
@@ -75,8 +75,8 @@ test('configuración integrada detecta cambios externos y muestra texto sin ejec
  await expect(page.locator('.selected-piece-summary')).toContainText('<img src=x onerror=evil()>');expect(await page.locator('.parts-config img').count()).toBe(0);
  await send('__names_external');await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByRole('alert')).toContainText(/cambi[oó]/);
  expect((await snapshot()).operations).toHaveLength(0);
- await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await page.getByRole('alertdialog',{name:'Descartar cambios y volver a analizar'}).getByRole('button',{name:'Descartar y analizar',exact:true}).click();
- await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre del grupo',{exact:true})).toHaveValue('Alacena externa');
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'}).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena externa');
 });
 
 // Gabriel: the obra could not be typed while a guide was open (the field showed only complete codes).
@@ -96,7 +96,7 @@ test('grupo y pieza conservan notas/códigos y Undo revierte la operación compl
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await toPlanos(page);await planosTab(page,'Ajustar vistas');await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Nota original que debe conservarse');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
- await toMuebles(page);const before=await snapshot();await page.getByLabel('Nombre del grupo',{exact:true}).fill('M08 Alacena');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral derecho');
+ await toMuebles(page);const before=await snapshot();await page.getByLabel('Nombre del mueble',{exact:true}).fill('M08 Alacena');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral derecho');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const after=await snapshot();expect(after.guide.furniture[0].notes).toEqual(before.guide.furniture[0].notes);expect(after.guide.furniture[0].pieces.map(p=>[p.id,p.code])).toEqual(before.guide.furniture[0].pieces.map(p=>[p.id,p.code]));
  expect(after.names['1']).toBe('M08 Alacena');expect(after.names['11']).toBe('Lateral derecho');expect(after.geometryHash).toBe(before.geometryHash);
@@ -147,7 +147,7 @@ test('obra/módulo/tabla sincronizan instancias; rotación, ID y cota se guardan
  await expect(page.getByLabel('Abreviatura de la obra')).toHaveValue('VF');await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral');
  // Muebles always locates pieces by ID; the saved «sin IDs» applies to Planos and the A4.
  await expect(page.locator('[data-label]')).toHaveCount(2);await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.locator('[data-label]')).toHaveCount(0);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');
  const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');
  const text=execFileSync('pdftotext',['-raw',pdfPath,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(text).toContain('VF M01 Lateral');expect(text).toContain('VF M02 Base ajena');
@@ -156,12 +156,12 @@ test('obra/módulo/tabla sincronizan instancias; rotación, ID y cota se guardan
 });
 
 test('el nuevo número del grupo se toma al analizar y recompone nombres sin acumular prefijos',async({page},info)=>{
- await boot(page,info.outputDir);await send('__names_external',{name:'M01 Estantería izq. Util.'});await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();
+ await boot(page,info.outputDir);await send('__names_external',{name:'M01 Estantería izq. Util.'});await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
  await page.getByLabel('Abreviatura de la obra').fill('VF');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByLabel('Módulo de este mueble')).toHaveValue('M01');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral');
  await page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true}).click();await page.getByLabel('Módulo de este mueble').fill('M02');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
- await send('__names_external',{name:'M03 Estantería izq. Util.'});await page.getByRole('button',{name:'Volver a analizar',exact:true}).click();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await send('__names_external',{name:'M03 Estantería izq. Util.'});await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByLabel('Módulo de este mueble')).toHaveValue('M03');await expect(page.locator('tbody tr').first()).toContainText('VF M03 Lateral');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  expect((await snapshot()).names['11']).toBe('VF M03 Lateral');
@@ -202,20 +202,20 @@ test('Guardar y cerrar solicita el cierre solo después de guardar y mantiene el
 test('guardar SKP y exportar sin regenerar tolera revisiones internas y sigue bloqueando geometría real modificada',async({page},info)=>{
  await boot(page,info.outputDir,'save-revision');const before=await snapshot();
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await page.getByLabel('Nombre del grupo',{exact:true}).fill('M01 Estantería');
+ await page.getByLabel('Nombre del mueble',{exact:true}).fill('M01 Estantería');
  await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');
  await toPlanos(page);await planosTab(page,'Ajustar vistas');await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();
  await page.getByLabel('Texto de la nota').fill('Alinear antes de fijar');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía y archivo SketchUp guardados.',{exact:true})).toBeVisible();
  const saved=await snapshot();expect(saved.simulatedSaves).toBe(1);expect(saved.definitionGuids).not.toEqual(before.definitionGuids);expect(saved.geometryHash).toBe(before.geometryHash);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');
  const pdfText=execFileSync('pdftotext',['-raw',pdfPath,'-'],{encoding:'utf8'});expect(pdfText).toContain('Lateral guardado');expect(pdfText).toContain('Alinear antes de fijar');
  expect(execFileSync('pdfinfo',[pdfPath],{encoding:'utf8'})).toMatch(/Pages:\s+2/);
  await toMuebles(page);await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral definitivo');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía y archivo SketchUp guardados.',{exact:true})).toBeVisible();
  const resaved=await snapshot();expect(resaved.simulatedSaves).toBe(2);expect(resaved.guide.revision).toBe(2);expect(resaved.geometryHash).toBe(before.geometryHash);expect(resaved.guide.furniture[0].notes).toEqual(saved.guide.furniture[0].notes);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  expect(execFileSync('pdftotext',['-raw',pdfPath,'-'],{encoding:'utf8'})).toContain('Lateral definitivo');
  const validPdf=await readFile(pdfPath);
  await copyFile(pdfPath,'artifacts/guardado-exportacion-062-SINTETICO-A4.pdf');
@@ -245,7 +245,7 @@ test('buscar, recorrer y resaltar piezas no modifica el modelo ni omite piezas d
  await expect(page.locator('[data-label]')).toHaveCount(1);
  await expect(page.locator('[data-label]')).toHaveAttribute('data-label','P02');
  expect(await snapshot()).toEqual(before);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');const text=execFileSync('pdftotext',['-f','1','-l','1','-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'});
  expect(text).toContain('P01');expect(text).toContain('P02');expect(text).toContain('Costado nuevo');
  await page.getByRole('searchbox',{name:'Buscar piezas',exact:true}).fill('no existe');await expect(page.locator('[data-piece-row]')).toHaveCount(0);
@@ -316,7 +316,7 @@ test('componentes iguales: nombre/ID compartidos, cantidad 2, notas físicas, gu
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const stored=await snapshot();expect(stored.names['11']).toBe('VF M01 PT');expect(stored.names['12']).toBe('VF M01 PT');expect(stored.names['21']).toBe(before.names['21']);expect(stored.geometryHash).toBe(before.geometryHash);
  expect(stored.guide.furniture[0].groupIdentical).toBe(true);expect(stored.guide.furniture[0].pieces.map(p=>p.code)).toEqual(['P01','P02']);expect(stored.guide.furniture[0].notes[0]).toMatchObject({pieceId:'1/13/12'});
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');const pdf=resolve(info.outputDir,'PlanosSanto-A4.pdf');
  const text=execFileSync('pdftotext',['-raw',pdf,'-'],{encoding:'utf8'});expect(text).not.toContain('P02');expect(text).toContain('Indicación anclada');
  const table=execFileSync('pdftotext',['-x','566','-y','70','-W','254','-H','484','-raw',pdf,'-'],{encoding:'utf8'});expect(table.match(/P01/g)).toHaveLength(1);expect(table.replace(/\s+/g,' ')).toContain('VF M01 PT');expect(table).toMatch(/\b2\b/);
@@ -450,7 +450,7 @@ test('interior conserva la tabla agrupada y las instancias físicas al cambiar d
  await expect(page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true})).toBeChecked();
  await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(page.locator('[data-label]')).toHaveCount(0);await expect(page.locator('[data-piece-row]')).toHaveCount(1);
  await showIds(page);await expect(page.locator('[data-label="P01"]')).toHaveCount(1);await expect(page.locator('[data-label="P01"]')).toContainText('×2');
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');const text=execFileSync('pdftotext',['-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(text).toContain('P01');expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');
  expect((await snapshot()).geometryHash).toBe(before.geometryHash);
 });
@@ -477,15 +477,15 @@ test('cantos por cara: se leen solos de las caras, la placa los numera y el TXT 
  await page.screenshot({path:'artifacts/cantos-069-SINTETICO.png',fullPage:false});
  await placa.getByRole('button',{name:'Exportar TXT de Placa observable · 19,05 mm',exact:true}).click();
  const file=(await placa.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
- await expect(page.getByRole('region',{name:'Optimización de placas'}).getByRole('status').filter({hasText:'guardado en'})).toContainText(`guardado en ${resolve(info.outputDir,file)}: 3 piezas`);
+ await expect(page.getByRole('region',{name:'Optimización de placas'}).getByRole('status').filter({hasText:'TXT guardado:'})).toContainText(`TXT guardado: ${file} (3 piezas`);
  const {execFileSync}=await import('node:child_process');execFileSync('python3',['scripts/validar_txt_maderera.py',resolve(info.outputDir,file)]);
  const lines=(await readFile(resolve(info.outputDir,file),'utf8')).trim().split('\r\n').map(line=>line.split('\t'));
  expect(lines.reduce((sum,cols)=>sum+Number(cols[0]),0)).toBe(3);for(const cols of lines)expect(cols.slice(5).sort()).toEqual(['0','0','1','2']);
  const after=await snapshot();expect(after.geometryHash).toBe(before.geometryHash);expect(after.definitions).toEqual(before.definitions);
  // La A4 con materiales usa las mismas fichas y el mismo orden de lados.
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Inicio',exact:true}).click();
- await toggleOptions(page);await page.getByRole('checkbox',{name:'Incluir materiales y cantos del pedido revisado en el PDF',exact:true}).check();
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await toggleOptions(page);await page.getByRole('checkbox',{name:'Imprimir placa y cantos de cada pieza (según Maderera)',exact:true}).check();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  const pdfText=execFileSync('pdftotext',['-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'});expect(pdfText).toContain('BOARD-19');expect(pdfText).toMatch(/[012]·[012]·[012]·[012] BOARD-19/);
 });
 

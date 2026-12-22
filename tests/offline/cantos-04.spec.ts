@@ -57,7 +57,7 @@ test('cinco piezas asimétricas: el TXT de la placa y la referencia de la A4 mar
   // F-DESP-B wiring: one row with a physical problem (thickness axis) prints «pendiente de pedido»; the others keep their order data.
   const reviewed=rows[4];reviewed.axes=[1,2];await send('order_save',{plan});
   await page.keyboard.press('Alt+7');await toggleOptions(page);
-  await page.getByLabel('Incluir materiales y cantos del pedido revisado en el PDF').check();
+  await page.getByLabel('Imprimir placa y cantos de cada pieza (según Maderera)').check();
   await expect(page.locator('.a4-order-pill')).toContainText('4 de 5 piezas');await expect(page.locator('.a4-order-pill')).toContainText('1 pendiente');
   // 0.8.20: the workshop does not use labels; Planos no longer shows their panel (labels.test.ts and the
   // labels.spec.ts harness keep testing the generator and the panel themselves).
@@ -71,7 +71,7 @@ test('cinco piezas asimétricas: el TXT de la placa y la referencia de la A4 mar
   await expect(board.getByRole('list',{name:'Cantos de Placa cantos · 19,05 mm'})).toContainText(/Canto 1 Canto principal · EDGE-1.*Canto 2 Canto secundario · EDGE-2/);
   await board.getByRole('button',{name:'Exportar TXT de Placa cantos · 19,05 mm',exact:true}).click();
   const file=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
-  await expect(page.getByRole('status').filter({hasText:'guardado en'})).toContainText(join(info.outputDir,file));
+  await expect(page.getByRole('status').filter({hasText:'TXT guardado:'})).toContainText(`TXT guardado: ${file} (`);
   const lines=(await readFile(join(info.outputDir,file),'utf8')).split('\r\n').map(line=>line.split('\t')).filter(cols=>/^\d+$/.test(cols[0]));
   expect(lines).toHaveLength(5);
   for(const [i,row] of rows.entries()){

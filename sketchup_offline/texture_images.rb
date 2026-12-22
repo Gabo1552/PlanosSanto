@@ -18,7 +18,7 @@ module PlanosSanto
 
     def collect(model, ids)
       unless ids.is_a?(Array) && ids.length <= MAX_IDS && ids.all? { |id| id.is_a?(String) && ID.match?(id) }
-        raise ExportError, 'Pedido de texturas inválido.'
+        raise ExportError, 'Solicitud de texturas inválida.'
       end
       by_id = {}
       model.materials.each { |material| by_id["material-#{material.entityID}"] = material }

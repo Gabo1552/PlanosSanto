@@ -45,19 +45,19 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Corte');expect(value).toContain('Cantos');return value;}).join(' ');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);
   expect(codes.sort()).toEqual(f.pieces.map(p=>p.code).sort());
-  expect(detail).toContain('Sin pedido · 45 piezas');expect(detail).toContain('Pieza 45');
+  expect(detail).toContain('Sin placa · 45 piezas');expect(detail).toContain('Pieza 45');
  },60000);
  it('agrupa por placa ordenando por lote, con corte y cantos, y deja al final las pendientes y las sin pedido',async()=>{
   const project=many(45),ids=project.furniture[0].pieces.map(p=>p.id);
   const references=Object.fromEntries(ids.slice(0,30).map((id,i)=>[id,i<10?board('Zeta Melamina 18 mm',1):board('Alfa MDF 15 mm',2)]));
   const {bytes,pages}=await createOfflinePdfPages(project,regular,mono,undefined,references,{pending:ids.slice(30,40)});
   const detail=pages.slice(1).map((_,i)=>pageText(bytes,i+2)).join(' ');
-  const order=['Placa: Zeta Melamina 18 mm · 10 piezas','Placa: Alfa MDF 15 mm · 20 piezas','Pendiente de pedido · 10 piezas','Sin pedido · 5 piezas'].map(header=>detail.indexOf(header));
+  const order=['Placa: Zeta Melamina 18 mm · 10 piezas','Placa: Alfa MDF 15 mm · 20 piezas','Pendiente en Maderera · 10 piezas','Sin placa · 5 piezas'].map(header=>detail.indexOf(header));
   expect(order.every(i=>i>=0)).toBe(true);expect([...order].sort((a,b)=>a-b)).toEqual(order);
   expect(detail).toContain('700 × 300');expect(detail).toContain('1·1·0·2');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);expect(new Set(codes).size).toBe(45);expect(codes).toHaveLength(45);
   // Page 1a keeps the order legends (edges and pending rows).
-  const first=pageText(bytes,1);expect(first).toMatch(/Cantos/);expect(first).toContain('Pendiente de pedido');
+  const first=pageText(bytes,1);expect(first).toMatch(/Cantos/);expect(first).toContain('Pendiente en Maderera');
  },60000);
  it('si el listado entra la hoja no cambia; varios muebles numeran 1, 2a, 2b',async()=>{
   const small=many(6);const single=await createOfflinePdfPages(small,regular,mono);

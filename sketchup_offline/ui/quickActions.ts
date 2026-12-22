@@ -34,6 +34,6 @@ export type ShellNoticeAction={label:string;kind:'analyze'};
 /** Recovery offered next to an error. Pure: reanalyzing helps after a hang or a failed scan, never after an outdated install or a window opened outside SketchUp. */
 export function noticeActionFor(message:string,operation=''):ShellNoticeAction|undefined{
  if(/^Actualización pendiente|^Abrí Planos Santo desde el menú/.test(message))return undefined;
- if(/SketchUp no respondió/.test(message)||/^Analizando modelo/.test(operation))return {label:'Analizar de nuevo',kind:'analyze'};
+ if(/SketchUp no respondió/.test(message)||/^Analizando modelo/.test(operation))return {label:'Actualizar desde el modelo',kind:'analyze'};
  return undefined;
 }

@@ -36,11 +36,11 @@ test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual
 const lastSave=()=>messages.filter(m=>m.action==='save').at(-1)?.data as Edits|undefined;
 const rowCodes=(page:Page)=>page.locator('[data-code-row]').evaluateAll(rows=>rows.map(row=>[row.getAttribute('data-code-row'),row.querySelector('strong')?.textContent]));
 
-test('Codificar despiece: vista previa, Escape, renumerar y guardar con renumber',async({page},info)=>{
+test('Codificar piezas: vista previa, Escape, renumerar y guardar con renumber',async({page},info)=>{
   await boot(page,info.outputDir);
-  const open=page.getByRole('button',{name:'Codificar despiece…'});
+  const open=page.getByRole('button',{name:'Codificar piezas…'});
   await open.click();
-  const dialog=page.getByRole('dialog',{name:'Codificar despiece'});
+  const dialog=page.getByRole('dialog',{name:'Codificar piezas'});
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('placa, espesor, largo y ancho');
   await expect(dialog.locator('[data-code-row]')).toHaveCount(2);

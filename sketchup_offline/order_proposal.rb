@@ -45,14 +45,14 @@ module PlanosSanto
     def self.check_extras!(draft)
       links=draft.fetch('edgeLinks',[])
       valid=links.is_a?(Array) && links.length<=MAX_LINKS && links.all? { |l| l.is_a?(Hash) && l.keys.sort==%w[catalogId name observedId] && l.values.all? { |v| v.is_a?(String) && v.length<=200 } && !l['observedId'].empty? && !l['catalogId'].empty? }
-      raise ExportError,'Tabla de vínculos de cantos inválida: volvé a proponer el pedido desde el modelo.' unless valid && links.map { |l| l['observedId'] }.uniq.length==links.length
+      raise ExportError,'Tabla de vínculos de cantos inválida: tocá «Actualizar desde el modelo» en Maderera.' unless valid && links.map { |l| l['observedId'] }.uniq.length==links.length
       raise ExportError,'Opción de código en el detalle inválida.' unless DETAIL_CODES.include?(draft.fetch('detailCode','none'))
       proposed=draft.fetch('proposed',{})
       shape=proposed.is_a?(Hash) && proposed.length<=MAX_ROWS && proposed.all? do |id,entry|
         id.is_a?(String) && entry.is_a?(Hash) && entry['values'].is_a?(Hash) && [nil,true,false].include?(entry['mirrored']) && entry.fetch('edgeBlockers',[]).is_a?(Array) && entry.fetch('edgeBlockers',[]).all?(String) &&
           entry.fetch('notes',[]).is_a?(Array) && entry.fetch('notes',[]).all? { |n| n.is_a?(Hash) && NOTE_GROUPS.include?(n['group']) && n['text'].is_a?(String) }
       end
-      raise ExportError,'Propuesta del pedido dañada: volvé a proponer el pedido desde el modelo.' unless shape
+      raise ExportError,'Propuesta de la maderera dañada: tocá «Actualizar desde el modelo» en Maderera.' unless shape
       nil
     end
 
@@ -342,7 +342,7 @@ module PlanosSanto
       end
       skus=sides.grep(String).uniq
       blocked=skus.length>2
-      blockers << "La pieza tiene #{skus.length} cantos distintos pintados (#{skus.map { |id| edge(id)['sku'].to_s.strip.empty? ? edge(id)['name'] : edge(id)['sku'] }.join(', ')}): el pedido admite como máximo 2 por pieza (principal y secundario). Asigná los cantos a mano o repintá la pieza." if blocked
+      blockers << "La pieza tiene #{skus.length} cantos distintos pintados (#{skus.map { |id| edge(id)['sku'].to_s.strip.empty? ? edge(id)['name'] : edge(id)['sku'] }.join(', ')}): el TXT de la maderera admite como máximo 2 por pieza (principal y secundario). Repintá la pieza con 2 cantos como máximo." if blocked
       {'orientation'=>orientation,'board'=>board,'sides'=>blocked ? [0,0,0,0] : sides,'bindings'=>bindings.uniq,'blocked'=>blocked,
        'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain,'unlinked'=>blocked ? [] : unlinked}
     end

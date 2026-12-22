@@ -3,6 +3,7 @@ require_relative 'release'
 require 'sketchup.rb'
 require 'base64'
 require 'tempfile'
+require 'securerandom'
 require_relative 'exporter'
 require_relative 'session'
 require_relative 'names'
@@ -66,7 +67,7 @@ module PlanosSanto
       @quick_intent=nil;@palette_intent=nil
       @model_material_catalog=nil;@photo_material=nil; @photo_preview_active=false
       smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>true,
-                  'error'=>'Cambió el modelo activo. Volvé a analizar antes de continuar.')
+                  'error'=>'Cambió el modelo activo. Actualizá desde el modelo antes de continuar.')
     end
 
     # ARQ-03: one ModelWatch for the model of the open windows. Observers only
@@ -125,8 +126,8 @@ module PlanosSanto
       return 'Terminá o cancelá la vista previa de importación antes de cambiar de sección.' if @skm_preview_active || @photo_preview_active
       return 'Abrí un modelo de SketchUp antes de usar las herramientas.' unless Sketchup.respond_to?(:active_model) && Sketchup.active_model
       return 'Guardá los cambios de la guía antes de cambiar de herramienta o sección.' if @dirty
-      return 'Guardá los cambios de biblioteca o pedido antes de cambiar de herramienta o sección.' if @workshop_dirty
-      return 'Cambió el modelo activo. Volvé a analizar antes de continuar.' if @session && (@context_invalid || !Sketchup.active_model.equal?(@model))
+      return 'Guardá los cambios de la biblioteca antes de cambiar de herramienta o sección.' if @workshop_dirty
+      return 'Cambió el modelo activo. Actualizá desde el modelo antes de continuar.' if @session && (@context_invalid || !Sketchup.active_model.equal?(@model))
       nil
     end
 
@@ -157,7 +158,7 @@ module PlanosSanto
       return 'Esperá a que termine la operación actual.' if @busy && !handling_request
       return 'Terminá o cancelá la vista previa de importación antes de pintar.' if @skm_preview_active || @photo_preview_active
       return 'Abrí un modelo de SketchUp antes de pintar.' unless Sketchup.respond_to?(:active_model) && Sketchup.active_model
-      return 'Guardá los cambios de biblioteca o pedido antes de pintar.' if @workshop_dirty
+      return 'Guardá los cambios de la biblioteca antes de pintar.' if @workshop_dirty
       nil
     end
 
@@ -235,7 +236,7 @@ module PlanosSanto
       @quick_sequence=(@quick_sequence || 0)+1
       intent={'sequence'=>@quick_sequence,'action'=>action,'toggleOff'=>toggle,
               'selectionPaths'=>quick_selection_paths,
-              'message'=>toggle ? 'Herramienta detenida; no se aplicaron las caras pendientes.' : queued>0 ? 'Se canceló la selección pendiente al cambiar de herramienta.' : %w[sheet edge remove_edge].include?(action) ? 'Elegí un material de la paleta para pintar.' : action=='sample' ? 'Cuentagotas de solo lectura. Hacé clic en una cara para tomar su material.' : action=='order' ? 'Revisá materiales, dimensiones y cantos antes de preparar el pedido.' : ''}
+              'message'=>toggle ? 'Herramienta detenida; no se aplicaron las caras pendientes.' : queued>0 ? 'Se canceló la selección pendiente al cambiar de herramienta.' : %w[sheet edge remove_edge].include?(action) ? 'Elegí un material de la paleta para pintar.' : action=='sample' ? 'Cuentagotas de solo lectura. Hacé clic en una cara para tomar su material.' : action=='order' ? 'Revisá materiales, medidas y cantos antes de exportar los TXT de la maderera.' : ''}
       intent['destination']=destination if destination
       intent.merge!(stopped.slice('scan','scanRequired','refreshWarning','stale'))
       if %w[sheet edge remove_edge sample].include?(action)
@@ -267,7 +268,7 @@ module PlanosSanto
       end
       intent
     rescue StandardError => error
-      message=error.is_a?(ExportError) ? error.message : "No se pudo abrir la herramienta (#{error.class}). Volvé a analizar."
+      message=error.is_a?(ExportError) ? error.message : "No se pudo abrir la herramienta (#{error.class}). Actualizá desde el modelo."
       UI.messagebox(message)
       {'error'=>message}
     end
@@ -298,7 +299,7 @@ module PlanosSanto
         UI.start_timer(0, false) { handle(raw,source:source) }
       end
       @dialog.set_can_close do
-        (!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de biblioteca o pedido sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
+        (!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
       end
       @dialog.set_on_closed do
         @dialog=nil;@ui_ready=false;@quick_intent=nil
@@ -716,7 +717,7 @@ module PlanosSanto
     end
 
     def active!
-      raise ExportError, 'Cambió el modelo activo. Volvé a analizar.' unless @session && !@context_invalid && Sketchup.active_model.equal?(@model)
+      raise ExportError, 'Cambió el modelo activo. Actualizá desde el modelo.' unless @session && !@context_invalid && Sketchup.active_model.equal?(@model)
     end
 
     # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
@@ -831,11 +832,56 @@ module PlanosSanto
       project_materials_set].freeze
     def dispatch(action, data)
       result=dispatch_action(action,data)
+      result=remember_export(result) if EXPORT_OPEN_ACTIONS.include?(action)
       if MATERIAL_LIBRARY_MUTATIONS.include?(action) && result.is_a?(Hash) && result['cancelled']!=true && result['noChanges']!=true
         installed=%w[smart_material_prepare smart_quick_start].include?(action)
         notify_material_library_changed(action) if !installed || result.dig('prepared','installed')==true
       end
       result
+    end
+
+    # 0.8.45 (UX-09): «Abrir» y «Abrir carpeta» después de exportar. Cada archivo que escribe la extensión queda
+    # anotado con un id al azar; la ventana solo manda ese id, nunca una ruta. Se recuerdan los últimos 20 de esta sesión.
+    EXPORT_OPEN_ACTIONS=%w[pdf cutlist_csv obra_json maderera_txt].freeze
+    EXPORT_OPEN_LIMIT=20
+    def remember_export(result)
+      return result unless result.is_a?(Hash) && result['cancelled']!=true
+      folder=!result.key?('path') && result['directory'].is_a?(String)
+      path=folder ? result['directory'] : result['path']
+      return result unless path.is_a?(String) && !path.empty?
+      @exports ||= {}
+      id=SecureRandom.hex(12)
+      @exports[id]={'path'=>File.expand_path(path),'folder'=>folder}
+      @exports.delete(@exports.keys.first) while @exports.length>EXPORT_OPEN_LIMIT
+      result.merge('openId'=>id,'fileName'=>File.basename(path))
+    end
+
+    def open_export(data)
+      id=data.is_a?(Hash) ? data['id'] : nil
+      entry=id.is_a?(String) ? (@exports || {})[id] : nil
+      raise ExportError,'Ese archivo ya no se puede abrir desde acá: exportalo de nuevo.' unless entry
+      folder=data['folder']==true || entry['folder']
+      target=entry['folder'] || !folder ? entry['path'] : File.dirname(entry['path'])
+      unless folder ? File.directory?(target) : File.file?(target)
+        raise ExportError,"No se encontró #{folder ? 'la carpeta' : 'el archivo'} «#{File.basename(target)}»: puede haberse movido o borrado."
+      end
+      raise ExportError,'SketchUp no pudo abrirlo. Buscalo en la carpeta donde lo guardaste.' if UI.openURL(self.class.file_url(target,folder:folder))==false
+      {'opened'=>true,'folder'=>folder,'fileName'=>File.basename(target)}
+    end
+
+    # file:///C:/Obras/Cocina%20Sur/Plano.pdf · espacios, acentos y # van codificados (Mac no abre una URL con espacios).
+    def self.file_url(path,folder: false)
+      parts=File.expand_path(path).tr('\\','/').split('/',-1)
+      encoded=parts.map { |part| part.b.gsub(/[^A-Za-z0-9\-._~:]/n) { |char| format('%%%02X',char.ord) } }.join('/')
+      encoded="/#{encoded}" unless encoded.start_with?('/')
+      encoded+='/' if folder && !encoded.end_with?('/')
+      "file://#{encoded}"
+    end
+
+    # Nombre propuesto para el PDF (lo arma la ventana con la obra y el mueble); acá se limpia de nuevo.
+    def self.pdf_file_name(name)
+      clean=name.is_a?(String) ? Workshop.file_part(name.sub(/\.pdf\z/i,''),120).sub(/\A[. ]+/,'') : ''
+      clean.empty? ? 'Planos-A4.pdf' : "#{clean}.pdf"
     end
 
     def notify_material_library_changed(action)
@@ -901,7 +947,7 @@ module PlanosSanto
         active!
         @session.check_current!
         store=GuideStore.new(@model)
-        raise ExportError,'La guía cambió. Volvé a analizar.' unless data['revision']==store.read['revision']
+        raise ExportError,'La guía cambió. Actualizá desde el modelo.' unless data['revision']==store.read['revision']
         edits=data.fetch('furniture')
         store.validate(@session.document,edits)
         manager=NameManager.new(@model)
@@ -984,7 +1030,7 @@ module PlanosSanto
           # Maderera (optimización por placa y TXT) solo lee el modelo: no frena por una guía sin guardar.
           # Sin la guía de la ventana, nombres y códigos salen de la última guía guardada; el resultado lo avisa con guideUnsaved.
           maderera=%w[maderera_boards maderera_txt].include?(action)
-          raise ExportError,'Guardá los cambios de la guía antes de preparar el pedido.' if @dirty && !maderera
+          raise ExportError,'Guardá los cambios de la guía antes de leer las placas de Maderera.' if @dirty && !maderera
           result=case action
           when 'order_audit' then workshop.audit(data.fetch('plan'))
           when 'order_edges' then workshop.edge_observations(data.fetch('row'))
@@ -1056,7 +1102,7 @@ module PlanosSanto
         # modelo (atributo, una operación). No toca geometría ni nombres; el análisis no cambia.
         active!
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de elegir herrajes.' if @skm_preview_active || @photo_preview_active
-        raise ExportError,'Guardá los cambios de biblioteca o pedido antes de elegir herrajes.' if @workshop_dirty
+        raise ExportError,'Guardá los cambios de la biblioteca antes de elegir herrajes.' if @workshop_dirty
         raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
         raise ExportError,'Elección de herrajes inválida.' unless data.is_a?(Hash)
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
@@ -1068,7 +1114,7 @@ module PlanosSanto
         active!
         stop_brush_for!(action)
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
-        raise ExportError,'Guardá los cambios de biblioteca o pedido antes de colocar herrajes.' if @workshop_dirty
+        raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
         raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
         result=if action=='hardware_remove'
           PlanosSanto::HardwareModel.remove(@model,data.is_a?(Hash) ? data['furnitureIds'] : nil)
@@ -1086,7 +1132,7 @@ module PlanosSanto
         active!
         stop_brush_for!(action)
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de cambiar la veta.' if @skm_preview_active || @photo_preview_active
-        raise ExportError,'Guardá los cambios de biblioteca o pedido antes de cambiar la veta.' if @workshop_dirty
+        raise ExportError,'Guardá los cambios de la biblioteca antes de cambiar la veta.' if @workshop_dirty
         raise ExportError,'Elegí piezas y un ajuste de veta.' unless data.is_a?(Hash) && data['ids'].is_a?(Array) && data['mode'].is_a?(String)
         @session.check_current!
         known=[];Exporter.each_node(@session.document['furniture']) { |node| known << node['id'] if node['mesh'] }
@@ -1107,13 +1153,13 @@ module PlanosSanto
           rescue StandardError
             @session=nil
           end
-          reason=error.is_a?(ExportError) ? error.message : "error interno (#{error.class}). Volvé a analizar en Muebles."
+          reason=error.is_a?(ExportError) ? error.message : "error interno (#{error.class}). Actualizá desde el modelo en Muebles."
           result['warnings'] << "La veta se guardó, pero el listado no se pudo actualizar: #{reason}"
         ensure
           begin
             mark_stale('material')
           rescue StandardError => error
-            result['warnings'] << "La veta se guardó, pero no se pudo avisar que el análisis quedó desactualizado (#{error.class}). Volvé a analizar en Muebles."
+            result['warnings'] << "La veta se guardó, pero no se pudo avisar que el análisis quedó desactualizado (#{error.class}). Actualizá desde el modelo en Muebles."
           end
         end
         result.merge('stale'=>true)
@@ -1234,7 +1280,7 @@ module PlanosSanto
         end
         result
       when 'piece_highlight_restore'
-        raise ExportError,'Cambió el modelo activo. Volvé a analizar.' unless @model && Sketchup.active_model.equal?(@model)
+        raise ExportError,'Cambió el modelo activo. Actualizá desde el modelo.' unless @model && Sketchup.active_model.equal?(@model)
         snap=@highlight_view;@highlight_view=nil
         stop_smart_tool(refresh:false) if @smart_tool.is_a?(PieceHighlightTool)
         restored=snap && snap[:model].equal?(@model) ? {'restored'=>true}.merge(PieceHighlightTool.restore(@model,snap)) : {'restored'=>false}
@@ -1447,7 +1493,9 @@ module PlanosSanto
         active!
         @session.validate_export(data.fetch('furniture'))
         raise ExportError, 'Regenerá la guía antes de exportar.' unless data['fingerprint'] == @session.fingerprint
-        save_pdf(data.fetch('base64'))
+        save_pdf(data.fetch('base64'),data['fileName'])
+      when 'open_export'
+        open_export(data)
       when 'window_fit'
         window_fit(data)
       when 'window_fold'
@@ -1815,7 +1863,7 @@ module PlanosSanto
       raise ExportError,'La herramienta se canceló. Volvé a activarla desde la paleta.' unless generation==(@tool_generation || 0)
       active!
       return clean_for_paint! unless in_view
-      raise ExportError,'Guardá los cambios de biblioteca o pedido antes de instalar un material.' if install && @workshop_dirty
+      raise ExportError,'Guardá los cambios de la biblioteca antes de instalar un material.' if install && @workshop_dirty
     end
 
     # The immediate brush (toolbar or palette) is painting right now.
@@ -1961,7 +2009,7 @@ module PlanosSanto
 
     def clean_for_paint!
       raise ExportError,'Guardá los cambios de la guía antes de pintar o vincular materiales.' if @dirty
-      raise ExportError,'Guardá los cambios de biblioteca o pedido antes de pintar o vincular materiales.' if @workshop_dirty
+      raise ExportError,'Guardá los cambios de la biblioteca antes de pintar o vincular materiales.' if @workshop_dirty
     end
 
     # ARQ-02: a material write invalidates the analysis instead of rescanning.
@@ -2044,11 +2092,11 @@ module PlanosSanto
       raise ExportError, error.message
     end
 
-    def save_pdf(encoded)
+    def save_pdf(encoded,name=nil)
       raise ExportError, 'PDF demasiado grande.' unless encoded.is_a?(String) && encoded.bytesize <= 40 * 1024 * 1024
       bytes = Base64.strict_decode64(encoded)
       raise ExportError, 'El documento PDF no es válido.' unless bytes.start_with?('%PDF-') && bytes.byteslice([bytes.bytesize - 1024, 0].max, 1024).to_s.include?('%%EOF') && bytes.bytesize <= 30 * 1024 * 1024
-      target = with_user_dialog { UI.savepanel('Exportar guías PDF A4', nil, 'PlanosSanto-A4.pdf') }
+      target = with_user_dialog { UI.savepanel('Exportar guías PDF A4', nil, self.class.pdf_file_name(name)) }
       return { 'cancelled' => true } unless target
       target += '.pdf' unless target.downcase.end_with?('.pdf')
       Tempfile.create(['.planos-santo-', '.pdf'], File.dirname(target)) do |file|

@@ -83,7 +83,7 @@ test('el visor de Planos A4 y el PDF exportado dibujan la textura real del mater
  await expect(diagram.locator(`pattern[data-texture="${MATERIAL}"]`).first()).toBeAttached();
  await expect(diagram.locator(`pattern[data-texture="${MATERIAL}"] image`).first()).toHaveAttribute('href',/^data:image\/(jpeg|png);base64,/);
  const fill=await diagram.locator('polygon[data-piece]').first().getAttribute('fill');expect(fill).toMatch(/^url\(#tex/);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  expect(await exportedImages(info.outputDir)).toBe(2); // el logotipo y la textura
 });
 
@@ -96,6 +96,6 @@ test('si SketchUp no da la imagen, el plano sigue con el color del material y no
  const diagram=page.locator('svg.diagram').first();
  await expect(diagram.locator('polygon[data-piece]').first()).toHaveAttribute('fill',/^rgb\(/);
  await expect(diagram.locator('pattern')).toHaveCount(0);await expect(page.getByRole('alert')).toHaveCount(0);
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  expect(await exportedImages(info.outputDir)).toBe(1); // solo el logotipo
 });

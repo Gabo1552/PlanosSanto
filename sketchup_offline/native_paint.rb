@@ -255,7 +255,7 @@ module PlanosSanto
       geometry(node)
       validate_edge!(node,selected,data) if data['mode']=='edge'
       affected=affected_paths(node,snapshot);unique=unique_available?(node,snapshot)
-      raise ExportError,'No se puede aislar esta aparición con seguridad. Usá Hacer único en SketchUp y volvé a analizar.' if data['scope']=='unique' && !unique
+      raise ExportError,'No se puede aislar esta aparición con seguridad. Usá Hacer único en SketchUp y actualizá desde el modelo.' if data['scope']=='unique' && !unique
       targets=data['scope']=='all' ? affected.map { |id| snapshot[:index].fetch(id) } : [node]
       ensure_unlocked!(targets)
       # Definitions referenced inside unplaced definitions cannot be enumerated as model paths.
