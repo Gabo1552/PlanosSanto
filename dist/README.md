@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.45-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.44 — salidas: CSV, paquete de obra, Maderera y PDF A4, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.44-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.43: el CSV suma «ID mueble» (el mismo id que el paquete de obra), SKU, Unidad, Veta y el canto de cada lado, y avisa nombres repetidos o por defecto y muebles imposibles antes de exportar; el paquete toma el código de módulo de las piezas; el TXT de la maderera conserva el código de módulo, Experto respeta el refilado, el canto suma un sobrante por tira y se avisan los cantos sin vincular y la última placa casi vacía; el PDF A4 muestra los herrajes de cada mueble, compacta el listado antes de pasarlo a otra hoja y muestra todos los nombres de una fila agrupada. Validar con `docs/validacion-0844/VALIDACION_LOCAL.md` (más los pasos de 0.8.26 a 0.8.43). Producción no aprobada; SketchUp 2022 sin probar.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.43 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.44 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
