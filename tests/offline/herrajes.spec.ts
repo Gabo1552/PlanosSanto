@@ -16,7 +16,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 // 0.8.37: acciones que responde la prueba en lugar del controlador (el doble de Piezas no dibuja geometría).
 let fake:Record<string,(data:Record<string,unknown>)=>unknown>={};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],replies:Map<string,Reply>,errors:string[];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(child.stdin.writableEnded){resolve({version:1,id:msg.id,result:null,error:'Driver cerrado.'});return;}pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){const reply=await native(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;}
 async function boot(page:Page,folder:string,mode='materials-cutlist'){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];fake={};replies=new Map();errors=[];await page.setViewportSize({width:1500,height:1100});
