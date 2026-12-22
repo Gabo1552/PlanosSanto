@@ -58,13 +58,16 @@ class ProjectMaterialsStoreTest < Minitest::Test
     refute_equal DICT,'PlanosSanto';refute_equal DICT,'ladb_opencutlist'
   end
 
-  def test_ids_no_longer_in_the_library_are_ignored_on_read_and_dropped_on_the_next_write
+  # RB-05 (0.8.46): una ficha que esta biblioteca no tiene puede estar en la de otra PC: se ignora al leer y se
+  # conserva al escribir (antes se borraba en la escritura siguiente).
+  def test_ids_no_longer_in_the_library_are_ignored_on_read_and_kept_on_the_next_write
     @store.change(add:@ids,remove:[],existing:@ids)
     assert_equal [@ids[0],@ids[2]],@store.read([@ids[0],@ids[2]])['ids']
     assert_equal @ids,@store.read(nil)['ids'],'reading never rewrites the SKP'
     result=@store.change(add:[],remove:[],existing:[@ids[0],@ids[2]])
-    assert_equal 0,result['changed']
-    assert_equal [@ids[0],@ids[2]],JSON.parse(@model.get_attribute(DICT,KEY))['ids'],'a write prunes fichas that left the library'
+    assert_equal 0,result['changed'];assert_equal true,result['noChanges']
+    @store.change(add:[],remove:[@ids[0]],existing:[@ids[0],@ids[2]])
+    assert_equal [@ids[1],@ids[2]],JSON.parse(@model.get_attribute(DICT,KEY))['ids'],'a write keeps fichas from another library'
     assert_raises(PlanosSanto::ExportError) { @store.change(add:['bbbbbbbb-0000-4000-8000-000000000009'],remove:[],existing:@ids) }
   end
 
@@ -84,9 +87,11 @@ class ProjectMaterialsStoreTest < Minitest::Test
     end
     @model.set_attribute(DICT,KEY,'{"schema":1,"ids":[1,"../x",null,"'+@ids[0]+'","'+@ids[0]+'"]}')
     assert_equal [@ids[0]],@store.read(@ids)['ids'],'only valid, unique ids survive'
+    # RB-05 (0.8.46): una lista dañada ya no se reemplaza; se avisa y no se escribe (como la guía).
     @model.set_attribute(DICT,KEY,'roto')
-    @store.change(add:[@ids[1]],remove:[],existing:@ids)
-    assert_equal [@ids[1]],@store.read(@ids)['ids'],'an explicit choice replaces a damaged list (Ctrl+Z brings it back)'
+    operations=@model.operations.length
+    assert_raises(PlanosSanto::ExportError) { @store.change(add:[@ids[1]],remove:[],existing:@ids) }
+    assert_equal 'roto',@model.get_attribute(DICT,KEY);assert_equal operations,@model.operations.length
   end
 
   def test_a_newer_schema_is_never_overwritten

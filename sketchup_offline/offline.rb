@@ -739,7 +739,7 @@ module PlanosSanto
       directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
       catalog=CatalogStore.new(directory:directory)
       library=MaterialLibrary.new(@model,catalog:catalog,directory:directory)
-      linked=auto_link_materials(library)
+      linked=link_preview(library)
       native=library.status
       photos=photo_material.thumbnails.merge(model_material_catalog.thumbnails)
       status=skm_importer.status
@@ -788,21 +788,15 @@ module PlanosSanto
       true
     end
 
-    # 0.8.17: loading the library resolves the ficha ↔ model material links by
-    # itself (one undoable operation, only when something changes). Never while
-    # painting or with unsaved guide/order edits; a busy library just waits for
-    # the next load. Errors never block the library listing.
-    def auto_link_materials(library)
-      return {'changed'=>0,'deferred'=>true} if @dirty || @workshop_dirty || (@smart_state && @smart_state['active'] && @smart_state['mode']!='highlight')
-      result=library.auto_link!
-      if result['changed'].to_i>0
-        refresh_after_material_change(result)
-        notify_material_library_changed('auto_link')
-      end
-      result.slice('changed','linked')
+    # RB-06 (0.8.46): abrir Materiales es de solo lectura. Antes (0.8.17) vinculaba solo al cargarse: dejaba una
+    # entrada en Deshacer que nadie pidió, invalidaba el análisis y podía volver a vincular por nombre un material
+    # elegido en otra PC. Ahora solo dice qué se vincularía; vincular es el botón «Vincular» (material_link_auto).
+    # Los errores nunca frenan el listado.
+    def link_preview(library)
+      library.link_preview
     rescue StandardError => error
-      warn("Planos Santo: vinculación automática pospuesta: #{error.class}: #{error.message}") unless error.is_a?(ExportError)
-      {'changed'=>0,'error'=>error.message}
+      warn("Planos Santo: no se pudo revisar la vinculación: #{error.class}: #{error.message}") unless error.is_a?(ExportError)
+      {'changed'=>0,'pending'=>0,'proposed'=>[],'error'=>error.message}
     end
 
     def photo_material
@@ -828,7 +822,7 @@ module PlanosSanto
     MATERIAL_LIBRARY_MUTATIONS=%w[catalog_save catalog_add catalog_import catalog_import_model
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
-      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_model_commit
+      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
       project_materials_set].freeze
     def dispatch(action, data)
       result=dispatch_action(action,data)
@@ -952,7 +946,7 @@ module PlanosSanto
         store.validate(@session.document,edits)
         manager=NameManager.new(@model)
         manager.guide_changes(edits,data.fetch('workCode','')) # Validate only: never execute the mutation lambda.
-        index=manager.inventory[:index]
+        index=manager.snapshot[:index] # RB-01: el mismo inventario sin geometría de guide_changes, una sola vez.
         rows=edits.flat_map do |furniture|
           items=furniture.fetch('pieces').map { |piece| [piece['id'],piece['name']] }
           items.unshift([furniture['id'],NameManager.clean(furniture['groupName'])]) if furniture.key?('groupName')
@@ -1765,7 +1759,8 @@ module PlanosSanto
       unless observed['status']=='valid' && binding.is_a?(Hash) && binding['catalogId'].is_a?(String)
         begin
           directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
-          linked=MaterialLibrary.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory).auto_link!
+          # RB-06: solo el material elegido en la bandeja, no todos los del modelo.
+          linked=MaterialLibrary.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory).auto_link!(material:material)
           if linked['changed'].to_i>0
             notify_material_library_changed('auto_link')
             observed=MaterialResolver.observe_binding(material);binding=observed['binding']
@@ -1917,7 +1912,7 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
     MATERIAL_MANAGEMENT_READONLY=%w[material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
@@ -1992,6 +1987,10 @@ module PlanosSanto
         # 0.8.17: the one click left for a real ambiguity (two fichas with the same name).
         active!;clean_for_paint!
         refresh_after_material_change(management_library.resolve_link(data))
+      when 'material_link_auto'
+        # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
+        active!;clean_for_paint!
+        refresh_after_material_change(management_library.auto_link!)
       when 'material_texture_preview'
         active!
         photo_material.texture_preview(data)

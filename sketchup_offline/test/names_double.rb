@@ -71,16 +71,82 @@ module NamesUniqueDouble
     values.each { |(dict,key),value| definition.set_attribute(dict,key,value) }
     definition
   end
+  # RB-09 (0.8.46): como la API, make_unique devuelve la misma instancia SIN crear nada cuando su definición no se
+  # comparte (una sola instancia, contando las de definiciones sin colocar si el modelo las lista con
+  # ApiDefinitionsDouble). Si no, crea la copia «Nombre#n» y la registra en model.definitions.
   def self.enable(entity,model,copy_attributes:true)
     entity.define_singleton_method(:make_unique) do
       source=definition
-      taken=model.all_instances.map { |e| e.definition.name.to_s }
+      users=source.respond_to?(:instances) ? source.instances : model.all_instances.select { |e| e.definition.equal?(source) }
+      next self if users.length<=1
+      taken=(model.respond_to?(:definitions) ? model.definitions.to_a : model.all_instances.map(&:definition)).map { |d| d.name.to_s }
       n=1;n+=1 while taken.include?("#{source.name}##{n}")
       copy=NamesUniqueDouble.attributes(Sketchup::Definition.new("#{source.name}##{n}","#{source.guid}-unico-#{persistent_id}",source.entities.dup))
       source.attribute_dictionaries.each { |dict| dict.each_pair { |key,value| copy.set_attribute(dict.name,key,value) } } if copy_attributes && source.respond_to?(:attribute_dictionaries)
+      model.register_definition(copy) if model.respond_to?(:register_definition)
       self.definition=copy;self
     end
     entity
+  end
+end
+
+# RB-09 (0.8.46): la rama de producción de NameManager (DefinitionList y ComponentDefinition#instances), que los
+# dobles de antes no ejercitaban. Imita la API, NO es SketchUp:
+# - model.definitions lista todas las definiciones: las colocadas, las que no están colocadas (`unplaced`, las
+#   que purga «Purgar») y las que crea make_unique; Deshacer quita las creadas.
+# - ComponentDefinition#instances devuelve TODAS las instancias de la definición, también las que están dentro de
+#   definiciones sin colocar; count_instances es su cantidad; entityID es único.
+# - name= con un nombre que ya usa otra definición deja el primer «Nombre#n» libre (como hace SketchUp).
+module ApiDefinitionsDouble
+  def self.install(model,unplaced:[])
+    model.extend(self)
+    model.instance_variable_set(:@api_definitions,[])
+    seen={}
+    walk=lambda do |entities|
+      entities.each do |entity|
+        next unless entity.is_a?(Sketchup::ComponentInstance)
+        definition=entity.definition
+        next if seen[definition.object_id]
+        seen[definition.object_id]=true
+        model.register_definition(definition)
+        walk.call(definition.entities)
+      end
+    end
+    walk.call(model.entities)
+    unplaced.each { |definition| model.register_definition(definition);walk.call(definition.entities) }
+    model
+  end
+  def definitions;@api_definitions.dup;end
+  def register_definition(definition)
+    return definition if @api_definitions.any? { |known| known.equal?(definition) }
+    @api_definitions << definition
+    model=self
+    @next_entity_id=(@next_entity_id || 9000)+1
+    id=@next_entity_id
+    definition.define_singleton_method(:entityID) { id }
+    definition.define_singleton_method(:instances) do
+      (model.entities.to_a+model.definitions.flat_map { |d| d.entities.to_a }).select { |e| e.is_a?(Sketchup::ComponentInstance) && e.definition.equal?(self) }
+    end
+    definition.define_singleton_method(:count_instances) { instances.length }
+    unless definition.singleton_class.method_defined?(:plain_name=)
+      definition.singleton_class.send(:alias_method,:plain_name=,:name=)
+      definition.define_singleton_method(:name=) do |value|
+        taken=model.definitions.reject { |d| d.equal?(self) }.map { |d| d.name.to_s }
+        value=value.to_s
+        if taken.include?(value)
+          n=1;n+=1 while taken.include?("#{value}##{n}")
+          value="#{value}##{n}"
+        end
+        self.plain_name=value
+      end
+    end
+    definition
+  end
+  def state;super.merge(api_definitions:@api_definitions.dup,api_names:@api_definitions.map { |d| [d,d.name] });end
+  def restore(snapshot)
+    super
+    @api_definitions=snapshot[:api_definitions].dup
+    snapshot[:api_names].each { |d,name| d.plain_name=name }
   end
 end
 

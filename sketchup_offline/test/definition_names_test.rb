@@ -106,15 +106,18 @@ class DefinitionNamesTest < Minitest::Test
     assert_equal 2,@model.undo_states.length
   end
 
-  def test_undo_restores_the_definition_and_a_save_without_name_changes_writes_nothing
+  def test_undo_restores_the_definition_and_a_name_already_set_reaches_the_definition
     save('11'=>'Lateral')
     assert_equal ['HS M2 Lateral']*2,both('11')
     @model.undo
     assert_equal 'Tablero 1',@lateral.name;assert_equal 'Lateral',@pieces['11'].name
-    # Nombrada antes solo en la instancia (0.8.37) y sin renombrar en este guardado: la definición no se toca.
+    # FUN-04 (0.8.46): nombrada antes solo en la instancia (0.8.37) y sin renombrar en este guardado: como su
+    # definición no se comparte con otro nombre, la definición también lo toma. Guardar otra vez no escribe nada.
     @pieces['11'].name='HS M2 Lateral'
+    save('11'=>'Lateral')
+    assert_equal ['HS M2 Lateral']*2,both('11');assert_empty @manager.definition_notes
     writes=@model.state;save('11'=>'Lateral')
-    assert_equal writes,@model.state;assert_equal ['HS M2 Lateral','Tablero 1'],both('11');assert_empty @manager.definition_notes
+    assert_equal writes,@model.state
   end
 
   # Decisión del usuario (0.8.41): se separa solo lo que se renombra. Piezas compartidas con nombres distintos que

@@ -2140,11 +2140,14 @@ module PlanosSanto
       raise ExportError,"La pieza o un contenedor está bloqueado; no se #{verb}." if instances.any? { |entity| entity.respond_to?(:locked?) && entity.locked? }
       instances.last
     end
+    # RB-08 (0.8.46): verifica que SketchUp abra y confirme la operación; si algo falla a medias, la deshace entera.
     def operation!(name)
       started=false
-      @model.start_operation(name,true);started=true
+      raise ExportError,'SketchUp no pudo iniciar la operación; no se cambió nada.' unless @model.start_operation(name,true)
+      started=true
       yield
-      @model.commit_operation
+      raise ExportError,'SketchUp no confirmó la operación; no se cambió nada.' unless @model.commit_operation
+      started=false
     rescue StandardError
       @model.abort_operation if started
       raise
@@ -2205,17 +2208,53 @@ module PlanosSanto
       # HER-16: say when the piece leaves the definition it shared, and why it could not.
       step=plan[:steps].find { |row| row[:unique] && row[:unique].any? { |user| user.equal?(entity) } }
       separated=step ? [names.users_of(step[:definition]).length-step[:unique].length,0].max : 0
-      notes=plan[:notes].map { |_entity,note| note.to_s }.uniq
+      notes=plan[:notes].map { |_entity,note| note.to_s }
+      # RB-08: la guía guardada lleva el mismo nombre (si no, la ventana mostraba el viejo y el próximo guardado con
+      # Sincronizar nombres lo volvía atrás). En la misma operación: un Ctrl+Z deshace todo.
+      guide,guide_note=renamed_guide(entity,name)
       operation!('Renombrar pieza Planos Santo') do
         entity.name=name
         raise ExportError,'SketchUp no aceptó el nombre de la pieza.' unless entity.name==name
-        names.write_definition_names!(plan)
+        notes.concat(names.write_definition_names!(plan).map { |_entity,note| note.to_s })
+        @model.set_attribute(GuideStore::DICTIONARY,GuideStore::KEY,guide) if guide
       end
+      separated=0 if notes.any? { |note| note.include?('no separó') }
       done=if separated>1 then "Pieza renombrada y separada de sus #{separated} copias: #{name}."
            elsif separated==1 then "Pieza renombrada y separada de su copia: #{name}."
            else "Pieza renombrada: #{name}."
            end
-      after_write!([done,*notes,'Ctrl+Z deshace.'].join(' '))
+      after_write!([done,*notes.uniq,guide_note,'Ctrl+Z deshace.'].compact.join(' '))
+    end
+    # RB-08: la guía con el nuevo nombre en cada aparición de la pieza ([JSON, aviso]); [nil, nil] si la pieza no
+    # está en la guía. Con obra, la guía guarda el nombre base y arma el completo (obra, módulo y pieza) como hace la
+    # ventana; si no entra, o la guía no se puede leer, no se toca y se avisa.
+    def renamed_guide(entity,name)
+      store=GuideStore.new(@model)
+      guide=begin
+        store.read
+      rescue ExportError
+        return [nil,'La guía guardada no se pudo leer: no se actualizó; revisá el nombre en Muebles.']
+      end
+      id=entity.persistent_id.to_s;work=guide['workCode'].to_s;full=nil;changed=false
+      guide['furniture'].each do |furniture|
+        naming=furniture['naming'].is_a?(Hash) ? furniture['naming'] : nil
+        furniture['pieces'].each do |piece|
+          next unless piece['id'].to_s.split('/').last==id
+          prefix=work.empty? ? '' : "#{[work,naming ? naming['moduleCode'].to_s : ''].reject(&:empty?).join(' ')} "
+          base=!prefix.empty? && name.start_with?(prefix) && name.length>prefix.length ? name[prefix.length..] : name
+          full=work.empty? ? base : "#{prefix}#{base}".gsub(/\s+/,' ').strip
+          return [nil,"La guía no se actualizó: «#{full}» supera 80 caracteres."] if full.length>80
+          row=naming && naming['bases'].is_a?(Array) ? naming['bases'].find { |entry| entry.is_a?(Hash) && entry['id']==piece['id'] } : nil
+          next if piece['name']==full && (!row || row['base']==base)
+          piece['name']=full;changed=true
+          row['base']=base if row
+        end
+      end
+      return [nil,nil] unless changed
+      guide['revision']+=1
+      json=JSON.generate(guide)
+      return [nil,'La guía no se actualizó: supera el límite.'] if json.bytesize>GuideStore::LIMIT
+      [json,full==name ? 'La guía también quedó con este nombre.' : "En la guía queda «#{full}» (obra y módulo); se aplica en SketchUp al guardar con Sincronizar nombres."]
     end
     def set_edge_count(count)
       return emit('Los cantos por clic se eligen en modo canto.') unless %w[edge remove_edge].include?(@options['mode']) && EDGE_COUNTS.include?(count)

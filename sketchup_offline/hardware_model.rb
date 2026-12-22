@@ -88,12 +88,21 @@ module PlanosSanto
 
     # Lo elegido en Piezas: {id de pieza => 'door' | 'drawer' | 'none'}. Un valor dañado se ignora (no se adivina).
     def roles(model)
+      stored = stored_roles(model)
+      return {} unless stored
+      stored.select { |id, role| id.is_a?(String) && ROLES.include?(role) }
+    end
+
+    # RB-05 (0.8.46): el atributo completo, con lo que esta versión no reconoce (roles de una versión más nueva,
+    # piezas de otro análisis). {} si no hay nada guardado; nil si está dañado o no es un objeto JSON.
+    def stored_roles(model)
       raw = model.get_attribute(DICTIONARY, ROLES_KEY)
-      value = raw.is_a?(String) && raw.bytesize <= 1_000_000 ? JSON.parse(raw) : {}
-      return {} unless value.is_a?(Hash)
-      value.select { |id, role| id.is_a?(String) && ROLES.include?(role) }
+      return {} if raw.nil?
+      return nil unless raw.is_a?(String) && raw.bytesize <= 1_000_000
+      value = JSON.parse(raw)
+      value.is_a?(Hash) ? value : nil
     rescue JSON::ParserError
-      {}
+      nil
     end
 
     # Elige (o con `role` nil, quita la elección) para esas piezas de los muebles generados. Una operación de Deshacer;
@@ -105,12 +114,15 @@ module PlanosSanto
       pieces = []
       Exporter.each_node(document['furniture']) { |node| pieces << node['id'] if node['mesh'] }
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless (ids - pieces).empty?
-      current = roles(model)
+      # RB-05: se reescribe el atributo completo cambiando solo las piezas elegidas; lo que esta versión no entiende
+      # queda como estaba. Un atributo dañado no se pisa (como la guía): se avisa y no se escribe nada.
+      current = stored_roles(model)
+      raise ExportError, 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.' unless current
       updated = current.dup
       ids.each { |id| role ? updated[id] = role : updated.delete(id) }
       raise ExportError, 'Demasiadas piezas elegidas.' if updated.length > MAX_ROLES
       operation(model, 'Herrajes de una pieza') { model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) } unless updated == current
-      { 'roles' => updated }
+      { 'roles' => roles(model) }
     end
 
     def validate(document, request)

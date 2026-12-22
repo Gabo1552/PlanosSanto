@@ -85,7 +85,13 @@ module PlanosSanto
       effective_code=work_code.nil? ? @store.read.fetch('workCode','') : work_code
       if sync_names
         manager=NameManager.new(@model)
-        rename=manager.guide_changes(edits,effective_code)
+        begin
+          rename=manager.guide_changes(edits,effective_code)
+        rescue ExportError => error
+          # RB-01: si el modelo supera un tope de la revisión de nombres, decir cómo guardar igual.
+          raise unless error.message.match?(/supera/)
+          raise ExportError,"#{error.message} Para guardar la guía igual, desactivá «Sincronizar nombres de grupos y piezas en SketchUp» en Opciones."
+        end
         @skipped_names=manager.skipped
         @definition_notes=manager.definition_notes
       else
@@ -101,6 +107,9 @@ module PlanosSanto
           refreshed=reader.document(refreshed_tree,@document['exporter']['selectionPaths'])
         end
       end
+      # RB-07: lo que SketchUp no hizo al escribir las definiciones (make_unique sin separar, nombre rechazado) se
+      # anota durante el guardado: las notas se leen después.
+      @definition_notes=manager.definition_notes if rename
       if refreshed
         @exporter=refreshed_reader; @snapshot=refreshed_tree
         @document=refreshed
