@@ -1,0 +1,146 @@
+import {test,expect,type Page} from '@playwright/test';
+import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+
+// 0.8.46 (UX-04) «Actualizar y conservar cambios»: después de corregir nombres, el modelo cambia en SketchUp (se borra
+// una pieza y se agrega otra) y la guía se actualiza sin perder lo editado. Controlador Ruby real con el modelo
+// sintético de nombres (dobles de la API): NO es SketchUp ni un modelo de cliente.
+const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
+type Reply={version:1;id:string;result:unknown;error:string|null};
+let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:string[],errors:string[];
+function raw(message:string):Promise<Reply>{
+ return new Promise(done=>{const msg=JSON.parse(message);if(child.stdin.writableEnded){done({version:1,id:msg.id,result:null,error:'Driver cerrado.'});return;}calls.push(msg.action);pending.set(msg.id,done);child.stdin.write(message+'\n');});
+}
+const send=(action:string,data:unknown={})=>raw(JSON.stringify({version:1,id:randomUUID(),action,data}));
+const count=(action:string)=>calls.filter(call=>call===action).length;
+async function boot(page:Page,folder:string){
+ await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];
+ child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
+ child.stderr.on('data',()=>{});
+ createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line) as Reply,done=pending.get(reply.id);if(done){pending.delete(reply.id);done(reply);}});
+ await page.exposeFunction('keepNativeRequest',raw);
+ await page.addInitScript({content:'window.sketchup={request:function(message){window.keepNativeRequest(message).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.route('https://planos-santo.test/**',async route=>{
+  const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw new Error('Recurso inesperado.');
+  await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});
+ });
+ await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
+}
+const invalidate=(page:Page)=>page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));
+const pieceNames=(page:Page)=>page.locator('[data-piece-row]').evaluateAll(rows=>rows.map(row=>row.getAttribute('data-piece-row')));
+test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
+
+test('la franja actualiza conservando nombres corregidos cuando se agregó y se borró una pieza',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral corregido');
+ await page.getByLabel('Nombre del mueble',{exact:true}).fill('M02 Bajo mesada corregido');
+ expect(await pieceNames(page)).toEqual(['1/11','1/13/12']);
+ // En SketchUp: se borra la base y se agrega un estante; la ventana se entera por el observador del modelo.
+ await send('__names_remove_piece',{persistentId:12});await send('__names_add_piece',{name:'Estante agregado'});
+ const scans=count('scan'),generates=count('generate');
+ await invalidate(page);
+ const banner=page.getByRole('status',{name:'Análisis desactualizado'});
+ await expect(banner).toContainText('Tus cambios sin guardar se conservan al actualizar.');
+ await expect(banner.getByRole('button')).toHaveText(['Descartar y actualizar','Actualizar y conservar cambios']);
+ expect(count('scan')).toBe(scans);
+ await banner.getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();
+ await expect(page.getByText('Actualizado desde el modelo. Se conservaron los cambios sin guardar.',{exact:true})).toBeVisible();
+ expect(count('scan')).toBe(scans+1);expect(count('generate')).toBe(generates+1);
+ await expect(banner).toHaveCount(0);
+ await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral corregido');
+ await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('M02 Bajo mesada corregido');
+ // La base ya no está; el estante nuevo entra con el nombre de SketchUp y un código que la guía no usó (P02 era la base).
+ expect(await pieceNames(page)).toEqual(['1/11','1/15']);
+ await expect(page.getByLabel('Nombre P03',{exact:true})).toHaveValue('Estante agregado');
+ await expect(page.getByLabel('Nombre P02',{exact:true})).toHaveCount(0);
+ // Sigue sin guardar: nada se escribió en el modelo.
+ expect(count('save')).toBe(0);
+ await expect(page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Muebles',exact:true})).toHaveAttribute('title',/Guía sin guardar/);
+});
+
+test('descartar sigue disponible como opción secundaria, con su confirmación',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a descartar');
+ await invalidate(page);
+ const banner=page.getByRole('status',{name:'Análisis desactualizado'});
+ await banner.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
+ await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
+ await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar']);
+ await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
+ const scans=count('scan');
+ await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await expect.poll(()=>count('scan')).toBe(scans+1);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await expect(name).toHaveValue('Lateral - Blanco');
+});
+
+test('«Actualizar desde el modelo» con cambios pregunta y la opción principal los conserva',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Lateral conservado');
+ await send('__names_external',{name:'Alacena renombrada en SketchUp'});
+ const update=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}),scans=count('scan');
+ await update.click();
+ const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});
+ const keep=confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true});
+ await expect(keep).toBeFocused();await expect(keep).toHaveClass(/primary/);
+ await page.keyboard.press('Enter');
+ await expect(confirm).toHaveCount(0);
+ await expect(page.getByText('Actualizado desde el modelo. Se conservaron los cambios sin guardar.',{exact:true})).toBeVisible();
+ expect(count('scan')).toBe(scans+1);await expect(name).toHaveValue('Lateral conservado');
+ // La confirmación no es modal: lo que se escribe con ella abierta también se conserva.
+ await update.click();await expect(confirm).toBeVisible();
+ await name.fill('Lateral escrito con la pregunta abierta');
+ await keep.click();
+ await expect(confirm).toHaveCount(0);
+ await expect.poll(()=>count('scan')).toBe(scans+2);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await expect(name).toHaveValue('Lateral escrito con la pregunta abierta');
+ // El nombre del mueble que no se editó en la ventana se lee de nuevo del modelo.
+ await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena renombrada en SketchUp');
+ await expect(update).toBeFocused();
+});
+
+// Los ID son de cada modelo: con otro modelo activo, conservar mezclaría los nombres de una obra con los muebles de otra.
+const switchModel=(page:Page)=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:{active:false,contextChanged:true,error:'Cambió el modelo activo.'}})));
+test('con otro modelo activo no ofrece conservar los cambios: solo descartarlos y analizar',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
+ await switchModel(page);
+ const scans=count('scan'),generates=count('generate');
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
+ await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar']);
+ expect(count('scan')).toBe(scans);
+ await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await expect.poll(()=>count('scan')).toBe(scans+1);expect(count('generate')).toBe(generates);
+ // El modelo nuevo queda utilizable: se generan sus guías con sus propios nombres.
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await expect(name).toHaveValue('Lateral - Blanco');
+ await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
+});
+
+test('si el modelo cambia con la pregunta abierta, conservar no lee el otro modelo y pide descartar',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const keep=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Actualizar y conservar cambios',exact:true});
+ await expect(keep).toBeVisible();
+ const scans=count('scan');
+ await switchModel(page);
+ await keep.click();
+ const discard=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
+ await expect(discard).toBeVisible();expect(count('scan')).toBe(scans);
+ await discard.getByRole('button',{name:'Seguir editando',exact:true}).click();
+ await expect(name).toHaveValue('Nombre de la otra obra');expect(count('scan')).toBe(scans);
+});

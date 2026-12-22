@@ -75,7 +75,7 @@ test('configuración integrada detecta cambios externos y muestra texto sin ejec
  await expect(page.locator('.selected-piece-summary')).toContainText('<img src=x onerror=evil()>');expect(await page.locator('.parts-config img').count()).toBe(0);
  await send('__names_external');await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByRole('alert')).toContainText(/cambi[oó]/);
  expect((await snapshot()).operations).toHaveLength(0);
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'}).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena externa');
 });
 

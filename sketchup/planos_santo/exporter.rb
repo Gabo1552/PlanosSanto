@@ -14,6 +14,9 @@ module PlanosSanto
     MAX_VERTICES = 200_000
     MAX_TRIANGLES = 200_000
     MAX_FURNITURE = 500
+    # 0.8.46 (RB-04): antes 5.000. Una cocina con tornillería o herrajes copiados uno por uno pasa miles; el tamaño
+    # de lo que viaja a la ventana lo siguen acotando MAX_VERTICES/MAX_TRIANGLES y el tope de la respuesta.
+    MAX_NODES = 20_000
     OCL_DICTIONARY = 'ladb_opencutlist'
     OCL_HARDWARE = '5'
     HARDWARE_WARNING = 'Herraje (material de tipo herraje en OpenCutList): no se tesela ni entra en el despiece.'
@@ -86,7 +89,11 @@ module PlanosSanto
       materials = []
       uvs = []
       index = {}
+      # RB-11 (0.8.46): one material description per material, not one per triangle (same JSON).
+      described = {}.compare_by_identity
+      describe = lambda { |value| described.key?(value) ? described[value] : (described[value] = material(value)) }
       faces.each do |face|
+        sides = { 'front' => describe.call(face.material || inherited_material), 'back' => describe.call(face.back_material || inherited_material) }
         scale = with_uvs ? texture_scale(face, inherited_material) : nil
         # SketchUp tessellates face holes/concavity; never triangulate a face outline by fan.
         mesh = face.mesh(scale ? 1 : 0)
@@ -113,7 +120,7 @@ module PlanosSanto
           end
           triangles << tri
           uvs << corners
-          materials << { 'front' => material(face.material || inherited_material), 'back' => material(face.back_material || inherited_material) }
+          materials << sides
         end
       end
       count_geometry(vertices.length, triangles.length)
@@ -190,6 +197,7 @@ module PlanosSanto
     end
 
     def reset_caches
+      @parts = {}
       @meshes = {}
       @shapes = {}.compare_by_identity
       @hardware = {}.compare_by_identity
@@ -263,7 +271,10 @@ module PlanosSanto
 
     def walk(entity, path, parent, visible, inherited_material, stack)
       @nodes += 1
-      raise ExportError, 'El modelo supera 5.000 grupos/componentes.' if @nodes > 5000
+      if @nodes > MAX_NODES
+        raise ExportError, 'El modelo supera 20.000 grupos y componentes (por ejemplo, tornillos o herrajes copiados uno por uno). ' \
+                           'Agrupá las copias repetidas en un componente o pasalas a otro archivo.'
+      end
       raise ExportError, 'El anidamiento supera 24 niveles.' if path.length >= 25
       definition = definition_of(entity)
       raise ExportError, 'Definición recursiva no soportada.' if stack.include?(definition.object_id)
@@ -275,11 +286,15 @@ module PlanosSanto
       tag = entity.layer
       effective = visible && !entity.hidden? && tag.visible?
       own_material = entity.material || inherited_material
-      source = entities_of(entity)
-      faces = source.select { |e| e.is_a?(Sketchup::Face) }
+      # RB-04: faces and child containers depend only on the definition (a group's entities are its definition's):
+      # split once per definition, not once per occurrence.
+      faces, child_entities = @parts[identity(definition)] ||= begin
+        source = entities_of(entity)
+        [source.select { |e| e.is_a?(Sketchup::Face) }, containers(source)]
+      end
       hardware = hardware?(faces, own_material)
       faces = [] if hardware
-      children = containers(source).map { |child| walk(child, route, world, effective, own_material, stack + [definition.object_id]) }
+      children = child_entities.map { |child| walk(child, route, world, effective, own_material, stack + [definition.object_id]) }
       original = entity.name.to_s
       def_name = definition.name.to_s
       name = original.empty? ? def_name : original

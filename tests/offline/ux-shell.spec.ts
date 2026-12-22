@@ -14,6 +14,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 // `held` retiene el diagnóstico hasta que la prueba llama a `release`: sin esperas fijas ni carreras con el reloj real.
 let held:Promise<void>|undefined,release=()=>{},child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
 function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+let heldLibrary:Promise<void>|undefined;
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];held=undefined;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -22,6 +23,7 @@ async function boot(page:Page,folder:string){
   if(action==='ui_ready')return {version:1,id:msg.id,result:{},error:null};
   if(action==='ui_loading'||action==='quick_action_ack')return {version:1,id:msg.id,result:true,error:null};
   if(action==='diagnostic'&&held)await held;
+  if(action==='skm_library'&&heldLibrary)await heldLibrary;
   return native(raw);
  });
  await page.addInitScript({content:'window.sketchup={request:function(raw){window.shellRequest(raw).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
@@ -73,7 +75,9 @@ test('motivo visible del bloqueo de exportar y avisos que se cierran o traen la 
  const alert=page.getByRole('alert');
  const scans=count('scan');await quick(page,{sequence:1,action:'guides',scanRequired:true,refreshWarning:'El modelo cambió. Volvé a analizar antes de continuar.'});
  await expect(alert).toContainText('El modelo cambió');await alert.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});if(await confirm.count())await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(alert).toHaveCount(0);
+ // 0.8.46 (UX-04): con la edición sin guardar, la opción principal la conserva; descartar queda como secundaria.
+ const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(alert).toHaveCount(0);
+ await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral editado');
 });
 
 test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; los errores quedan',async({page},info)=>{
@@ -87,8 +91,10 @@ test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; 
 test('confirmación integrada al descartar cambios: Escape conserva, el botón nombra la acción y el progreso muestra segundos',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
  const reanalyze=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true});const scans=count('scan');await reanalyze.click();
- const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
- await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
+ // 0.8.46 (UX-04): la confirmación ofrece conservar (principal, con el foco) o descartar (secundaria).
+ const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('se conservan los nombres, códigos, notas, frentes marcados y piezas ocultas que editaste en 2 muebles');await expect(confirm).toContainText('Descartar los pierde');
+ await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar','Actualizar y conservar cambios']);
+ await expect(confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();await expect(name).toHaveValue('Nombre a conservar');expect(count('scan')).toBe(scans);
  await reanalyze.click();await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();
  // UX-02: con la confirmación abierta los atajos siguen vivos: Ctrl+S la cancela (conserva la edición) y guarda.
@@ -171,4 +177,17 @@ test('los avisos de éxito no pasan a otra sección y se ven como máximo dos a 
  await expect(page.locator('.ux-notices > *')).toHaveCount(2);await expect(alert).toBeVisible();await expect(done).toHaveCount(0);
  // Al cambiar de sección el error vigente queda; la confirmación se cancela.
  await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');await expect(alert).toContainText('Cambió el modelo activo');await expect(page.locator('.ux-confirm')).toHaveCount(0);
+});
+
+// Leer la biblioteca no es un cambio sin guardar: mientras carga, salir de Materiales no se bloquea con un aviso falso.
+test('mientras Materiales carga la biblioteca se puede cambiar de sección sin aviso de cambios sin guardar',async({page},info)=>{
+ await boot(page,info.outputDir);let releaseLibrary=()=>{};heldLibrary=new Promise(done=>{releaseLibrary=done;});
+ try{
+  await page.keyboard.press('Alt+2');await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');await expect.poll(()=>count('skm_library')).toBe(1);
+  await expect(page.getByText('Cargando biblioteca del taller…',{exact:false}).first()).toBeVisible();
+  await expect(rail(page,'Materiales')).not.toHaveAttribute('title',/sin guardar/);
+  await page.keyboard.press('Alt+3');await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
+  await expect(page.getByText('Hay cambios sin guardar en Materiales',{exact:false})).toHaveCount(0);
+ }finally{releaseLibrary();heldLibrary=undefined;}
+ await page.keyboard.press('Alt+2');await expect(page.getByText('Cargando biblioteca del taller…',{exact:false})).toHaveCount(0);
 });

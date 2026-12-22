@@ -11,8 +11,9 @@ export function isAnalysisState(value:unknown):value is AnalysisState{
     &&(state.source===undefined||state.source===null||typeof state.source==='string');
 }
 
-type Props={stale:boolean;deferred?:boolean;busy?:boolean;onStaleChange:(stale:boolean)=>void;onReanalyze:()=>void};
-export default function StaleBanner({stale,deferred=false,busy=false,onStaleChange,onReanalyze}:Props){
+// 0.8.46 (UX-04): with unsaved edits in the guides (`keepEdits`) the action keeps them; discarding is the secondary button.
+type Props={stale:boolean;deferred?:boolean;busy?:boolean;keepEdits?:boolean;onStaleChange:(stale:boolean)=>void;onReanalyze:()=>void;onDiscard?:()=>void};
+export default function StaleBanner({stale,deferred=false,busy=false,keepEdits=false,onStaleChange,onReanalyze,onDiscard}:Props){
   const [reason,setReason]=useState('');
   useEffect(()=>{
     function listen(event:Event){
@@ -27,9 +28,13 @@ export default function StaleBanner({stale,deferred=false,busy=false,onStaleChan
   useEffect(()=>{if(!stale)setReason('');},[stale]);
   if(!stale&&!deferred)return null;
   const title=stale?'Análisis desactualizado':'Modelo sin analizar';
-  const detail=stale?`${reason?`${reason} `:''}La guía usa el análisis anterior.`:'Se abrió sin analizar para no demorar Materiales ni Maderera.';
+  const keep=stale&&keepEdits;
+  const detail=stale?`${reason?`${reason} `:''}La guía usa el análisis anterior.${keep?' Tus cambios sin guardar se conservan al actualizar.':''}`:'Se abrió sin analizar para no demorar Materiales ni Maderera.';
   return <div className="warning ux-sheet-notice ux-stale-banner" role="status" aria-label={title}>
     <span><strong>{title}</strong> · {detail}</span>
-    <button type="button" className="primary" disabled={busy} onClick={onReanalyze}>{stale?'Actualizar desde el modelo':'Analizar'}</button>
+    <span className="ux-stale-actions">
+      {keep&&onDiscard&&<button type="button" className="quiet" disabled={busy} onClick={onDiscard}>Descartar y actualizar</button>}
+      <button type="button" className="primary" disabled={busy} onClick={onReanalyze}>{keep?'Actualizar y conservar cambios':stale?'Actualizar desde el modelo':'Analizar'}</button>
+    </span>
   </div>;
 }

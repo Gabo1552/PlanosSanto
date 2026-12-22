@@ -99,7 +99,7 @@ module PlanosSanto
       # MATERIALES-12: native browser edits refresh both palettes (cheap reread).
       notify_material_library_changed('model_watch') if kinds.include?('materials')
       notify_material_library_changed('project_materials') if kinds.include?('model') && project_materials_changed_outside?
-      check_analysis if kinds.include?('model') || kinds.include?('materials')
+      check_analysis(undo:kinds.include?('undo')) if kinds.include?('model') || kinds.include?('materials')
       notify_hardware_changed if kinds.include?('model')
     end
 
@@ -720,6 +720,65 @@ module PlanosSanto
       raise ExportError, 'Cambió el modelo activo. Actualizá desde el modelo.' unless @session && !@context_invalid && Sketchup.active_model.equal?(@model)
     end
 
+    # 0.8.46 (FUN-10): Piezas, Herrajes y los cantos de Muebles piden `cutlist` en cada visita, y cada lectura recorre
+    # todo el modelo (la comprobación del análisis, los materiales de OpenCutList y la veta). La última lectura se
+    # reusa solo si nada pudo cambiarla:
+    # - el mismo observador del modelo sin transacciones, cambios de materiales ni de etiquetas desde entonces
+    #   (ModelWatch#cache_token; los cambios hechos por la ventana también cuentan);
+    # - ningún pedido de la ventana fuera de CUTLIST_CACHE_KEEP (los que solo leen);
+    # - la misma sesión y el mismo documento generado, la misma guía de la ventana, la misma guía y borrador
+    #   guardados en el modelo, la misma cantidad de entidades, definiciones y materiales;
+    # - los mismos archivos de la biblioteca (tamaño y fecha de cada .json de la carpeta de datos).
+    # Sin observador (ventana cerrada, otro modelo) no hay caché. «Actualizar desde el modelo» manda `fresh` y relee.
+    CUTLIST_CACHE_SIZE=4
+    CUTLIST_CACHE_KEEP=%w[cutlist catalog_load material_extras hardware_status material_textures cutlist_csv open_export
+      piece_highlight piece_highlight_restore ui_loading ui_ready quick_action_ack window_fit window_fold].freeze
+
+    def cutlist_read(data)
+      directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
+      window=window_guide(data)
+      key=cutlist_cache_key(directory,window)
+      entries=(@cutlist_cache ||= [])
+      unless key.nil? || (data.is_a?(Hash) && data['fresh']==true)
+        hit=entries.find { |entry| entry[:key]==key && entry[:session].equal?(@session) && entry[:document].equal?(@session.document) }
+        if hit
+          @cutlist_cache_hits=(@cutlist_cache_hits || 0)+1
+          return hit[:result]
+        end
+      end
+      document=@session.document
+      result=Cutlist.for_model(@model,@session,directory:directory,window:window)
+      # Something changed while reading (a transaction, a library file): the result is not kept.
+      if key && key==cutlist_cache_key(directory,window) && @session.document.equal?(document)
+        entries.reject! { |entry| entry[:key]==key }
+        entries.unshift({key:key,session:@session,document:document,result:result})
+        entries.pop while entries.length>CUTLIST_CACHE_SIZE
+      end
+      result
+    end
+
+    def cutlist_cache_key(directory,window)
+      token=@model_watch&.model.equal?(@model) ? @model_watch.cache_token : nil
+      return nil unless token && @session&.document
+      count=lambda { |name| @model.respond_to?(name) && @model.public_send(name).respond_to?(:length) ? @model.public_send(name).length : nil }
+      stamp=lambda { |value| value.is_a?(String) ? [value.bytesize,value.hash] : value.inspect.hash }
+      files=if File.directory?(directory)
+        Dir.children(directory).select { |name| name.end_with?('.json') }.sort.map do |name|
+          stat=File.stat(File.join(directory,name))
+          [name,stat.size,stat.mtime.to_r]
+        end
+      else
+        []
+      end
+      [token,@cutlist_writes || 0,@session.fingerprint,directory,files,window && Digest::SHA256.hexdigest(JSON.generate(window)),
+       stamp.call(@model.get_attribute(GuideStore::DICTIONARY,GuideStore::KEY)),stamp.call(@model.get_attribute(Workshop::DICT,Workshop::KEY)),
+       count.call(:entities),count.call(:definitions),count.call(:materials)]
+    rescue StandardError => error
+      # Unreadable data folder or an attribute that cannot be read: no cache, the reading runs as before.
+      warn("Planos Santo: sin caché de Piezas (#{error.class})")
+      nil
+    end
+
     # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
     # al exportar el PDF), validada como al guardar contra los muebles generados (quien la usa revisa que sigan vigentes).
     # nil sin ella: se sigue usando la última guía guardada.
@@ -739,7 +798,7 @@ module PlanosSanto
       directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
       catalog=CatalogStore.new(directory:directory)
       library=MaterialLibrary.new(@model,catalog:catalog,directory:directory)
-      linked=auto_link_materials(library)
+      linked=link_preview(library)
       native=library.status
       photos=photo_material.thumbnails.merge(model_material_catalog.thumbnails)
       status=skm_importer.status
@@ -788,21 +847,15 @@ module PlanosSanto
       true
     end
 
-    # 0.8.17: loading the library resolves the ficha ↔ model material links by
-    # itself (one undoable operation, only when something changes). Never while
-    # painting or with unsaved guide/order edits; a busy library just waits for
-    # the next load. Errors never block the library listing.
-    def auto_link_materials(library)
-      return {'changed'=>0,'deferred'=>true} if @dirty || @workshop_dirty || (@smart_state && @smart_state['active'] && @smart_state['mode']!='highlight')
-      result=library.auto_link!
-      if result['changed'].to_i>0
-        refresh_after_material_change(result)
-        notify_material_library_changed('auto_link')
-      end
-      result.slice('changed','linked')
+    # RB-06 (0.8.46): abrir Materiales es de solo lectura. Antes (0.8.17) vinculaba solo al cargarse: dejaba una
+    # entrada en Deshacer que nadie pidió, invalidaba el análisis y podía volver a vincular por nombre un material
+    # elegido en otra PC. Ahora solo dice qué se vincularía; vincular es el botón «Vincular» (material_link_auto).
+    # Los errores nunca frenan el listado.
+    def link_preview(library)
+      library.link_preview
     rescue StandardError => error
-      warn("Planos Santo: vinculación automática pospuesta: #{error.class}: #{error.message}") unless error.is_a?(ExportError)
-      {'changed'=>0,'error'=>error.message}
+      warn("Planos Santo: no se pudo revisar la vinculación: #{error.class}: #{error.message}") unless error.is_a?(ExportError)
+      {'changed'=>0,'pending'=>0,'proposed'=>[],'error'=>error.message}
     end
 
     def photo_material
@@ -828,9 +881,14 @@ module PlanosSanto
     MATERIAL_LIBRARY_MUTATIONS=%w[catalog_save catalog_add catalog_import catalog_import_model
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
-      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_model_commit
+      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
       project_materials_set].freeze
     def dispatch(action, data)
+      # FUN-10: any request that may write the model or the library drops the cached Piezas reading first.
+      unless CUTLIST_CACHE_KEEP.include?(action)
+        @cutlist_cache=nil
+        @cutlist_writes=(@cutlist_writes || 0)+1
+      end
       result=dispatch_action(action,data)
       result=remember_export(result) if EXPORT_OPEN_ACTIONS.include?(action)
       if MATERIAL_LIBRARY_MUTATIONS.include?(action) && result.is_a?(Hash) && result['cancelled']!=true && result['noChanges']!=true
@@ -844,6 +902,12 @@ module PlanosSanto
     # anotado con un id al azar; la ventana solo manda ese id, nunca una ruta. Se recuerdan los últimos 20 de esta sesión.
     EXPORT_OPEN_ACTIONS=%w[pdf cutlist_csv obra_json maderera_txt].freeze
     EXPORT_OPEN_LIMIT=20
+    # RB-15: el archivo elegido con la extensión agregada; nil si se canceló el diálogo o no se quiso reemplazar.
+    def export_path(title,name,extension,also: [])
+      path=UI.savepanel(title,nil,name)
+      path && LocalFiles.export_target(path,extension,also:also)
+    end
+
     def remember_export(result)
       return result unless result.is_a?(Hash) && result['cancelled']!=true
       folder=!result.key?('path') && result['directory'].is_a?(String)
@@ -952,7 +1016,7 @@ module PlanosSanto
         store.validate(@session.document,edits)
         manager=NameManager.new(@model)
         manager.guide_changes(edits,data.fetch('workCode','')) # Validate only: never execute the mutation lambda.
-        index=manager.inventory[:index]
+        index=manager.snapshot[:index] # RB-01: el mismo inventario sin geometría de guide_changes, una sola vez.
         rows=edits.flat_map do |furniture|
           items=furniture.fetch('pieces').map { |piece| [piece['id'],piece['name']] }
           items.unshift([furniture['id'],NameManager.clean(furniture['groupName'])]) if furniture.key?('groupName')
@@ -1019,7 +1083,8 @@ module PlanosSanto
           path= with_user_dialog { UI.openpanel('Importar biblioteca o candidatos JSON',nil,'JSON|*.json||') }
           return {'cancelled'=>true} unless path
           raise ExportError,'El archivo supera 8 MiB.' if File.size(path)>CatalogStore::MAX_BYTES
-          workshop.import_catalog(JSON.parse(File.read(path)),data.fetch('revision'))
+          # RB-16: UTF-8 con o sin BOM, sin depender de la codificación de Windows.
+          workshop.import_catalog(JSON.parse(LocalFiles.read_utf8(path)),data.fetch('revision'))
         when 'catalog_export'
           path= with_user_dialog { UI.savepanel('Exportar biblioteca del taller',nil,'biblioteca-planos-santo.json') }
           return {'cancelled'=>true} unless path
@@ -1056,7 +1121,7 @@ module PlanosSanto
               workshop.export_boards(rotate,path,method:method)
             else
               prepared=workshop.board_export(data.fetch('key'),rotate,method:method)
-              path=with_user_dialog { UI.savepanel('Guardar TXT para la maderera',nil,prepared['fileName']) }
+              path=with_user_dialog { export_path('Guardar TXT para la maderera',prepared['fileName'],'.txt') }
               return {'cancelled'=>true} unless path
               workshop.write_board(prepared,path)
             end
@@ -1066,14 +1131,15 @@ module PlanosSanto
       when 'cutlist'
         # Vista «Piezas»: solo lectura, no escribe el modelo ni el pedido. 0.8.42: con la guía de la ventana
         # (`furniture`), nombres y códigos son los que se ven (lo mismo que el PDF), aunque no se haya guardado.
+        # 0.8.46 (FUN-10): reusa la última lectura si nada pudo cambiarla; `fresh` («Actualizar desde el modelo») relee.
         active!
-        Cutlist.for_model(@model,@session,directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory,window:window_guide(data))
+        cutlist_read(data)
       when 'cutlist_csv'
         # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá solo se elige el archivo y se escribe.
         active!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
-        target=with_user_dialog { UI.savepanel('Exportar piezas CSV',nil,Cutlist.csv_file_name(data['modelName'])) }
+        target=with_user_dialog { export_path('Exportar piezas CSV',Cutlist.csv_file_name(data['modelName']),'.csv') }
         target ? Cutlist.write_csv(text,target) : {'cancelled'=>true}
       when 'obra_json'
         # 0.8.35 «Paquete de obra» de Piezas para App Santo: la UI arma el JSON; acá se compara con los muebles
@@ -1085,7 +1151,7 @@ module PlanosSanto
         # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
         names=(window_guide(data) || {}).fetch('names',{})
         PlanosSanto::ObraPackage.check(text,@session.document,names:names)
-        target=with_user_dialog { UI.savepanel('Exportar paquete de obra (JSON)',nil,PlanosSanto::ObraPackage.file_name(data['modelName'])) }
+        target=with_user_dialog { export_path('Exportar paquete de obra (JSON)',PlanosSanto::ObraPackage.file_name(data['modelName']),'.obra.json',also:['.json']) }
         target ? PlanosSanto::ObraPackage.write(text,target,@session.document,names:names) : {'cancelled'=>true}
       when 'hardware_status'
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
@@ -1146,7 +1212,7 @@ module PlanosSanto
         # `warnings` y el aviso de análisis desactualizado sale siempre.
         @naming=nil;@paint=nil
         begin
-          session=NativeSession.new(@model);session.scan;session.generate(paths);@session=session
+          session=NativeSession.new(@model);session.rescan_and_generate(paths);@session=session
         rescue StandardError => error
           begin
             @session=NativeSession.new(@model)
@@ -1765,7 +1831,8 @@ module PlanosSanto
       unless observed['status']=='valid' && binding.is_a?(Hash) && binding['catalogId'].is_a?(String)
         begin
           directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
-          linked=MaterialLibrary.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory).auto_link!
+          # RB-06: solo el material elegido en la bandeja, no todos los del modelo.
+          linked=MaterialLibrary.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory).auto_link!(material:material)
           if linked['changed'].to_i>0
             notify_material_library_changed('auto_link')
             observed=MaterialResolver.observe_binding(material);binding=observed['binding']
@@ -1917,7 +1984,7 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
     MATERIAL_MANAGEMENT_READONLY=%w[material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
@@ -1992,6 +2059,10 @@ module PlanosSanto
         # 0.8.17: the one click left for a real ambiguity (two fichas with the same name).
         active!;clean_for_paint!
         refresh_after_material_change(management_library.resolve_link(data))
+      when 'material_link_auto'
+        # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
+        active!;clean_for_paint!
+        refresh_after_material_change(management_library.auto_link!)
       when 'material_texture_preview'
         active!
         photo_material.texture_preview(data)
@@ -2053,7 +2124,8 @@ module PlanosSanto
     end
 
     # Runs from the debounced timer, never from an observer callback.
-    def check_analysis
+    # undo: the change includes a Deshacer/Rehacer (or the model may have changed while it was not observed).
+    def check_analysis(undo: true)
       return unless @analysis_session && @dialog
       # No baseline (fingerprint failed at scan): be conservative on any change.
       return mark_stale('model') unless @analysis_fingerprint || @analysis_stale
@@ -2061,6 +2133,9 @@ module PlanosSanto
       # Already stale and the analyzed session was replaced (own write): it can
       # only become fresh by reanalyzing, so skip the walk (painting bursts).
       return if @analysis_stale && !@analysis_session.equal?(@session)
+      # 0.8.46 (RB-10): already stale, only Deshacer/Rehacer can bring the model back to the analyzed state: a
+      # plain commit (each Mover, each pintada) no longer walks the whole model. Staying stale is the safe side.
+      return if @analysis_stale && !undo
       current=safe_fingerprint
       return unless current
       if current!=@analysis_fingerprint
@@ -2073,7 +2148,11 @@ module PlanosSanto
     end
 
     def safe_fingerprint
-      ModelWatch.fingerprint(@model)
+      started=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      result=ModelWatch.fingerprint(@model)
+      # RB-10: the next debounced check waits in proportion to what this walk took.
+      @model_watch.cost=Process.clock_gettime(Process::CLOCK_MONOTONIC)-started if @model_watch.respond_to?(:cost=)
+      result
     rescue StandardError => error
       warn("Planos Santo: no se pudo calcular la huella del modelo: #{error.class}")
       nil
@@ -2096,13 +2175,10 @@ module PlanosSanto
       raise ExportError, 'PDF demasiado grande.' unless encoded.is_a?(String) && encoded.bytesize <= 40 * 1024 * 1024
       bytes = Base64.strict_decode64(encoded)
       raise ExportError, 'El documento PDF no es válido.' unless bytes.start_with?('%PDF-') && bytes.byteslice([bytes.bytesize - 1024, 0].max, 1024).to_s.include?('%%EOF') && bytes.bytesize <= 30 * 1024 * 1024
-      target = with_user_dialog { UI.savepanel('Exportar guías PDF A4', nil, self.class.pdf_file_name(name)) }
+      # RB-15: si el nombre tipeado no traía «.pdf» y «plano.pdf» ya existe, pregunta antes de reemplazarlo.
+      target = with_user_dialog { export_path('Exportar guías PDF A4', self.class.pdf_file_name(name), '.pdf') }
       return { 'cancelled' => true } unless target
-      target += '.pdf' unless target.downcase.end_with?('.pdf')
-      Tempfile.create(['.planos-santo-', '.pdf'], File.dirname(target)) do |file|
-        file.binmode; file.write(bytes); file.flush; file.fsync; file.close
-        File.rename(file.path, target)
-      end
+      LocalFiles.write_atomic(bytes, target, '.pdf')
       { 'path' => target, 'bytes' => bytes.bytesize }
     end
   end

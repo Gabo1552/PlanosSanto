@@ -40,26 +40,44 @@ class VinculacionControllerTest < Minitest::Test
   def dispatch(action,data={});@controller.dispatch(action,data);end
   def binding;PlanosSanto::MaterialResolver.read_binding(@roble);end
 
-  def test_loading_the_library_links_by_itself_once_and_reports_defaults
+  # RB-06 (0.8.46): abrir Materiales no escribe el modelo ni deja nada en Deshacer; dice qué se vincularía y el
+  # botón «Vincular» (material_link_auto) lo hace en una operación.
+  def test_loading_the_library_only_reports_and_the_explicit_action_links
+    operations=@model.operations.length
     library=dispatch('skm_library')
-    assert_equal 1,library['autoLink']['changed']
-    assert_equal @item['id'],binding['catalogId']
-    assert_equal @item['id'],library['materials'].first['binding']['catalogId']
-    assert_empty library['materials'].first['issues']
-    assert_equal [],library['ambiguous']
+    assert_equal 0,library['autoLink']['changed'];assert_equal 1,library['autoLink']['pending']
+    assert_equal [['bind','901','Roble QA',@item['id']]],library['autoLink']['proposed'].map { |row| row.values_at('type','materialId','name','catalogId') }
+    assert_nil @roble.get_attribute('PlanosSantoMaterial','binding_v1')
+    assert_equal operations,@model.operations.length,'Abrir Materiales no abre operaciones';assert_empty @notices
     assert_equal({'sheet'=>[3,5,12,15,18,25],'edge'=>[0.45,2]},library['standardThicknessesMm'])
-    assert_equal ['auto_link'],@notices
+    linked=dispatch('material_link_auto')
+    assert_equal 1,linked['changed'];assert linked['stale'];assert_equal @item['id'],binding['catalogId']
+    assert_equal ['material_link_auto'],@notices
     assert_includes @model.operations.map { |row| row[1] },PlanosSanto::MaterialLibrary::AUTO_LINK_OPERATION
     again=dispatch('skm_library')
-    assert_equal 0,again['autoLink']['changed'];assert_equal ['auto_link'],@notices,'Sin cambios no se avisa ni se crea otra operación'
+    assert_equal 0,again['autoLink']['pending'];assert_empty again['materials'].first['issues']
+    assert dispatch('material_link_auto')['noChanges'];assert_equal ['material_link_auto'],@notices,'Sin cambios no se avisa ni se crea otra operación'
   end
 
-  def test_unsaved_guide_or_active_paint_defers_the_link
+  def test_unsaved_guide_blocks_the_explicit_link
     @controller.instance_variable_set(:@dirty,true)
-    assert dispatch('skm_library')['autoLink']['deferred'];assert_nil @roble.get_attribute('PlanosSantoMaterial','binding_v1')
-    @controller.instance_variable_set(:@dirty,false)
-    @controller.instance_variable_set(:@smart_state,{'active'=>true,'mode'=>'sheet'})
-    assert dispatch('skm_library')['autoLink']['deferred'];assert_empty @notices
+    assert_equal 1,dispatch('skm_library')['autoLink']['pending']
+    assert_raises(PlanosSanto::ExportError) { dispatch('material_link_auto') }
+    assert_nil @roble.get_attribute('PlanosSantoMaterial','binding_v1');assert_empty @notices
+  end
+
+  # Un material vinculado a una ficha que esta biblioteca no tiene (elegido en otra PC) no se toca al abrir; la
+  # ventana avisa que el vínculo puede ser de otra PC.
+  def test_a_link_from_another_pc_is_left_alone_when_opening
+    office=@catalog.new_item('Roble QA','sheet') # ficha de la biblioteca de la oficina: no está en esta
+    @roble.set_attribute('PlanosSantoMaterial','binding_v1',JSON.generate(PlanosSanto::MaterialResolver.binding_for(office)))
+    assert_equal 'valid',PlanosSanto::MaterialResolver.observe_binding(@roble)['status']
+    before=@roble.get_attribute('PlanosSantoMaterial','binding_v1')
+    library=dispatch('skm_library')
+    assert_equal before,@roble.get_attribute('PlanosSantoMaterial','binding_v1')
+    proposed=library['autoLink']['proposed']
+    assert_equal ['relink'],proposed.map { |row| row['type'] };assert_match(/puede ser de otra PC/,proposed.first['message'])
+    assert_empty @notices
   end
 
   def test_two_fichas_with_the_same_name_ask_once_and_one_click_resolves

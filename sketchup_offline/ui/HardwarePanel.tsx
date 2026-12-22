@@ -3,6 +3,7 @@ import {request} from './bridge';
 import ActionMenu from './ActionMenu';
 import HelpPopover from './HelpPopover';
 import {formatMm,type CutlistData,type CutlistPiece} from './cutlistModel';
+import type {CutlistLoadOptions} from './CutlistView';
 import {HARDWARE_RULES,addManual,computeHardware,hardwareFichas,manualLines,manualName,manualQuantity,shapeSuggestions,sourceText,
   type HardwareCatalogItem,type HardwareChoice,type HardwareLine,type HardwareRoles} from './hardwareModel';
 import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
@@ -19,8 +20,8 @@ import './hardware.css';
 export type HardwarePanelProps={
   /** Hay guías generadas: sin ellas no se pide nada a Ruby. */
   ready:boolean;
-  /** Fuente de datos; por defecto la acción Ruby `cutlist` (la misma de Piezas). */
-  load?:()=>Promise<CutlistData>;
+  /** Fuente de datos; por defecto la acción Ruby `cutlist` (la misma de Piezas). `fresh` relee el modelo (FUN-10). */
+  load?:(options?:CutlistLoadOptions)=>Promise<CutlistData>;
   /** Muebles generados: geometría para medir y colocar, y lo agregado a mano (`hardware`). */
   furniture?:Furniture[];
   /** Cambia lo agregado a mano de un mueble (queda sin guardar hasta Guardar guía). Sin él, la lista es de solo lectura. */
@@ -36,7 +37,7 @@ export type HardwarePanelProps={
   removeHardware?:(furnitureIds:string[])=>Promise<{removed:number;status:HardwareStatus[]}>;
 };
 
-const defaultLoad=()=>request<CutlistData>('cutlist');
+const defaultLoad=(options?:CutlistLoadOptions)=>options?.fresh?request<CutlistData>('cutlist',{fresh:true}):request<CutlistData>('cutlist');
 const valid=(value:unknown):value is CutlistData=>!!value&&typeof value==='object'&&Array.isArray((value as CutlistData).pieces)&&Array.isArray((value as CutlistData).furniture);
 const plural=(count:number,one:string,many:string)=>`${formatMm(count)} ${count===1?one:many}`;
 const message=(value:unknown)=>value instanceof Error?value.message:String(value);
@@ -66,11 +67,11 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   // UX-17: al quitar uno agregado a mano, el foco va a la fila siguiente (o la anterior, o a Agregar) y el aviso ofrece Deshacer.
   const [undo,setUndo]=useState<{furnitureId:string;rows:ManualHardware[];manualId:string;label:string}|null>(null);
   const focusAfter=useRef<{furnitureId:string;manualId:string|null}|null>(null);
-  const refresh=useCallback(async()=>{
+  const refresh=useCallback(async(fresh=false)=>{
     if(!ready)return;
     const current=++sequence.current;setLoading(true);setError('');
     try{
-      const result=await load();
+      const result=await (fresh?load({fresh:true}):load());
       if(current!==sequence.current)return;
       if(!valid(result))throw new Error('Respuesta de piezas incompatible: actualizá la extensión.');
       setData(result);setFurnitureId(id=>result.furniture.some(f=>f.id===id)?id:'');
@@ -151,7 +152,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       <h2 id={`${uid}-title`} className="page-header-title">Herrajes</h2>
       <div className="cutlist-actions page-header-actions">
         <button type="button" className="cutlist-generate" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar en el modelo':'Colocar en el modelo'}</button>
-        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh()}]}/>
+        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh(true)}]}/>
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente cajón» (o «Fte») lleva un par de correderas y tirador. Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
           <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
@@ -164,8 +165,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
         <p className="cutlist-totals" role="status">{data?[plural(calculatedCount,'calculado','calculados'),plural(manualCount,'agregado a mano','agregados a mano'),
           placedHere.length?`en el modelo: ${plural(placedHere.reduce((sum,row)=>sum+row.hinges,0),'bisagra','bisagras')} y ${plural(placedHere.reduce((sum,row)=>sum+row.runners,0),'corredera','correderas')}`:''].filter(Boolean).join(' · '):loading?'Leyendo piezas del modelo…':''}</p>
       </div>
-      {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
-      {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
+      {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
+      {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice}</p>
         {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}

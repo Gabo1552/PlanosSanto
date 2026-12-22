@@ -35,7 +35,7 @@ module PlanosSanto
     PRESETS=File.join(__dir__,'presets-taller.json')
     # MATERIALES-02: shipped suggestions, read-only and validated before use.
     def presets
-      data=JSON.parse(File.read(PRESETS))
+      data=JSON.parse(File.read(PRESETS,mode:'rb:BOM|UTF-8'))
       valid=data.is_a?(Hash) && data['schema']==1 && data['presets'].is_a?(Array) && data['presets'].all? do |preset|
         preset.is_a?(Hash) && preset.keys.sort==%w[id kind label values] && %w[sheet edge].include?(preset['kind']) && preset['values'].is_a?(Hash) &&
           (preset['values'].keys-%w[thicknessMm widthMm lengthMm grain]).empty? && preset['values'].values.all? { |v| v.nil? || [true,false].include?(v) || (v.is_a?(Numeric) && v>0 && v<=100000) }
@@ -318,11 +318,7 @@ module PlanosSanto
     end
     def self.write_txt(bytes,target)
       target=target.to_s;target+='.txt' unless target.downcase.end_with?('.txt')
-      Tempfile.create(['.planos-santo-','.txt'],File.dirname(target)) do |file|
-        file.binmode;file.write(bytes);file.flush;file.fsync;file.close
-        File.rename(file.path,target)
-      end
-      target
+      LocalFiles.write_atomic(bytes,target,'.txt')
     end
     def write_board(prepared,target)
       path=self.class.write_txt(prepared['content'],target)

@@ -111,8 +111,11 @@ module PavFixture
     result=PavMaterial.new(id,item['name'],color,1,nil);result.binding=JSON.generate(PlanosSanto::MaterialResolver.binding_for(item));result
   end
   def binding_of(material);PlanosSanto::MaterialResolver.read_binding(material);end
+  # RB-09 (0.8.46): como la API, sin crear nada si la definición no se comparte.
   def enable_unique(entity)
+    model=@model
     entity.define_singleton_method(:make_unique) do
+      next self if model.all_instances.count { |other| other.definition.equal?(definition) }<=1
       copies=definition.entities.each_with_index.map do |face,index|
         copy=Sketchup::Face.new(face.mesh.points.map(&:to_a),face.normal.to_a);copy.mesh.polygons=face.mesh.polygons.map(&:dup)
         copy.material=face.material;copy.back_material=face.back_material
@@ -457,6 +460,56 @@ class PavMenuTest < Minitest::Test
     @board.name='Otra cosa';UI.pav_inputbox=['Puerta sola'];menu!.choose('Renombrar pieza…')
     assert_equal 'Otra cosa',@board.name;assert_equal 1,@model.starts.length
     assert_equal 'El nombre no cambió.',@events.last['message']
+  end
+  # RB-08 (0.8.46): la guía guardada toma el nombre en la misma operación (antes la ventana seguía mostrando el viejo y
+  # el próximo guardado con Sincronizar nombres lo volvía atrás); un Ctrl+Z vuelve las dos cosas.
+  def guide!(work_code=nil,module_code='M2')
+    guide={'version'=>1,'revision'=>3,'selection'=>['1'],'furniture'=>[{'id'=>'1','explosion'=>0.45,'zoom'=>1,'notes'=>[],
+      'naming'=>{'moduleCode'=>module_code,'bases'=>[{'id'=>'1/11','base'=>'Puerta 1'},{'id'=>'1/12','base'=>'Puerta 2'}]},
+      'pieces'=>[{'id'=>'1/11','name'=>work_code ? "#{work_code} #{module_code} Puerta 1" : 'Puerta 1','code'=>'P01'},{'id'=>'1/12','name'=>'Puerta 2','code'=>'P02'}]}]}
+    guide['workCode']=work_code if work_code
+    @model.set_attribute(PlanosSanto::GuideStore::DICTIONARY,PlanosSanto::GuideStore::KEY,JSON.generate(guide))
+  end
+  def saved_guide;JSON.parse(@model.get_attribute(PlanosSanto::GuideStore::DICTIONARY,PlanosSanto::GuideStore::KEY));end
+  def test_rename_updates_the_saved_guide_in_the_same_operation
+    build_tool(tool_options('edge'));guide!
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    furniture=saved_guide['furniture'][0]
+    assert_equal ['Puerta alacena','Puerta 2'],furniture['pieces'].map { |p| p['name'] }
+    assert_equal 'Puerta alacena',furniture['naming']['bases'][0]['base'];assert_equal 4,saved_guide['revision']
+    assert_equal 1,@model.starts.length;assert_match(/guía también/,@events.last['message'])
+    @model.undo
+    assert_equal 'Puerta 1',saved_guide['furniture'][0]['pieces'][0]['name'];assert_equal 3,saved_guide['revision']
+  end
+  def test_rename_with_a_work_code_keeps_the_base_in_the_guide
+    build_tool(tool_options('edge'));guide!('HS')
+    UI.pav_inputbox=['HS M2 Puerta vidrio'];menu!.choose('Renombrar pieza…')
+    furniture=saved_guide['furniture'][0]
+    assert_equal 'HS M2 Puerta vidrio',furniture['pieces'][0]['name'];assert_equal 'Puerta vidrio',furniture['naming']['bases'][0]['base']
+    # Sin obra ni módulo en lo que se escribió: la guía arma el nombre completo y avisa.
+    UI.pav_inputbox=['Puerta lisa'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Puerta lisa',@doors[0].name
+    assert_equal 'HS M2 Puerta lisa',saved_guide['furniture'][0]['pieces'][0]['name'];assert_match(/En la guía queda «HS M2 Puerta lisa»/,@events.last['message'])
+  end
+  def test_rename_without_a_guide_or_with_a_damaged_guide_does_not_write_it
+    build_tool(tool_options('edge'))
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_nil @model.get_attribute(PlanosSanto::GuideStore::DICTIONARY,PlanosSanto::GuideStore::KEY)
+    @model.set_attribute(PlanosSanto::GuideStore::DICTIONARY,PlanosSanto::GuideStore::KEY,'{roto')
+    UI.pav_inputbox=['Puerta otra'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Puerta otra',@doors[0].name;assert_equal '{roto',@model.get_attribute(PlanosSanto::GuideStore::DICTIONARY,PlanosSanto::GuideStore::KEY)
+    assert_match(/guía guardada no se pudo leer/,@events.last['message'])
+  end
+  def test_rename_checks_that_sketchup_opened_and_committed_the_operation
+    build_tool(tool_options('edge'));guide!
+    @model.define_singleton_method(:start_operation) { |*_args| false }
+    UI.pav_inputbox=['Puerta alacena'];menu!.choose('Renombrar pieza…')
+    assert_equal 'Puerta 1',@doors[0].name;assert_match(/no pudo iniciar/,@events.last['error'])
+    @model.singleton_class.send(:remove_method,:start_operation)
+    @model.define_singleton_method(:commit_operation) { false }
+    menu!.choose('Renombrar pieza…')
+    assert_equal :abort,@model.operations.last.first;assert_equal 'Puerta 1',@doors[0].name
+    assert_equal 'Puerta 1',saved_guide['furniture'][0]['pieces'][0]['name'];assert_match(/no confirmó/,@events.last['error'])
   end
   def test_edge_count_items_remember_and_view_toggles
     build_tool(tool_options('edge','edgeCount'=>1))

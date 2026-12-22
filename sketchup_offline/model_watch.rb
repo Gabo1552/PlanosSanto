@@ -7,11 +7,20 @@ module PlanosSanto
   # Watches native model, selection and material changes. Callbacks only record
   # the kind of change (O(1)); the debounced flush reports the kinds to the
   # owner, which decides whether to recompute. Never walks the model itself.
+  # 0.8.46 (RB-10): Deshacer y Rehacer llegan además como 'undo' (una vez desactualizado el análisis, solo ellos
+  # pueden volver al estado analizado); la espera se alarga con lo que tardó la última huella (`cost=`), y cada
+  # cambio del modelo, de materiales o de etiquetas suma una generación (`generation`, también con el aviso
+  # suspendido durante los pedidos de la ventana) para que un caché sepa si el modelo pudo cambiar (FUN-10).
   class ModelWatch
     DELAY = 0.3
-    KINDS = %w[materials model selection].freeze
+    MAX_DELAY = 3.0
+    COST_FACTOR = 4
+    KINDS = %w[materials model selection undo].freeze
+    GENERATION_KINDS = %w[materials model undo].freeze
     MAX_DEPTH = 25
-    MAX_NODES = 50_000
+    # Caras y grupos/componentes recorridos (las aristas y el resto no cuentan; 0.8.46, antes 50.000 entidades de
+    # cualquier tipo: un electrodoméstico importado bastaba para que la huella no coincidiera nunca).
+    MAX_NODES = 200_000
     NAMES_DICTIONARY = 'PlanosSantoNombres'
     PIECE_KEY = 'piece_v1'
     GUIDE_DICTIONARY = 'PlanosSanto'
@@ -21,8 +30,8 @@ module PlanosSanto
     class ModelObserver
       def initialize(watch);@watch = watch;end
       def onTransactionCommit(*_args);@watch.note('model');end
-      def onTransactionUndo(*_args);@watch.note('model');end
-      def onTransactionRedo(*_args);@watch.note('model');end
+      def onTransactionUndo(*_args);@watch.note('model');@watch.note('undo');end
+      def onTransactionRedo(*_args);@watch.note('model');@watch.note('undo');end
     end
 
     class SelectionObserver
@@ -38,32 +47,58 @@ module PlanosSanto
       def onMaterialAdd(*_args);@watch.note('materials');end
       def onMaterialChange(*_args);@watch.note('materials');end
       def onMaterialRemove(*_args);@watch.note('materials');end
-      def onMaterialUndoRedo(*_args);@watch.note('materials');end
+      def onMaterialUndoRedo(*_args);@watch.note('materials');@watch.note('undo');end
     end
 
-    attr_reader :model
+    # 0.8.46: mostrar u ocultar una etiqueta cambia lo que ve el análisis (visibilidad efectiva) y no siempre es
+    # una transacción de Deshacer.
+    class LayersObserver
+      def initialize(watch);@watch = watch;end
+      def onLayerAdded(*_args);@watch.note('model');end
+      def onLayerChanged(*_args);@watch.note('model');end
+      def onLayerRemoved(*_args);@watch.note('model');end
+    end
+
+    attr_reader :model, :delay, :generation
 
     def initialize(model, on_change:, timers: UI, delay: DELAY)
       @model = model
       @on_change = on_change
       @timers = timers
+      @base_delay = delay
       @delay = delay
       @pending = Set.new
       @depth = 0
       @timer = nil
       @observers = nil
+      @generation = 0
+      @token = SecureRandom.hex(8)
     end
 
     def attach
       return self if @observers
       @observers = []
-      [[@model, ModelObserver], [selection, SelectionObserver], [materials, MaterialsObserver]].each do |target, klass|
+      [[@model, ModelObserver], [selection, SelectionObserver], [materials, MaterialsObserver], [layers, LayersObserver]].each do |target, klass|
         next unless target.respond_to?(:add_observer)
         observer = klass.new(self)
         target.add_observer(observer)
         @observers << [target, observer]
       end
       self
+    end
+
+    # FUN-10: identifica «el modelo no cambió desde entonces» mientras este observador siga puesto. nil cuando no hay
+    # observador del modelo (un doble sin add_observer, la ventana cerrada): quien cachea vuelve a leer.
+    def cache_token
+      return nil unless attached? && @observers.any? { |target, observer| target.equal?(@model) && observer.is_a?(ModelObserver) }
+      "#{@token}:#{@generation}"
+    end
+
+    # RB-10: lo que tardó la última huella (segundos). La espera antes de volver a calcularla es COST_FACTOR veces
+    # eso, entre DELAY y MAX_DELAY: en un modelo grande, una ráfaga de movimientos dispara un solo recorrido.
+    def cost=(seconds)
+      value = seconds.is_a?(Numeric) && seconds.finite? ? seconds * COST_FACTOR : 0
+      @delay = [[@base_delay, value].max, [MAX_DELAY, @base_delay].max].min
     end
 
     def detach
@@ -103,7 +138,9 @@ module PlanosSanto
     end
 
     def note(kind)
-      return unless attached? && !suppressed? && KINDS.include?(kind)
+      return unless attached? && KINDS.include?(kind)
+      @generation += 1 if GENERATION_KINDS.include?(kind)
+      return if suppressed?
       @pending << kind
       cancel_timer
       id = nil
@@ -153,17 +190,15 @@ module PlanosSanto
       out = []
       return out unless entities.respond_to?(:each)
       entities.each do |e|
+        container = container?(e)
+        next unless container || face?(e)
         if (state[:nodes] += 1) > MAX_NODES
           state[:overflow] = true
           break
         end
         # 0.8.37: los herrajes de la extensión (grupo propio en la raíz) no son parte del análisis, como en el exportador.
         next if depth.zero? && hardware_group?(e)
-        if container?(e)
-          out << instance_key(e, depth, state)
-        elsif face?(e)
-          out << face_key(e)
-        end
+        out << (container ? instance_key(e, depth, state) : face_key(e))
       end
       out
     end
@@ -252,6 +287,10 @@ module PlanosSanto
 
     def materials
       @model.respond_to?(:materials) ? @model.materials : nil
+    end
+
+    def layers
+      @model.respond_to?(:layers) ? @model.layers : nil
     end
 
     def cancel_timer

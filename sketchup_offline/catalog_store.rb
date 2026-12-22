@@ -5,6 +5,7 @@ require 'securerandom'
 require 'fileutils'
 require 'tempfile'
 require 'time'
+require 'tmpdir'
 
 module PlanosSanto
   class CatalogStore
@@ -118,12 +119,13 @@ module PlanosSanto
       IMPORT_FIELDS.all? { |key| left[key]==right[key] }
     end
     def self.valid_list?(list);list.is_a?(Array) && list.all? { |value| measure?(value) };end
+    # RB-16: en Ruby 2.7 sobre Windows ENV llega en la codificación local («C:\Users\José\AppData\Local»).
     def self.default_directory
-      base=ENV['LOCALAPPDATA'] || ENV['APPDATA'] || ENV['XDG_DATA_HOME'] || File.join(Dir.home,'.local','share')
-      File.join(base,'PlanosSanto')
+      base=ENV['LOCALAPPDATA'] || ENV['APPDATA'] || ENV['XDG_DATA_HOME'] || File.join(LocalFiles.utf8(Dir.home),'.local','share')
+      File.join(LocalFiles.utf8(base),'PlanosSanto')
     end
     def initialize(directory: self.class.default_directory)
-      @directory=directory;@path=File.join(directory,'catalog.json')
+      @directory=LocalFiles.utf8(directory);@path=File.join(@directory,'catalog.json')
     end
     def empty; {'schema'=>SCHEMA,'revision'=>0,'items'=>[]};end
     DAMAGED='La biblioteca está dañada; no se sobrescribió. Restaurá una copia de seguridad.'
@@ -413,12 +415,52 @@ module PlanosSanto
         Tempfile.create(['.catalog-','.json'],@directory) do |file|
           file.binmode;file.write(bytes);file.flush;file.fsync;file.close;File.rename(file.path,@path)
         end
+        self.class.prune_backups(@directory) if original
         result
       ensure
         lock.flock(File::LOCK_UN) if lock
       end
     rescue SystemCallError,IOError => error
       raise ExportError,"No se pudo guardar la biblioteca (#{error.class.name.split('::').last}); la versión anterior quedó intacta."
+    end
+    # RB-14 (0.8.46): copias de seguridad acotadas. Cada guardado de la biblioteca, del índice visual, de las fichas
+    # archivadas y de los perfiles de maderera deja una copia en backups/, y nada las borraba. Después de cada
+    # escritura que deja una copia, por tipo (prefijo del nombre) se conservan las BACKUP_KEEP más nuevas y, además,
+    # las de los últimos BACKUP_RECENT_DAYS días hasta BACKUP_MAX; las demás se borran. Nunca la más reciente, nunca
+    # las copias «premigracion» (una por cambio de esquema), nunca un archivo con otro nombre ni un enlace. Si no se
+    # puede borrar, queda: la poda jamás hace fallar el guardado.
+    BACKUP_KEEP=20
+    BACKUP_MAX=100
+    BACKUP_RECENT_DAYS=14
+    BACKUP_NAME=/\A(catalog|material-assets|material-states|maderera-profiles)-(?:\d+-)?[0-9a-f]{6,32}\.json\z/
+    def self.prune_backups(directory,now: Time.now)
+      folder=File.join(directory,'backups')
+      return 0 if File.symlink?(folder) || !File.directory?(folder)
+      groups=Hash.new { |hash,key| hash[key]=[] }
+      Dir.children(folder).each do |name|
+        kind=name[BACKUP_NAME,1]
+        path=File.join(folder,name)
+        next unless kind && !File.symlink?(path) && File.file?(path)
+        groups[kind] << [File.mtime(path),name,path]
+      rescue SystemCallError
+        next
+      end
+      removed=0
+      groups.each_value do |copies|
+        copies.sort_by! { |mtime,name,_path| [mtime,name] }.reverse!
+        copies.each_with_index do |(mtime,_name,path),index|
+          next if index<BACKUP_KEEP || (index<BACKUP_MAX && now-mtime<BACKUP_RECENT_DAYS*86_400)
+          begin
+            File.delete(path);removed+=1
+          rescue SystemCallError
+            next
+          end
+        end
+      end
+      removed
+    rescue StandardError => error
+      warn("Planos Santo: no se pudieron podar las copias de seguridad (#{error.class})")
+      0
     end
     # Written to a temporary name, verified, then published: a truncated copy
     # never looks like a valid backup.
@@ -478,6 +520,84 @@ module PlanosSanto
       File.open(target,File::WRONLY|File::CREAT|File::EXCL|File::BINARY,0o600) { |file| file.write(JSON.pretty_generate(read));file.flush;file.fsync }
     rescue Errno::EEXIST
       raise ExportError,'Ese archivo ya existe; no se sobrescribió.'
+    end
+  end
+
+  # 0.8.46 (RB-15, RB-16): rutas en UTF-8 y archivos que exporta la extensión (PDF, CSV, paquete de obra, TXT).
+  module LocalFiles
+    module_function
+
+    # RB-16: Ruby 2.7 (SketchUp 2022) en Windows entrega ENV, Dir.home y Dir.tmpdir en la codificación local
+    # (Windows-1252, CP850…). Con un usuario «José», unir esa ruta con un texto UTF-8 de la extensión falla
+    # (Encoding::CompatibilityError) o llega mal a SketchUp. Todo pasa a UTF-8; lo que no se puede convertir queda como vino.
+    def utf8(path)
+      return path unless path.is_a?(String)
+      text=path.dup
+      return text if text.encoding==Encoding::UTF_8 && text.valid_encoding?
+      if [Encoding::UTF_8,Encoding::ASCII_8BIT,Encoding::US_ASCII].include?(text.encoding)
+        utf=text.dup.force_encoding(Encoding::UTF_8)
+        return utf if utf.valid_encoding?
+        text.force_encoding(local_encoding)
+      end
+      text.encode(Encoding::UTF_8)
+    rescue EncodingError
+      path
+    end
+
+    # La página de códigos de Windows para bytes que no son UTF-8 (en Linux y Mac el sistema ya usa UTF-8).
+    def local_encoding
+      found=Encoding.find('filesystem')
+      [Encoding::UTF_8,Encoding::ASCII_8BIT,Encoding::US_ASCII].include?(found) ? Encoding::Windows_1252 : found
+    rescue ArgumentError
+      Encoding::Windows_1252
+    end
+
+    def tmpdir;utf8(Dir.tmpdir);end
+
+    # Un JSON elegido por el operador: UTF-8 con o sin BOM, sin depender de Encoding.default_external.
+    def read_utf8(path)
+      text=File.read(utf8(path),mode:'rb:BOM|UTF-8')
+      raise ExportError,"«#{File.basename(utf8(path))}» no está en UTF-8. Guardalo como UTF-8 y probá de nuevo." unless text.valid_encoding?
+      text
+    end
+
+    # RB-15: el diálogo de Windows solo pregunta si el nombre tipeado ya tenía la extensión. Si se la agrega acá
+    # («plano» → «plano.pdf») y ese archivo existe, se pregunta antes de reemplazarlo; «No» cancela la exportación.
+    # Sin UI.messagebox (nunca en SketchUp) no se pisa nada: se usa el primer nombre libre, «plano (2).pdf».
+    def export_target(path,extension,also: [])
+      target=utf8(path.to_s)
+      return target if [extension,*also].any? { |ending| target.downcase.end_with?(ending) }
+      target+=extension
+      return target unless File.exist?(target) || File.symlink?(target)
+      return free_name(target,extension) unless defined?(UI) && UI.respond_to?(:messagebox)
+      yes=Object.const_defined?(:IDYES) ? Object.const_get(:IDYES) : 6
+      buttons=Object.const_defined?(:MB_YESNO) ? Object.const_get(:MB_YESNO) : 4
+      UI.messagebox("Ya existe «#{File.basename(target)}» en esa carpeta.\n¿Reemplazarlo?",buttons)==yes ? target : nil
+    end
+
+    def free_name(target,extension)
+      base=target[0,target.length-extension.length]
+      (2..999).each do |number|
+        candidate="#{base} (#{number})#{extension}"
+        return candidate unless File.exist?(candidate) || File.symlink?(candidate)
+      end
+      raise ExportError,"Ya existe «#{File.basename(target)}». Elegí otro nombre."
+    end
+
+    # Completo o nada: un temporal en la misma carpeta y después se renombra. En Windows, renombrar sobre un archivo
+    # abierto en Excel o Acrobat da EACCES: se explica en lugar del error del sistema.
+    def write_atomic(bytes,target,suffix)
+      Tempfile.create(['.planos-santo-',suffix],File.dirname(target)) do |file|
+        file.binmode;file.write(bytes);file.flush;file.fsync;file.close
+        File.rename(file.path,target)
+      end
+      target
+    rescue Errno::EACCES,Errno::EPERM,Errno::EBUSY
+      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: está abierto en otro programa (Excel, Acrobat) o la carpeta no deja escribir. Cerralo y probá de nuevo."
+    rescue Errno::ENOENT,Errno::ENOTDIR
+      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: la carpeta ya no existe. Elegí otra."
+    rescue Errno::ENOSPC
+      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: no queda espacio en el disco."
     end
   end
 end

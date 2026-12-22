@@ -157,7 +157,7 @@ module PlanosSanto
     MAX_BYTES=1024*1024
     MAX_PROFILES=50
     def initialize(directory: CatalogStore.default_directory)
-      @directory=directory;@path=File.join(directory,'maderera-profiles.json')
+      @directory=LocalFiles.utf8(directory);@path=File.join(@directory,'maderera-profiles.json')
     end
     def empty;{'schema'=>1,'revision'=>0,'activeId'=>nil,'profiles'=>[]};end
     DAMAGED='El archivo de perfiles de maderera está dañado; no se sobrescribió. Restaurá una copia de seguridad.'
@@ -247,9 +247,11 @@ module PlanosSanto
         raise ExportError,'Los perfiles de maderera superan 1 MiB.' if bytes.bytesize>MAX_BYTES
         # Same verified temporary-then-rename backup as the catalog.
         CatalogStore.new(directory:@directory).write_backup("maderera-profiles-#{revision}-#{SecureRandom.hex(6)}.json",File.binread(@path)) if File.file?(@path)
+        backup=File.file?(@path)
         Tempfile.create(['.maderera-profiles-','.json'],@directory) do |file|
           file.binmode;file.write(bytes);file.flush;file.fsync;file.close;File.rename(file.path,@path)
         end
+        CatalogStore.prune_backups(@directory) if backup
         result
       ensure
         lock.flock(File::LOCK_UN) if lock

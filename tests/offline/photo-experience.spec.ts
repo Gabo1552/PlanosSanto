@@ -104,7 +104,9 @@ if(process.env.PLANOS_PHOTO_CAPTURE_BASELINE!=='1'){
   await expect(dialog.getByLabel('Nombre del material desde foto')).toHaveValue('Foto QA ámbar (variante)');
   await dialog.getByRole('button',{name:'Guardar material',exact:true}).click();await expect(dialog).toBeHidden();
   expect((await rpc(page,'__photo_snapshot')).photoItems).toHaveLength(2);
-  dialog=await openPhoto(page);await choosePhoto(page);await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
+  dialog=await openPhoto(page);await choosePhoto(page);
+  // While the panel is busy Escape is ignored on purpose: wait until it is idle.
+  await expect(dialog).toHaveAttribute('aria-busy','false');await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
   expect((await rpc(page,'__photo_snapshot')).photoItems).toHaveLength(2);
   await shot(page,'after-library');
  });
@@ -139,7 +141,7 @@ if(process.env.PLANOS_PHOTO_CAPTURE_BASELINE!=='1'){
   await expect(dialog.getByLabel('Nombre del material desde foto')).toHaveValue('Textura QA ñ');
   await page.setViewportSize({width:440,height:760});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  await shot(page,'after-photo-compact');await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
+  await shot(page,'after-photo-compact');await expect(dialog).toHaveAttribute('aria-busy','false');await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
   expect((await rpc(page,'__photo_snapshot')).photoItems).toHaveLength(0);
  });
 

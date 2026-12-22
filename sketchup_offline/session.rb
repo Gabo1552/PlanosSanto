@@ -64,6 +64,16 @@ module PlanosSanto
       { 'document' => @document, 'guide' => @store.read, 'fingerprint' => @fingerprint }
     end
 
+    # RB-11 (0.8.46): after Planos Santo's own write (piece_grain), analyze and generate the same furniture in the same
+    # synchronous call. Nothing can change the model between the two, so the scan's tree is the generate tree: one
+    # model walk instead of two (#generate walks again only to catch changes between two separate requests).
+    def rescan_and_generate(ids)
+      scan
+      @document = @exporter.document(@snapshot, ids)
+      @fingerprint = furniture_fingerprint(@document['furniture'])
+      { 'document' => @document, 'guide' => @store.read, 'fingerprint' => @fingerprint }
+    end
+
     def check_current!
       raise ExportError, 'Primero generá las guías.' unless @document
       current = NativeExporter.new(@model)
@@ -85,7 +95,12 @@ module PlanosSanto
       effective_code=work_code.nil? ? @store.read.fetch('workCode','') : work_code
       if sync_names
         manager=NameManager.new(@model)
-        rename=manager.guide_changes(edits,effective_code)
+        begin
+          rename=manager.guide_changes(edits,effective_code)
+        rescue NameLimitError => error
+          # RB-01: si el modelo supera un tope de la revisión de nombres, decir cómo guardar igual.
+          raise ExportError,"#{error.message} Para guardar la guía igual, desactivá «Sincronizar nombres de grupos y piezas en SketchUp» en Opciones."
+        end
         @skipped_names=manager.skipped
         @definition_notes=manager.definition_notes
       else
@@ -101,6 +116,9 @@ module PlanosSanto
           refreshed=reader.document(refreshed_tree,@document['exporter']['selectionPaths'])
         end
       end
+      # RB-07: lo que SketchUp no hizo al escribir las definiciones (make_unique sin separar, nombre rechazado) se
+      # anota durante el guardado: las notas se leen después.
+      @definition_notes=manager.definition_notes if rename
       if refreshed
         @exporter=refreshed_reader; @snapshot=refreshed_tree
         @document=refreshed

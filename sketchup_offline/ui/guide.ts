@@ -1,4 +1,4 @@
-import {withNaming,moduleFromName} from '../../lib/naming';
+import {withNaming,moduleFromName,autoModules} from '../../lib/naming';
 import type {PieceNaming} from '../../lib/naming';
 import type {Presentation} from '../../lib/presentation';
 import { importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
@@ -80,6 +80,29 @@ export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbere
   return project.furniture.map(f=>({...(renumbered?.has(f.id)?{renumber:true as const}:{}),id:f.id,groupName:f.groupName,groupIdentical:f.groupIdentical||false,explosion:f.explosion,zoom:f.zoom,presentation:withoutLocalOptions(f.presentation||{}),naming:f.naming,hiddenDimensions:f.hiddenDimensions||[],...(f.dimensionDisplay?{dimensionDisplay:normalizeDimensionDisplay(f.dimensionDisplay)}:{}),
     pieces:f.pieces.map(p=>({id:p.id,name:p.name,code:p.code})),notes:[...f.notes,...(orphans[f.id]||[])],...(f.hardware?{hardware:f.hardware.map(h=>({id:h.id,name:h.name,quantity:h.quantity,...(h.catalogId?{catalogId:h.catalogId}:{})}))}:{})}));
 }
+
+/** 0.8.46 (UX-04) «Actualizar y conservar cambios»: the guides of `chosen`, generated again from the live model
+ * (`result`), with the edits of the window applied by id over the saved guide. What survives a change in the model:
+ * - a piece that is still there keeps its name, code, notes, «oculta en el A4» and moved or hidden cotas;
+ * - a furniture keeps the name typed for it, its module, the marked front, views, zoom and the hardware added by hand;
+ * - a piece that appeared takes the name from SketchUp and the next free code of its furniture (never a used one);
+ * - a piece that is gone leaves the guide with its name and code, the hidden list and its cotas; its notes stay only
+ *   if they were already saved without a piece (the store never accepts a new one): the rest are `dropped`;
+ * - a furniture that is not in `chosen` (gone from the model) is not rebuilt: the caller reports it. */
+export type KeptGuide={project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean};
+export function keepWindowEdits(result:Generated,chosen:readonly string[],source:Project|undefined,sourceOrphans:Record<string,Note[]>,workCode:string,renumbered?:ReadonlySet<string>):KeptGuide{
+  const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)):[];
+  const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]});
+  const pending=new Map(source?.furniture.filter(f=>f.groupName!==undefined).map(f=>[f.id,f.groupName!])||[]);
+  merged.project.furniture=autoModules(merged.project.furniture.map(f=>{const groupName=pending.get(f.id);return withGuide(groupName===undefined?withNaming(f,workCode):withNaming({...f,name:groupName,groupName},workCode,moduleFromName(groupName)||f.naming?.moduleCode||''));}),workCode);
+  let dropped=0;const orphans:Record<string,Note[]>={};
+  for(const [id,notes] of Object.entries(merged.orphans)){const saved=result.guide.furniture.find(f=>f.id===id)?.notes||[];orphans[id]=notes.filter(note=>{const ok=saved.some(old=>old.id===note.id&&old.pieceId===note.pieceId&&JSON.stringify(old.anchor)===JSON.stringify(note.anchor));if(!ok)dropped++;return ok;});}
+  const unsaved=Object.fromEntries(merged.project.furniture.map(f=>{const saved=result.guide.furniture.find(g=>g.id===f.id);return [f.id,f.pieces.filter(p=>!saved?.pieces.some(old=>old.id===p.id)).map(p=>p.id)];}));
+  const changed=editsFor(merged.project,orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
+  return {project:merged.project,orphans,unsaved,dropped,changed};
+}
+// Same as GuideViews' ensureGuide (kept here so this module does not import a component).
+function withGuide(f:Furniture):Furniture{return f.presentation?.guide?f:{...f,presentation:{...f.presentation,guide:{...DEFAULT_GUIDE,hiddenPieceIds:[]}}};}
 
 // Stored code history (previousCode) is owned by guide_store.rb and never sent back: compare without it.
 export function withoutCodeHistory(f?:GuideFurniture){return f&&{...f,pieces:f.pieces.map(({previousCode:_omit,...p})=>{void _omit;return p;})};}
