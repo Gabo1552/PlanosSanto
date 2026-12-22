@@ -444,8 +444,14 @@ export default function App(){
       if(!chosen.length)throw new Error('Los muebles de la guía ya no están en el modelo. Elegilos de nuevo en Muebles.');
       setScan(fresh);setModelAnalysisStale(false);
     }
-    const result=await request<Generated>('generate',{ids:chosen});
-    const live=onScreen.current,kept=keepWindowEdits(result,chosen,source&&source===project&&live.project?live.project:source??undefined,sourceOrphans===orphans?live.orphans:sourceOrphans,workCodeNow.current,renumbered,namesRead.current);
+    let result:Generated,kept:ReturnType<typeof keepWindowEdits>;
+    try{
+      result=await request<Generated>('generate',{ids:chosen});
+      const live=onScreen.current;
+      kept=keepWindowEdits(result,chosen,source&&source===project&&live.project?live.project:source??undefined,sourceOrphans===orphans?live.orphans:sourceOrphans,workCodeNow.current,renumbered,namesRead.current);
+    // The scan was accepted but the guides on screen are still the old ones (the model can change between the two
+    // requests): they stay out of date, so the automatic refresh tries again and the banner can show.
+    }catch(error){if(rescan)setModelAnalysisStale(true);throw error;}
     namesRead.current=kept.names;
     setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
     if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}

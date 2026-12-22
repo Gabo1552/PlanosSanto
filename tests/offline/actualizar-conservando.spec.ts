@@ -11,15 +11,15 @@ import {existsSync} from 'node:fs';
 // sintético de nombres (dobles de la API): NO es SketchUp ni un modelo de cliente.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:unknown;error:string|null};
-let scanFails=false;
+let scanFails=false,generateFails=false;
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:string[],errors:string[];
 function raw(message:string):Promise<Reply>{
- return new Promise(done=>{const msg=JSON.parse(message);if(child.stdin.writableEnded){done({version:1,id:msg.id,result:null,error:'Driver cerrado.'});return;}calls.push(msg.action);if(scanFails&&msg.action==='scan'){done({version:1,id:msg.id,result:null,error:'No se pudo leer el modelo.'});return;}pending.set(msg.id,done);child.stdin.write(message+'\n');});
+ return new Promise(done=>{const msg=JSON.parse(message);if(child.stdin.writableEnded){done({version:1,id:msg.id,result:null,error:'Driver cerrado.'});return;}calls.push(msg.action);if((scanFails&&msg.action==='scan')||(generateFails&&msg.action==='generate')){done({version:1,id:msg.id,result:null,error:'No se pudo leer el modelo.'});return;}pending.set(msg.id,done);child.stdin.write(message+'\n');});
 }
 const send=(action:string,data:unknown={})=>raw(JSON.stringify({version:1,id:randomUUID(),action,data}));
 const count=(action:string)=>calls.filter(call=>call===action).length;
 async function boot(page:Page,folder:string){
- await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];scanFails=false;
+ await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];scanFails=false;generateFails=false;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
  child.stderr.on('data',()=>{});
  createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line) as Reply,done=pending.get(reply.id);if(done){pending.delete(reply.id);done(reply);}});
@@ -96,6 +96,19 @@ test('si no puede leer el modelo prueba tres veces, avisa una sola vez y ofrece 
  // Otro cambio en SketchUp vuelve a intentar solo; ahora puede y la franja se va.
  scanFails=false;await invalidate(page);
  await expect.poll(()=>count('scan')).toBe(scans+4);await expect(banner(page)).toHaveCount(0);await expect(name).toHaveValue('Nombre editado');
+});
+
+// PR 46: el modelo puede cambiar entre la lectura y la generación; la guía vieja no puede quedar como si estuviera al día.
+test('si lee el modelo pero no puede generar, sigue desactualizada: reintenta, avisa y después se recupera',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre editado');await page.locator('.ux-module-heading').click();
+ const scans=count('scan'),generates=count('generate');generateFails=true;await invalidate(page);
+ await expect(banner(page)).toContainText('No se pudo actualizar sola',{timeout:12000});
+ expect(count('scan')).toBe(scans+3);expect(count('generate')).toBe(generates+3);
+ await page.waitForTimeout(1600);expect(count('scan')).toBe(scans+3);await expect(name).toHaveValue('Nombre editado');
+ generateFails=false;await banner(page).getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();
+ await expect(banner(page)).toHaveCount(0);await busyGone(page);expect(count('generate')).toBe(generates+4);await expect(name).toHaveValue('Nombre editado');
 });
 
 test('«Actualizar desde el modelo» con cambios pregunta y la opción principal los conserva',async({page},info)=>{

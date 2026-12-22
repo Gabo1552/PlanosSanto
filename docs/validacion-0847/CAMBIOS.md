@@ -33,7 +33,7 @@ Origen: tres capturas del uso real de la 0.8.46.
 
 - Ruby: `modeChosen` en `guide_store_coverage_test.rb`.
 - vitest: `tests/vista-interior-0847.test.ts`; se ajustaron las que daban por hecho las dos vistas por defecto.
-- Playwright: en `actualizar-conservando.spec.ts`, actualización sin clics, espera mientras se escribe y tres intentos antes de avisar; se adaptaron las pruebas que tocaban la franja, el selector doble o los códigos de Muebles.
+- Playwright: en `actualizar-conservando.spec.ts`, actualización sin clics, espera mientras se escribe, tres intentos antes de avisar y generación que falla después de leer; se adaptaron las pruebas que tocaban la franja, el selector doble o los códigos de Muebles.
 
 ## Qué se conserva
 
