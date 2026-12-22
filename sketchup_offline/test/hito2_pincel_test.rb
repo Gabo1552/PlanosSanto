@@ -332,7 +332,8 @@ class Hito2FeedbackTest < Minitest::Test
   def test_status_bar_shows_mode_material_scope_and_last_error_only_when_it_changes
     build_tool(tool_options('sheet'))
     hover_on(@doors[0])
-    assert_equal 'Pintar pieza · Melamina Blanca · Solo esta (de 4)',Sketchup.hito2_status_texts.last
+    # 0.8.43 (HER-09): the shortcuts of the mode follow the summary.
+    assert_equal 'Pintar pieza · Melamina Blanca · Solo esta (de 4) — Clic pinta · Ctrl+clic todas las iguales · ↑↓ pieza de atrás · ←→ material · Clic derecho: más',Sketchup.hito2_status_texts.last
     count=Sketchup.hito2_status_texts.length;5.times { @tool.onMouseMove(0,41,51,@view) }
     assert_equal count,Sketchup.hito2_status_texts.length
     build_tool(tool_options('edge','scope'=>'all','allowShared'=>true))
@@ -361,8 +362,9 @@ class Hito2FeedbackTest < Minitest::Test
   def test_tooltip_near_the_cursor_shows_current_then_new_material_in_green_or_red
     build_tool(tool_options('edge','edgeCount'=>2))
     hover_on(@doors[0]);@tool.draw(@view)
-    (first,line1,_),(second,line2,options2),(third,line3,options3)=@view.texts.last(3)
+    (first,line1,_),(second,line2,options2),(third,line3,options3),(_,line4,options4)=@view.texts.last(4)
     assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 4)',line1;assert_equal 'Canto: Sin canto',line2;assert_equal '→ Canto Blanco',line3
+    assert_equal 'Se separa de sus 3 copias · Ctrl+clic pinta las 4',line4;assert_equal [150,84,0],rgb(options4[:color]) # 0.8.43 (HER-01): amber
     assert_equal [108.0,118.0],first.first(2).map(&:to_f) # 0.8.20: 34 px * scale 2 from (40,50), clear of the cursor badge
     assert_operator second[1],:>,first[1];assert_operator third[1],:>,second[1]
     assert_equal [30,30,30],rgb(options2[:color]);assert_equal [0,128,0],rgb(options3[:color])
@@ -420,7 +422,12 @@ class Hito2VerdictTest < Minitest::Test
   end
   def test_sheet_and_remove_edge_do_not_need_a_painted_sheet
     build_tool(tool_options('sheet'));hover_on(@doors[0]);assert @tool.status['hover']['verdict']['ok']
-    build_tool(tool_options('remove_edge','edgeCount'=>1,'catalogId'=>nil,'materialUuid'=>nil));hover_on(@doors[0]);assert @tool.status['hover']['verdict']['ok']
+    # 0.8.43 (HER-08): over a side without edge band the verdict is a neutral «nothing to remove»,
+    # never the «Canto sin placa» refusal; with a band (and its sheet) it is OK.
+    build_tool(tool_options('remove_edge','edgeCount'=>1,'catalogId'=>nil,'materialUuid'=>nil));hover_on(@doors[0])
+    assert_equal({'ok'=>false,'reason'=>'Este borde no tiene canto.','neutral'=>true},@tool.status['hover']['verdict'])
+    paint_sheet_on_board!;@board.entities[2].material=@edge;@model.observers.each { |observer| observer.onTransactionCommit(@model) }
+    hover_on(@doors[0]);assert @tool.status['hover']['verdict']['ok']
   end
   def test_locked_piece_is_blocked_with_reason
     paint_sheet_on_board!;@doors[2].locked_for_names=true
@@ -573,8 +580,9 @@ class Hito2ReviewTest < Minitest::Test
     tool!(tool_options('edge','edgeCount'=>2));@tool.instance_variable_set(:@occurrences,index)
     hover_on(@doors[0])
     assert_equal true,@tool.status['hover']['sharedTruncated'];assert_equal true,@events.last['hover']['sharedTruncated']
-    @tool.draw(@view);assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 1+)',@view.texts[-3][1] # 0.8.41: title, what it has, what it gets
-    assert_match(/Solo esta \(de 1\+\)\z/,Sketchup.hito2_status_texts.last)
+    @tool.draw(@view);assert_equal 'Puerta 1 · 2 cantos · Solo esta (de 1+)',@view.texts[-4][1] # 0.8.41: title, what it has, what it gets
+    assert_equal 'Se separa de sus copias · Ctrl+clic pinta todas',@view.texts[-1][1] # 0.8.43: no count it does not know
+    assert_match(/Solo esta \(de 1\+\) — Clic pinta el canto/,Sketchup.hito2_status_texts.last)
     tool!(tool_options('edge'));hover_on(@doors[0]);refute @tool.status['hover'].key?('sharedTruncated')
   end
   def test_unexpected_hover_errors_are_not_recomputed_until_the_key_changes

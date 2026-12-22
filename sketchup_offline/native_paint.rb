@@ -171,7 +171,8 @@ module PlanosSanto
         rect=extent.each_with_index.reject { |_,index| index==axis }.map(&:first).inject(:*)
         [[axis,side],rect>0 && (areas[[axis,side]]-rect).abs<=[0.5,rect*1e-6].max]
       end
-      {axes:axes,thickness:thickness,groups:groups,complete:complete}
+      # sizes (physical mm per local axis) feed the hover's thickness check (0.8.43, HER-13).
+      {axes:axes,thickness:thickness,groups:groups,complete:complete,sizes:sizes}
     end
 
     # Immediate tools derive the local cutting plane from the physical piece,
