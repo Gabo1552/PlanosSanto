@@ -6,6 +6,7 @@ import {request} from './bridge';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
+import type {A4HardwareSource} from './a4Hardware';
 
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). */
 export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>};
@@ -74,4 +75,24 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
     window.addEventListener('planos-santo-hardware-changed',changed);return()=>window.removeEventListener('planos-santo-hardware-changed',changed);
   },[]);
   return {catalog,placed,setPlaced,sides,setSides,roles,setRoles,rolesState,needsHardware,hasRole:(piece:CutlistPiece)=>pieceHasRole(piece,roles)};
+}
+
+/** FUN-07 (0.8.44): lo que el bloque «Herrajes» del PDF A4 necesita: lo elegido por pieza y las fichas. Si no se puede
+ * leer lo elegido, los herrajes salen por el nombre de cada pieza, como el CSV; sin fichas, con el nombre genérico.
+ * Nunca falla. */
+export async function loadA4Hardware(hardwareStatus:()=>Promise<HardwareStatusReply>=defaultHardwareStatus,loadCatalog:()=>Promise<HardwareCatalogItem[]>=defaultLoadCatalog):Promise<A4HardwareSource>{
+  const [roles,catalog]=await Promise.all([hardwareStatus().then(reply=>reply.roles,()=>({})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
+  return {roles,catalog};
+}
+/** Lo mismo para la vista previa de la hoja: se lee al mostrarla y otra vez si Deshacer o Rehacer cambian lo elegido. */
+export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=loadA4Hardware){
+  const [value,setValue]=useState<A4HardwareSource>();
+  useEffect(()=>{
+    if(!active)return;
+    let live=true;
+    const read=()=>{void load().then(next=>{if(live)setValue(next);});};
+    read();window.addEventListener('planos-santo-hardware-changed',read);
+    return()=>{live=false;window.removeEventListener('planos-santo-hardware-changed',read);};
+  },[active,load]);
+  return value;
 }

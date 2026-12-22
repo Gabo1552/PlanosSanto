@@ -357,13 +357,33 @@ module PlanosSanto
         names=edges.map { |edge| edge['sku'].empty? ? edge['name'] : edge['sku'] }
         blocker=edges.length>2 ? "Esta placa lleva #{edges.length} cantos distintos (#{names.join(', ')}) y el TXT admite dos: canto 1 y canto 2. Repintá los cantos para dejar dos por placa." : global
         notes=rows.count { |row| Array(OrderProposal.baseline(draft,row['id'])&.fetch('notes',nil)).any? { |note| note.is_a?(Hash) && note['group']=='edges' } }
+        unlinked=unlinked_edges(draft,rows)
         {'key'=>group['key'],'materialId'=>board['id'],'name'=>board['name'].to_s.strip.empty? ? 'Sin nombre' : board['name'].strip,'sku'=>board['sku'].to_s.strip,'thicknessMm'=>group['thicknessMm'],
          # Biblioteca v4: un espesor fuera de la lista de la ficha no frena el TXT; solo se marca (como en Piezas).
          'thicknessInList'=>CatalogStore.in_list?(CatalogStore.thicknesses_of(board),group['thicknessMm']),
          'grain'=>[true,false].include?(board['grain']) ? board['grain'] : nil,'rowIds'=>rows.map { |row| row['id'] },
-         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'problems'=>problems,'blocker'=>blocker,'edgeNotes'=>notes}
+         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'problems'=>problems,'blocker'=>blocker,'edgeNotes'=>notes,
+         'unlinkedSides'=>unlinked['sides']}
       end
-      {'boards'=>list.sort_by { |b| [b['name'].downcase,b['thicknessMm'],b['key']] },'outside'=>outside}
+      {'boards'=>list.sort_by { |b| [b['name'].downcase,b['thicknessMm'],b['key']] },'outside'=>outside,
+       'unlinkedEdges'=>unlinked_edges(draft,draft['rows'].select { |row| row['include'] })}
+    end
+    # 0.8.44 (FUN-08): lados con canto pintado sin vincular a un canto de la biblioteca (van con 0 en el TXT), con la
+    # regla de los cantos: arriba/abajo suman la base y izquierda/derecha la altura. Una pieza sin medidas cuenta sus
+    # lados pero no sus metros.
+    def unlinked_edges(draft,rows)
+      result={'sides'=>0,'pieces'=>0,'metres'=>0.0,'names'=>[]}
+      rows.each do |row|
+        list=OrderProposal.unlinked_edges(draft,row);next if list.empty?
+        size=begin
+          dimensions(row)
+        rescue StandardError
+          nil
+        end
+        result['sides']+=list.length;result['pieces']+=1;result['names'] |= list.map { |e| e['name'] }.reject(&:empty?)
+        list.each { |e| result['metres']+=(e['side']<2 ? size[0] : size[1])/1000.0 } if size.is_a?(Array) && size.all?(Numeric)
+      end
+      result.merge('metres'=>result['metres'].round(3))
     end
     # Metros de cada canto en una placa, de mayor a menor (los mismos lados y medidas que el TXT).
     # Biblioteca v4: el ancho que se informa es el estándar más angosto del canto que cubre el espesor de la placa

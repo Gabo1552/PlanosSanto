@@ -88,16 +88,20 @@ describe('Herrajes: fichas de la biblioteca',()=>{
     expect(matchFicha(activeCatalog(withArchived,['bis-vieja']),'hinge',null).ficha?.id).toBe('bis');
     expect(activeCatalog(withArchived).length).toBe(withArchived.length);
   });
-  it('el CSV suma una fila por herraje de cada pieza, con la ficha y el aviso',()=>{
+  it('el CSV suma una fila por herraje de cada pieza, con la ficha, su SKU, la unidad y el aviso (SAL-04)',()=>{
     const {lines}=computeHardware(data(),project(),catalog);
     const rows=cutlistCsv([],[],lines).trim().split('\r\n').slice(1);
+    // Material y Designación con el nombre de la ficha; la corredera va por par; ID mueble como en el paquete de obra.
     expect(rows).toEqual([
-      'Herraje;Bisagra cazoleta codo 0;;A;Bisagra cazoleta 35 mm – Puerta;Placard;;5;;;;No;',
-      'Herraje;Bisagra cazoleta codo 0;;B;Bisagra cazoleta 35 mm – Puerta;Placard;;2;;;;No;',
-      'Herraje;Corredera telescópica;;A;Par de correderas 500 mm – AB M01 Fte;M01 Bajo mesada;M01·C, D;2;500;;;No;',
-      'Herraje;Manija aluminio;;A;Tirador – AB M01 Fte;M01 Bajo mesada;M01·C, D;2;;;;No;',
-      'Herraje;Manija aluminio;;B;Tirador – Puerta;Placard;;1;;;;No;',
-      'Herraje;Manija aluminio;;C;Tirador – Puerta;Placard;;1;;;;No;']);
+      'Herraje;Bisagra cazoleta codo 0;;A;Bisagra cazoleta codo 0 – Puerta;Placard;;5;;;;No;;202;BIS;u;;;;;',
+      'Herraje;Bisagra cazoleta codo 0;;B;Bisagra cazoleta codo 0 – Puerta;Placard;;2;;;;No;;202;BIS;u;;;;;',
+      'Herraje;Corredera telescópica;;A;Corredera telescópica – AB M01 Fte;M01 Bajo mesada;M01·C, D;2;500;;;No;;101;C500;par;;;;;',
+      'Herraje;Manija aluminio;;A;Manija aluminio – AB M01 Fte;M01 Bajo mesada;M01·C, D;2;;;;No;;101;T2;u;;;;;',
+      'Herraje;Manija aluminio;;B;Manija aluminio – Puerta;Placard;;1;;;;No;;202;T2;u;;;;;',
+      'Herraje;Manija aluminio;;C;Manija aluminio – Puerta;Placard;;1;;;;No;;202;T2;u;;;;;']);
+    // Sin ficha: el nombre genérico en las dos columnas, sin SKU y con el aviso.
+    const generic=cutlistCsv([],[],computeHardware(data(),project(),[]).lines).trim().split('\r\n').slice(1).map(line=>line.split(';'));
+    expect(generic.find(row=>row[4].startsWith('Par de correderas'))?.slice(0,16)).toEqual(['Herraje','Par de correderas 500 mm','','A','Par de correderas 500 mm – AB M01 Fte','M01 Bajo mesada','M01·C, D','2','500','','','No','Sin ficha en la biblioteca','101','','par']);
   });
   it('el paquete de obra lleva los herrajes de cada mueble con las piezas que los llevan',()=>{
     const obra=buildObra({version:'0.8.36',exportedAt:'2026-11-25T12:00:00.000Z',data:data(),furniture:project(),catalog});

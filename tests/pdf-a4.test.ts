@@ -53,7 +53,7 @@ describe('Guía offline A4 horizontal sin páginas adicionales',()=>{
  it('pasa a la hoja 2 una tabla extensa y rechaza textos largos con opciones de ajuste sin truncar',async()=>{
   const project=sample('exterior'),f=project.furniture[0];const template=f.pieces[0];f.pieces=Array.from({length:40},(_,i)=>({...template,id:`physical/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,mesh:box(18,450,700)}));
   const {pages}=await createOfflinePdfPages(project,regular,mono);
-  expect(pages.map(p=>p.label).slice(0,2)).toEqual(['1a','1b']);expect(pages[0].fit?.detail).toMatch(/^Necesita \d+ mm de 127 mm: sobran unas \d+ filas\.$/);
+  expect(pages.map(p=>p.label).slice(0,2)).toEqual(['1a','1b']);expect(pages[0].fit?.detail).toMatch(/^Necesita \d+ mm de 147 mm: sobran unas \d+ filas\.$/);
   const notes=sample('exterior');notes.furniture[0].presentation!.guide!.observations='Texto extenso de armado '.repeat(120);
   await expect(createOfflinePdf(notes,regular,mono)).rejects.toThrow(/notas y observaciones.*Acortá/);
  });
@@ -79,7 +79,7 @@ describe('Guía offline A4 horizontal sin páginas adicionales',()=>{
   const blank=sample();blank.furniture[0].pieces[0].name='';expect(await failure(blank)).toMatchObject({kind:'names'});
   const table=sample('exterior'),template=table.furniture[0].pieces[0];table.furniture[0].pieces=Array.from({length:40},(_,i)=>({...template,id:`physical/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,mesh:box(18,450,700)}));
   // The long list is no longer a blocker: it goes on to hoja 2 and the lever is advice on page 1a.
-  expect((await createOfflinePdfPages(table,regular,mono)).pages[0].fit).toMatchObject({action:'Activá Agrupar componentes iguales en este mueble.',detail:expect.stringMatching(/^Necesita \d+ mm de 127 mm: sobran unas \d+ filas\.$/)});
+  expect((await createOfflinePdfPages(table,regular,mono)).pages[0].fit).toMatchObject({action:'Activá Agrupar componentes iguales en este mueble.',detail:expect.stringMatching(/^Necesita \d+ mm de 147 mm: sobran unas \d+ filas\.$/)});
   const glyph=sample();glyph.furniture[0].presentation!.guide!.observations='Usar tornillo 🪚 largo';
   const g=await failure(glyph);expect(g).toMatchObject({kind:'glyph',character:'🪚',furniture:glyph.furniture[0].name,action:'Reemplazá el carácter «🪚».'});expect((g as Error).message).toBe(`${glyph.furniture[0].name}: El PDF no puede representar el carácter «🪚». Qué hacer: Reemplazá el carácter «🪚».`);
  });

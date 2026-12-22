@@ -139,12 +139,12 @@ describe('Total de cantos del proyecto',()=>{
 
 describe('Corte de la seccionadora',()=>{
  it('sugeridos: disco de 4 mm, 10 mm de refilado y sin girar; lo guardado vale campo por campo',()=>{
-  expect(DEFAULT_CUT).toEqual({kerfMm:4,trimMm:10,allowRotate:false});
+  expect(DEFAULT_CUT).toEqual({kerfMm:4,trimMm:10,edgeExtraMm:30,allowRotate:false});
   expect(parseCut(null)).toEqual(DEFAULT_CUT);expect(parseCut('{roto')).toEqual(DEFAULT_CUT);expect(parseCut('[1,2]')).toEqual(DEFAULT_CUT);
-  expect(parseCut(JSON.stringify({kerfMm:3.2,trimMm:15,allowRotate:true}))).toEqual({kerfMm:3.2,trimMm:15,allowRotate:true});
-  expect(parseCut(JSON.stringify({kerfMm:11,trimMm:-1,allowRotate:'sí'}))).toEqual(DEFAULT_CUT);
-  expect(parseCut(JSON.stringify({kerfMm:0,trimMm:50}))).toEqual({kerfMm:0,trimMm:50,allowRotate:false});
-  expect(cutFields.kerfMm.range).toEqual([0,10]);expect(cutFields.trimMm.range).toEqual([0,50]);
+  expect(parseCut(JSON.stringify({kerfMm:3.2,trimMm:15,allowRotate:true}))).toEqual({kerfMm:3.2,trimMm:15,edgeExtraMm:30,allowRotate:true});
+  expect(parseCut(JSON.stringify({kerfMm:11,trimMm:-1,edgeExtraMm:201,allowRotate:'sí'}))).toEqual(DEFAULT_CUT);
+  expect(parseCut(JSON.stringify({kerfMm:0,trimMm:50,edgeExtraMm:0}))).toEqual({kerfMm:0,trimMm:50,edgeExtraMm:0,allowRotate:false});
+  expect(cutFields.kerfMm.range).toEqual([0,10]);expect(cutFields.trimMm.range).toEqual([0,50]);expect(cutFields.edgeExtraMm.range).toEqual([0,200]);
  });
 });
 

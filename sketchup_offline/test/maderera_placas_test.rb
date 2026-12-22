@@ -29,7 +29,8 @@ class MadereraPlacasTest < Minitest::Test
   def teardown;FileUtils.remove_entry(@dir) if @dir && File.directory?(@dir);end
 
   def native(id,item);{'id'=>id,'name'=>"Material #{id}",'color_rgb'=>[1,1,1],'opencutlist_observed'=>{'type'=>item['kind']=='sheet' ? 2 : 4},'planos_santo_observed'=>{'status'=>'valid','binding'=>PlanosSanto::MaterialResolver.binding_for(item)}};end
-  def materials;[native('board',@sheet),native('oak',@oak),native('edge-a',@a),native('edge-b',@b),native('edge-c',@c),{'id'=>'paint','name'=>'Pintura genérica','color_rgb'=>[9,9,9],'opencutlist_observed'=>{}}];end
+  def materials;[native('board',@sheet),native('oak',@oak),native('edge-a',@a),native('edge-b',@b),native('edge-c',@c),{'id'=>'paint','name'=>'Pintura genérica','color_rgb'=>[9,9,9],'opencutlist_observed'=>{}},
+    {'id'=>'edge-loose','name'=>'Canto suelto','color_rgb'=>[2,2,2],'opencutlist_observed'=>{'type'=>4}}];end
   def piece(id,dims,paint={},name:"Pieza #{id}",base:'board',rectangular:true)
     faces=FACES.map do |face,(axis,high)|
       others=[0,1,2]-[axis];plane=high==1 ? dims[axis] : 0
@@ -101,6 +102,41 @@ class MadereraPlacasTest < Minitest::Test
     # Girar: solo en placas sin veta y con cantos simétricos (sin cantos o los cuatro iguales).
     rotated=lines(@service.board_txt(draft,board['key'],rotate:true))
     assert_equal %w[0 0 1],rotated.map { |r| r[4] }
+  end
+
+  # 0.8.44 (SAL-03): la maderera lleva el código módulo·pieza en el detalle cuando el mueble tiene módulo. Los laterales
+  # iguales de dos módulos ya no se juntan en una línea; sin módulo (o con el código repetido) sale el nombre solo.
+  def test_board_txt_carries_the_module_code_and_keeps_equal_sides_of_two_modules_apart
+    piece('1/1',[700,450,18],name:'Lateral');piece('2/1',[700,450,18],name:'Lateral')
+    piece('3/1',[700,450,18],name:'Lateral');piece('3/2',[400,300,18],name:'L'*80)
+    draft=plan.merge('detailCode'=>'none');key=@service.boards(draft)['boards'].first['key']
+    assert_equal [%w[3 700 450 Lateral 0 0 0 0 0],['1','400','300','L'*80,'0','0','0','0','0']],lines(@service.board_txt(draft,key)),'Sin código, como hasta 0.8.43: se juntan'
+    @service.detail_codes={'1/1'=>'M01·P01','2/1'=>'M02·P01','3/2'=>'M03·P02'}   # el mueble 3 sin módulo para 3/1
+    draft=draft.merge('detailCode'=>PlanosSanto::OrderProposal::CODE_IF_ANY)
+    board=@service.boards(draft)['boards'].first
+    assert_empty board['problems'],'Sin módulo o con detalle largo no frena'
+    prepared=@service.board_txt(draft,board['key']);rows=lines(prepared)
+    long="M03·P02 #{'L'*72}";assert_equal 80,long.length
+    assert_equal [['1','700','450','M01·P01 Lateral','0','0','0','0','0'],['1','700','450','M02·P01 Lateral','0','0','0','0','0'],%w[1 700 450 Lateral 0 0 0 0 0],['1','400','300',long,'0','0','0','0','0']],rows
+    assert rows.all? { |row| row.length==9 },'Nueve columnas TAB';assert prepared['content'].end_with?("\r\n".b);validate_txt(prepared['content'])
+    @service.detail_codes={'1/1'=>'','2/1'=>''}   # código repetido entre muebles: queda vacío y el detalle sigue sin código
+    assert_equal [%w[3 700 450 Lateral 0 0 0 0 0]],lines(@service.board_txt(draft,key)).first(1)
+  end
+
+  # 0.8.44 (FUN-08): un canto pintado sin vínculo va con 0 en el TXT; la placa y el proyecto cuentan esos lados y sus metros.
+  def test_unlinked_painted_edges_are_counted_per_board_and_for_the_project
+    piece('1/1',[700,450,18],{'+y'=>'edge-a','-y'=>'edge-loose'},name:'Lateral')
+    piece('1/2',[500,300,18],{'+x'=>'edge-loose'},name:'Estante')
+    piece('2/1',[600,300,18],{'+y'=>'edge-loose'},name:'Tapa',base:'oak')   # otra placa: cuenta para el proyecto
+    draft=plan;result=@service.boards(draft);board=result['boards'].first
+    assert_equal [2,1],result['boards'].map { |b| b['unlinkedSides'] }
+    assert_equal 2,board['edgeNotes'];assert_equal 2,board['unlinkedSides']
+    txt=lines(@service.board_txt(draft,board['key']))
+    assert_equal [%w[1 700 450 Lateral 0 1 0 0 0],%w[1 500 300 Estante 0 0 0 0 0]],txt,'El lado sin vínculo va con 0'
+    assert_equal({'sides'=>3,'pieces'=>3,'metres'=>1.6,'names'=>['Canto suelto']},result['unlinkedEdges'])
+    estante=draft['rows'].find { |row| row['id']=='1/2' }
+    estante.merge!('principalId'=>@a['id'],'edgeMap'=>[0,0,0,1])
+    assert_equal 2,@service.boards(draft)['unlinkedEdges']['sides'],'Asignado a mano: ese lado ya no cuenta'
   end
 
   def test_printed_references_share_board_edge_codes_with_txt_even_when_each_piece_has_its_own_principal
@@ -309,6 +345,23 @@ class MadereraWorkshopTest < Minitest::Test
     lines=workshop.board_export(listed['boards'][0]['key'],true)['content'].split("\r\n".b)
     assert lines.all? { |line| line.split("\t".b)[4]=='0'.b },'placa con veta: rota 0 aunque se pida girar'
     assert_equal before,@model.get_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY)
+  end
+
+  # 0.8.44 (SAL-03): con la guía (de la ventana o guardada) que da módulo al mueble 1, sus piezas salen «M03·P01 …»;
+  # el mueble 2 no tiene módulo y sus piezas salen con el nombre solo, como hasta 0.8.43.
+  def test_board_txt_uses_the_module_code_of_the_guide_and_only_where_there_is_one
+    window={'furniture'=>@session.document['furniture'].map do |root|
+      pieces=[];PlanosSanto::Exporter.each_node([root]) { |node| pieces << node if node['mesh'] }
+      entry={'id'=>root['id'],'pieces'=>pieces.each_with_index.map { |node,index| {'id'=>node['id'],'name'=>node['name'],'code'=>format('P%02d',index+1)} }}
+      entry['naming']={'moduleCode'=>'M03'} if root['id']=='1'
+      entry
+    end}
+    plain=workshop.board_export(workshop.boards['boards'][0]['key'],false)['content'].force_encoding('UTF-8').split("\r\n").map { |line| line.split("\t")[3] }
+    refute plain.any? { |detail| detail.start_with?('M03·') },'Sin guía con módulo: el detalle va sin código'
+    coded=PlanosSanto::Workshop.new(@model,@session,directory:@dir,window_guide:window)
+    listed=coded.boards;assert_empty listed['boards'][0]['problems']
+    details=coded.board_export(listed['boards'][0]['key'],false)['content'].force_encoding('UTF-8').split("\r\n").map { |line| line.split("\t")[3] }
+    assert_equal ['M03·P01 Lateral - Blanco','M03·P02 Base','Base ajena'].sort,details.sort
   end
 
   def test_file_part_drops_characters_windows_does_not_accept

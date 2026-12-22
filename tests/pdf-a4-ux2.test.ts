@@ -42,7 +42,7 @@ describe('UX2 planos A4: cantos, agrupación por medidas, diagnóstico y tabla p
   await expect(createOfflinePdf(project,regular,mono,undefined,structured)).resolves.toBeInstanceOf(Uint8Array);
   expect((await createOfflinePdfPages(project,regular,mono,undefined,structured)).pages.map(p=>p.label)).toEqual(['1']);
   const fit=(await advice(project,legacy))!;
-  expect(fit.action).toMatch(/^Desactivá «Incluir materiales y cantos del pedido»/);expect(fit.detail).toMatch(/^Necesita \d+ mm de 127 mm: (sobra 1 fila|sobran unas \d+ filas)\.$/);
+  expect(fit.action).toMatch(/^Desactivá «Incluir materiales y cantos del pedido»/);expect(fit.detail).toMatch(/^Necesita \d+ mm de 147 mm: (sobra 1 fila|sobran unas \d+ filas)\.$/);
  });
  it('agrupa siempre seis laterales iguales hechos con grupos y separa los que tienen otro canto',async()=>{
   // 0.8.29: iguales en nombre, medidas y material comparten fila sin «Agrupar por medidas» ni «componentes iguales».

@@ -1,9 +1,9 @@
 import {describe,expect,it} from 'vitest';
 import {CSV_HEADER,DEFAULT_OPTIONS,buildEdgeSections,buildSections,codeText,cutlistCsv,designationDetail,edgeTotals,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,grainNote,hexColor,
-  highlightNotice,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,
+  highlightNotice,missingLabels,edgeCells,grainText,SIDES,SIDE_NAMES,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,
   type CutlistData,type CutlistEdge,type CutlistHighlight,type CutlistPiece,type CutlistStrip} from '../sketchup_offline/ui/cutlistModel';
 
-const LABELS={arr:'Longitud del borde 1',aba:'Longitud del borde 2',izq:'Ancho del borde 1',der:'Ancho del borde 2'} as const;
+const LABELS={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'} as const;
 const edge=(side:CutlistEdge['side'],lengthMm:number,extra:Partial<CutlistEdge>={}):CutlistEdge=>({side,status:'none',lengthMm,...extra});
 const abs=(side:CutlistEdge['side'],lengthMm:number)=>edge(side,lengthMm,{status:'catalog',catalogId:'abs',sku:'ABS-22',name:'Canto ABS 22',edgeKey:'catalog:abs'});
 const painted=(side:CutlistEdge['side'],lengthMm:number)=>edge(side,lengthMm,{status:'observed',observedIds:['m9'],name:'Canto pintado',edgeKey:'model:m9'});
@@ -50,8 +50,8 @@ describe('listado de piezas: secciones de cantos',()=>{
   it('una sección por canto con una tira por pieza y lado, letras A, B, C…',()=>{
     const [first,second]=buildEdgeSections(data);
     expect(first.info.key).toBe('catalog:abs');
-    expect(first.rows.map(r=>[r.letter,stripDesignation(r.piece,r.strip),r.piece.quantity,r.strip.lengthMm])).toEqual([['A','Lateral – Longitud del borde 1',2,700],['B','Estante – Longitud del borde 1',1,600]]);
-    expect(second.rows.map(r=>[r.letter,stripDesignation(r.piece,r.strip)])).toEqual([['A','Lateral – Ancho del borde 1'],['B','Estante – Ancho del borde 1']]);
+    expect(first.rows.map(r=>[r.letter,stripDesignation(r.piece,r.strip),r.piece.quantity,r.strip.lengthMm])).toEqual([['A','Lateral – Largo superior',2,700],['B','Estante – Largo superior',1,600]]);
+    expect(second.rows.map(r=>[r.letter,stripDesignation(r.piece,r.strip)])).toEqual([['A','Lateral – Ancho izquierdo'],['B','Estante – Ancho izquierdo']]);
     // 2 × 0,7 + 0,6 = 2 m; × 22 mm = 0,044 m²; × 0,45 mm.
     expect(first.totals).toEqual({strips:3,lengthM:2,areaM2:0.044,volumeM3:0.0000198});
     // Sin ficha: ancho = espesor de la pieza (18 mm) y sin m³.
@@ -125,19 +125,43 @@ describe('listado de piezas: opciones y CSV',()=>{
     const lines=csv.split('\r\n');expect(lines.at(-1)).toBe('');
     expect(lines[0]).toBe(CSV_HEADER.join(';'));
     expect(lines.slice(1,-1)).toEqual([
-      'Placa;Melamina Blanca;18;A;Lateral;Bajo mesada;M01·P01, P02;2;700;450;18;No;',
-      'Placa;Melamina Blanca;18;B;Estante;Bajo mesada;M01·P03;1;600;300;18;No;',
-      'Placa;Melamina Blanca;15;A;Fondo;Bajo mesada;;1;400;300;15;No;Veta no definida',
-      'Sin tipo;Sin material;18;A;Puerta alacena;Alacena;;1;700;450;18;Sí;',
-      'Canto;Canto ABS 22;0,45;A;Lateral – Longitud del borde 1;Bajo mesada;M01·P01, P02;2;700;22;0,45;No;',
-      'Canto;Canto ABS 22;0,45;B;Estante – Longitud del borde 1;Bajo mesada;M01·P03;1;600;22;0,45;No;',
-      'Canto;Canto pintado;;A;Lateral – Ancho del borde 1;Bajo mesada;M01·P01, P02;2;450;18;;Sí;Sin ficha en la biblioteca',
-      'Canto;Canto pintado;;B;Estante – Ancho del borde 1;Bajo mesada;M01·P03;1;300;18;;Sí;Sin ficha en la biblioteca']);
+      // 0.8.44: al final, ID mueble, SKU, Unidad, Veta y el canto de cada lado (sup, inf, izq, der).
+      'Placa;Melamina Blanca;18;A;Lateral;Bajo mesada;M01·P01, P02;2;700;450;18;No;;1;MEL-18;u;Sin veta;Canto ABS 22;;Canto pintado;',
+      'Placa;Melamina Blanca;18;B;Estante;Bajo mesada;M01·P03;1;600;300;18;No;;1;MEL-18;u;A lo ancho (A);Canto ABS 22;;Canto pintado;',
+      'Placa;Melamina Blanca;15;A;Fondo;Bajo mesada;;1;400;300;15;No;Veta no definida;1;MEL-18;u;Sin veta;;;;',
+      'Sin tipo;Sin material;18;A;Puerta alacena;Alacena;;1;700;450;18;Sí;;2;;u;Sin veta;Sin leer;;;',
+      'Canto;Canto ABS 22;0,45;A;Lateral – Largo superior;Bajo mesada;M01·P01, P02;2;700;22;0,45;No;;1;ABS-22;u;;;;;',
+      'Canto;Canto ABS 22;0,45;B;Estante – Largo superior;Bajo mesada;M01·P03;1;600;22;0,45;No;;1;ABS-22;u;;;;;',
+      // SAL-13: el largo de la tira es exacto; lo estimado es el ancho (la ficha no lo tiene), y va como aviso.
+      'Canto;Canto pintado;;A;Lateral – Ancho izquierdo;Bajo mesada;M01·P01, P02;2;450;18;;No;Sin ficha en la biblioteca, A estimado con el espesor de la pieza;1;;u;;;;;',
+      'Canto;Canto pintado;;B;Estante – Ancho izquierdo;Bajo mesada;M01·P03;1;300;18;;No;Sin ficha en la biblioteca, A estimado con el espesor de la pieza;1;;u;;;;;']);
+  });
+  it('CSV: «Aproximada» solo para la medida de una pieza no rectangular, también en sus tiras (SAL-13)',()=>{
+    const curved={...data,pieces:[piece('3/1',{name:'Tapa curva',furnitureId:'3',furnitureName:'Isla',rectangular:false})]};
+    const rows=cutlistCsv(buildSections(curved),buildEdgeSections(curved)).split('\r\n').slice(1,-1).map(line=>line.split(';'));
+    expect(rows.map(row=>[row[0],row[4],row[11]])).toEqual([['Placa','Tapa curva','Sí'],['Canto','Tapa curva – Largo superior','Sí'],['Canto','Tapa curva – Ancho izquierdo','Sí']]);
+  });
+  it('CSV: columnas nuevas al final, sin correr las de 0.8.43 (SAL-02, SAL-04, SAL-05)',()=>{
+    expect(CSV_HEADER.slice(0,13)).toEqual(['Tipo','Material','Espesor material (mm)','No.','Designación','Mueble','Código','Cant.','L (mm)','A (mm)','E (mm)','Aproximada','Aviso de la ficha']);
+    expect(CSV_HEADER.slice(13)).toEqual(['ID mueble','SKU','Unidad','Veta','Canto largo sup','Canto largo inf','Canto ancho izq','Canto ancho der']);
+    const rows=cutlistCsv(buildSections(data),buildEdgeSections(data)).split('\r\n').slice(1,-1).map(line=>line.split(';'));
+    expect(rows.every(row=>row.length===CSV_HEADER.length)).toBe(true);
+  });
+  it('CSV: veta por pieza y canto por lado con los lados de la tabla de Muebles (SAL-05, SAL-13)',()=>{
+    expect([grainText({...data.pieces[0],grain:'length'}),grainText({...data.pieces[0],grain:'width'}),grainText({...data.pieces[0],grain:'none'}),grainText({...data.pieces[0],grain:null})])
+      .toEqual(['A lo largo (L)','A lo ancho (A)','Sin veta','']);
+    expect(edgeCells(data.pieces[0])).toEqual(['Canto ABS 22','','Canto pintado','']);
+    // Sin nombre, el SKU; sin datos de cantos (respuesta anterior), cuatro vacíos.
+    expect(edgeCells({...data.pieces[0],edges:[edge('arr',700,{status:'catalog',sku:'ABS-22'}),edge('aba',700,{status:'unknown'}),edge('izq',450),edge('der',450,{status:'observed'})]})).toEqual(['ABS-22','Sin leer','','Canto']);
+    expect(edgeCells({...data.pieces[0],edges:undefined as unknown as CutlistEdge[]})).toEqual(['','','','']);
+    expect(SIDES.map(side=>SIDE_NAMES[side])).toEqual(['Largo superior','Largo inferior','Ancho izquierdo','Ancho derecho']);
+    // Una tira de Ruby anterior (rótulo viejo) se nombra igual por su lado.
+    expect(stripDesignation(data.pieces[0],{...data.pieces[0].strips[0],label:'Longitud del borde 1'})).toBe('Lateral – Largo superior');
   });
   it('CSV protege comillas, separadores y fórmulas',()=>{
     const tricky={...data,pieces:[piece('9/1',{name:'=SUMA(A1); "tapa"',furnitureName:'+Mueble',edges:[edge('arr',700),edge('aba',700),edge('izq',450),edge('der',450)]})]};
     const line=cutlistCsv(buildSections(tricky),[]).split('\r\n')[1];
-    expect(line).toBe('Placa;Melamina Blanca;18;A;"\'=SUMA(A1); ""tapa""";\'+Mueble;;1;700;450;18;No;');
+    expect(line).toBe('Placa;Melamina Blanca;18;A;"\'=SUMA(A1); ""tapa""";\'+Mueble;;1;700;450;18;No;;1;MEL-18;u;Sin veta;;;;');
   });
 
   it('ver en SketchUp: recorrido de instancias y avisos de la fila',()=>{

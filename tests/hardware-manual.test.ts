@@ -43,8 +43,10 @@ describe('Herrajes a mano: modelo',()=>{
 
 describe('Herrajes a mano: CSV y paquete de obra',()=>{
   it('el CSV suma una fila por herraje agregado, con su mueble',()=>{
-    const rows=cutlistCsv([],[],[],[{name:'Tornillo 4 × 16',quantity:24,furnitureName:'Placard'}]).trim().split('\r\n').slice(1);
-    expect(rows).toEqual(['Herraje;Tornillo 4 × 16;;A;Tornillo 4 × 16 – agregado a mano;Placard;;24;;;;No;']);
+    const rows=cutlistCsv([],[],[],[{name:'Tornillo 4 × 16',quantity:24,furnitureName:'Placard'},{name:'Soporte estante',quantity:8,furnitureName:'Placard',furnitureId:'202',sku:'SOP'}]).trim().split('\r\n').slice(1);
+    // 0.8.44: ID mueble y SKU de la ficha si los hay; unidad «u».
+    expect(rows).toEqual(['Herraje;Tornillo 4 × 16;;A;Tornillo 4 × 16 – agregado a mano;Placard;;24;;;;No;;;;u;;;;;',
+      'Herraje;Soporte estante;;A;Soporte estante – agregado a mano;Placard;;8;;;;No;;202;SOP;u;;;;;']);
   });
   it('el paquete de obra lleva lo agregado como herraje del mueble, sin piezas y con origen manual',()=>{
     const furniture=project();furniture[1].hardware=[{id:'a',name:'Soporte',quantity:8,catalogId:'sop'},{id:'b',name:'Tornillo',quantity:24}];
