@@ -34,6 +34,9 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
   // Large models only label the selected piece: 300 IDs do not fit legibly on screen.
   const labels=useMemo(()=>dragging?false:f.pieces.length<=LABEL_LIMIT?true:new Set(selected?[selected]:[]),[dragging,f.pieces.length,selected]);
   const scene=useMemo(()=>makeScene(shown,{camera:angles,zoom,pan,offsets,explosion:exploded?1:0,frame:'sphere',width:size.w,height:size.h,labels,notes:false,dimensions:false}),[shown,angles,zoom,pan,offsets,exploded,labels,size]);
+  // Revisión del PR 42: la cara tocada con «Marcar frente» se guarda al soltar, y solo si no se arrastró (girar o
+  // desplazar el dibujo para ver el frente no lo marca).
+  const frontPick=useRef<{id:string;anchor:Vec3}|undefined>(undefined);
   const stage=useRef<HTMLDivElement>(null),drag=useRef<Drag|undefined>(undefined),pending=useRef({dx:0,dy:0}),frame=useRef(0);
   const latest=useRef({scene,home,zoom,pan,size});latest.current={scene,home,zoom,pan,size};
   useEffect(()=>{
@@ -89,7 +92,8 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     const d=drag.current;if(!d||d.pointerId!==event.pointerId)return;
     cancelAnimationFrame(frame.current);flush();drag.current=undefined;
     if(event.currentTarget.hasPointerCapture?.(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
-    if(d.moved)setDragging(false);else if(d.pieceId&&event.type==='pointerup')onSelect(d.pieceId);
+    const picked=frontPick.current;frontPick.current=undefined;
+    if(d.moved)setDragging(false);else if(picked&&event.type==='pointerup'&&pickFront&&onPickFront)onPickFront(picked.id,picked.anchor);else if(d.pieceId&&event.type==='pointerup')onSelect(d.pieceId);
   }
   function turn(change:Partial<CameraAngles>){setCamera({...angles,...change});}
   function zoomBy(factor:number){setZoom(z=>clampZoom(z*factor));}
@@ -129,7 +133,7 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     <div ref={stage} className={`piece-viewer-stage${dragging?' is-dragging':''}${tool==='move'?' is-moving':''}${pickFront?' is-picking-front':''}`} tabIndex={0} role="application" aria-roledescription="visor 3D"
       aria-label={`Visor 3D de ${f.name}. ${pickFront?'Tocá la cara exterior del frente para marcarlo. ':''}Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys} data-yaw={Math.round(angles.yaw)} data-pitch={Math.round(angles.pitch)} data-zoom={zoom.toFixed(2)}>
-      <Diagram paper highlight={highlight} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?onPickFront:id=>onSelect(id)}/>
+      <Diagram paper highlight={highlight} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
     </div>
     <p className="piece-viewer-status" role="status">{moved?`${plural(moved,'pieza movida','piezas movidas')} solo en esta vista. `:''}{exploded?'Piezas separadas. ':''}{moved||exploded?'El modelo de SketchUp no cambia.':''}</p>
   </div>;

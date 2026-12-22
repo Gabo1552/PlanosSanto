@@ -28,11 +28,14 @@ async function boot(page:Page,folder:string){
  return page.locator('.piece-viewer-stage');
 }
 /** Clicks the biggest face drawn for a piece (the exterior face of a door in the initial view). */
-async function clickPiece(page:Page,id:string){
- const point=await page.locator(`.piece-viewer-stage svg.diagram polygon[data-piece="${id}"]`).evaluateAll(nodes=>{
+async function piecePoint(page:Page,id:string){
+ return page.locator(`.piece-viewer-stage svg.diagram polygon[data-piece="${id}"]`).evaluateAll(nodes=>{
   const faces=nodes.map(node=>{const box=(node as SVGPolygonElement).getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2,area:box.width*box.height};});
   return faces.sort((a,b)=>b.area-a.area)[0];
  });
+}
+async function clickPiece(page:Page,id:string){
+ const point=await piecePoint(page,id);
  await page.mouse.click(point.x,point.y);
 }
 const doorIds=async(page:Page)=>page.locator('tr[data-piece-row]').filter({has:page.locator('.name-proposal',{hasText:'Sugerido: Puerta'})}).evaluateAll(rows=>rows.map(row=>row.getAttribute('data-piece-row')!));
@@ -51,6 +54,13 @@ test('marcar el frente en el visor de Muebles recalcula las propuestas; las puer
  await bar.getByRole('button',{name:'Marcar frente en el visor',exact:true}).click();await expect(toggle).toHaveAttribute('aria-pressed','true');
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).include('.name-proposals').include('.parts-config table').analyze();
  expect(violations.map(v=>`${v.impact} ${v.id}`)).toEqual([]);
+ // Revisión del PR 42: arrastrar desde una cara (girar para ver el frente) no la marca como frente.
+ const yaw=await stage.getAttribute('data-yaw');
+ const from=await piecePoint(page,doors[0]);
+ await page.mouse.move(from.x,from.y);await page.mouse.down();
+ await page.mouse.move(from.x+60,from.y,{steps:6});await page.mouse.up();
+ await expect(stage).not.toHaveAttribute('data-yaw',yaw!);
+ await expect(toggle).toHaveAttribute('aria-pressed','true');await expect(front).not.toHaveAttribute('data-front-source','marcado');
  await clickPiece(page,doors[0]);
  await expect(toggle).toHaveAttribute('aria-pressed','false');
  await expect(front).toHaveAttribute('data-front-source','marcado');await expect(front).toContainText('marcado en el visor. Las propuestas se recalcularon con este frente.');
