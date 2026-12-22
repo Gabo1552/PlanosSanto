@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.44-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.43 — pincel en vista y sección Muebles, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.43-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.42: en el pincel en vista, Ctrl+clic pinta todas las copias iguales sin separarlas (también dentro de un módulo copiado), el globo avisa cuando una pieza se separa de sus copias y cuando el espesor no coincide con la placa, «Quitar canto» no promete nada sobre un borde sin canto, la barra de estado muestra los atajos y el cuentagotas solo marca el contorno. En Muebles, los nombres se proponen en la misma tabla, el frente se marca en el visor, la lista de la izquierda separa lo seleccionado en SketchUp del resto y los grupos de las piezas sueltas, y cada pieza muestra sus cantos dibujados. Validar con `docs/validacion-0843/VALIDACION_LOCAL.md` (más los pasos de 0.8.26 a 0.8.42). Producción no aprobada; SketchUp 2022 sin probar.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.42 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.43 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
