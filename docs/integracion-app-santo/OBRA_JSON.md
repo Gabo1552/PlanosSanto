@@ -6,6 +6,7 @@ Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre e
 - **Nombre sugerido:** `<modelo>.obra.json`, UTF-8 sin BOM, JSON compacto.
 - **Qué incluye:** **todos** los muebles generados en Muebles y todas sus piezas con geometría. No depende de filtros ni de secciones ocultas en Piezas (el CSV sí).
 - **Solo lectura:** exportar no modifica el `.skp`, la guía ni el pedido.
+- **CSV de Piezas:** formato y columnas en [`CSV_PIEZAS.md`](CSV_PIEZAS.md); desde 0.8.44 trae «ID mueble» = `muebles[].id`.
 - **Esquema ejecutable:** [`lib/obra.ts`](../../lib/obra.ts) (Zod). Es la fuente de verdad; este documento lo explica.
 - **Ejemplo:** [`ejemplo.obra.json`](ejemplo.obra.json), generado por `tests/obra.test.ts` (modelo sintético: un bajo mesada de 600 × 563 × 720 con el fondo girado y una alacena rotada 90° en planta). La prueba falla si el ejemplo deja de coincidir con lo que exporta el código; `WRITE_OBRA_EXAMPLE=1 npx vitest run tests/obra.test.ts` lo regenera.
 
@@ -58,10 +59,10 @@ Archivo que exporta Planos Santo (desde 0.8.35) para que **App Santo** muestre e
 
 | Campo | Tipo | Detalle |
 |---|---|---|
-| `id` | texto | Ruta de `persistent_id` de SketchUp desde la raíz del modelo, separada por `/` (`"101"`, o `"7/101"` si el mueble está dentro de otro grupo). Estable mientras no se borre y se vuelva a crear el grupo. |
-| `nombre` | texto (1 a 120) | **Idéntico a la columna «Mueble» del CSV de Piezas.** Es la clave con la que App Santo empareja con `ObraModulo`. Desde 0.8.42 es el nombre que muestra la ventana (también si se editó y no se guardó la guía), igual que el PDF; antes, el de la última guía guardada. |
-| `codigo` | texto (≤ 10) | Código de módulo (`M01`…) guardado en la guía o leído del nombre; `""` si no tiene. |
-| `medidas` | `{alto, ancho, profundidad}` mm | Las mismas cotas totales del plano A4: caja del mueble armado en su frente (alto según la vertical, profundidad según el frente). Redondeadas a 0,1 mm. |
+| `id` | texto | Ruta de `persistent_id` de SketchUp desde la raíz del modelo, separada por `/` (`"101"`, o `"7/101"` si el mueble está dentro de otro grupo). Estable mientras no se borre y se vuelva a crear el grupo. **Desde 0.8.44 es también la columna «ID mueble» del CSV de Piezas**: es la clave recomendada para emparejar (ver «Emparejamiento»). Siempre estuvo en el paquete (desde 0.8.35). |
+| `nombre` | texto (1 a 120) | **Idéntico a la columna «Mueble» del CSV de Piezas.** Hasta 0.8.43 era la única clave común con el CSV. Desde 0.8.42 es el nombre que muestra la ventana (también si se editó y no se guardó la guía), igual que el PDF; antes, el de la última guía guardada. |
+| `codigo` | texto (≤ 10) | Código de módulo (`M01`…) guardado en la guía o leído del nombre del mueble. Desde 0.8.44, si no hay ninguno, el que repiten los nombres de sus piezas («SP M13 Puerta», «SP M13 Lateral» → `"M13"`; más de la mitad de las piezas lo nombran y ninguna nombra otro). `""` si no tiene. |
+| `medidas` | `{alto, ancho, profundidad}` mm | Las mismas cotas totales del plano A4: caja del mueble armado en su frente (alto según la vertical, profundidad según el frente). Redondeadas a 0,01 mm desde 0.8.42 (antes, a 0,1). |
 | `piezas` | lista (1 a 500) | Una entrada por **pieza física** (dos laterales iguales son dos entradas). |
 | `herrajes` | lista (0 a 80), opcional | Desde 0.8.36. Herrajes calculados por el nombre de las piezas y, desde 0.8.41, los agregados a mano en el módulo Herrajes (ver «Herraje»). Lista vacía si el mueble no tiene ninguno; ausente en paquetes de 0.8.35. Hasta 0.8.40 el tope era 50. |
 
@@ -85,7 +86,7 @@ Desde 0.8.36. Se calcula con el nombre de cada pieza; no se dibuja en el modelo.
 
 | Campo | Tipo | Detalle |
 |---|---|---|
-| `nombre` | texto | Nombre de la ficha de herraje de la biblioteca; si no hay una sola ficha que corresponda, el nombre genérico (`"Bisagra cazoleta 35 mm"`, `"Par de correderas 450 mm"`, `"Tirador"`). |
+| `nombre` | texto | Nombre de la ficha de herraje de la biblioteca; si no hay una sola ficha que corresponda, el nombre genérico (`"Bisagra cazoleta 35 mm"`, `"Par de correderas 450 mm"`, `"Tirador"`). Desde 0.8.44 es el mismo texto de «Material» y del comienzo de «Designación» en las filas «Herraje» del CSV. |
 | `sku` | texto (≤ 160) o `null` | SKU de la ficha. `null` sin ficha. |
 | `cantidad` | entero > 0 | Total del mueble, en `unidad`. |
 | `unidad` | `"u"` o `"par"` | Las correderas van por par (un par por cajón). |
@@ -132,15 +133,22 @@ export function obraScene(obra, etapaDe /* (nombreMueble) => color */) {
 
 ## Emparejamiento con App Santo
 
-1. App Santo importa el CSV de Piezas y crea un `ObraModulo` por valor de «Mueble».
-2. Al cargar el paquete, cada `muebles[].nombre` se busca entre los `ObraModulo` del proyecto por **igualdad exacta** de texto.
-3. Garantías de la extensión:
-   - El nombre sale del mismo dato que la columna «Mueble» del CSV (lo prueban `tests/obra.test.ts` y `tests/offline/piezas.spec.ts`, que generan los dos archivos del mismo modelo y los comparan).
-   - Antes de abrir el diálogo, Ruby compara el paquete con los muebles generados vigentes: mismos muebles en el mismo orden, mismos nombres, cada pieza con geometría una sola vez y en el lugar del modelo. Si algo cambió, pide volver a generar Piezas.
-4. Límites conocidos (del lado de App Santo):
-   - **Nombres repetidos:** dos muebles con el mismo nombre no se pueden distinguir. La extensión exporta igual y avisa; conviene renombrar en Muebles.
-   - **Renombrar después de importar el CSV** rompe el emparejamiento. Exportar CSV y paquete juntos, de la misma versión del modelo.
-   - Sugerencia: guardar también `muebles[].id` en `ObraModulo` la primera vez; es más estable que el nombre si alguien corrige un nombre.
+Desde 0.8.44 el CSV de Piezas trae la columna **«ID mueble»**, el mismo texto que `muebles[].id`. Recomendado para App Santo:
+
+1. Al importar el CSV, crear un `ObraModulo` por valor de **«ID mueble»** (no por «Mueble») y guardar ese id en el módulo. Así dos muebles llamados igual («Grupo#15» cinco veces) quedan como cinco módulos y no se mezclan sus piezas.
+2. Al cargar el paquete, buscar cada `muebles[].id` entre los ids guardados. Solo si el módulo no tiene id (CSV de 0.8.43 o anterior, sin la columna), buscar `muebles[].nombre` por **igualdad exacta** de texto, como hasta ahora.
+3. `codigo` (y el «Código» de las piezas en el CSV) sirve para mostrar, no para emparejar: puede repetirse o faltar.
+
+Garantías de la extensión:
+
+- El id y el nombre salen del mismo dato que las columnas «ID mueble» y «Mueble» del CSV (lo prueban `tests/obra.test.ts` y `tests/offline/piezas.spec.ts`, que generan los dos archivos del mismo modelo y los comparan, también con dos muebles del mismo nombre).
+- Antes de abrir el diálogo, Ruby compara el paquete con los muebles generados vigentes: mismos muebles en el mismo orden, mismos nombres, cada pieza con geometría una sola vez y en el lugar del modelo. Si algo cambió, pide volver a generar Piezas.
+- Desde 0.8.44, Piezas avisa **antes** de exportar (y Muebles al generar) si hay muebles con el mismo nombre, con el nombre que pone SketchUp («Grupo#N», «Componente#N»), de más de 3000 × 2800 × 1200 mm (medidas ordenadas) o con otros muebles adentro (piezas de dos módulos Mxx distintos, o dos grupos internos de 8 piezas o más). El aviso no frena la exportación (un CSV de una sección o un paquete de prueba tienen que poder salir) y trae «Ir a nombrar», que abre ese mueble en Muebles.
+
+Límites conocidos:
+
+- **Renombrar después de importar el CSV** rompe el emparejamiento por nombre; por id no. Exportar CSV y paquete juntos, de la misma versión del modelo.
+- El id cambia si el grupo del mueble se borra y se vuelve a crear (o se copia y se borra el original): ese mueble aparece como nuevo.
 
 ## Tamaño
 
@@ -156,6 +164,7 @@ Matrices con 6 decimales en rotación y 2 en traslación (error < 0,01 mm a 10 m
 | `codigo` «si hay» | `""` cuando no hay | Igual que el CSV. |
 | — | `herrajes` por mueble (0.8.36) | Para cargar la lista de herrajes de la cotización sin rearmarla a mano. Campo opcional: no cambia `schema`. |
 | — | Herrajes agregados a mano (0.8.41): `origen: "manual"` y `piezas: []` | Lo que no se calcula por pieza (tornillos, soportes, patas). Campos opcionales: no cambia `schema`. |
+| — | «ID mueble» en el CSV = `muebles[].id` (0.8.44) | Emparejar por id: los nombres repetidos mezclaban módulos en App Santo. Sin cambios en el paquete: `id` ya estaba desde 0.8.35. |
 | — | Z hacia arriba | Se exporta en el sistema de SketchUp; la conversión a three.js es una rotación (ver arriba). |
 
 ## Versionado

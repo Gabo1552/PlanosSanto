@@ -86,7 +86,7 @@ class GrainOrderTest < Minitest::Test
     piece('1/1',[600,18,2000],{'+x'=>'edge'},grain:MANUAL)
     door=cutlist['pieces'].first
     assert_equal [600.0,2000.0,'length',0,'manual','horizontal'],door.values_at('lengthMm','widthMm','grain','grainAxis','grainSource','grainDirection'),'Largo = medida a lo largo de la veta'
-    assert_equal ['Ancho del borde 2',2000.0],door['strips'].first.values_at('label','lengthMm'),'El canto de +X ahora queda a lo ancho'
+    assert_equal ['Ancho derecho',2000.0],door['strips'].first.values_at('label','lengthMm'),'El canto de +X ahora queda a lo ancho'
     draft=plan;r=row(draft,'1/1');assert_equal [0,2],r['axes'];assert_equal [600,2000],@service.dimensions(r)
     # Con la veta a lo ancho, 2000 mm cruzan una placa de 1830 de ancho: no entra y el TXT no sale.
     error=assert_raises(PlanosSanto::ExportError) { txt(draft) }

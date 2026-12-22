@@ -14,7 +14,7 @@ const fixture=():CutlistData=>({schema:1,complete:true,readOnly:true,modelName:'
  {key:'none|18',source:'none',kind:'unknown',name:'Sin material',thicknessMm:18,missing:[]},
  ],edgeSections:[{key:'model:edge',source:'model',kind:'edge',name:'Canto nativo QA',observedIds:['native-edge-19'],thicknessMm:null,widthMm:null,missing:['ficha']}],pieces:[
  piece('1/1','catalog:qa|18',{source:'catalog',name:'Melamina QA',catalogId:'catalog-qa',observedId:'bound-22'}),
- {...piece('1/2','model:qa|18',{source:'model',name:'Melamina QA',observedId:'native-77'}),edges:[{side:'arr',status:'observed',lengthMm:700,name:'Canto nativo QA',observedIds:['native-edge-19'],edgeKey:'model:edge'}],strips:[{side:'arr',label:'Longitud del borde 1',edgeKey:'model:edge',lengthMm:700,widthMm:18,widthApprox:true,approximate:false}]},
+ {...piece('1/2','model:qa|18',{source:'model',name:'Melamina QA',observedId:'native-77'}),edges:[{side:'arr',status:'observed',lengthMm:700,name:'Canto nativo QA',observedIds:['native-edge-19'],edgeKey:'model:edge'}],strips:[{side:'arr',label:'Largo superior',edgeKey:'model:edge',lengthMm:700,widthMm:18,widthApprox:true,approximate:false}]},
  piece('1/3','mixed:qa|18',{source:'mixed',name:'Mezcla QA',observedIds:['native-77','native-88']}),
  piece('1/4','none|18',null),
  ]});
