@@ -72,19 +72,29 @@ export function edgeTotals(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Catalo
 }
 /** Metros enteros de canto a comprar (la unidad en que se vende), sin margen de desperdicio. */
 export const edgeToBuy=(metres:number)=>metres>0?Math.ceil(metres-1e-9):0;
+/**
+ * 0.8.44 (SAL-07) · Sobrante de canto. General: la canteadora deja un sobrante en cada tira (cada lado con canto es una
+ * tira), así que se suman `edgeExtraMm` por lado. Experto conserva su margen del 15 % sobre los metros netos.
+ */
+export type EdgeAllowance={kind:'strip';mm:number}|{kind:'percent';factor:number};
+export const edgeWithAllowance=(line:Pick<EdgeTotal,'metres'|'sides'>,allowance:EdgeAllowance)=>allowance.kind==='strip'?line.metres+line.sides*allowance.mm/1000:line.metres*allowance.factor;
+/** «+30 mm por tira» o «+15 %»: cómo se calculó la columna «Con sobrante». */
+export const allowanceText=(allowance:EdgeAllowance)=>allowance.kind==='strip'?`+${mm(allowance.mm)} mm por tira`:`+${Math.round((allowance.factor-1)*100)} %`;
 // --- Corte de la seccionadora (0.8.20) -------------------------------------------------------------------------
 /** Campos simples que reemplazan al perfil de maderera, con los mismos rangos que aceptaba el perfil. */
-export const cutFields={kerfMm:{label:'Disco (kerf) mm',range:[0,10]},trimMm:{label:'Refilado por lado mm',range:[0,50]}} as const;
+export const cutFields={kerfMm:{label:'Disco (kerf) mm',range:[0,10]},trimMm:{label:'Refilado por lado mm',range:[0,50]},edgeExtraMm:{label:'Sobrante de canto por tira mm',range:[0,200]}} as const;
 export type CutField=keyof typeof cutFields;
 /**
  * Sugeridos para una seccionadora de maderera argentina: disco de 4 mm (sierra principal con incisor: de 3,2 a 4,4 mm;
  * 4 es lo habitual en los optimizadores y no subestima placas) y 10 mm de refilado por lado (el borde de fábrica de la
  * melamina viene golpeado). Sin girar: el TXT sale con rota 0, como hasta 0.8.19.
+ * 0.8.44: 30 mm de sobrante de canto por tira (la canteadora deja de 2 a 5 cm por tira; antes General no sumaba nada).
  */
-export const DEFAULT_CUT={kerfMm:4,trimMm:10,allowRotate:false};
+export const DEFAULT_CUT={kerfMm:4,trimMm:10,edgeExtraMm:30,allowRotate:false};
+export type MaderaCut={kerfMm:number;trimMm:number;edgeExtraMm:number;allowRotate:boolean};
 /** Lo guardado en esta computadora, o los sugeridos campo por campo si falta o es inválido. */
-export function parseCut(raw:string|null):{kerfMm:number;trimMm:number;allowRotate:boolean}{
+export function parseCut(raw:string|null):MaderaCut{
  let data:Record<string,unknown>={};try{const parsed=raw?JSON.parse(raw):null;if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))data=parsed as Record<string,unknown>;}catch{/* inválido: sugeridos */}
  const value=(field:CutField)=>{const v=data[field],[min,max]=cutFields[field].range;return typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max?v:DEFAULT_CUT[field];};
- return {kerfMm:value('kerfMm'),trimMm:value('trimMm'),allowRotate:typeof data.allowRotate==='boolean'?data.allowRotate:DEFAULT_CUT.allowRotate};
+ return {kerfMm:value('kerfMm'),trimMm:value('trimMm'),edgeExtraMm:value('edgeExtraMm'),allowRotate:typeof data.allowRotate==='boolean'?data.allowRotate:DEFAULT_CUT.allowRotate};
 }

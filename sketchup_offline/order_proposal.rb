@@ -12,6 +12,10 @@ module PlanosSanto
   class OrderProposal
     SIDES=%w[Arriba Abajo Izquierda Derecha].freeze
     DETAIL_CODES=%w[none module_piece].freeze
+    # 0.8.44 (SAL-03): opción interna de la maderera (nunca viene de un borrador guardado): el detalle lleva el código
+    # módulo·pieza cuando el mueble lo tiene. Sin módulo, o con el código repetido, el detalle queda como antes. Nunca
+    # frena: si con el código pasa los 80 caracteres, se acorta el nombre y el código queda entero.
+    CODE_IF_ANY='module_piece_if_any'
     MAX_DETAIL=80
     MAX_LINKS=500
     MAX_ROWS=20_000
@@ -94,6 +98,18 @@ module PlanosSanto
       entry=baseline(draft,row['id'])
       entry && edges_follow?(row,entry) ? 'model' : 'manual'
     end
+    # 0.8.44 (FUN-08): lados con un canto pintado que no está vinculado a un canto de la biblioteca (van con 0 en el
+    # TXT), en la vista actual de la fila: [{'side'=>0..3,'name'=>material pintado}]. Solo mientras los cantos de la fila
+    # sigan siendo los del modelo; si se asignaron a mano, ya no se cuentan.
+    def self.unlinked_edges(draft,row)
+      entry=baseline(draft,row['id']);return [] unless entry && edges_follow?(row,entry)
+      list=Array(entry['unlinkedEdges']).select { |e| e.is_a?(Hash) && e['side'].is_a?(Integer) && e['side'].between?(0,3) }
+      return [] if list.empty?
+      mask=[nil,nil,nil,nil];list.each { |e| mask[e['side']]=e['name'].to_s }
+      same=PROPOSED['orientation'].all? { |key| row[key]==entry['values'][key] }
+      mapped=same ? mask : remap_edges(entry['values'],row,mask,entry['mirrored']==true)
+      mapped.each_with_index.filter_map { |name,side| {'side'=>side,'name'=>name} if name.is_a?(String) }
+    end
 
     # Punto 10: cruza un borrador guardado con la propuesta nueva por id de fila. Las filas que siguen
     # existiendo conservan cada grupo editado a mano; las nuevas quedan propuestas; las que desaparecieron se quitan.
@@ -167,12 +183,17 @@ module PlanosSanto
       found.transform_values { |code| repeated.include?(code) ? '' : code }
     end
     def self.detail_text(draft,row,codes)
-      code=draft['detailCode']=='module_piece' && codes && codes[row['id']]
-      code && !code.empty? ? "#{code} #{row['detail']}" : row['detail']
+      mode=draft['detailCode']
+      code=%w[module_piece module_piece_if_any].include?(mode) && codes && codes[row['id']]
+      return row['detail'] unless code && !code.empty?
+      return "#{code} #{row['detail']}" unless mode==CODE_IF_ANY
+      name=row['detail'].to_s.strip
+      name.empty? ? code : "#{code} #{name[0,MAX_DETAIL-code.length-1].rstrip}"
     end
     def self.detail_reasons(draft,row,codes)
-      raise ExportError,'Opción de código en el detalle inválida.' unless DETAIL_CODES.include?(draft.fetch('detailCode','none'))
-      return [] unless draft['detailCode']=='module_piece'
+      mode=draft.fetch('detailCode','none')
+      raise ExportError,'Opción de código en el detalle inválida.' unless DETAIL_CODES.include?(mode) || mode==CODE_IF_ANY
+      return [] unless mode=='module_piece'
       code=codes && codes[row['id']]
       return ['Falta el código módulo·pieza: guardá la guía con el módulo (por ejemplo M01) y los códigos de pieza, o desactivá el código en el detalle.'] unless code
       return ['El código módulo·pieza se repite en otro mueble: corregí el módulo en la guía para que cada mueble tenga el suyo.'] if code.empty?
@@ -218,6 +239,7 @@ module PlanosSanto
         plan['proposed'][row['id']]={'values'=>values(row),'mirrored'=>@geometry.fetch(row['id'])['mirrored']==true,'edgeBlockers'=>stage['blockers'],'notes'=>stage['notes']}
         # 0.8.26: base que exige la veta; OrderProposal.merge no conserva una orientación vieja que la contradiga.
         plan['proposed'][row['id']]['grainAxis']=stage['grainAxis'] if stage['grainAxis']
+        plan['proposed'][row['id']]['unlinkedEdges']=stage['unlinked'] unless stage['unlinked'].empty?
         results[row['id']]={'status'=>'proposed','notes'=>stage['notes'].map { |note| note['text'] }}
       end
       rows=plan['rows'].filter_map do |row|
@@ -303,7 +325,7 @@ module PlanosSanto
       notes << note('orientation','Instancia espejada en el modelo: revisá la cara vista en la vista 2D.') if g['mirrored']
       orientation={'axes'=>[u,v],'frontSign'=>[[0,1],[1,2],[2,0]].include?([u,v]) ? 1 : -1,'flipX'=>false,'flipY'=>false}
       observation=OclReader.projected_edges(report,row.merge(orientation),g)
-      names=observation['materials'].to_h { |m| [m['id'],m['name']] };bindings=[]
+      names=observation['materials'].to_h { |m| [m['id'],m['name']] };bindings=[];unlinked=[]
       sides=observation['sides'].each_with_index.map do |side,index|
         next 0 if side['status']=='observed_no_edge'
         if side['status']!='observed_edge' || side['materialIds'].size!=1
@@ -313,6 +335,7 @@ module PlanosSanto
         item,native=edge_for(material,links)
         unless item
           notes << note('edges',native ? "#{SIDES[index]}: el canto pintado «#{names[id]}» ya no está en la biblioteca; quedó sin canto." : "#{SIDES[index]}: vinculá «#{names[id]}» con un canto en «Cantos pintados sin vínculo»; mientras tanto quedó sin canto.")
+          unlinked << {'side'=>index,'name'=>names[id].to_s}
           next 0
         end
         bindings << {'observedId'=>id,'catalogId'=>item['id']};item['id']
@@ -321,7 +344,7 @@ module PlanosSanto
       blocked=skus.length>2
       blockers << "La pieza tiene #{skus.length} cantos distintos pintados (#{skus.map { |id| edge(id)['sku'].to_s.strip.empty? ? edge(id)['name'] : edge(id)['sku'] }.join(', ')}): el pedido admite como máximo 2 por pieza (principal y secundario). Asigná los cantos a mano o repintá la pieza." if blocked
       {'orientation'=>orientation,'board'=>board,'sides'=>blocked ? [0,0,0,0] : sides,'bindings'=>bindings.uniq,'blocked'=>blocked,
-       'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain}
+       'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain,'unlinked'=>blocked ? [] : unlinked}
     end
     # Eje de la veta si la placa tiene veta y el eje es uno de los dos lados de la placa; si no, nil.
     def grain_axis(g,board,thickness)

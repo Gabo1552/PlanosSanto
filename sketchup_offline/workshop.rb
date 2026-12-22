@@ -272,10 +272,12 @@ module PlanosSanto
     # cruzadas con el borrador guardado (lo elegido a mano en versiones anteriores, como la placa de una pieza
     # sin pintar o una pieza excluida, se respeta igual que en la A4). Nunca escribe el borrador ni aplica el
     # perfil de maderera: los dos quedan guardados tal como estaban, para poder volver a la pantalla anterior.
-    # El giro lo decide el corte elegido en pantalla (rota 0 salvo que se pida girar) y el detalle va sin código.
+    # El giro lo decide el corte elegido en pantalla (rota 0 salvo que se pida girar). 0.8.44 (SAL-03): el detalle lleva
+    # el código módulo·pieza (M03·P01 Lateral) si el mueble tiene módulo, así los laterales iguales de dos muebles no se
+    # juntan en una línea y la etiqueta de la maderera dice a qué módulo va; sin módulo, sale solo el nombre, como antes.
     def current_board_plan
       @damaged=false;service=order(profile:false)
-      plan=build(stored_draft,service)['plan'].merge('detailCode'=>'none')
+      plan=build(stored_draft,service)['plan'].merge('detailCode'=>OrderProposal::CODE_IF_ANY)
       [service,service.board_draft(plan)]
     end
     def board_plan
@@ -288,7 +290,8 @@ module PlanosSanto
     end
     def boards(rotate: false, method: 'general')
       service,plan=board_plan;listed=board_list(rotate:rotate,method:method);names=board_file_names(listed['boards'])
-      {'plan'=>service.board_draft(plan,rotate:rotate,method:method),'catalog'=>@order_catalog,'modelName'=>project_name,'boards'=>listed['boards'].map { |board| board.merge('fileName'=>names[board['key']]) },'outside'=>listed['outside']}
+      {'plan'=>service.board_draft(plan,rotate:rotate,method:method),'catalog'=>@order_catalog,'modelName'=>project_name,'boards'=>listed['boards'].map { |board| board.merge('fileName'=>names[board['key']]) },'outside'=>listed['outside'],
+       'unlinkedEdges'=>listed['unlinkedEdges']}
     end
     def project_name
       document=@session.document || {}

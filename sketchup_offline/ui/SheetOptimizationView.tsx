@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {mm} from '../../lib/model';
-import {edgeToBuy,edgeTotals,formatMetres,plural} from './workshopRules';
+import {allowanceText,edgeToBuy,edgeTotals,edgeWithAllowance,formatMetres,plural,type EdgeAllowance} from './workshopRules';
 import {usable,type BoardGroup,type LayoutGroup,type LegendEntry,type MaterialOptimization,type OrderOptimization} from './sheetOptimizer';
 import type {Catalog,OrderPlan} from './WorkshopPanel';
 import HelpPopover from './HelpPopover';
@@ -11,14 +11,33 @@ import HelpPopover from './HelpPopover';
 // con color por pieza que se resaltan entre sí). Los textos largos pasan a la ayuda «?».
 export type BoardEdge={code:number;catalogId:string;name:string;sku:string;widthMm:number|null;metres:number};
 export type BoardProblem={id:string;detail:string;reasons:string[]};
-/** Placa del proyecto como la arma Ruby (SupplierOrder#boards + Workshop#boards). */
-export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];problems:BoardProblem[];blocker:string|null;edgeNotes:number;fileName:string};
+/** Placa del proyecto como la arma Ruby (SupplierOrder#boards + Workshop#boards). `unlinkedSides` (0.8.44): lados con canto
+ * pintado sin vincular a un canto de Materiales; en el TXT van con 0. */
+export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];problems:BoardProblem[];blocker:string|null;edgeNotes:number;unlinkedSides?:number;fileName:string};
+/** Cantos pintados sin vincular de todo el proyecto (SupplierOrder#unlinked_edges): lados, piezas, metros y nombres pintados. */
+export type UnlinkedEdges={sides:number;pieces:number;metres:number;names:string[]};
 export type OutsidePiece={id:string;detail:string;reason:'excluded'|'not_rectangular'|'no_board'|'no_axes'};
 
 const percent=new Intl.NumberFormat('es-AR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}),area=new Intl.NumberFormat('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3}),whole=new Intl.NumberFormat('es-AR',{style:'percent',maximumFractionDigits:0});
 /** «Melamina Blanca · 18 mm»: así se nombra una placa en pantalla, en los avisos y en el botón de su TXT. */
 export const boardLabel=(board:{name:string;thicknessMm:number})=>`${board.name} · ${mm(board.thicknessMm)} mm`;
-const usableOf=(m:MaterialOptimization)=>m.trimMode==='total'?{length:(m.lengthMm??0)-m.trimMm,width:(m.widthMm??0)-m.trimMm}:usable({lengthMm:m.lengthMm??0,widthMm:m.widthMm??0,trimMm:m.trimMm,kerfMm:m.kerfMm});
+type SheetFormat=Pick<MaterialOptimization,'lengthMm'|'widthMm'|'trimMm'|'kerfMm'|'trimMode'>;
+const usableOf=(m:SheetFormat)=>m.trimMode==='total'?{length:(m.lengthMm??0)-m.trimMm,width:(m.widthMm??0)-m.trimMm}:usable({lengthMm:m.lengthMm??0,widthMm:m.widthMm??0,trimMm:m.trimMm,kerfMm:m.kerfMm});
+/** 0.8.44 (SAL-06): zona útil del diagrama con la geometría real del optimizador. Las piezas arrancan en (refilado,
+ * refilado) en los dos métodos: General refila también al final (útil = largo − 2 × refilado) y Experto refila solo al
+ * principio de cada eje (arriba y a la izquierda), así que su zona útil llega al borde final de la placa. */
+export const usableRect=(m:SheetFormat)=>{const {length,width}=usableOf(m);return {x:m.trimMm,y:m.trimMm,length:Math.max(0,length),width:Math.max(0,width)};};
+/** «Refilado 10 mm por lado» o, en Experto, «Refilado 10 mm arriba e izquierda». */
+export const trimText=(m:Pick<MaterialOptimization,'trimMm'|'trimMode'>)=>`Refilado ${mm(m.trimMm)} mm ${m.trimMode==='total'?'arriba e izquierda':'por lado'}`;
+/** 0.8.44 (SAL-15): la última placa usa menos que `limit` (15 %): aviso con sus piezas para revisar si van en un retazo. */
+export function lastSheetNotice(m:Pick<MaterialOptimization,'status'|'sheets'|'lengthMm'|'widthMm'|'keys'|'legend'>,limit=0.15):string|null{
+ if(m.status!=='ok'||m.sheets.length<2||!m.lengthMm||!m.widthMm)return null;
+ const last=m.sheets[m.sheets.length-1],used=last.usedMm2/(m.lengthMm*m.widthMm);if(used>=limit)return null;
+ const details=new Map(m.legend.map(entry=>[entry.key,entry.details[0]?.trim()||'Sin detalle'])),count=new Map<string,number>();
+ for(const p of last.placements){const key=m.keys[p.id]||'?';count.set(key,(count.get(key)||0)+1);}
+ const list=[...count].map(([key,n])=>`${key} ${details.get(key)||'Sin detalle'}${n>1?` ×${n}`:''}`);
+ return `La placa ${m.sheets.length} usa solo el ${whole.format(used)}: revisá si ${last.placements.length===1?'esa pieza va':'esas piezas van'} en un retazo o en otro material (${list.slice(0,4).join(', ')}${list.length>4?` y ${list.length-4} más`:''}).`;
+}
 /** Cuántas piezas de cada letra quedaron ubicadas en placas. */
 const placedCount=(m:MaterialOptimization)=>{const out=new Map<string,number>();for(const sheet of m.sheets)for(const p of sheet.placements){const key=m.keys[p.id];out.set(key,(out.get(key)||0)+1);}return out;};
 /** «placa» o «placas» según `n`, con la misma regla que plural(), para escribir el número aparte (FUN-14). */
@@ -30,6 +49,15 @@ const domId=(key:string)=>`workshop-board-${key.replace(/[^a-zA-Z0-9-]/g,'-')}`;
 const clamp01=(value:number|null|undefined)=>Math.max(0,Math.min(1,value??0));
 /** Una placa sin problemas ni bloqueo exporta su TXT. */
 export const boardReady=(board:Pick<ProjectBoard,'problems'|'blocker'>)=>!board.problems.length&&!board.blocker;
+/** 0.8.44 (FUN-08): distintivo de la tarjeta. Con cantos pintados sin vincular (van con 0 en el TXT) el TXT se puede
+ * exportar, pero el distintivo avisa: «TXT listo · 2 cantos sin vincular». */
+export function txtBadge(ready:boolean,pending:boolean,board:Pick<ProjectBoard,'edgeNotes'|'unlinkedSides'>):{text:string;warning:boolean}{
+ if(!ready)return {text:'TXT bloqueado',warning:true};
+ if(pending)return {text:'Revisar optimización',warning:true};
+ if(board.unlinkedSides)return {text:`TXT listo · ${plural(board.unlinkedSides,'canto sin vincular','cantos sin vincular')}`,warning:true};
+ if(board.edgeNotes)return {text:'TXT listo · revisar cantos',warning:true};
+ return {text:'TXT listo',warning:false};
+}
 
 // Colores claros por letra de la leyenda (misma letra = mismo color en el diagrama, las miniaturas y la leyenda). Texto
 // oscuro encima: contraste mayor a 7:1 en todos.
@@ -43,11 +71,11 @@ type DiagramProps={material:MaterialOptimization;group:LayoutGroup;total:number;
  * (si no entra, en el globo al pasar el mouse). Los huecos entre piezas son el disco (kerf). */
 function SheetDiagram({material,group,total,active,onHover,onPick}:DiagramProps){
  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
- const L=material.lengthMm!,W=material.widthMm!,big=Math.max(L,W),font=big/32,stroke=big/700,margin=big*.045,{length,width}=usableOf(material);
+ const L=material.lengthMm!,W=material.widthMm!,big=Math.max(L,W),font=big/32,stroke=big/700,margin=big*.045;
  const used=group.layout.usedMm2/(L*W),count=group.layout.placements.length,name=sheetNames(group.sheetNumbers);
  const label=`${name} de ${total}: ${plural(count,'pieza','piezas')}, aprovechamiento ${percent.format(used)}. Placa ${mm(L)} × ${mm(W)} mm${material.grain?', veta a lo largo':''}.`;
  const details=new Map(material.legend.map(entry=>[entry.key,names(entry.details,2)]));
- const trimX=material.trimMode==='total'?material.trimMm/2:material.trimMm;
+ const zone=usableRect(material);
  return <figure className="workshop-sheet">
   <svg viewBox={`${-margin} ${-margin} ${L+margin+stroke*2} ${W+margin+stroke*2}`} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet" onMouseLeave={()=>onHover(null)}>
    <defs>
@@ -60,7 +88,7 @@ function SheetDiagram({material,group,total,active,onHover,onPick}:DiagramProps)
     {material.grain&&<text x={0} y={-margin*.32} fontWeight="700">VETA ⟶</text>}
    </g>
    <rect className="workshop-sheet-trim" width={L} height={W} fill="#ddd4c0" stroke="#7d735c" strokeWidth={stroke*1.5}/>
-   <rect x={trimX} y={trimX} width={Math.max(0,length)} height={Math.max(0,width)} fill={`url(#${uid}-waste)`} stroke="#8f866f" strokeWidth={stroke} strokeDasharray={`${stroke*6} ${stroke*4}`}/>
+   <rect className="workshop-sheet-usable" x={zone.x} y={zone.y} width={zone.length} height={zone.width} fill={`url(#${uid}-waste)`} stroke="#8f866f" strokeWidth={stroke} strokeDasharray={`${stroke*6} ${stroke*4}`}/>
    {group.layout.placements.map(p=>{
     const key=material.keys[p.id]||'?',mark=p.rotated?' ↻':'',size=Math.min(font,p.w/(key.length+mark.length+.6),p.h/1.7),dims=`${mm(p.rotated?p.h:p.w)} × ${mm(p.rotated?p.w:p.h)}`;
     const small=Math.min(font*.62,p.w/(dims.length*.6)),showKey=size>=font*.34,showDims=showKey&&small>=font*.42&&p.h>=size+small*2.1;
@@ -74,7 +102,7 @@ function SheetDiagram({material,group,total,active,onHover,onPick}:DiagramProps)
     </g>;})}
   </svg>
   <figcaption><span><strong>{name}</strong> · {plural(count,'pieza','piezas')} · aprovechamiento {percent.format(used)}</span>
-   <span className="workshop-sheet-key" aria-label="Referencias del diagrama"><span><i className="is-waste" aria-hidden="true"/>Sobrante</span><span><i className="is-trim" aria-hidden="true"/>Refilado {mm(material.trimMm)} mm{material.trimMode==='total'?' total':''}</span><span>Disco {mm(material.kerfMm)} mm</span>{group.layout.placements.some(p=>p.rotated)&&<span><b aria-hidden="true">↻</b> Girada</span>}{material.grain&&<span><b aria-hidden="true">⟶</b> Veta a lo largo</span>}</span>
+   <span className="workshop-sheet-key" aria-label="Referencias del diagrama"><span><i className="is-waste" aria-hidden="true"/>Sobrante</span><span><i className="is-trim" aria-hidden="true"/>{trimText(material)}</span><span>Disco {mm(material.kerfMm)} mm</span>{group.layout.placements.some(p=>p.rotated)&&<span><b aria-hidden="true">↻</b> Girada</span>}{material.grain&&<span><b aria-hidden="true">⟶</b> Veta a lo largo</span>}</span>
   </figcaption>
  </figure>;
 }
@@ -90,7 +118,7 @@ type BoardProps={material:MaterialOptimization;board:ProjectBoard;busy:boolean;e
 function BoardSection({material:m,board,busy,exporting,onExport,onHighlight}:BoardProps){
  const [layoutIndex,setLayoutIndex]=useState(0),[zoom,setZoom]=useState(1),[picked,setPicked]=useState<string|null>(null),[hover,setHover]=useState<string|null>(null);
  const activeIndex=Math.min(layoutIndex,Math.max(0,m.layouts.length-1)),current=m.layouts[activeIndex],active=hover??picked;
- const id=domId(board.key),label=boardLabel(board),ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),{length,width}=usableOf(m);
+ const lastNote=lastSheetNotice(m),id=domId(board.key),label=boardLabel(board),ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),{length,width}=usableOf(m);
  const notes=[
   ...(m.errors||[]),...(m.warnings||[]),
   ...(m.status==='no_format'?['Falta el formato de la placa (largo y ancho) en Materiales: no se optimiza.']:[]),
@@ -98,6 +126,7 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight}:Boa
   ...(m.oversize.length?[`${plural(m.oversize.length,'pieza no entra','piezas no entran')} en la medida útil de ${mm(length)} × ${mm(width)} mm (después del refilado): ${m.oversize.slice(0,4).map(p=>`${p.detail.trim()||'Sin detalle'} ${mm(p.base)} × ${mm(p.height)} mm`).join('; ')}${m.oversize.length>4?` y ${m.oversize.length-4} más`:''}. Confirmalo con la maderera.`]:[]),
   ...(m.unsized?[`${plural(m.unsized,'pieza no tiene','piezas no tienen')} base y altura: no se optimiza${m.unsized===1?'':'n'}.`]:[]),
   ...(board.edgeNotes?[`${plural(board.edgeNotes,'pieza tiene','piezas tienen')} algún canto pintado que no se pudo leer o que no está vinculado a un canto de Materiales: ese lado va sin canto en el TXT. Revisalo en Piezas.`]:[]),
+  ...(lastNote?[lastNote]:[]),
  ];
  const placed=placedCount(m),onSheet=new Map<string,number>();for(const p of current?.layout.placements||[]){const key=m.keys[p.id];onSheet.set(key,(onSheet.get(key)||0)+1);}
  const pick=(key:string)=>setPicked(value=>value===key?null:key);
@@ -175,24 +204,28 @@ export default function SheetOptimizationView({result,boards,busy,exporting,onEx
    {outsideCount>0&&<p className="workshop-hint">{plural(outsideCount,'pieza fuera del cálculo','piezas fuera del cálculo')}. Mirá los motivos abajo.</p>}
    {materials.length>1&&<label className="workshop-material-search">Buscar material o SKU<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nombre, código o espesor"/></label>}
    {!!materials.length&&!visibleMaterials.length&&<p role="status">No hay materiales con esa búsqueda. <button onClick={()=>setQuery('')}>Limpiar búsqueda</button></p>}
-   {materials.length?<ul className="workshop-material-grid" aria-label="Materiales y espesores del proyecto">{visibleMaterials.map(m=>{const board=byKey.get(m.key)!,ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),pending=m.status!=='ok'||m.oversize.length>0||m.unsized>0||!!m.errors?.length;return <li key={m.key}><button ref={node=>{if(node)cards.current.set(m.key,node);else cards.current.delete(m.key);}} className={`workshop-material-card${m.status==='blocked'?' is-blocked':''}`} onClick={()=>open(m.key)}>
-    <span className="workshop-material-card-top"><strong>{boardLabel(m)}</strong><span className={`workshop-badge ${!ready||pending?'is-warning':'is-ok'}`}>{!ready?'TXT bloqueado':pending?'Revisar optimización':'TXT listo'}</span></span>
+   {materials.length?<ul className="workshop-material-grid" aria-label="Materiales y espesores del proyecto">{visibleMaterials.map(m=>{const board=byKey.get(m.key)!,ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),pending=m.status!=='ok'||m.oversize.length>0||m.unsized>0||!!m.errors?.length,badge=txtBadge(ready,pending,board);return <li key={m.key}><button ref={node=>{if(node)cards.current.set(m.key,node);else cards.current.delete(m.key);}} className={`workshop-material-card${m.status==='blocked'?' is-blocked':''}`} onClick={()=>open(m.key)}>
+    <span className="workshop-material-card-top"><strong>{boardLabel(m)}</strong><span className={`workshop-badge ${badge.warning?'is-warning':'is-ok'}`}>{badge.text}</span></span>
     <span className="workshop-hint">{m.sku||'Sin SKU'} · {m.grain?'con veta':m.grain===false?'sin veta':'veta sin cargar'} · <span className="workshop-material-format">{m.lengthMm&&m.widthMm?`${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Falta el formato de placa'}</span></span>
     <span className="workshop-material-metrics"><span><strong>{m.status==='ok'?m.sheets.length:'—'}</strong> {m.status==='ok'?unitWord(m.sheets.length,'placa','placas'):'placas'}</span><span><strong>{m.pieces+m.unsized}</strong> {unitWord(m.pieces+m.unsized,'pieza','piezas')}</span><span><strong>{m.utilization===null?"—":whole.format(m.utilization)}</strong> aprovechado</span></span>
     <Meter value={m.utilization}/>
-    {(!ready||pending)&&<span className="workshop-material-reason">{board.blocker||m.errors?.[0]||(m.status==='no_format'?'Completá largo y ancho en Materiales':m.status==='no_usable'?'Revisá el refilado':m.unsized?`${plural(m.unsized,'pieza sin medidas','piezas sin medidas')}`:board.problems.length?`${plural(board.problems.length,'pieza requiere','piezas requieren')} corrección`:m.oversize.length?`${plural(m.oversize.length,'pieza sin ubicar','piezas sin ubicar')}`:'Revisá los avisos de la optimización')}</span>}
+    {(!ready||pending)?<span className="workshop-material-reason">{board.blocker||m.errors?.[0]||(m.status==='no_format'?'Completá largo y ancho en Materiales':m.status==='no_usable'?'Revisá el refilado':m.unsized?`${plural(m.unsized,'pieza sin medidas','piezas sin medidas')}`:board.problems.length?`${plural(board.problems.length,'pieza requiere','piezas requieren')} corrección`:m.oversize.length?`${plural(m.oversize.length,'pieza sin ubicar','piezas sin ubicar')}`:'Revisá los avisos de la optimización')}</span>:badge.warning&&<span className="workshop-material-reason">Esos lados van con 0 en el TXT: vinculalos en Piezas.</span>}
    </button></li>;})}</ul>:<p className="workshop-hint">Todavía no hay piezas pintadas con placas de Materiales. Pintalas y tocá «Actualizar desde el modelo».</p>}
   </>}
  </section>{!current&&children}</>;
 }
-/** Total de cantos de todo el proyecto por material de canto: metros netos de las piezas y metros enteros a comprar. */
-export function EdgeTotalsView({plan,catalog,wasteFactor=1}:{plan:Pick<OrderPlan,'rows'|'geometry'>;catalog:Catalog;wasteFactor?:number}){
- const {lines,missing,unassigned}=edgeTotals(plan,catalog);
+/** Total de cantos de todo el proyecto por material de canto: metros netos de las piezas, con el sobrante de la canteadora
+ * (General: por tira; Experto: 15 %) y metros enteros a comprar. 0.8.44 (FUN-08): los cantos pintados sin vincular van en
+ * una fila «Sin vincular» (no se pueden comprar hasta vincularlos), así el total coincide con Piezas. */
+export function EdgeTotalsView({plan,catalog,allowance={kind:'percent',factor:1},unlinked}:{plan:Pick<OrderPlan,'rows'|'geometry'>;catalog:Catalog;allowance?:EdgeAllowance;unlinked?:UnlinkedEdges}){
+ const {lines,missing,unassigned}=edgeTotals(plan,catalog),loose=unlinked&&unlinked.sides>0?unlinked:null;
+ const none=allowance.kind==='percent'&&allowance.factor<=1,rule=none?'Sin sobrante':`Con sobrante: ${allowanceText(allowance)}`;
  return <section className="workshop-edges" aria-labelledby="workshop-edges-title"><h3 id="workshop-edges-title">Total de cantos del proyecto</h3>
-  {lines.length?<div className="material-review-table"><table className="workshop-estimate-table"><caption className="workshop-sr-only">Cantos del proyecto: metros por material de canto</caption><thead><tr><th scope="col">Canto</th><th scope="col" className="workshop-num">Metros netos</th><th scope="col" className="workshop-num">A comprar</th><th scope="col" className="workshop-num">Lados</th><th scope="col" className="workshop-num">Piezas</th></tr></thead>
-   <tbody>{lines.map(line=><tr key={line.id}><th scope="row">{line.label}<small>{line.sku}</small></th><td className="workshop-num">{formatMetres(line.metres)} m</td><td className="workshop-num">{plural(edgeToBuy(line.metres*wasteFactor),'metro','metros')}</td><td className="workshop-num">{line.sides}</td><td className="workshop-num">{line.pieces}</td></tr>)}</tbody></table></div>:<p className="workshop-hint">Todavía no hay lados con un canto de Materiales.</p>}
+  {lines.length||loose?<div className="material-review-table"><table className="workshop-estimate-table"><caption className="workshop-sr-only">Cantos del proyecto: metros por material de canto</caption><thead><tr><th scope="col">Canto</th><th scope="col" className="workshop-num">Metros netos</th><th scope="col" className="workshop-num">Con sobrante</th><th scope="col" className="workshop-num">A comprar</th><th scope="col" className="workshop-num">Lados</th><th scope="col" className="workshop-num">Piezas</th></tr></thead>
+   <tbody>{lines.map(line=>{const gross=edgeWithAllowance(line,allowance);return <tr key={line.id}><th scope="row">{line.label}<small>{line.sku}</small></th><td className="workshop-num">{formatMetres(line.metres)} m</td><td className="workshop-num">{formatMetres(gross)} m</td><td className="workshop-num">{plural(edgeToBuy(gross),'metro','metros')}</td><td className="workshop-num">{line.sides}</td><td className="workshop-num">{line.pieces}</td></tr>;})}
+    {loose&&<tr className="workshop-edges-unlinked"><th scope="row">Sin vincular<small>{loose.names.length?loose.names.join(', '):'Canto pintado'} · van con 0 en el TXT</small></th><td className="workshop-num">{formatMetres(loose.metres)} m</td><td className="workshop-num">—</td><td className="workshop-num">Vincular en Piezas</td><td className="workshop-num">{loose.sides}</td><td className="workshop-num">{loose.pieces}</td></tr>}</tbody></table></div>:<p className="workshop-hint">Todavía no hay lados con un canto de Materiales.</p>}
   {(!!missing||!!unassigned)&&<ul className="workshop-edges-notes">{!!missing&&<li>{plural(missing,'pieza con cantos no se cuenta','piezas con cantos no se cuentan')}: faltan sus medidas.</li>}{!!unassigned&&<li>{plural(unassigned,'pieza tiene','piezas tienen')} lados con canto sin producto de Materiales.</li>}</ul>}
-  <p className="workshop-footnote">{wasteFactor>1?`Incluye ${Math.round((wasteFactor-1)*100)} % de margen. `:''}A comprar: redondeado al metro entero. <HelpPopover title="Metros de canto"><p>Metros netos con las medidas de las piezas: arriba y abajo suman la base, izquierda y derecha la altura.</p><p>{wasteFactor>1?`Incluye ${Math.round((wasteFactor-1)*100)} % de margen de desperdicio.`:'Sin margen de desperdicio.'} A comprar, redondeado al metro entero.</p></HelpPopover></p>
+  <p className="workshop-footnote">{rule}. A comprar: redondeado al metro entero. <HelpPopover title="Metros de canto"><p>Metros netos con las medidas de las piezas: arriba y abajo suman la base, izquierda y derecha la altura.</p><p>{allowance.kind==='strip'?`Con sobrante: cada lado con canto es una tira y la canteadora deja un sobrante; se suman ${mm(allowance.mm)} mm por tira (se cambia en Ajustes de corte).`:none?'Sin sobrante.':`Con sobrante: ${Math.round((allowance.factor-1)*100)} % de margen de desperdicio.`} A comprar, redondeado al metro entero.</p>{loose&&<p>Sin vincular: cantos pintados que no están vinculados a un canto de Materiales. En el TXT ese lado va con 0; vinculalos en Piezas para que se compren.</p>}</HelpPopover></p>
  </section>;
 }
 

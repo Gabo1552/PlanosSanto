@@ -77,13 +77,21 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();
  const optim=region.getByRole('region',{name:'Placas del proyecto'});
  const card=optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});
- await expect(card).toContainText('JADE-SINT · con veta');await expect(card).toContainText('2.750 × 1.830 mm');await expect(card).toContainText('TXT listo');
- await expect(region.getByRole('region',{name:'Total de cantos del proyecto'}).locator('tbody tr')).toHaveCount(1);
+ await expect(card).toContainText('JADE-SINT · con veta');await expect(card).toContainText('2.750 × 1.830 mm');
+ // 0.8.44 (FUN-08): el canto secundario de prueba no está vinculado y va con 0 en el TXT: el distintivo avisa y el total
+ // de cantos lo muestra en «Sin vincular» con los mismos metros que Piezas.
+ await expect(card.locator('.workshop-badge')).toHaveText('TXT listo · 3 cantos sin vincular');await expect(card.locator('.workshop-badge')).toHaveClass(/is-warning/);
+ const totals=region.getByRole('region',{name:'Total de cantos del proyecto'});await expect(totals.locator('tbody tr')).toHaveCount(2);
+ await expect(totals.locator('tbody tr').nth(1)).toContainText('Sin vincular');await expect(totals.locator('tbody tr').nth(1).locator('td').first()).toHaveText('1,219 m');
+ // 0.8.44 (SAL-07): General suma 30 mm por tira (3 lados con canto): 1,829 m netos → 1,919 m con sobrante → 2 metros.
+ await expect(totals.locator('tbody tr').first().locator('td')).toHaveText(['1,829 m','1,919 m','2 metros','3','3']);await expect(totals).toContainText('Con sobrante: +30 mm por tira');
  await expect(optim.getByRole('img')).toHaveCount(0);await card.click();
  // Una sección por placa: cifras, cantos para el portal, diagrama y su botón de TXT.
  const board=optim.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
  await expect(board.getByRole('img',{name:/^Placa 1 de 1: 3 piezas, aprovechamiento \d+,\d\s?%\. Placa 2\.750 × 1\.830 mm, veta a lo largo\.$/})).toBeVisible();
  await expect(board.getByRole('list',{name:'Cantos de Melamina Jade · 19,05 mm'})).toContainText('Canto 1 Canto Jade · CJ-SINT · ancho 22 mm');
+ // 0.8.44 (SAL-06): General refila por lado: zona útil de 10 a 2.740 mm.
+ await expect(board.locator('.workshop-sheet-usable')).toHaveAttribute('x','10');await expect(board.locator('.workshop-sheet-usable')).toHaveAttribute('width','2730');await expect(board).toContainText('Refilado 10 mm por lado');
  const fileName=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
  expect(fileName).toMatch(/^.+-Melamina Jade-19,05mm\.txt$/);
  expect(await axe(page)).toEqual([]);
@@ -105,7 +113,7 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  await cut.getByLabel('Refilado por lado mm').fill('99');await expect(cut.getByText('Entre 0 y 50 mm. Se sigue usando 15 mm.')).toBeVisible();await cut.getByLabel('Refilado por lado mm').fill('15');
  await cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'}).check();
  await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');
- expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.maderera.corte.v1'))||'{}')).toEqual({kerfMm:3.2,trimMm:15,allowRotate:true});
+ expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.maderera.corte.v1'))||'{}')).toEqual({kerfMm:3.2,trimMm:15,edgeExtraMm:30,allowRotate:true});
  await expect(settings).toContainText('General · disco 3,2 mm · refilado 15 mm · gira sin veta');
  // Al volver a la sección, los ajustes siguen abiertos (se recuerda en esta computadora) con los valores elegidos.
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();
@@ -191,18 +199,24 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  const data=await send('maderera_boards',{method:'general',rotate:false}) as {boards:{rowIds:string[]}[]};
  const {plan}=await send('order_plan') as {plan:{rows:Record<string,unknown>[]}};const included=new Set(data.boards[0].rowIds);
  plan.rows.forEach(row=>Object.assign(row,{include:included.has(String(row.id)),excludeReason:included.has(String(row.id))?'':'Fuera del ensayo',principalId:edge.id,secondaryId:null,edgeMap:[1,0,0,0]}));await send('order_save',{plan});await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- const edges=region.getByRole('region',{name:'Total de cantos del proyecto'});await expect(edges.locator('tbody tr td').nth(1)).toHaveText('2 metros');
+ const edges=region.getByRole('region',{name:'Total de cantos del proyecto'});await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
+ // Sobrante por tira configurable: 100 mm × 3 tiras lleva la compra a 3 metros; se vuelve al sugerido.
+ await cut.getByLabel('Sobrante de canto por tira mm').fill('100');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('+100 mm por tira');
+ await cut.getByLabel('Sobrante de canto por tira mm').fill('30');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  await method.selectOption('experto');await expect(cut).toHaveCount(0);await expect(region.getByText(/Experto: disco 4,4 mm/)).toBeVisible();
  await expect(region.getByRole('button',{name:/^Ajustes de corte/})).toContainText('Experto · disco 4,4 mm · refilado 10 mm total');
- await expect(edges.locator('tbody tr td').nth(1)).toHaveText('3 metros');await expect(edges).toContainText('Incluye 15 % de margen');
+ await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('Con sobrante: +15 %');
  const open=region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});await expect(open).toContainText('2.750 × 1.830 mm');await open.click();
  const board=region.getByRole('region',{name:'Melamina Jade · 19,05 mm',exact:true});await expect(board.getByRole('img')).toHaveCount(1);await expect(board).toContainText('Recorrido de sierra estimado');await expect(board.getByRole('img')).toHaveAttribute('aria-label',/2\.750 × 1\.830 mm/);
+ // 0.8.44 (SAL-06): Experto refila 10 mm solo arriba y a la izquierda: la zona útil llega al borde final de la placa.
+ const zone=board.locator('.workshop-sheet-usable');await expect(zone).toHaveAttribute('x','10');await expect(zone).toHaveAttribute('y','10');await expect(zone).toHaveAttribute('width','2740');await expect(zone).toHaveAttribute('height','1820');
+ await expect(board).toContainText('Refilado 10 mm arriba e izquierda');
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');
  const file=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');const rows=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(rows.every(row=>row.length===9&&row[4]==='1')).toBe(true);expect(validate(join(info.outputDir,file))).toEqual(ok);
  expect(rows.every(row=>row.slice(5).filter(value=>value==='1').length===1)).toBe(true);
  expect(await axe(page)).toEqual([]);await page.screenshot({path:info.outputPath('experto-detalle-SINTETICO.png'),fullPage:true});
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();await expect(method).toHaveValue('experto');await expect(cut).toHaveCount(0);
- await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(1)).toHaveText('2 metros');
+ await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
 });
 
