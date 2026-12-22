@@ -129,13 +129,13 @@ test('un solo h1, estados vacíos con el siguiente paso y plurales correctos',as
  await page.keyboard.press('Alt+1');await expect(page.locator('.ux-current-job p')).toContainText(/^1 mueble · \d+ piezas? en revisión$/);
 });
 
-// Simplificación punto 20: no «Aplicar renombrado»; the focus returns to «Proponer nombres» after its dialog.
+// Simplificación punto 20: no «Aplicar renombrado». 0.8.43: the proposals open in the table; «Descartar» returns the focus.
 test('el foco vuelve a Proponer nombres, las advertencias no se releen enteras y el foco del riel se ve',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);
  await expect(page.getByRole('button',{name:'Aplicar renombrado',exact:true})).toHaveCount(0);
- const propose=page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true});await propose.click();await expect(page.getByRole('dialog',{name:'Sugerencias de nombres'})).toBeVisible();
- await expect(page.getByRole('dialog',{name:'Sugerencias de nombres'}).locator(':focus')).toHaveCount(1);await page.keyboard.press('Escape');
- await expect(page.getByRole('dialog',{name:'Sugerencias de nombres'})).toHaveCount(0);await expect(propose).toBeFocused();
+ const propose=page.getByRole('button',{name:'Proponer nombres por geometría',exact:true});await propose.click();const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await expect(bar).toBeVisible();
+ await expect(page.locator('input[data-proposal]:focus, .name-proposals :focus')).toHaveCount(1);await bar.getByRole('button',{name:'Descartar',exact:true}).click();
+ await expect(bar).toHaveCount(0);await expect(propose).toBeFocused();
  const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('');await expect(page.locator('.warnings').first()).toBeVisible();
  await expect(page.locator('.warnings')).not.toHaveAttribute('role','status');await expect(page.locator('.sr-only[role=status]').filter({hasText:/advertencias? en la hoja/})).toHaveCount(1);
  await name.fill('Lateral');

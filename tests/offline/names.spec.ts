@@ -15,7 +15,8 @@ type Snapshot={definitionGuids:string[];simulatedSaves:number;names:Record<strin
 async function send(action:string,data:unknown={}){
  const msg={version:1,id:randomUUID(),action,data};return raw(JSON.stringify(msg));
 }
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);actions.set(msg.id,msg.action);if(msg.action==='save')saveRequests.push(msg.data);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+// 0.8.43: Muebles reads the cutlist (edges) after generating; a read that arrives once the test closed the driver is dropped.
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(child.stdin.writableEnded){resolve({version:1,id:msg.id,result:null,error:'Driver cerrado.'});return;}actions.set(msg.id,msg.action);if(msg.action==='save')saveRequests.push(msg.data);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
 async function snapshot(){const r=await send('__names_inspect');expect(r.error).toBeNull();return r.result as Snapshot;}
 async function boot(page:Page,folder:string,mode='safe'){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];saveRequests=[];saveReplies=[];actions=new Map();
@@ -87,7 +88,7 @@ test('la abreviatura se escribe letra por letra con un mueble abierto y recalcul
  await code.pressSequentially('f');await expect(code).toHaveValue('VF');await expect(page.locator('tbody tr').first()).toContainText('VF M01 Lateral');
  await code.press('Backspace');await expect(code).toHaveValue('V');await expect(page.locator('tbody tr').first()).not.toContainText('VF M01');await code.pressSequentially('f');
  await toPlanos(page);await expect(page.getByLabel('Abreviatura de la obra')).toBeHidden();await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveCount(0);
- await expect(page.getByRole('table',{name:'Piezas del mueble'})).toContainText('VF M01 Lateral');await expect(page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('table',{name:'Piezas del mueble'})).toContainText('VF M01 Lateral');await expect(page.getByRole('button',{name:'Proponer nombres por geometría',exact:true})).toHaveCount(0);
  await toMuebles(page);await expect(page.locator('[data-dimension]')).toHaveCount(0);await expect(page.getByLabel('Abreviatura de la obra')).toHaveValue('VF');
 });
 
@@ -423,13 +424,20 @@ test('maderera: sin placas pintadas las piezas quedan fuera, no se exporta nada 
 });
 
 // Punto 21: the group axes give the orientation by default; there is no «Confirmé frente y vertical».
-test('sugerencias: ejes del grupo por defecto, aplicación explícita y guardado sin alterar definiciones',async({page},info)=>{
+// 0.8.43: the proposals fill the rows of «Grupos y piezas» (no dialog) and «Aplicar todas» saves like the old «Confirmar».
+test('sugerencias: ejes del grupo por defecto, en la tabla, aplicación explícita y guardado sin alterar definiciones',async({page},info)=>{
  await boot(page,info.outputDir);const before=await snapshot();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();await page.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre'}).check();
- await expect(page.getByRole('dialog',{name:'Sugerencias de nombres'})).toContainText('tomado de los ejes del grupo');await expect(page.getByText('Falta confirmar vertical y frente del mueble.',{exact:false})).toHaveCount(0);
- await expect(page.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo'})).toHaveCount(0);await page.getByLabel('Nombre sugerido P01').fill('Panel revisado');await page.getByLabel('Nombre sugerido P02').fill('');await expect(page.getByRole('button',{name:'Confirmar y guardar nombres',exact:true})).toBeDisabled();await page.getByLabel('Nombre sugerido P02').fill('Base revisada');
- expect(await snapshot()).toEqual(before);await page.getByRole('button',{name:'Confirmar y guardar nombres',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Panel revisado');
+ await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+ const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await bar.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre o revisión guardada'}).check();
+ await expect(bar).toContainText('tomado de los ejes del grupo');await expect(page.getByText('Falta confirmar vertical y frente del mueble.',{exact:false})).toHaveCount(0);
+ await expect(page.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo'})).toHaveCount(0);
+ const p01=page.getByLabel('Nombre P01',{exact:true}),p02=page.getByLabel('Nombre P02',{exact:true}),all=bar.getByRole('button',{name:/^Aplicar todas \(\d+\)$/});
+ await p01.fill('Panel revisado');await p02.fill('');await expect(all).toBeDisabled();await expect(bar.getByRole('list',{name:'Falta para aplicar'})).toContainText('Completá o descartá 1 propuesta vacía.');
+ await p02.fill('Base revisada');await expect(all).toHaveText('Aplicar todas (2)');
+ expect(await snapshot()).toEqual(before);expect(saveRequests).toHaveLength(0);
+ await all.click();await expect(bar).toHaveCount(0);await expect(p01).toHaveValue('Panel revisado');
  await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();expect(saveRequests).toHaveLength(1);
+ await expect(page.getByRole('button',{name:'Proponer nombres por geometría',exact:true})).toBeFocused();
  const after=await snapshot();expect(after.names['11']).toBe('Panel revisado');expect(after.geometryHash).toBe(before.geometryHash);expect(after.definitions).toEqual(before.definitions);
 });
 
@@ -518,26 +526,25 @@ test('cabecera simple y Pintar usa el mismo acceso nativo; herramientas secundar
  await page.screenshot({path:info.outputPath('cabecera-0825.png'),fullPage:true});
 });
 
-test('sugerencias: búsqueda, orientación plegable y acciones siempre disponibles',async({page},info)=>{
+test('sugerencias: búsqueda y filtro en la tabla, ejes plegables, editar sin perder la fila y descartar',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Sugerencias de nombres'});
- await dialog.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre'}).check();
- await dialog.getByRole('searchbox',{name:'Buscar pieza o nombre'}).fill('P01');
- await expect(dialog.locator('[data-suggestion-row]')).toHaveCount(1);
- await dialog.getByRole('searchbox',{name:'Buscar pieza o nombre'}).fill('');
- await dialog.getByText('Ajustar ejes del mueble',{exact:true}).click();
- await expect(dialog.getByLabel('Vertical local',{exact:true})).toBeVisible();
- await dialog.getByText('Ajustar ejes del mueble',{exact:true}).click();
- await page.screenshot({path:info.outputPath('sugerencias-0825.png'),fullPage:true});
- const editable=dialog.getByLabel('Nombre sugerido P01',{exact:true});
- await dialog.getByLabel('Buscar pieza o nombre').fill('');await editable.fill('Costado');
- await dialog.getByLabel('Buscar pieza o nombre').fill('Costado');await editable.focus();await editable.press('ControlOrMeta+a');await editable.pressSequentially('Travesaño');
+ const propose=page.getByRole('button',{name:'Proponer nombres por geometría',exact:true});await propose.click();
+ const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true}),rows=page.locator('tr[data-piece-row]'),search=page.getByRole('searchbox',{name:'Buscar piezas'});
+ await bar.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre'}).check();
+ const editable=page.getByLabel('Nombre P01',{exact:true}),original=await editable.inputValue();
+ await search.fill('P01');await expect(rows).toHaveCount(1);await search.fill('');
+ // «Con propuesta» deja solo las filas con propuesta abierta; «Todas» vuelve al listado.
+ const filter=page.getByRole('group',{name:'Filtrar piezas'});await filter.getByRole('button',{name:'Con propuesta',exact:true}).click();
+ await expect(rows).toHaveCount(await page.locator('input[data-proposal]').count());await filter.getByRole('button',{name:'Todas',exact:true}).click();
+ await bar.getByText('Ajustar ejes',{exact:true}).click();await expect(bar.getByLabel('Vertical local',{exact:true})).toBeVisible();await bar.getByText('Ajustar ejes',{exact:true}).click();
+ await page.screenshot({path:info.outputPath('sugerencias-0843.png'),fullPage:true});
+ // Lo escrito en una fila con propuesta queda como propuesta (no cambia la guía hasta aplicarla) y se puede buscar.
+ await editable.fill('Costado');await search.fill('Costado');await expect(rows).toHaveCount(1);
+ await editable.focus();await editable.press('ControlOrMeta+a');await editable.pressSequentially('Travesaño');
  await expect(editable).toHaveValue('Travesaño');await expect(editable).toBeFocused();
- await dialog.getByLabel('Buscar pieza o nombre').fill('');
+ await search.fill('');
  await page.setViewportSize({width:800,height:900});
- await expect(dialog.locator('.naming-footer').getByRole('button',{name:'Cancelar',exact:true})).toBeInViewport();
- await page.screenshot({path:info.outputPath('sugerencias-compacta-0825.png'),fullPage:true});
- await dialog.locator('.naming-footer').getByRole('button',{name:'Cancelar',exact:true}).click();
- await expect(dialog).toHaveCount(0);
+ const discard=bar.getByRole('button',{name:'Descartar',exact:true});await discard.scrollIntoViewIfNeeded();await expect(discard).toBeInViewport();
+ await page.screenshot({path:info.outputPath('sugerencias-compacta-0843.png'),fullPage:true});
+ await discard.click();await expect(bar).toHaveCount(0);await expect(propose).toBeFocused();await expect(editable).toHaveValue(original);expect(saveRequests).toHaveLength(0);
 });
