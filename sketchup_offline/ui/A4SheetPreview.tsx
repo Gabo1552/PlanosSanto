@@ -3,12 +3,13 @@ import type {Furniture,Project} from '../../lib/model';
 import type {View} from '../../lib/scene';
 import type {TextureImages} from '../../lib/textures';
 import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
+import type {A4HardwareSource} from './a4Hardware';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
 import logo from '../assets/santo-carpintero.png?inline';
 import './a4SheetPreview.css';
 
-type Composed={project:Project;references?:OrderReferences;pending?:readonly string[];attempt:number;error?:unknown};
+type Composed={project:Project;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;attempt:number;error?:unknown};
 /** `list`: the printed pages in order («1», «2a», «2b»…), as the exporter returned them. */
 type Sheet={key:string;url:string;bytes:number;list:A4Page[];fileName:string};
 const SIZE=new Intl.NumberFormat('es-AR',{maximumFractionDigits:1});
@@ -63,7 +64,8 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
 }
 /** Render the actual export bytes: never a second approximation of the printed sheet. */
 /** `pending`: piece ids included in the order whose rows are still under review (printed «pendiente de pedido»). */
-export default function A4SheetPreview({project,textures,references,pending,disabled=false,pendingReason,activeFurnitureId,onActivate}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void}){
+/** `hardware` (FUN-07): lo elegido por pieza y las fichas para el bloque «Herrajes»; sin él, salen por el nombre. */
+export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void}){
   const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;kind:A4FitKind;action?:string}>();
   const blockedId=useId(),copyButton=useRef<HTMLButtonElement>(null);
   // A sheet of another project or set of furniture is never shown as "the previous version"; dropping it releases its URL.
@@ -77,18 +79,18 @@ export default function A4SheetPreview({project,textures,references,pending,disa
     if(disabled)return;
     let cancelled=false;
     const timer=setTimeout(()=>{
-      void createOfflinePdfPages(project,decode64(regularFont),decode64(monoFont),decode64(logo),references,{pending,textures}).then(({bytes,pages:list})=>{
+      void createOfflinePdfPages(project,decode64(regularFont),decode64(monoFont),decode64(logo),references,{pending,textures,hardware}).then(({bytes,pages:list})=>{
         if(cancelled)return;
         const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}));
         setSheet({key:[project.id,...project.furniture.map(f=>f.id)].join('\n'),url,bytes:bytes.length,list,fileName:previewFileName(project)});
-        setComposed({project,references,pending,attempt});
-      }).catch((error:unknown)=>{if(!cancelled)setComposed({project,references,pending,attempt,error});});
+        setComposed({project,references,pending,hardware,attempt});
+      }).catch((error:unknown)=>{if(!cancelled)setComposed({project,references,pending,hardware,attempt,error});});
     },200);
     return()=>{cancelled=true;clearTimeout(timer);};
-  },[project,textures,references,pending,disabled,attempt]);
+  },[project,textures,references,pending,hardware,disabled,attempt]);
   // The previous sheet stays on screen until its replacement exists; only then is its URL released.
   useEffect(()=>{const url=sheet?.url;return()=>{if(url)URL.revokeObjectURL(url);};},[sheet?.url]);
-  const current=composed?.project===project&&composed?.references===references&&composed?.pending===pending&&composed?.attempt===attempt?composed:undefined;
+  const current=composed?.project===project&&composed?.references===references&&composed?.pending===pending&&composed?.hardware===hardware&&composed?.attempt===attempt?composed:undefined;
   const fresh=!!current&&!current.error,pages=sheet?.list.length||project.furniture.length,shown=Math.min(page,Math.max(0,pages-1));
   const go=(next:number)=>setPage(Math.max(0,Math.min(pages-1,next)));
   function keys(event:KeyboardEvent<HTMLElement>){
@@ -141,7 +143,7 @@ export default function A4SheetPreview({project,textures,references,pending,disa
         {!disabled&&sheet&&!fresh&&<small id={blockedId} className="a4-link-reason">Esperá a que la hoja esté actualizada</small>}
         {!disabled&&sheet&&<small className="a4-sheet-size" data-testid="a4-sheet-size">{summary}</small>}
         {!disabled&&sheet&&(notices=>!!notices?.length&&<small className="a4-sheet-notice" data-testid="a4-sheet-notice">{notices.join(' ')}</small>)(sheet.list[shown]?.notices)}
-        {!disabled&&sheet&&(advice=>advice&&<small className="a4-sheet-fit" data-testid="a4-sheet-fit">El listado sigue en la hoja 2. {advice.detail} Para que entre en una sola hoja: {advice.action}</small>)(sheet.list.find(p=>p.fit&&p.furnitureId===sheet.list[shown]?.furnitureId)?.fit)}
+        {!disabled&&sheet&&(advice=>advice&&<small className="a4-sheet-fit" data-testid="a4-sheet-fit">{advice.lead??'El listado sigue en la hoja 2.'} {advice.detail} Para que entre en una sola hoja: {advice.action}</small>)(sheet.list.find(p=>p.fit&&p.furnitureId===sheet.list[shown]?.furnitureId)?.fit)}
       </div>
     </header>
     {!disabled&&<>
