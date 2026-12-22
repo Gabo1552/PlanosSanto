@@ -21,3 +21,8 @@ export async function openMaterialTool(page:Page,name:string){
  await openMaterialTools(page);
  await page.locator('.ux-material-tools').getByRole('button',{name,exact:true}).click();
 }
+// 0.8.45 (UX-13): Planos A4 opens on «Hoja A4»; the viewer, zoom, cotas and «Vistas de la guía A4» are in «Ajustar vistas».
+export async function planosTab(page:Page,name:'Hoja A4'|'Ajustar vistas'){
+ const tab=page.getByRole('tablist',{name:'Planos A4',exact:true}).getByRole('tab',{name,exact:true});
+ await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
+}

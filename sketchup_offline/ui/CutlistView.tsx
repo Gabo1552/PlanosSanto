@@ -335,9 +335,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   };
 
   return <section className="cutlist" aria-labelledby={`${uid}-title`} aria-busy={loading||undefined}>
-    <header className="cutlist-head">
-      <h2 id={`${uid}-title`}>Listado de piezas</h2>
-      <div className="cutlist-actions">
+    <header className="cutlist-head page-header">
+      <h2 id={`${uid}-title`} className="page-header-title">Listado de piezas</h2>
+      <div className="cutlist-actions page-header-actions">
         <button type="button" className="cutlist-generate" disabled={loading} title="Volver a leer las piezas del modelo" onClick={()=>void refresh()}><Icon name="refresh"/>Generar</button>
         <button type="button" disabled={!data||exporting||!rolesSettled} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[

@@ -123,7 +123,8 @@ test('un solo h1, estados vacíos con el siguiente paso y plurales correctos',as
  const steps=page.locator('.ux-next-steps strong');await expect(steps).toHaveText(['1. Materiales','2. Muebles','3. Piezas','4. Herrajes','5. Maderera','6. Planos A4']);
  await page.keyboard.press('Alt+7');await expect(page.locator('h1')).toHaveCount(1);await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();
  await page.getByRole('checkbox',{name:'Otro mueble',exact:false}).first().uncheck();
- await page.getByRole('button',{name:'Generar 1 guía',exact:true}).click();await expect(page.locator('.a4-sheet-preview')).toBeVisible();await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');
+ // 0.8.45 (DIS-20): the empty Planos A4 has one «Generar guías», in «Elegí los muebles»; it stays in Planos A4.
+ await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await expect(page.locator('.a4-sheet-preview')).toBeVisible();await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');
  await expect(page.locator('h1')).toHaveCount(1);await expect(page.locator('.guide-heading h2')).toBeVisible();
  await expect(page.locator('.furniture-tabs small').first()).toHaveText(/^\d+ piezas?$/);await expect(page.locator('.tree small').first()).not.toContainText(/^1 piezas/);
  await page.keyboard.press('Alt+1');await expect(page.locator('.ux-current-job p')).toContainText(/^1 mueble · \d+ piezas? en revisión$/);

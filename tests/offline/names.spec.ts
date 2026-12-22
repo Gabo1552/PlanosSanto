@@ -1,4 +1,4 @@
-import {toggleOptions,openMaterialTool,toMuebles,toPlanos} from './fixtures/modules';
+import {toggleOptions,openMaterialTool,toMuebles,toPlanos,planosTab} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -87,14 +87,14 @@ test('la abreviatura se escribe letra por letra con un mueble abierto y recalcul
  await code.pressSequentially('v');await expect(code).toHaveValue('V');await expect(page.getByText('La obra lleva dos letras',{exact:false})).toBeVisible();
  await code.pressSequentially('f');await expect(code).toHaveValue('VF');await expect(page.locator('tbody tr').first()).toContainText('VF M01 Lateral');
  await code.press('Backspace');await expect(code).toHaveValue('V');await expect(page.locator('tbody tr').first()).not.toContainText('VF M01');await code.pressSequentially('f');
- await toPlanos(page);await expect(page.getByLabel('Abreviatura de la obra')).toBeHidden();await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveCount(0);
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.getByLabel('Abreviatura de la obra')).toBeHidden();await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('table',{name:'Piezas del mueble'})).toContainText('VF M01 Lateral');await expect(page.getByRole('button',{name:'Proponer nombres por geometría',exact:true})).toHaveCount(0);
  await toMuebles(page);await expect(page.locator('[data-dimension]')).toHaveCount(0);await expect(page.getByLabel('Abreviatura de la obra')).toHaveValue('VF');
 });
 
 test('grupo y pieza conservan notas/códigos y Undo revierte la operación completa',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await toPlanos(page);await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Nota original que debe conservarse');
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Nota original que debe conservarse');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  await toMuebles(page);const before=await snapshot();await page.getByLabel('Nombre del grupo',{exact:true}).fill('M08 Alacena');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral derecho');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
@@ -114,7 +114,7 @@ test('obra/módulo/tabla sincronizan instancias; rotación, ID y cota se guardan
  await page.getByLabel('Módulo de este mueble').fill('M02');
  await page.getByRole('button',{name:'Bajo Mesada 2 piezas',exact:true}).click();
  expect((await snapshot()).operations).toEqual([]);
- await toPlanos(page);await page.getByText('Rotar vista, mover cotas y mostrar IDs',{exact:true}).click();
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByText('Rotar vista, mover cotas y mostrar IDs',{exact:true}).click();
  const original=await page.locator('[data-piece] polygon, polygon[data-piece]').first().getAttribute('points');
  await page.getByRole('slider',{name:'Giro horizontal',exact:true}).press('ArrowRight');
  expect(await page.locator('polygon[data-piece]').first().getAttribute('points')).not.toBe(original);
@@ -146,7 +146,7 @@ test('obra/módulo/tabla sincronizan instancias; rotación, ID y cota se guardan
  await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByLabel('Abreviatura de la obra')).toHaveValue('VF');await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral');
  // Muebles always locates pieces by ID; the saved «sin IDs» applies to Planos and the A4.
- await expect(page.locator('[data-label]')).toHaveCount(2);await toPlanos(page);await expect(page.locator('[data-label]')).toHaveCount(0);
+ await expect(page.locator('[data-label]')).toHaveCount(2);await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.locator('[data-label]')).toHaveCount(0);
  await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');
  const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');
@@ -204,7 +204,7 @@ test('guardar SKP y exportar sin regenerar tolera revisiones internas y sigue bl
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await page.getByLabel('Nombre del grupo',{exact:true}).fill('M01 Estantería');
  await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');
- await toPlanos(page);await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();
  await page.getByLabel('Texto de la nota').fill('Alinear antes de fijar');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía y archivo SketchUp guardados.',{exact:true})).toBeVisible();
  const saved=await snapshot();expect(saved.simulatedSaves).toBe(1);expect(saved.definitionGuids).not.toEqual(before.definitionGuids);expect(saved.geometryHash).toBe(before.geometryHash);
@@ -263,7 +263,7 @@ test('herramientas visibles, medidas completas y dibujo junto al nombre a 1000 p
  expect(name!.y).toBeGreaterThanOrEqual(0);expect(name!.y+name!.height).toBeLessThanOrEqual(760);expect(diagram!.x+diagram!.width).toBeLessThanOrEqual(name!.x);
  await expect(page.locator('[data-piece-row="1/13/12"] .piece-measures')).toContainText('Largo');await expect(page.locator('[data-piece-row="1/13/12"] .piece-measures')).toContainText('19,05');
  // Planos A4 drops the furniture chooser: its drawing takes the freed width.
- const width=diagram!.width;await toPlanos(page);await expect(page.locator('.left-panel')).toBeHidden();await showIds(page);
+ const width=diagram!.width;await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.locator('.left-panel')).toBeHidden();await showIds(page);
  expect((await page.locator('.diagram').boundingBox())!.width).toBeGreaterThan(width);
  const points=await page.locator('polygon[data-piece]').first().getAttribute('points');
  await page.getByRole('button',{name:'Rotar con el mouse',exact:true}).click();
@@ -280,7 +280,7 @@ test('herramientas visibles, medidas completas y dibujo junto al nombre a 1000 p
 
 test('clic sobre geometría encuadrada selecciona la pieza y guarda la flecha en coordenadas locales',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- await toPlanos(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.locator('.diagram').scrollIntoViewIfNeeded();
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.locator('.diagram').scrollIntoViewIfNeeded();
  const hit=await page.locator('polygon[data-piece]').evaluateAll(nodes=>{
   for(const node of [...nodes].reverse()){
    const polygon=node as SVGPolygonElement,svg=polygon.ownerSVGElement!;
@@ -312,7 +312,7 @@ test('componentes iguales: nombre/ID compartidos, cantidad 2, notas físicas, gu
  await expect(page.locator('[data-label="P01"]')).toHaveCount(2);await expect(page.locator('[data-label="P02"]')).toHaveCount(0);
  await page.getByLabel('Nombre P01',{exact:true}).fill('PT');await expect(page.locator('.selected-piece-summary')).toContainText('2 piezas iguales');
  await page.getByRole('button',{name:'Seleccionar P01, pieza 2 de 2',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeFocused();
- await toPlanos(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await pickFace(page,'1/13/12');await page.getByLabel('Texto de la nota').fill('Indicación anclada solo en esta pieza');
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await pickFace(page,'1/13/12');await page.getByLabel('Texto de la nota').fill('Indicación anclada solo en esta pieza');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const stored=await snapshot();expect(stored.names['11']).toBe('VF M01 PT');expect(stored.names['12']).toBe('VF M01 PT');expect(stored.names['21']).toBe(before.names['21']);expect(stored.geometryHash).toBe(before.geometryHash);
  expect(stored.guide.furniture[0].groupIdentical).toBe(true);expect(stored.guide.furniture[0].pieces.map(p=>p.code)).toEqual(['P01','P02']);expect(stored.guide.furniture[0].notes[0]).toMatchObject({pieceId:'1/13/12'});
@@ -322,7 +322,7 @@ test('componentes iguales: nombre/ID compartidos, cantidad 2, notas físicas, gu
  const table=execFileSync('pdftotext',['-x','566','-y','70','-W','254','-H','484','-raw',pdf,'-'],{encoding:'utf8'});expect(table.match(/P01/g)).toHaveLength(1);expect(table.replace(/\s+/g,' ')).toContain('VF M01 PT');expect(table).toMatch(/\b2\b/);
  expect(execFileSync('pdfinfo',[pdf],{encoding:'utf8'})).toMatch(/Pages:\s+1/);await copyFile(pdf,'artifacts/componentes-iguales-064-CONTRATO-A4.pdf');
  await page.reload();await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await expect(page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true})).toBeChecked();await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('PT');await expect(page.locator('[data-piece-row]')).toHaveCount(1);await expect(page.locator('[data-label="P01"]')).toHaveCount(2);
- await toPlanos(page);await showIds(page);await expect(page.locator('[data-label="P01"]')).toHaveCount(1);await expect(page.locator('[data-label="P01"]')).toContainText('×2');await toMuebles(page);
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await showIds(page);await expect(page.locator('[data-label="P01"]')).toHaveCount(1);await expect(page.locator('[data-label="P01"]')).toContainText('×2');await toMuebles(page);
  await pickFace(page,'1/13/12');await page.screenshot({path:'artifacts/componentes-iguales-064-1000px.png',fullPage:false});
  await page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true}).uncheck();await expect(page.locator('[data-piece-row]')).toHaveCount(2);await expect(page.getByLabel('Nombre P02',{exact:true})).toHaveValue('PT');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();expect((await snapshot()).guide.furniture[0].groupIdentical).toBe(false);
@@ -448,7 +448,7 @@ test('interior conserva la tabla agrupada y las instancias físicas al cambiar d
  const saved=await snapshot();expect(saved.geometryHash).toBe(before.geometryHash);expect(saved.guide.furniture[0].groupIdentical).toBe(true);
  await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true})).toBeChecked();
- await toPlanos(page);await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(page.locator('[data-label]')).toHaveCount(0);await expect(page.locator('[data-piece-row]')).toHaveCount(1);
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(page.locator('[data-label]')).toHaveCount(0);await expect(page.locator('[data-piece-row]')).toHaveCount(1);
  await showIds(page);await expect(page.locator('[data-label="P01"]')).toHaveCount(1);await expect(page.locator('[data-label="P01"]')).toContainText('×2');
  await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
  const {execFileSync}=await import('node:child_process');const text=execFileSync('pdftotext',['-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(text).toContain('P01');expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');

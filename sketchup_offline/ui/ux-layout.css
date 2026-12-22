@@ -1,0 +1,64 @@
+/* 0.8.45 · Layout of the shell and of each section: height, columns, Planos A4 tabs, page header, help and toast.
+   Only layout: colors and type sizes come from the tokens of ux-shell.css / style.css. Loaded after them (App.tsx).
+   Chromium 88 (SketchUp 2022): no :has(), no container queries; flex gap is fine. */
+
+/* DIS-13: the stage fills the window. The footer sits at the bottom and «Elegí los muebles» reaches it. */
+.ux-shell .ux-stage{display:flex;flex-direction:column;min-height:100vh}
+.ux-shell .ux-stage>.offline-app{flex:1 0 auto;display:flex;flex-direction:column;min-width:0}
+.ux-shell .offline-app>main.editor-main{flex:1 0 auto;min-height:0;align-items:stretch}
+.ux-shell .offline-app>footer{margin-top:auto}
+/* DIS-13: the rail fits a 820 px tall window without cutting «LOCAL SIN NUBE». */
+@media (max-height:860px){
+  .ux-shell .ux-rail{gap:2px;padding-top:10px;padding-bottom:10px}
+  .ux-shell .ux-brand{padding-bottom:10px}
+  .ux-shell .ux-rail button{min-height:56px;padding:5px 2px;gap:4px}
+  .ux-shell .ux-rail-divider{margin:4px 0}
+  .ux-shell .ux-offline{padding-top:8px}
+}
+
+/* DIS-04: one page scroll. The drawing column never scrolls by itself, so the cards below it are never cut. */
+.ux-shell .assembly-drawing{max-height:none;overflow:visible}
+.ux-shell.destination-guides .assembly-drawing{position:static;top:auto}
+
+/* UX-13: Planos A4 opens on «Hoja A4»; the viewer and its settings live in «Ajustar vistas». */
+.ux-shell .planos-tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}
+.ux-shell .planos-tabs [role=tab]{min-height:36px;padding:8px 14px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--muted);font-weight:600;box-shadow:none}
+.ux-shell .planos-tabs [role=tab][aria-selected=true]{color:#242437;box-shadow:inset 0 -3px 0 var(--navy)}
+.ux-shell .planos-tab-alert{display:inline-block;width:8px;height:8px;margin-left:7px;border-radius:50%;background:#b2782c;vertical-align:middle}
+.ux-shell .planos-panel{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ux-shell .planos-panel>*{margin-top:0;margin-bottom:0}
+.ux-shell .planos-sheet-alert{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-left:4px solid #b2782c;font-size:13px}
+
+/* DIS-10: one page header. Title and short subtitle on the left, actions on the right. */
+.ux-shell .page-header{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 18px;margin:0 0 16px;padding:0;background:transparent;border:0}
+.ux-shell .page-header-text{flex:1 1 260px;min-width:0}
+.ux-shell .page-header .eyebrow{display:block;margin:0 0 4px}
+.ux-shell .page-header .page-header-title{margin:0;color:#242437;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:0;overflow-wrap:anywhere}
+.ux-shell .page-header .page-header-subtitle{margin:4px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.ux-shell .page-header-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
+.ux-shell .ux-home .page-header .page-header-title{font-size:28px}
+.ux-shell .material-library-heading.page-header{margin:0 0 16px;padding:0;background:transparent;border-bottom:0}
+
+/* DIS-11: a secondary explanation is a small «i» next to its label; the section keeps one «?». */
+.ux-shell .help-trigger.help-trigger-inline{width:24px;height:24px;min-width:24px;min-height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);font:italic 700 13px/1 Georgia,"Times New Roman",serif;vertical-align:middle}
+.ux-shell .help-trigger.help-trigger-inline:hover,.ux-shell .help-trigger.help-trigger-inline[aria-expanded=true]{background:var(--accent-soft);color:#242437}
+
+/* DIS-14: below 1180 px Muebles keeps two columns (viewer and pieces); «Elegí los muebles» opens as a drawer. */
+.ux-shell .furniture-bar{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.ux-shell .furniture-bar>.furniture-tabs{flex:1 1 auto;min-width:0}
+.ux-shell .chooser-toggle{display:none}
+@media (max-width:1180px){
+  .ux-shell .editor-main.chooser-collapsible{grid-template-columns:minmax(0,1fr)}
+  .ux-shell .left-panel.chooser-drawer{display:none}
+  .ux-shell .left-panel.chooser-drawer.is-open{display:block;position:fixed;top:0;bottom:0;left:80px;z-index:55;width:280px;max-width:calc(100vw - 96px);overflow-y:auto;box-shadow:0 12px 32px rgba(0,0,40,.18)}
+  .ux-shell .chooser-toggle{display:inline-flex;align-items:center;flex:none;min-height:38px;font-weight:600}
+}
+@media (max-width:1000px){.ux-shell .left-panel.chooser-drawer.is-open{left:72px}}
+
+/* UX-14: Pintar and Dibujar pieza announce themselves in a small toast, bottom right, for 6 s. */
+.ux-shell .ux-toast{position:fixed;right:16px;bottom:16px;z-index:70;display:flex;align-items:flex-start;gap:8px;max-width:min(380px,calc(100vw - 112px));padding:10px 12px;border-radius:8px;background:var(--navy);color:#fff;font-size:13px;line-height:1.45;box-shadow:0 12px 32px rgba(0,0,40,.18)}
+.ux-shell .ux-toast .ux-notice-close{flex:none;width:24px;min-width:24px;min-height:24px;padding:0;border:0;background:transparent;color:inherit;font-size:18px;line-height:1}
+.ux-shell .ux-toast .ux-notice-close:hover{background:rgba(255,255,255,.14)}
+.ux-shell .ux-toast .ux-notice-close:focus-visible{outline-color:#fff;outline-offset:1px}
+.ux-shell .material-empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.ux-shell .notes-panel .guide-observations{margin-top:14px}

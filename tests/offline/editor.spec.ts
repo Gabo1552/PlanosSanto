@@ -1,4 +1,4 @@
-import {openOptions,toggleOptions,toMuebles,toPlanos} from './fixtures/modules';
+import {openOptions,toggleOptions,toMuebles,toPlanos,planosTab} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -54,7 +54,7 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del di�
   await expect(page.getByLabel('Nombre P01')).toBeVisible();
   // Muebles only names pieces; cotas, views and notes live in Planos A4.
   await expect(page.locator('[data-dimension]')).toHaveCount(0);await expect(page.getByRole('button',{name:'Agregar nota',exact:true})).toHaveCount(0);
-  await toPlanos(page);
+  await toPlanos(page);await planosTab(page,'Ajustar vistas');
   // 0.8.31: by default the plan draws only the alto, ancho and profundidad of the furniture.
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-total]')).toHaveCount(3);
   await expect(page.locator('[data-dimension][data-role=espesor]')).toHaveCount(0);
@@ -74,7 +74,7 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del di�
   await toggleOptions(page);
   await page.getByRole('checkbox',{name:'Sincronizar nombres de grupos y piezas en SketchUp'}).uncheck();
   await toMuebles(page);await page.getByLabel('Nombre P01').fill('Costado de prueba offline');
-  await toPlanos(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();
+  await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Agregar nota',exact:true}).click();
   await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();
   await page.getByLabel('Texto de la nota').fill('Alinear antes de fijar');
   const slider=page.getByRole('slider',{name:'Zoom',exact:true});
@@ -87,7 +87,7 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del di�
   await page.reload();
   await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
   await expect(page.getByLabel('Nombre P01')).toHaveValue('Costado de prueba offline');
-  await toPlanos(page);await page.getByRole('button',{name:'P01 Alinear antes de fijar',exact:true}).click();
+  await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'P01 Alinear antes de fijar',exact:true}).click();
   await expect(page.getByLabel('Texto de la nota')).toHaveValue('Alinear antes de fijar');
   await expect(page.getByRole('slider',{name:'Zoom',exact:true})).toHaveValue('0.8');
   await expect(page.locator('[data-dimension]')).toHaveCount(3);
@@ -120,7 +120,7 @@ test('notas completas: editar, marcador numerado, reanclar, eliminar; selección
   await page.getByRole('checkbox',{name:'Lateral sintético',exact:false}).first().check();
   await parent.check();
   await expect(page.getByRole('checkbox',{name:'Lateral sintético',exact:false}).first()).not.toBeChecked();
-  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);
+  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');
   await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();
   await page.getByLabel('Texto de la nota').fill('Unión revisada');
   // Since 0.8.19 the viewer shows the A4: the note is the numbered marker the sheet prints, placed by the layout.
@@ -135,7 +135,7 @@ test('ayudas con teclado, Escape, clic afuera y ubicación visible en ventana de
   await page.setViewportSize({width:1000,height:760});await boot(page,info.outputDir);
   await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
   const input=page.getByLabel('Nombre P01');await expect(input).toBeVisible();const original=await input.inputValue();
-  await toPlanos(page);const help=page.getByRole('button',{name:'Ayuda: Vistas configurables',exact:true});
+  await toPlanos(page);await planosTab(page,'Ajustar vistas');const help=page.getByRole('button',{name:'Ayuda: Vistas configurables',exact:true});
   await help.focus();await page.keyboard.press('Enter');
   const popup=page.getByRole('dialog',{name:'Vistas configurables',exact:true});await expect(popup).toBeVisible();await expect(popup).toBeFocused();
   await expect(popup).toContainText('nunca cambia la geometría ni la visibilidad del modelo original');
@@ -155,7 +155,7 @@ test('ayudas con teclado, Escape, clic afuera y ubicación visible en ventana de
 test('al cambiar muebles se regeneran las guías solas y Escape cancela el anclaje',async({page},info)=>{
   await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
   await expect(page.getByLabel('Nombre P01')).toBeVisible();
-  await toPlanos(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('.pick-hint')).toHaveCount(0);await expect(page.locator('[data-note-marker]')).toHaveCount(0);
+  await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.keyboard.press('Escape');await expect(page.locator('.pick-hint')).toHaveCount(0);await expect(page.locator('[data-note-marker]')).toHaveCount(0);
   await toMuebles(page);
   await page.getByRole('checkbox',{name:'Mueble repetido sintético',exact:false}).first().uncheck();
   await expect(page.locator('.furniture-tabs button')).toHaveCount(1);await expect(page.getByRole('alertdialog')).toHaveCount(0);await expect(page.locator('.selection-notice')).toHaveCount(0);
@@ -166,7 +166,7 @@ test('al cambiar muebles se regeneran las guías solas y Escape cancela el ancla
 // P01 largo from «all shown»; now it turns P01 largo on and one total off, the same save/reopen/PDF/keyboard path.
 test('cotas: totales por defecto; activar una de pieza y ocultar una total, guardar/reabrir y PDF; restaurar con teclado y lista',async({page},info)=>{
   await boot(page,info.outputDir);
-  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);
+  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-piece]')).toHaveCount(0);
   const table=await page.locator('tbody').innerText();
   await page.locator('.dimension-controls>summary').click();
@@ -180,7 +180,7 @@ test('cotas: totales por defecto; activar una de pieza y ocultar una total, guar
   await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(page.locator('[data-dimension]')).toHaveCount(1);await expect(page.locator('[data-dimension][data-role=largo]')).toHaveCount(1);
   await page.getByRole('button',{name:'Ver exterior',exact:true}).click();
   await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Falta guardar el archivo .skp',{exact:false})).toBeVisible();
-  await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);
+  await page.reload();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-total=profundidad]')).toHaveCount(0);expect(await page.locator('tbody').innerText()).toBe(table);
   await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
   const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');

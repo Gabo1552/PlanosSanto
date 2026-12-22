@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {toMuebles,toPlanos} from './fixtures/modules';
+import {toMuebles,toPlanos,planosTab} from './fixtures/modules';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -38,7 +38,7 @@ test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual
 test('agrupar nueve instancias con nombres diferentes solo cambia la presentación; guardar y reabrir conserva nombres físicos, bases, cámara y notas',async({page},info)=>{
  await boot(page,info.outputDir);const initial=await snapshot();
  await expect(page.locator('[data-piece-row]')).toHaveCount(9);
- await toPlanos(page);await page.getByText('Rotar vista, mover cotas y mostrar IDs',{exact:true}).click();await page.getByRole('slider',{name:'Giro horizontal',exact:true}).fill('24');
+ await toPlanos(page);await planosTab(page,'Ajustar vistas');await page.getByText('Rotar vista, mover cotas y mostrar IDs',{exact:true}).click();await page.getByRole('slider',{name:'Giro horizontal',exact:true}).fill('24');
  await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P02',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Nota física del lateral derecho');
  await save(page);const baseline=await snapshot();expect(baseline.names).toEqual(initial.names);expect(baseline.simulatedSaves).toBe(1);
  await toMuebles(page);

@@ -567,9 +567,9 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   <div className="material-tiles">{group.items.map(item=>card(item as FichaItem))}</div>
  </section>;};
  return <section className="visual-material-library" aria-labelledby="materials-library-title" aria-busy={!!busy}>
-  <header className="material-library-heading">
-   <div><h1 id="materials-library-title">Materiales del taller</h1><p>Placas, cantos y herrajes de todos tus proyectos.</p></div>
-   <div className="material-library-main-actions">
+  <header className="material-library-heading page-header">
+   <div className="page-header-text"><h1 id="materials-library-title" className="page-header-title">Materiales del taller</h1><p className="page-header-subtitle">Placas, cantos y herrajes de todos tus proyectos.</p></div>
+   <div className="material-library-main-actions page-header-actions">
     
     <div className="material-menu"><button ref={createTrigger} type="button" className="primary material-create" disabled={blocked} aria-expanded={menu==='create'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='create'?'':'create')}><Icon name="plus"/>Crear</button>
      {menu==='create'&&<div className="material-menu-list" role="group" aria-label="Crear material"><button type="button" onClick={()=>{setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Ficha nueva…</button><button type="button" onClick={()=>openPhoto()}>Material desde una foto…</button></div>}</div>
@@ -611,7 +611,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
     </article>;})}</div>
    </section>}
   </div>
-  {library&&!busy&&!filtered.length&&!nativeOnly.length&&<div className="material-library-empty" role="status"><strong>{!library.catalog.items.length?'Tu biblioteca empieza acá':query.trim()&&filter!=='archived'?`Ningún material coincide con «${query.trim()}»`:emptyCopy[filter][0]}</strong><p>{library.catalog.items.length?query.trim()&&filter!=='archived'?'Probá otro nombre, SKU o espesor, o quitá los filtros.':emptyCopy[filter][1]:'Creá una ficha, importá materiales SKM o un paquete .zip de otra biblioteca.'}</p><button type="button" onClick={()=>{setQuery('');setFilter('all');setFavorites(false);setScope('workshop');}}>Mostrar todos</button></div>}
+  {library&&!busy&&!filtered.length&&!nativeOnly.length&&<div className="material-library-empty" role="status"><strong>{!library.catalog.items.length?'Tu biblioteca empieza acá':query.trim()&&filter!=='archived'?`Ningún material coincide con «${query.trim()}»`:emptyCopy[filter][0]}</strong><p>{library.catalog.items.length?query.trim()&&filter!=='archived'?'Probá otro nombre, SKU o espesor, o quitá los filtros.':emptyCopy[filter][1]:'Creá una ficha, importá materiales SKM o un paquete .zip de otra biblioteca.'}</p>{!library.catalog.items.length?<div className="material-empty-actions"><button type="button" className="primary" disabled={blocked} onClick={()=>{setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Crear ficha</button><button type="button" disabled={blocked} onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>Importar SKM</button></div>:(query||filter!=='all'||favorites||scope!=='workshop')&&<button type="button" onClick={()=>{setQuery('');setFilter('all');setFavorites(false);setScope('workshop');}}>Mostrar todos</button>}</div>}
   
   {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?{sheet:[],edge:[],edgeWidths:[]}:defaults} nativeSource={modelPreview} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
    onDirty={setFichaDirty} oclResult={oclResult} onCloseOcl={()=>setOclResult(undefined)}

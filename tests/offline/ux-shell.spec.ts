@@ -78,7 +78,7 @@ test('motivo visible del bloqueo de exportar y avisos que se cierran o traen la 
 
 test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; los errores quedan',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
- const done=page.getByRole('status').filter({hasText:'Guías generadas'});await expect(done).toBeVisible();await page.clock.fastForward(8000);await expect(done).toBeVisible();await done.hover();await page.clock.fastForward(21000);await expect(done).toBeVisible();
+ const done=page.getByRole('status').filter({hasText:'Guías listas'});await expect(done).toBeVisible();await page.clock.fastForward(8000);await expect(done).toBeVisible();await done.hover();await page.clock.fastForward(21000);await expect(done).toBeVisible();
  await page.locator('.ux-module-heading').hover();await page.clock.fastForward(21000);await expect(done).toHaveCount(0);
  await page.getByLabel('Nombre P01',{exact:true}).fill('');await page.locator('.ux-module-heading').click();await page.keyboard.press('Control+Shift+E');
  const alert=page.getByRole('alert');await expect(alert).toContainText('Completá el nombre de cada pieza');await page.clock.fastForward(21000);await expect(alert).toBeVisible();expect(count('pdf')).toBe(0);
@@ -105,7 +105,7 @@ test('confirmación integrada al descartar cambios: Escape conserva, el botón n
 test('un aviso de éxito que desaparece con el puntero o el foco encima no deja trabados los avisos siguientes',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  const name=page.getByLabel('Nombre P01',{exact:true}),saved=page.getByRole('status').filter({hasText:'Guía guardada'});
- const done=page.getByRole('status').filter({hasText:'Guías generadas'});await expect(done).toBeVisible();await done.hover();
+ const done=page.getByRole('status').filter({hasText:'Guías listas'});await expect(done).toBeVisible();await done.hover();
  await done.evaluate(node=>node.querySelector<HTMLButtonElement>('.ux-notice-close')?.click());await expect(done).toHaveCount(0);await page.mouse.move(5,5);
  await name.fill('Lateral puntero');await name.focus();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);
  await expect(saved).toBeVisible();await saved.getByRole('button',{name:'Cerrar aviso',exact:true}).focus();await page.keyboard.press('Enter');await expect(saved).toHaveCount(0);
@@ -162,7 +162,7 @@ test('Maderera sin guías las genera sola; sin muebles elegidos muestra un estad
 
 test('los avisos de éxito no pasan a otra sección y se ven como máximo dos a la vez',async({page},info)=>{
  await boot(page,info.outputDir);
- await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const done=page.locator('.ux-notice').filter({hasText:'Guías generadas'});await expect(done).toBeVisible();
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const done=page.locator('.ux-notice').filter({hasText:'Guías listas'});await expect(done).toBeVisible();
  await page.keyboard.press('Alt+7');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');await expect(done).toHaveCount(0);
  await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(done).toBeVisible();await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
  // Un error que sigue vigente (cambió el modelo activo) se suma al aviso de éxito y a la confirmación: se ven dos.

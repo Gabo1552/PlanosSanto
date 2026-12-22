@@ -104,6 +104,7 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
   await page.setViewportSize({width:w,height:h});
   await boot(page,info.outputDir);await generate(page);
   await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Planos A4',exact:true}).click();
+  await page.getByRole('tab',{name:'Ajustar vistas',exact:true}).click();
   await page.getByRole('button',{name:'Ayuda: Vistas configurables',exact:true}).click();
   const popup=page.getByRole('dialog',{name:'Vistas configurables',exact:true});await expect(popup).toBeVisible();
   await audit(page,'ayuda',popup);
@@ -136,6 +137,29 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
   await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Planos A4',exact:true}).click();
   const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});await expect(preview.locator('iframe[title="PDF A4 generado"]')).toBeVisible();
   await audit(page,'vista-previa-a4');
+ });
+
+ // 0.8.45 (UX-13, DIS-14): the «Ajustar vistas» tab of Planos A4, and «Elegí los muebles» as a drawer in a narrow window.
+ test(`axe ${w}px: ajustar vistas`,async({page},info)=>{
+  await page.setViewportSize({width:w,height:h});
+  await boot(page,info.outputDir);await generate(page);
+  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Planos A4',exact:true}).click();
+  const sheet=page.getByRole('tab',{name:'Hoja A4',exact:true}),tab=page.getByRole('tab',{name:'Ajustar vistas',exact:true});
+  await expect(sheet).toHaveAttribute('aria-selected','true');await expect(sheet).toHaveAttribute('tabindex','0');await expect(tab).toHaveAttribute('tabindex','-1');
+  await sheet.focus();await page.keyboard.press('ArrowRight');await expect(tab).toBeFocused();await expect(tab).toHaveAttribute('aria-selected','true');
+  await page.keyboard.press('Home');await expect(sheet).toBeFocused();await expect(sheet).toHaveAttribute('aria-selected','true');
+  await page.keyboard.press('End');await expect(tab).toBeFocused();await expect(tab).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('tabpanel',{name:'Ajustar vistas',exact:true}).getByRole('radiogroup',{name:'Vistas en el PDF',exact:true})).toBeVisible();
+  await audit(page,'ajustar-vistas');
+ });
+
+ if(w<=1180)test(`axe ${w}px: cajón de muebles`,async({page},info)=>{
+  await page.setViewportSize({width:w,height:h});
+  await boot(page,info.outputDir);await generate(page);
+  const toggle=page.getByRole('button',{name:'Elegir muebles',exact:true});await expect(page.locator('#furniture-chooser')).toBeHidden();
+  await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');const drawer=page.locator('#furniture-chooser');await expect(drawer).toBeVisible();
+  await audit(page,'cajon-muebles',drawer);
+  await page.keyboard.press('Escape');await expect(drawer).toBeHidden();await expect(toggle).toBeFocused();
  });
 
  test(`axe ${w}px: biblioteca del taller`,async({page},info)=>{

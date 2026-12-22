@@ -7,6 +7,7 @@ import {existsSync} from 'node:fs';
 import {PDFDocument} from 'pdf-lib';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
+import {planosTab} from './fixtures/modules';
 const execute=promisify(execFile);
 
 // Real frozen/current UI and controller. HtmlDialog, model and image APIs are
@@ -118,13 +119,14 @@ if(!baseline){
   const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});await expect(preview).toBeVisible();
   const frame=preview.locator('iframe[title="PDF A4 generado"]');await expect(frame).toBeVisible();
   expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
-  await page.getByRole('radio',{name:'Exterior',exact:true}).click();
+  // 0.8.45 (UX-13): the sheet is the first tab; the number of views is set in «Ajustar vistas».
+  await planosTab(page,'Ajustar vistas');await page.getByRole('radio',{name:'Exterior',exact:true}).click();
   await expect(page.getByRole('radio',{name:'Exterior',exact:true})).toHaveAttribute('aria-checked','true');
-  await expect(frame).toBeVisible();
+  await planosTab(page,'Hoja A4');await expect(frame).toBeVisible();
   const one=await frame.getAttribute('src');
-  await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();
+  await planosTab(page,'Ajustar vistas');await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();
   await expect(page.getByRole('radio',{name:'Exterior + interior',exact:true})).toHaveAttribute('aria-checked','true');
-  await expect(frame).toBeVisible();await expect(frame).not.toHaveAttribute('src',one!);
+  await planosTab(page,'Hoja A4');await expect(frame).toBeVisible();await expect(frame).not.toHaveAttribute('src',one!);
   const [download]=await Promise.all([page.waitForEvent('download'),preview.getByRole('link',{name:'Descargar vista previa',exact:true}).click()]);
   const downloaded=await download.path();expect(downloaded).not.toBeNull();const bytes=await readFile(downloaded!);
   const pdf=await PDFDocument.load(new Uint8Array(bytes));expect(pdf.getPageCount()).toBe(1);

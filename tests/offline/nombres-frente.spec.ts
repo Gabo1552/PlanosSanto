@@ -6,6 +6,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {planosTab} from './fixtures/modules';
 // 0.8.43 · Frente y propuestas de nombres en la tabla de Muebles (antes, diálogo «Sugerencias de nombres» con
 // «Ocultar frente» y «Girar 90°»). Placard SINTÉTICO con dos puertas al frente (frente_bridge_driver.rb): laterales,
 // piso, tapa y dos estantes detrás de las puertas. Dobles Ruby, no SketchUp.
@@ -76,7 +77,7 @@ test('marcar el frente en el visor de Muebles recalcula las propuestas; las puer
 test('desde Planos A4: «Marcar el frente en Muebles» abre el visor listo para marcar; la fila aplica solo en la guía',async({page},info)=>{
  const stage=await boot(page,info.outputDir);
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Planos A4',exact:true}).click();
- await page.getByRole('button',{name:'Marcar el frente en Muebles',exact:true}).click();
+ await planosTab(page,'Ajustar vistas');await page.getByRole('button',{name:'Marcar el frente en Muebles',exact:true}).click();
  await expect(page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Muebles',exact:true})).toHaveAttribute('aria-current','page');
  await expect(page.getByRole('button',{name:'Marcar frente',exact:true})).toHaveAttribute('aria-pressed','true');await expect(stage).toHaveClass(/is-picking-front/);
  await expect(page.getByRole('dialog')).toHaveCount(0);

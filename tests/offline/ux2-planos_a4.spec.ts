@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {toPlanos} from './fixtures/modules';
+import {toPlanos,planosTab} from './fixtures/modules';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -68,7 +68,7 @@ test('UX2 A4: copiar tabla en TSV, estado del pedido, un único estado vivo y «
 });
 
 test('UX2 A4: «Agrupar por medidas» se guarda sin romper la guía, plural de ocultas y nombres visibles en chips',async({page},info)=>{
- await boot(page,info.outputDir);
+ await boot(page,info.outputDir);await planosTab(page,'Ajustar vistas');
  const fold=page.getByRole('checkbox',{name:'Agrupar por medidas en el listado A4',exact:true});await expect(fold).not.toBeChecked();
  await fold.check();await expect(fold).toBeChecked();
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();

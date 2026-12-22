@@ -36,9 +36,11 @@ const FIX_TARGETS:Partial<Record<A4FitKind,(action?:string)=>HTMLElement|null|un
   table:action=>(action?.startsWith('Activá «Agrupar por medidas')?open('table'):null)||open('table')||document.querySelector<HTMLElement>('[data-piece-row] input'),
   names:()=>[...document.querySelectorAll<HTMLInputElement>('input[data-piece-name]')].find(input=>!input.value.trim())||document.querySelector<HTMLElement>('input[data-piece-name]'),
 };
-/** Focus the control that fixes `kind`; returns the notice when it cannot be reached. */
-function focusFix(kind:A4FitKind,action?:string):string|undefined{
-  const target=FIX_TARGETS[kind]?.(action);
+/** Focus the control that fixes `kind`; returns the notice when it cannot be reached.
+ *  `reveal` (0.8.45) shows the editor tab that holds a control rendered but hidden, then looks it up again. */
+function focusFix(kind:A4FitKind,action?:string,reveal?:()=>void):string|undefined{
+  let target=FIX_TARGETS[kind]?.(action);
+  if(target&&reveal&&!target.getClientRects().length){reveal();target=FIX_TARGETS[kind]?.(action);}
   if(!target)return 'El control para corregirlo no está en esta pantalla.';
   target.scrollIntoView?.({block:'center'});target.focus();
   if(document.activeElement===target)return undefined;
@@ -65,7 +67,9 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
 /** Render the actual export bytes: never a second approximation of the printed sheet. */
 /** `pending`: piece ids included in the order whose rows are still under review (printed «pendiente de pedido»). */
 /** `hardware` (FUN-07): lo elegido por pieza y las fichas para el bloque «Herrajes»; sin él, salen por el nombre. */
-export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void}){
+/** 0.8.45 (UX-13): the controls that fix the sheet live in another tab. `onReveal` shows them (synchronously) before
+ *  «Ir a corregir» focuses one; `onProblem` tells the editor the last composed sheet does not fit, to flag that tab. */
+export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate,onReveal,onProblem}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void;onReveal?:()=>void;onProblem?:(problem:boolean)=>void}){
   const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;kind:A4FitKind;action?:string}>();
   const blockedId=useId(),copyButton=useRef<HTMLButtonElement>(null);
   // A sheet of another project or set of furniture is never shown as "the previous version"; dropping it releases its URL.
@@ -119,15 +123,18 @@ export default function A4SheetPreview({project,textures,references,pending,hard
     if(paged)go(target);
     const active=activeFurnitureId??(project.furniture.length===1?project.furniture[0].id:undefined);
     const shownText=paged?`Mostrando la hoja ${sheet?.list[target]?.label??failing+1} · ${project.furniture[failing].name}.`:'';
-    if(!id||id===active){const problem=focusFix(fit.kind,fit.action);if(problem||paged)setNotice([shownText,problem].filter(Boolean).join(' '));return;}
+    if(!id||id===active){const problem=focusFix(fit.kind,fit.action,onReveal);if(problem||paged)setNotice([shownText,problem].filter(Boolean).join(' '));return;}
     if(onActivate){setPendingFix({id,kind:fit.kind,action:fit.action});onActivate(id);if(paged)setNotice(shownText);return;}
     setNotice(`${shownText} Abrí «${project.furniture[failing].name}» en el editor para corregirlo.`.trim());
   }
+  const problem=!disabled&&composed?.error!==undefined;
+  useEffect(()=>{onProblem?.(problem);},[problem,onProblem]);
+  useEffect(()=>()=>onProblem?.(false),[onProblem]);
   useEffect(()=>{
     if(!pendingFix||activeFurnitureId!==pendingFix.id)return;
-    const frame=requestAnimationFrame(()=>{setPendingFix(undefined);const problem=focusFix(pendingFix.kind,pendingFix.action);if(problem)setNote({text:problem,live:status});});
+    const frame=requestAnimationFrame(()=>{setPendingFix(undefined);const problem=focusFix(pendingFix.kind,pendingFix.action,onReveal);if(problem)setNote({text:problem,live:status});});
     return()=>cancelAnimationFrame(frame);
-  },[pendingFix,activeFurnitureId,status]);
+  },[pendingFix,activeFurnitureId,status,onReveal]);
   return <section className="a4-sheet-preview" aria-label="Vista previa del PDF A4" aria-keyshortcuts={pages>1?'PageUp PageDown Alt+ArrowLeft Alt+ArrowRight':undefined} onKeyDown={keys}>
     <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con despiece completo en hoja 2`:`${project.furniture.length} ${project.furniture.length===1?'mueble · 1 hoja':'muebles · una hoja por mueble'}`}</p></div>
       {!disabled&&pages>1&&sheet&&<div className="a4-sheet-pager" role="group" aria-label="Hojas" title="Cambiar de hoja: RePág / AvPág o Alt + ← / →">
