@@ -157,7 +157,9 @@ describe('Acciones rápidas: casos borde',()=>{
  });
  it('Alt+número sin code usa la tecla y el teclado numérico; no acepta Alt+Shift',()=>{
   expect(shortcutFor({...base,key:'3',altKey:true})).toBe('furniture');
-  expect(shortcutFor({...base,key:'5',code:'Numpad5',altKey:true})).toBe('guides');
+  expect(shortcutFor({...base,key:'7',code:'Numpad7',altKey:true})).toBe('guides');
+  expect(shortcutFor({...base,key:'4',code:'Numpad4',altKey:true})).toBe('pieces');
+  expect(shortcutFor({...base,key:'8',code:'Digit8',altKey:true})).toBeUndefined();
   expect(shortcutFor({...base,key:'2',code:'Digit2',altKey:true,shiftKey:true})).toBeUndefined();
   expect(shortcutFor({...base,key:'0',code:'Digit0',altKey:true})).toBeUndefined();
   expect(shortcutFor({...base,key:'?',altKey:true})).toBeUndefined();

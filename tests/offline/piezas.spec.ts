@@ -105,15 +105,16 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(board.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A']);
  await expect(board.locator('tbody tr')).toHaveCount(2);
  await expect(board.locator('td.no')).toHaveText(['A','B']);await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(161, 42, 18)');
- await expect(board.locator('td.designation').nth(1)).toHaveText('Lateral - Blanco (Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
+ // 0.8.42: con los códigos de la guía de la ventana (P01, P02…, los del PDF) el listado va por código.
+ await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');
  await expect(board.locator('tbody tr').nth(1).locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
  // Cantos: una fila por tira, «Pieza – Longitud del borde 1» o «Ancho del borde 1», con su L.
  const tape=view.getByRole('table',{name:'Tiras de Canto de prueba'});
  await expect(tape.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L']);
- await expect(tape.locator('tbody td.designation button')).toHaveText(['Base – Longitud del borde 1','Lateral - Blanco – Longitud del borde 1','Base ajena – Longitud del borde 1']);
+ await expect(tape.locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Longitud del borde 1','Base – Longitud del borde 1','Base ajena – Longitud del borde 1']);
  await expect(tape.locator('tbody td.num:last-child')).toHaveText(['609,6 mm','609,6 mm','609,6 mm']);
- await expect(view.getByRole('table',{name:'Tiras de Canto secundario de prueba'}).locator('tbody td.designation button')).toHaveText(['Base – Ancho del borde 1','Lateral - Blanco – Ancho del borde 1','Base ajena – Ancho del borde 1']);
+ await expect(view.getByRole('table',{name:'Tiras de Canto secundario de prueba'}).locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Ancho del borde 1','Base – Ancho del borde 1','Base ajena – Ancho del borde 1']);
  // Sin tipo: L, A y E.
  await expect(view.getByRole('table',{name:'Piezas de Jade synthetic / Placa sin aplicar / 19,05 mm'}).locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A','E']);
  found.push(...await axe(page,'Piezas'));
@@ -186,7 +187,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  const options=view.getByRole('group',{name:'Opciones del listado'});await expect(options).toBeVisible();await expect(options).toContainText('Milímetro (mm)');
  await options.getByLabel('Volumen').uncheck();await options.getByLabel('Detalle en la designación').uncheck();
  await expect(summary.locator('thead th')).toHaveText(['Tipo','Espesor / Material','Cantidad','Σ','Longitud','Área']);
- await expect(board.locator('td.designation').nth(1)).toHaveText('Lateral - Blanco');
+ await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco');
  found.push(...await axe(page,'Opciones'));
  await page.keyboard.press('Escape');await expect(options).toBeHidden();await expect(view.getByRole('button',{name:'Opciones',exact:true})).toBeFocused();
  expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.cutlist.options')||'{}'))).toMatchObject({volume:false,detail:false});
@@ -245,12 +246,12 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  const lines=bytes.subarray(3).toString('utf8').split('\r\n');
  expect(lines[0]).toBe('Tipo;Material;Espesor material (mm);No.;Designación;Mueble;Código;Cant.;L (mm);A (mm);E (mm);Aproximada;Aviso de la ficha');
  expect(lines.slice(1,-1)).toEqual([
-  'Placa;Melamina Jade;19,05;A;Base;Bajo Mesada;;1;609,6;406,4;19,05;No;',
-  'Placa;Melamina Jade;19,05;B;Lateral - Blanco;Bajo Mesada;;1;609,6;406,4;19,05;No;',
-  'Placa;Melamina Jade;19,05;C;Base ajena;Otro mueble;;1;609,6;406,4;19,05;No;',
-  'Canto;Canto ABS sin ancho;0,8;A;Base – Longitud del borde 1;Bajo Mesada;;1;609,6;19,05;0,8;Sí;Ancho no definido',
-  'Canto;Canto ABS sin ancho;0,8;B;Lateral - Blanco – Longitud del borde 1;Bajo Mesada;;1;609,6;19,05;0,8;Sí;Ancho no definido',
-  'Canto;Canto ABS sin ancho;0,8;C;Base ajena – Longitud del borde 1;Otro mueble;;1;609,6;19,05;0,8;Sí;Ancho no definido']);
+  'Placa;Melamina Jade;19,05;A;Lateral - Blanco;Bajo Mesada;P01;1;609,6;406,4;19,05;No;',
+  'Placa;Melamina Jade;19,05;B;Base;Bajo Mesada;P02;1;609,6;406,4;19,05;No;',
+  'Placa;Melamina Jade;19,05;C;Base ajena;Otro mueble;P01;1;609,6;406,4;19,05;No;',
+  'Canto;Canto ABS sin ancho;0,8;A;Lateral - Blanco – Longitud del borde 1;Bajo Mesada;P01;1;609,6;19,05;0,8;Sí;Ancho no definido',
+  'Canto;Canto ABS sin ancho;0,8;B;Base – Longitud del borde 1;Bajo Mesada;P02;1;609,6;19,05;0,8;Sí;Ancho no definido',
+  'Canto;Canto ABS sin ancho;0,8;C;Base ajena – Longitud del borde 1;Otro mueble;P01;1;609,6;19,05;0,8;Sí;Ancho no definido']);
  expect(lines.at(-1)).toBe('');
 
  // Un clic agrega 19,05 mm a los espesores de la ficha y el listado se vuelve a leer, sin la marca.
@@ -342,7 +343,7 @@ test('Piezas: el resumen lleva a cada sección y una fila de varias piezas se ve
 
  // Pieza borrada después de leer el listado: aviso en su fila, sin diálogos; «Volver a la vista anterior» sigue a mano.
  await send('__delete_instance',{persistentId:12});
- const base=board.locator('tbody tr').filter({hasText:/^A?Base/});
+ const base=board.locator('tbody tr').filter({hasText:/^[A-Z]?Base(?! ajena)/});
  await base.locator('td.num').first().click();
  await expect(base.locator('.cutlist-look.is-error')).toContainText('No se pudo mostrar en SketchUp: La pieza cambió o la ruta de instancia no es completa.');
  await expect(base.getByRole('button',{name:'Volver a la vista anterior',exact:true})).toBeVisible();
@@ -420,22 +421,100 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  await expect(page.getByRole('heading',{level:2,name:'Herrajes',exact:true})).toBeVisible();
 });
 
-test('Piezas: hasta leer lo elegido para los herrajes no se exporta',async({page},info)=>{
- // 0.8.39: si `hardware_status` falla, el CSV y el paquete de obra saldrían sin lo elegido: quedan desactivados con un aviso.
- // El aviso de confirmar el frente se ve en el módulo Herrajes (herrajes.spec.ts).
+test('Piezas: si no se puede leer lo elegido para los herrajes, se exporta igual con aviso',async({page},info)=>{
+ // FUN-09 (antes 0.8.39 los dejaba desactivados): si `hardware_status` falla, el CSV y el paquete de obra salen con los
+ // herrajes por el nombre de las piezas y un aviso. El aviso de confirmar el frente se ve en Herrajes (herrajes.spec.ts).
  await boot(page,info.outputDir,'materials-cutlist');
  fake.hardware_status=()=>({__error:'falla sintética'});
  const {view}=await openPieces(page);
- await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética El CSV y el paquete esperan.');
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeDisabled();
- await view.getByRole('button',{name:'Más',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeDisabled();
- await page.keyboard.press('Escape');
- delete fake.hardware_status;
- await view.getByRole('button',{name:'Reintentar'}).click();
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.');
  await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ await expect(view.locator('.cutlist-notice')).toContainText('Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.');
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Paquete de obra',exact:true})).toBeEnabled();
- await page.keyboard.press('Escape');
+ await page.getByRole('menuitem',{name:'Paquete de obra',exact:true}).click();
+ await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
+ await expect(view.locator('.cutlist-notice')).toContainText('Paquete de obra guardado');
+ await expect(view.locator('.cutlist-notice')).toContainText('Los herrajes elegidos por pieza no se pudieron leer');
+ delete fake.hardware_status;
+ await view.getByRole('button',{name:'Reintentar'}).click();
  await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
+ await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+});
+
+test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el nombre y no con lo leído antes',async({page},info)=>{
+ // Revisión del PR 41: lo elegido leído antes (la Puerta marcada «sin herrajes») no debe seguir mandando cuando la
+ // relectura falla y el aviso dice que los herrajes salen por el nombre.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ fake.hardware_status=()=>{
+  const pieces=((replies.get('cutlist')?.result as {pieces?:{name:string;ids:string[]}[]})?.pieces)||[];
+  return {status:[],roles:Object.fromEntries(pieces.filter(piece=>/Puerta/.test(piece.name)).flatMap(piece=>piece.ids).map(id=>[id,'none']))};
+ };
+ const {view}=await openPieces(page);
+ await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
+ fake.hardware_status=()=>({__error:'falla sintética'});
+ await page.keyboard.press('Control+s');
+ await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
+ await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
+ expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[4],row[7]])).toEqual([['Bisagra cazoleta 35 mm – Puerta','2'],['Tirador – Puerta','1']]);
+ delete fake.hardware_status;
+});
+
+// 0.8.42 (FUN-01/02): una sola fuente de nombres y códigos. El CSV y el paquete de obra llevan lo que muestra la ventana
+// (lo mismo que el PDF), aunque la guía no se haya guardado, y Piezas vuelve a leer al guardar estando en el módulo.
+const csvRows=async()=>(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
+async function exportCsv(view:Locator){
+ replies.delete('cutlist_csv');
+ await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
+ return (await csvRows()).filter(row=>row[0]==='Placa'||row[0]==='Sin tipo').map(row=>[row[4],row[5],row[6]]);
+}
+test('Piezas: el CSV y el paquete de obra llevan los nombres y códigos de la ventana, sin guardar la guía',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');
+ let {view}=await openPieces(page);
+ // Abrir Piezas generó las guías y no hay guía guardada: el CSV ya trae los códigos que imprime el PDF (P01, P02…).
+ const first=await exportCsv(view);
+ expect(first.length).toBeGreaterThan(0);
+ for(const [name,,code] of first)expect(code,`«${name}» sin código`).toMatch(/^P\d{2}$/);
+ // Renombrar pieza y mueble en Muebles, sin guardar.
+ await rail(page,'Muebles').click();
+ await page.getByLabel('Nombre del grupo',{exact:true}).fill('Bajo Mesada M04');
+ const piece=page.getByLabel('Nombre P01',{exact:true});const before=await piece.inputValue();
+ await piece.fill('Lateral renombrado');
+ replies.delete('cutlist');
+ ({view}=await openPieces(page));
+ const cutlist=calls.filter(call=>call.action==='cutlist').at(-1)!.data as {furniture?:{id:string;groupName?:string;pieces:{name:string;code:string}[]}[]};
+ expect(cutlist.furniture?.some(f=>f.groupName==='Bajo Mesada M04'&&f.pieces.some(p=>p.name==='Lateral renombrado'&&p.code==='P01'))).toBe(true);
+ await expect(view.locator('td.designation').filter({hasText:'Lateral renombrado'}).first()).toBeVisible();
+ const renamed=await exportCsv(view);
+ expect(renamed).toContainEqual(['Lateral renombrado','Bajo Mesada M04','M04·P01']);
+ expect(renamed.map(([name])=>name)).not.toContain(before);
+ // El paquete de obra usa el mismo mueble renombrado (Ruby lo compara con la guía de la ventana).
+ await fromMore(view,'Paquete de obra');
+ await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
+ const obra=parseObra(JSON.parse(await readFile((replies.get('obra_json')!.result as {path:string}).path,'utf8')));
+ const mueble=obra.muebles.find(m=>m.nombre==='Bajo Mesada M04')!;
+ expect(mueble.codigo).toBe('M04');
+ expect(mueble.piezas.find(p=>p.nombre==='Lateral renombrado')?.codigo).toBe('M04·P01');
+ expect(calls.some(call=>call.action==='save')).toBe(false);
+});
+
+test('Piezas: guardar la guía estando en Piezas vuelve a leer el listado y el CSV siguiente trae los códigos',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');
+ const {view}=await openPieces(page);
+ await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ const loads=calls.filter(call=>call.action==='cutlist').length;
+ await page.keyboard.press('Control+s');
+ await expect(page.getByText('Guía guardada',{exact:false})).toBeVisible();
+ // Guardar cambia la revisión de la guía: Piezas pide el listado de nuevo (antes se quedaba con el anterior).
+ await expect.poll(()=>calls.filter(call=>call.action==='cutlist').length).toBe(loads+1);
+ await expect.poll(()=>replies.get('cutlist')?.error).toBeNull();
+ const rows=await exportCsv(view);
+ expect(rows.length).toBeGreaterThan(0);
+ for(const [name,,code] of rows)expect(code,`«${name}» sin código`).toMatch(/^P\d{2}$/);
 });

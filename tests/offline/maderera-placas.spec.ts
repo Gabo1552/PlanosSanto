@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {readFile,readdir,mkdir} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 
 // 0.8.20 «Maderera» (pedido de Gabriel): la sección queda solo con la optimización de las placas de todo el proyecto
 // (material + espesor real de la pieza) y un TXT por placa en el formato que acepta la maderera. Sin perfil de maderera,
@@ -76,7 +76,7 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('4');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('10');
  await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();
  const optim=region.getByRole('region',{name:'Placas del proyecto'});
- const card=optim.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'});
+ const card=optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});
  await expect(card).toContainText('JADE-SINT · con veta');await expect(card).toContainText('2.750 × 1.830 mm');await expect(card).toContainText('TXT listo');
  await expect(region.getByRole('region',{name:'Total de cantos del proyecto'}).locator('tbody tr')).toHaveCount(1);
  await expect(optim.getByRole('img')).toHaveCount(0);await card.click();
@@ -130,7 +130,7 @@ test('maderera: una pieza que no entra en la medida útil avisa, una que no entr
  const region=await openMaderera(page),optim=region.getByRole('region',{name:'Placas del proyecto'});
  // La pieza que lleva dos placas pintadas no va a ninguna placa: se lista con el motivo (en la lista de materiales).
  await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toContainText(/1 pieza sin placa de Materiales: .+\. Pintalas con una sola placa de Materiales\./);
- await optim.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'}).click();
+ await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  // El detalle de un material muestra solo esa placa: cantos del proyecto y piezas fuera quedan en la lista.
  await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toHaveCount(0);await expect(region.getByRole('region',{name:'Total de cantos del proyecto'})).toHaveCount(0);
  const board=optim.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
@@ -161,7 +161,7 @@ test('girar una placa sin veta revalida los botones y el TXT; volver a bloquear 
  plan.rows.forEach(row=>Object.assign(row,{principalId:null,secondaryId:null,edgeMap:[0,0,0,0]}));
  await send('order_save',{plan});
  await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- await region.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'}).click();
+ await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  const board=region.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
  const button=board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true});
  const all=region.getByRole('button',{name:'Exportar todos los TXT…',exact:true});
@@ -195,7 +195,7 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  await method.selectOption('experto');await expect(cut).toHaveCount(0);await expect(region.getByText(/Experto: disco 4,4 mm/)).toBeVisible();
  await expect(region.getByRole('button',{name:/^Ajustes de corte/})).toContainText('Experto · disco 4,4 mm · refilado 10 mm total');
  await expect(edges.locator('tbody tr td').nth(1)).toHaveText('3 metros');await expect(edges).toContainText('Incluye 15 % de margen');
- const open=region.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'});await expect(open).toContainText('2.750 × 1.830 mm');await open.click();
+ const open=region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});await expect(open).toContainText('2.750 × 1.830 mm');await open.click();
  const board=region.getByRole('region',{name:'Melamina Jade · 19,05 mm',exact:true});await expect(board.getByRole('img')).toHaveCount(1);await expect(board).toContainText('Recorrido de sierra estimado');await expect(board.getByRole('img')).toHaveAttribute('aria-label',/2\.750 × 1\.830 mm/);
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');
  const file=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');const rows=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(rows.every(row=>row.length===9&&row[4]==='1')).toBe(true);expect(validate(join(info.outputDir,file))).toEqual(ok);
@@ -203,7 +203,7 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  expect(await axe(page)).toEqual([]);await page.screenshot({path:info.outputPath('experto-detalle-SINTETICO.png'),fullPage:true});
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();await expect(method).toHaveValue('experto');await expect(cut).toHaveCount(0);
  await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(1)).toHaveText('2 metros');
- await region.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
+ await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
 });
 
 test('Piezas abre directamente la optimización del material y espesor y permite ampliar el plano',async({page},info)=>{
@@ -219,26 +219,29 @@ test('Piezas abre directamente la optimización del material y espesor y permite
  await page.screenshot({path:info.outputPath('maderera-0825.png'),fullPage:true});
 });
 
-test('con la guía sin guardar, Maderera optimiza igual y el TXT avisa que usa los nombres guardados',async({page},info)=>{
+test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres que muestra la ventana',async({page},info)=>{
  await boot(page,info.outputDir);await library({});
  // Guías generadas y sin guardar: antes Ruby frenaba con «Guardá los cambios de la guía antes de preparar el pedido».
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByRole('button',{name:'Guardar guía',exact:true})).toBeEnabled();
+ // 0.8.42 (FUN-01): un nombre cambiado sin guardar llega al TXT, como al PDF.
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral de la ventana');
  await rail(page,'Maderera').click();
  const region=page.getByRole('region',{name:'Optimización de placas'});
  await expect(region.getByRole('list',{name:'Materiales y espesores del proyecto'})).toBeVisible();
  await expect(page.getByText('Guardá los cambios de la guía antes de preparar el pedido.')).toHaveCount(0);
- await expect(region.getByRole('note')).toContainText('La guía tiene cambios sin guardar. La optimización no depende de ellos');
+ await expect(region.getByText('La guía tiene cambios sin guardar',{exact:false})).toHaveCount(0);
  const optim=region.getByRole('region',{name:'Placas del proyecto'});
- await optim.getByRole('button',{name:'Ver optimización de Melamina Jade · 19,05 mm'}).click();
+ await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  const board=optim.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
  await expect(board.getByRole('img',{name:/^Placa 1 de 1: 3 piezas/})).toBeVisible();
  const fileName=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true}).click();
  const status=region.getByRole('status').first();
  await expect(status).toContainText(`guardado en ${join(info.outputDir,fileName)}: 3 piezas`);
- await expect(status).toContainText('La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.');
+ await expect(status).not.toContainText('última guía guardada');
  expect(validate(join(info.outputDir,fileName))).toEqual(ok);
+ expect(readFileSync(join(info.outputDir,fileName),'utf8').split('\r\n').map(line=>line.split('\t')[3])).toContain('Lateral de la ventana');
  expect(await axe(page)).toEqual([]);
  // El pedido viejo, que escribe su borrador en el modelo, sigue pidiendo guardar la guía.
  const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'order_plan',data:{}}));

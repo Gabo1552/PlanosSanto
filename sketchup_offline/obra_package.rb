@@ -24,7 +24,8 @@ module PlanosSanto
     end
 
     # Valida el texto contra el documento generado (session.document) y devuelve el paquete leído.
-    def self.check(text,document)
+    # names (0.8.42): nombre de mueble editado en la ventana (GuideStore#window_guide), el mismo que trae Piezas.
+    def self.check(text,document,names: {})
       data=parse(text)
       raise ExportError,"Paquete de obra incompatible: se esperaba #{SCHEMA}." unless data['schema']==SCHEMA
       raise ExportError,'El paquete de obra tiene que estar en milímetros.' unless data['unidades']=='mm'
@@ -33,13 +34,13 @@ module PlanosSanto
       raise ExportError,"El paquete supera #{Exporter::MAX_FURNITURE} muebles." if muebles.length>Exporter::MAX_FURNITURE
       roots=Array(document && document['furniture'])
       raise ExportError,STALE unless muebles.map { |m| m['id'] }==roots.map { |root| root['id'] }
-      muebles.zip(roots).each { |mueble,root| check_furniture(mueble,root) }
+      muebles.zip(roots).each { |mueble,root| check_furniture(mueble,root,names[root['id']]) }
       data
     end
 
     # Escribe el paquete ya validado: UTF-8 sin BOM, a un temporal en la misma carpeta y después renombra.
-    def self.write(text,target,document)
-      check(text,document)
+    def self.write(text,target,document,names: {})
+      check(text,document,names:names)
       target=target.to_s
       target+='.obra.json' unless target.downcase.end_with?('.json')
       bytes=text.dup.force_encoding(Encoding::UTF_8)
@@ -61,10 +62,11 @@ module PlanosSanto
       raise ExportError,'Paquete de obra inválido.'
     end
 
-    # El mueble: el nombre es el de la columna «Mueble» del CSV (root['name']); cada pieza con geometría,
-    # una sola vez y en el lugar donde está en el modelo.
-    def self.check_furniture(mueble,root)
-      raise ExportError,"El mueble «#{root['name']}» cambió de nombre: volvé a generar Piezas y exportá de nuevo." unless mueble['nombre']==root['name']
+    # El mueble: el nombre es el de la columna «Mueble» del CSV (el editado en la ventana o root['name']); cada pieza
+    # con geometría, una sola vez y en el lugar donde está en el modelo.
+    def self.check_furniture(mueble,root,name=nil)
+      expected=name.is_a?(String) ? name : root['name']
+      raise ExportError,"El mueble «#{expected}» cambió de nombre: volvé a generar Piezas y exportá de nuevo." unless mueble['nombre']==expected
       piezas=mueble['piezas']
       raise ExportError,'Paquete de obra inválido.' unless piezas.is_a?(Array) && piezas.all? { |p| p.is_a?(Hash) }
       raise ExportError,"#{root['name']}: supera #{MAX_PIECES} piezas." if piezas.length>MAX_PIECES

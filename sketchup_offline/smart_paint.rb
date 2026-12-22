@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require_relative 'native_paint'
 require_relative 'ocl_reader'
+require_relative 'hardware_model'
 
 module PlanosSanto
   # Entire gestures/batches are validated before opening ONE native operation.
@@ -11,6 +12,21 @@ module PlanosSanto
       @model=model;@catalog=catalog;@native=NativePaint.new(model,catalog:catalog)
     end
     def cancel;@draft=nil;{'cancelled'=>true};end
+    # 0.8.42 (HER-06): the hardware Planos Santo draws is left out of the
+    # inventory like the exporter does; say so instead of «pieza hoja válida».
+    HARDWARE='Esto es un herraje dibujado por Planos Santo, no una pieza.'.freeze
+    def hardware_path?(piece_id)
+      entities=@model.entities.to_a
+      piece_id.split('/').each do |id|
+        entity=entities.find { |e| (e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance)) && e.respond_to?(:persistent_id) && e.persistent_id.to_s==id }
+        return false unless entity
+        return true if HardwareModel.group?(entity)
+        entities=(entity.is_a?(Sketchup::Group) ? entity.entities : entity.definition.entities).to_a
+      end
+      false
+    rescue StandardError
+      false
+    end
     def material_choices(data)
       kind=data['mode']=='edge' ? 'edge' : data['mode']=='sheet' ? 'sheet' : nil
       return [] unless kind
@@ -130,7 +146,10 @@ module PlanosSanto
       targets.each do |target|
         raise ExportError,'Destino de pintado inválido.' unless target.is_a?(Hash) && target['pieceId'].is_a?(String) && target['faceIds'].is_a?(Array) && !target['faceIds'].empty? && target['faceIds'].length<=2000 && target['faceIds'].uniq==target['faceIds']
         node=snapshot[:index][target['pieceId']]
-        raise ExportError,'Elegí una pieza hoja válida.' unless node && node['role']=='piece'
+        unless node && node['role']=='piece'
+          raise ExportError,HARDWARE if !node && hardware_path?(target['pieceId'])
+          raise ExportError,'Elegí una pieza hoja válida.'
+        end
         request_data=data['immediate']==true ? data.merge('axes'=>@native.automatic_axes(node)) : data
         # Copies may carry different non-uniform scales: one click must mean the
         # same faces in every occurrence, or it would paint a broad face as an edge.

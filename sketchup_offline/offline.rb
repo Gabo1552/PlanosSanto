@@ -690,6 +690,10 @@ module PlanosSanto
         reply(id, result: true)
         return
       end
+      # RB-03: UI.start_timer can re-enter handle while a native panel (savepanel…) is open. A repeat of
+      # the request in progress (same id) gets no answer: the real result arrives when the panel closes,
+      # and bridge.ts keeps the first reply it receives for each id.
+      return if @busy && @request_id == id
       raise ExportError, 'Esperá a que termine la operación actual.' if @busy
       @busy = true
       @request_id = id
@@ -713,6 +717,15 @@ module PlanosSanto
 
     def active!
       raise ExportError, 'Cambió el modelo activo. Volvé a analizar.' unless @session && !@context_invalid && Sketchup.active_model.equal?(@model)
+    end
+
+    # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
+    # al exportar el PDF), validada como al guardar contra los muebles generados (quien la usa revisa que sigan vigentes).
+    # nil sin ella: se sigue usando la última guía guardada.
+    def window_guide(data)
+      return nil unless data.is_a?(Hash) && data.key?('furniture')
+      raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+      GuideStore.new(@model).window_guide(@session.document,data['furniture'])
     end
 
     def skm_importer
@@ -838,7 +851,23 @@ module PlanosSanto
       end
     end
 
+    # RB-02: with a group or component open for editing (Model#active_path), SketchUp reports the open
+    # instances in world coordinates and the exporter would compose them twice (wrong sizes, grain and
+    # hardware). These actions read the furniture geometry: they stop before reading the model.
+    OPEN_CONTEXT_MESSAGE='Cerrá el grupo o componente que estás editando (Esc o clic afuera) y volvé a intentar.'
+    GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist obra_json hardware_place piece_grain
+      order_plan order_save order_check order_export order_references order_references_partial order_edges
+      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt].freeze
+    def closed_context!(action)
+      return unless GEOMETRY_ACTIONS.include?(action)
+      model=action=='scan' || !@model ? (Sketchup.respond_to?(:active_model) ? Sketchup.active_model : nil) : @model
+      path=model.respond_to?(:active_path) ? model.active_path : nil
+      path=path.respond_to?(:to_a) ? path.to_a : []
+      raise ExportError,OPEN_CONTEXT_MESSAGE unless path.empty?
+    end
+
     def dispatch_action(action, data)
+      closed_context!(action)
       stop_smart_tool(refresh:false) if @smart_state && @smart_state['active'] && @smart_state['mode']=='highlight' && %w[generate save pdf names_apply names_preview].include?(action)
       # 0.8.17 (punto 2 de Gabriel): these used to answer «Detené Pintura
       # Inteligente…». Now the brush stops by itself and the action goes on.
@@ -926,7 +955,15 @@ module PlanosSanto
       when 'catalog_load','catalog_save','catalog_add','catalog_import','catalog_import_model','catalog_export','order_plan','order_save','order_check','order_export','order_references','order_references_partial','order_edges','order_audit','order_propose','order_confirm_bulk','order_apply','ocl_open','maderera_boards','maderera_txt'
         active!
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
-        workshop=Workshop.new(@model,@session,directory:directory)
+        # 0.8.42: la maderera (lista de placas y TXT) nombra las piezas con la guía de la ventana si llega (`furniture`).
+        # La optimización no depende de los nombres: una guía de la ventana que no valida no la frena (queda la guardada
+        # y, con cambios sin guardar, el aviso guideUnsaved).
+        window=begin
+          %w[maderera_boards maderera_txt].include?(action) ? window_guide(data) : nil
+        rescue ExportError
+          nil
+        end
+        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window)
         case action
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
@@ -945,7 +982,7 @@ module PlanosSanto
         when 'ocl_open' then OclGateway.open(data.fetch('tab'))
         else
           # Maderera (optimización por placa y TXT) solo lee el modelo: no frena por una guía sin guardar.
-          # Nombres y códigos salen de la última guía guardada; el resultado lo avisa con guideUnsaved.
+          # Sin la guía de la ventana, nombres y códigos salen de la última guía guardada; el resultado lo avisa con guideUnsaved.
           maderera=%w[maderera_boards maderera_txt].include?(action)
           raise ExportError,'Guardá los cambios de la guía antes de preparar el pedido.' if @dirty && !maderera
           result=case action
@@ -978,12 +1015,13 @@ module PlanosSanto
               workshop.write_board(prepared,path)
             end
           end
-          maderera && @dirty && result.is_a?(Hash) && !result['cancelled'] ? result.merge('guideUnsaved'=>true) : result
+          maderera && @dirty && !window && result.is_a?(Hash) && !result['cancelled'] ? result.merge('guideUnsaved'=>true) : result
         end
       when 'cutlist'
-        # Vista «Piezas»: solo lectura, no escribe el modelo ni el pedido.
+        # Vista «Piezas»: solo lectura, no escribe el modelo ni el pedido. 0.8.42: con la guía de la ventana
+        # (`furniture`), nombres y códigos son los que se ven (lo mismo que el PDF), aunque no se haya guardado.
         active!
-        Cutlist.for_model(@model,@session,directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory)
+        Cutlist.for_model(@model,@session,directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory,window:window_guide(data))
       when 'cutlist_csv'
         # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá solo se elige el archivo y se escribe.
         active!
@@ -998,9 +1036,11 @@ module PlanosSanto
         raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
         @session.check_current!
         text=data.fetch('json')
-        PlanosSanto::ObraPackage.check(text,@session.document)
+        # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
+        names=(window_guide(data) || {}).fetch('names',{})
+        PlanosSanto::ObraPackage.check(text,@session.document,names:names)
         target=with_user_dialog { UI.savepanel('Exportar paquete de obra (JSON)',nil,PlanosSanto::ObraPackage.file_name(data['modelName'])) }
-        target ? PlanosSanto::ObraPackage.write(text,target,@session.document) : {'cancelled'=>true}
+        target ? PlanosSanto::ObraPackage.write(text,target,@session.document,names:names) : {'cancelled'=>true}
       when 'hardware_status'
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
         active!
@@ -1289,7 +1329,8 @@ module PlanosSanto
       when 'smart_toggle_transparency'
         active! # PINTURA-14: opción de vista, sin operación ni Undo.
         raise ExportError,'Esta versión de SketchUp no permite cambiar la transparencia desde el pincel.' unless SmartPaintTool.respond_to?(:toggle_transparency)
-        value=SmartPaintTool.toggle_transparency(@model)==true
+        # HER-17: con el pincel activo, el cambio queda a cargo de la herramienta, que lo devuelve al salir.
+        value=(@smart_tool.respond_to?(:toggle_view_transparency) ? @smart_tool.toggle_view_transparency : SmartPaintTool.toggle_transparency(@model))==true
         @smart_state=(@smart_state || {}).merge('transparency'=>value)
         {'transparency'=>value,'toolState'=>smart_state}
       when 'smart_eyedropper_key'

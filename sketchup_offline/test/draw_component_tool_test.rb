@@ -61,8 +61,8 @@ class DrawComponentToolTest < Minitest::Test
     component=piece
     assert_equal [:start,'Dibujar pieza',true,false,false],@model.operations.first
     assert_equal %i[start commit],ops
-    assert_equal 'Pieza',component.definition.name
-    assert_equal 'Pieza',component.name,'0.8.41: el mismo nombre en la instancia y en la definición'
+    assert_equal 'Pieza 1',component.definition.name
+    assert_equal 'Pieza 1',component.name,'0.8.42: el mismo nombre en la instancia y en la definición'
     assert_equal [600.0,400.0,18.0],size_mm(component)
     assert_axes component,vec(1,0,0),vec(0,1,0),vec(0,0,1),pt(0,0,0)
     assert_equal 6,component.definition.entities.grep(Sketchup::Face).length
@@ -70,11 +70,11 @@ class DrawComponentToolTest < Minitest::Test
     assert_equal [@board],@furniture.entities.to_a;assert_includes @board.points,pt(0,0,0)
     assert_equal [@furniture,component],@model.entities.to_a
     assert_equal [component],@model.selection.to_a
-    assert_match(/Pieza «Pieza» creada y seleccionada: 600mm × 400mm × 18mm/,Sketchup.status_text)
+    assert_match(/Pieza «Pieza 1» creada y seleccionada: 600mm × 400mm × 18mm/,Sketchup.status_text)
     assert_equal :corner,@tool.phase;assert_equal 'Corregir',Sketchup.vcb_label
     # The analysis takes it as a piece by its geometry: no extra attribute needed.
     node=PlanosSanto::NameManager.new(@model).inventory[:index][component.persistent_id.to_s]
-    assert_equal 'piece',node['role'];assert_equal 'Pieza',node['displayName']
+    assert_equal 'piece',node['role'];assert_equal 'Pieza 1',node['displayName']
   end
 
   def test_rectangle_uses_inferences_with_the_first_point_as_reference_and_projects_snaps
@@ -271,7 +271,7 @@ class DrawComponentToolTest < Minitest::Test
     assert_empty @model.undo_stack
     @model.fail_at=nil;@model.commit_result=true
     draw_floor;click(600,400)
-    assert_equal 'Pieza',piece.definition.name;assert_equal 1,@model.undo_stack.length
+    assert_equal 'Pieza 1',piece.definition.name;assert_equal 1,@model.undo_stack.length
   end
 
   def test_context_change_cancels_the_drawing_and_locked_or_foreign_contexts_are_refused
@@ -292,22 +292,28 @@ class DrawComponentToolTest < Minitest::Test
     assert_equal @before,@model.state;assert_empty @model.operations
   end
 
-  def test_repeated_names_get_a_unique_definition_name_with_or_without_unique_name
+  # 0.8.42 (HER-21): «Pieza 1», «Pieza 2»… el mismo nombre en la instancia y en la definición, el primer número
+  # que no usa ninguna definición ni ninguna instancia (con o sin DefinitionList#unique_name, que ya no se usa).
+  def test_repeated_names_get_the_first_free_number_in_instance_and_definition
     [true,false].each do |native|
       @model=Sketchup::ModelDouble.new(unique_name:native);Sketchup.active_model=@model;@view=@model.active_view
-      %w[Pieza Pieza#1].each { |name| @model.definitions.add(name) }
+      %w[Pieza Pieza#1 Pieza\ 1].each { |name| @model.definitions.add(name) }
       @tool=PlanosSanto::DrawComponentTool.new(@model);@model.select_tool(@tool)
-      draw_floor;click(600,400)
-      assert_equal 'Pieza#2',piece.definition.name,native.to_s
-      assert_equal 'Pieza',piece.name,'La instancia lleva el nombre exacto; la definición, el sufijo de SketchUp'
-      assert_equal 1,@model.definitions.count { |definition| definition.name=='Pieza#2' }
+      draw_floor;click(600,400);first=piece
+      assert_equal ['Pieza 2','Pieza 2'],[first.definition.name,first.name],native.to_s
+      # An instance renamed «Pieza 3» (its definition is another one) also takes the number.
+      first.name='Pieza 3'
+      click(0,0);move(300,200);click(300,200);click(300,200)
+      second=created.find { |component| !component.equal?(first) }
+      assert_equal ['Pieza 4','Pieza 4'],[second.definition.name,second.name],native.to_s
+      assert_equal 1,@model.definitions.count { |definition| definition.name=='Pieza 4' }
     end
   end
 
   def test_retyping_after_creation_corrects_the_same_piece_and_one_undo_removes_it
     draw_floor;click(600,400);component=piece
     type('700;450')
-    assert_same component,piece;assert_equal [700.0,450.0,18.0],size_mm(component);assert_equal 'Pieza',component.definition.name
+    assert_same component,piece;assert_equal [700.0,450.0,18.0],size_mm(component);assert_equal 'Pieza 1',component.definition.name
     type('25');assert_equal [700.0,450.0,25.0],size_mm(component)
     type('-25');assert_point pt(0,0,-25),component.transformation.origin
     assert_equal [:start,'Dibujar pieza',true,false,true],@model.operations[-2]

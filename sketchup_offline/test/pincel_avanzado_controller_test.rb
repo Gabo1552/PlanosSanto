@@ -225,6 +225,15 @@ class PincelAvanzadoControllerTest < Minitest::Test
     assert_equal 0,tool.stops
   end
 
+  def test_toggle_transparency_from_the_palette_goes_through_the_active_tool_so_it_is_restored
+    quick('mode'=>'edge','catalogId'=>'canto')
+    calls=[];current=tool
+    current.define_singleton_method(:toggle_view_transparency) { calls << :tool;true }
+    assert_equal true,act('smart_toggle_transparency')['transparency']
+    assert_equal [:tool],calls
+    assert_empty AvanzadoToolDouble.toggled
+  end
+
   # Con el pincel detenido, el último estado de la herramienta traía la tecla vieja y la paleta la volvía a adoptar.
   def test_eyedropper_key_with_the_tool_stopped_reports_the_new_key
     quick('mode'=>'sheet','catalogId'=>'placa');act('smart_tool_stop')

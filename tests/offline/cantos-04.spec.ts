@@ -56,7 +56,7 @@ test('cinco piezas asimétricas: el TXT de la placa y la referencia de la A4 mar
   expect(partial.pending).toEqual([]);
   // F-DESP-B wiring: one row with a physical problem (thickness axis) prints «pendiente de pedido»; the others keep their order data.
   const reviewed=rows[4];reviewed.axes=[1,2];await send('order_save',{plan});
-  await page.keyboard.press('Alt+5');await toggleOptions(page);
+  await page.keyboard.press('Alt+7');await toggleOptions(page);
   await page.getByLabel('Incluir materiales y cantos del pedido revisado en el PDF').check();
   await expect(page.locator('.a4-order-pill')).toContainText('4 de 5 piezas');await expect(page.locator('.a4-order-pill')).toContainText('1 pendiente');
   // 0.8.20: the workshop does not use labels; Planos no longer shows their panel (labels.test.ts and the
@@ -66,7 +66,7 @@ test('cinco piezas asimétricas: el TXT de la placa y la referencia de la A4 mar
   // TXT of the board from «Maderera»: columns 6-9 are Arr·Aba·Izq·Der over base × height; canto 1 is the edge with
   // more metres on the board (EDGE-1 here), canto 2 the other one.
   await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Maderera',exact:true}).click();
-  await page.getByRole('button',{name:'Ver optimización de Placa cantos · 19,05 mm'}).click();
+  await page.getByRole('button',{name:/^Placa cantos · 19,05 mm/}).click();
   const board=page.getByRole('region',{name:'Placa cantos · 19,05 mm'});
   await expect(board.getByRole('list',{name:'Cantos de Placa cantos · 19,05 mm'})).toContainText(/Canto 1 Canto principal · EDGE-1.*Canto 2 Canto secundario · EDGE-2/);
   await board.getByRole('button',{name:'Exportar TXT de Placa cantos · 19,05 mm',exact:true}).click();

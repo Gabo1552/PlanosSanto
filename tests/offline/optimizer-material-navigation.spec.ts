@@ -19,24 +19,36 @@ async function mount(page:Page,folder:string,busy=false,blocked=false,outsideCou
  await page.addScriptTag({content:bundle.outputFiles[0].text});
 }
 test('materiales: teclado abre solo un detalle, exporta, vuelve al foco y permite revisar bloqueos',async({page},info)=>{
- await mount(page,info.outputDir);const first=page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'});
+ await mount(page,info.outputDir);const first=page.getByRole('button',{name:/^Roble de ensayo · 18 mm/});
  await expect(page.getByRole('img')).toHaveCount(0);await expect(page.getByText('TXT listo',{exact:true})).toBeVisible();await expect(page.getByText('TXT bloqueado',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('despues-resumen-SINTETICO.png'),fullPage:true});
  await first.focus();await page.keyboard.press('Enter');const back=page.getByRole('button',{name:'Volver a materiales',exact:false});await expect(back).toBeFocused();
  await expect(page.getByRole('region',{name:'Roble de ensayo · 18 mm',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Blanco de ensayo · 18 mm',exact:true})).toHaveCount(0);await expect(page.getByText('Configuración de mat-0')).toBeVisible();
  await page.getByRole('button',{name:'Exportar TXT de Roble de ensayo · 18 mm'}).click();expect(await page.evaluate(()=>(window as unknown as {lastExport:string}).lastExport)).toBe('mat-0');
  await page.screenshot({path:info.outputPath('despues-detalle-SINTETICO.png'),fullPage:true});
- await back.click();await expect(first).toBeFocused();await page.getByRole('button',{name:'Ver optimización de Blanco de ensayo · 18 mm'}).click();await expect(page.getByRole('button',{name:'Exportar TXT de Blanco de ensayo · 18 mm'})).toBeDisabled();
- await page.getByRole('button',{name:/Ver en el modelo/}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('piece-1');
+ await back.click();await expect(first).toBeFocused();await page.getByRole('button',{name:/^Blanco de ensayo · 18 mm/}).click();await expect(page.getByRole('button',{name:'Exportar TXT de Blanco de ensayo · 18 mm'})).toBeDisabled();
+ await page.getByRole('button',{name:/^Ver en el modelo Lateral ensayo/}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('piece-1');
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(violations).toEqual([]);
+});
+// FUN-14 / UX-21 (0.8.42): «1 placa» y «1 pieza» en singular; la tarjeta y «Ver en el modelo» se nombran con su texto visible.
+test('tarjetas: singular y plural en placas y piezas, y nombres accesibles que empiezan con el texto visible',async({page},info)=>{
+ await mount(page,info.outputDir,false,false,0,true);
+ const metrics=(name:RegExp)=>page.getByRole('button',{name}).locator('.workshop-material-metrics>span');
+ await expect(metrics(/^Roble de ensayo · 18 mm/).nth(0)).toHaveText(/^2\s*placas$/);await expect(metrics(/^Roble de ensayo · 18 mm/).nth(1)).toHaveText(/^2\s*piezas$/);
+ await expect(metrics(/^Blanco de ensayo · 18 mm/).nth(0)).toHaveText(/^1\s*placa$/);await expect(metrics(/^Blanco de ensayo · 18 mm/).nth(1)).toHaveText(/^1\s*pieza$/);
+ const mismatch=async()=>(await new AxeBuilder({page}).withRules(['label-content-name-mismatch']).analyze()).violations;
+ expect(await mismatch()).toEqual([]);
+ await page.getByRole('button',{name:/^Blanco de ensayo · 18 mm/}).click();
+ await expect(page.getByRole('button',{name:'Ver en el modelo: pieza A'})).toHaveText('Ver en el modelo');
+ expect(await mismatch()).toEqual([]);
 });
 test('materiales: compacto sin desborde, validación pendiente impide exportar',async({page},info)=>{
  await page.setViewportSize({width:390,height:844});await mount(page,info.outputDir,true);await expect(page.getByRole('status')).toHaveText('Actualizando medidas y validaciones…');
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'}).click();await expect(page.getByRole('button',{name:'Exportar TXT de Roble de ensayo · 18 mm'})).toBeDisabled();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.getByRole('button',{name:/^Roble de ensayo · 18 mm/}).click();await expect(page.getByRole('button',{name:'Exportar TXT de Roble de ensayo · 18 mm'})).toBeDisabled();
 });
 
 test('materiales: motor bloqueado conserva diagnóstico y marca total parcial',async({page},info)=>{
- await mount(page,info.outputDir,false,true);await expect(page.getByText('Total parcial · hay piezas sin ubicar')).toBeVisible();const card=page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'});await expect(card).toContainText('Revisar optimización');await expect(card).toContainText('El motor no pudo ubicar esta placa');await card.click();await expect(page.getByRole('list',{name:'Avisos de Roble de ensayo · 18 mm'})).toContainText('El motor no pudo ubicar esta placa');await expect(page.getByRole('img')).toHaveCount(0);
+ await mount(page,info.outputDir,false,true);await expect(page.getByText('Total parcial · hay piezas sin ubicar')).toBeVisible();const card=page.getByRole('button',{name:/^Roble de ensayo · 18 mm/});await expect(card).toContainText('Revisar optimización');await expect(card).toContainText('El motor no pudo ubicar esta placa');await card.click();await expect(page.getByRole('list',{name:'Avisos de Roble de ensayo · 18 mm'})).toContainText('El motor no pudo ubicar esta placa');await expect(page.getByRole('img')).toHaveCount(0);
 });
 
 test('materiales: piezas ajenas a las placas no quedan disimuladas en el total',async({page},info)=>{
@@ -47,18 +59,18 @@ test('buscar materiales y recorrer distribuciones muestra una placa completa por
  await mount(page,info.outputDir,false,false,0,true);
  await page.getByLabel('Buscar material o SKU').fill('inexistente');await expect(page.getByRole('status')).toContainText('No hay materiales');
  await page.getByRole('button',{name:'Limpiar búsqueda'}).click();await page.getByLabel('Buscar material o SKU').fill('QA-0');
- await expect(page.locator('.workshop-material-card')).toHaveCount(1);await page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'}).click();
+ await expect(page.locator('.workshop-material-card')).toHaveCount(1);await page.getByRole('button',{name:/^Roble de ensayo · 18 mm/}).click();
  await expect(page.getByRole('img')).toHaveCount(1);await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 1 de 2/);
  await expect(page.getByRole('button',{name:'Placa anterior'})).toBeDisabled();await page.getByRole('button',{name:'Placa siguiente'}).click();
  await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 2 de 2/);await expect(page.getByRole('button',{name:'Placa siguiente'})).toBeDisabled();
  await page.getByRole('list',{name:'Placas de Roble de ensayo · 18 mm'}).getByRole('button',{name:/^Ver placa 1 de 2: aprovechamiento/}).click();await expect(page.getByRole('img')).toHaveAttribute('aria-label',/^Placa 1 de 2/);
  const diagram=await page.getByRole('img').boundingBox(),viewport=await page.locator('.workshop-diagram-viewport').boundingBox();expect(diagram!.height).toBeLessThanOrEqual(viewport!.height);
- await page.getByRole('button',{name:'Ver pieza A en SketchUp'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('piece-0');
+ await page.getByRole('button',{name:'Ver en el modelo: pieza A'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('piece-0');
 });
 
 test('visor: miniaturas de cada placa con su aprovechamiento, pieza resaltada entre diagrama y leyenda',async({page},info)=>{
  await page.setViewportSize({width:1366,height:800});await mount(page,info.outputDir,false,false,0,true);
- await page.getByRole('button',{name:'Ver optimización de Roble de ensayo · 18 mm'}).click();
+ await page.getByRole('button',{name:/^Roble de ensayo · 18 mm/}).click();
  const thumbs=page.getByRole('list',{name:'Placas de Roble de ensayo · 18 mm'}).getByRole('button');
  await expect(thumbs).toHaveCount(2);await expect(thumbs.nth(0)).toHaveAttribute('aria-current','true');await expect(thumbs.nth(0)).toContainText('9%');
  await expect(thumbs.nth(1)).toHaveAccessibleName(/^Ver placa 2 de 2: aprovechamiento 8,9\s?%$/);
@@ -75,10 +87,10 @@ test('visor: miniaturas de cada placa con su aprovechamiento, pieza resaltada en
  await piece.click();await expect(key).toHaveAttribute('aria-pressed','true');
  // Mismo color en el diagrama y en la leyenda.
  const colors=await page.evaluate(()=>[getComputedStyle(document.querySelector('.workshop-piece[data-key="A"] rect')!).fill,getComputedStyle(document.querySelector('.workshop-swatch')!).backgroundColor]);expect(colors[0]).toBe(colors[1]);
- await page.getByRole('button',{name:'Ver pieza A en SketchUp'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('second');
+ await page.getByRole('button',{name:'Ver en el modelo: pieza A'}).click();expect(await page.evaluate(()=>(window as unknown as {lastHighlight:string}).lastHighlight)).toBe('second');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(violations).toEqual([]);
  // Con una sola placa no hay miniaturas ni flechas: menos botones.
- await page.getByRole('button',{name:'Volver a materiales'}).click();await page.getByRole('button',{name:'Ver optimización de Blanco de ensayo · 18 mm'}).click();
+ await page.getByRole('button',{name:'Volver a materiales'}).click();await page.getByRole('button',{name:/^Blanco de ensayo · 18 mm/}).click();
  await expect(page.getByRole('list',{name:/^Placas de/})).toHaveCount(0);await expect(page.getByRole('button',{name:'Placa siguiente'})).toHaveCount(0);
 });

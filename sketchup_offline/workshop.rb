@@ -13,8 +13,11 @@ module PlanosSanto
   class Workshop
     DICT='PlanosSantoPedidos'
     KEY='draft_v1'
-    def initialize(model,session,directory: CatalogStore.default_directory)
+    # window_guide (0.8.42): la guía de la ventana ya validada (GuideStore#window_guide). Con ella, el detalle de cada pieza
+    # y el código módulo·pieza salen de lo que muestra la ventana (lo mismo que el PDF) y no de la última guía guardada.
+    def initialize(model,session,directory: CatalogStore.default_directory,window_guide: nil)
       @model=model;@session=session;@catalog=CatalogStore.new(directory:directory);@profiles=MaderaProfileStore.new(directory:directory)
+      @window_guide=window_guide
     end
     def catalog
       _bytes,parsed,data=@catalog.load
@@ -73,15 +76,21 @@ module PlanosSanto
       catalog=@catalog.read;report=nil
       read=lambda { report ||= OclReader.capture(@model) }
       service=SupplierOrder.new(@session.document,@session.fingerprint,catalog,
-        material_proposal:lambda { |id| native_proposal(read.call,id,catalog) },maderera:profile ? active_maderera : nil)
+        material_proposal:lambda { |id| native_proposal(read.call,id,catalog) },maderera:profile ? active_maderera : nil,names:window_names)
       service.detail_codes=codes;@read=read;@order_catalog=catalog
       service
     end
-    # Código módulo·pieza de la guía guardada. Una guía dañada no inventa códigos: las filas quedan sin código.
+    # Código módulo·pieza de la guía de la ventana o, sin ella, de la guardada. Una guía dañada no inventa códigos:
+    # las filas quedan sin código.
     def codes
-      OrderProposal.codes(@session.document,GuideStore.new(@model).read)
+      OrderProposal.codes(@session.document,@window_guide || GuideStore.new(@model).read)
     rescue ExportError
       {}
+    end
+    # Nombre de cada pieza en la guía de la ventana (id → nombre), o nil sin ella: el detalle sigue al modelo.
+    def window_names
+      return nil unless @window_guide
+      @window_guide['furniture'].each_with_object({}) { |f,out| f['pieces'].each { |piece| out[piece['id']]=piece['name'] } }
     end
     # A damaged profile file never blocks orders: it only shows in its own screen.
     def active_maderera

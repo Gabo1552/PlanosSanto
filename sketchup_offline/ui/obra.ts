@@ -55,11 +55,12 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
 }
 
 /** Alto, ancho y profundidad del mueble armado, los mismos de las cotas totales del A4 (lib/scene furnitureEnvelope). */
+// SAL-12 (0.8.42): a la centésima, como las piezas; a la décima, 19,049999… (coma flotante de la envolvente) salía 19.
 // Un mueble generado siempre tiene piezas (lib/model lo exige), así que la envolvente siempre existe.
 function totals(f:Furniture){
   const size=furnitureEnvelope(f)?.size;
   if(!size)throw new Error(`El mueble «${f.name}» no tiene piezas con geometría.`);
-  return {alto:round(size.alto,1),ancho:round(size.ancho,1),profundidad:round(size.profundidad,1)};
+  return {alto:round(size.alto,2),ancho:round(size.ancho,2),profundidad:round(size.profundidad,2)};
 }
 
 /** App Santo empareja los módulos por nombre: dos muebles con el mismo nombre no se pueden distinguir. */

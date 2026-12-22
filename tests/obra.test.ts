@@ -51,6 +51,13 @@ describe('Paquete de obra: armado',()=>{
     expect(obra.muebles[0].medidas).toEqual({alto:720,ancho:600,profundidad:563});
     expect(obra.muebles[1].medidas).toEqual({alto:700,ancho:400,profundidad:18});
   });
+  it('redondea las medidas totales a la centésima, como las piezas: 19,05 no pasa a 19 (SAL-12)',()=>{
+    const furniture=project();const puerta=furniture[1].pieces[0];
+    // Puerta de 19,05 en una alacena girada: la envolvente llega con error de coma flotante (19,049999…).
+    puerta.dimensions=[700,400,19.05];puerta.mesh=box(400,19.05,700);
+    const obra=build({furniture});
+    expect(obra.muebles[1].medidas).toEqual({alto:700,ancho:400,profundidad:19.05});
+  });
   it('lleva cada pieza física por separado, con su código, designación, material y medidas de corte',()=>{
     const [bajo,alacena]=build().muebles;
     expect(bajo.piezas.map(p=>[p.id,p.codigo,p.nombre,p.medidas])).toEqual([

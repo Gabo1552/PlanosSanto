@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 // Real bridge, deterministic browser clock; no SketchUp or native dialog is simulated as executed.
 describe('SketchUp bridge: human file-dialog time', () => {
@@ -31,6 +32,20 @@ describe('SketchUp bridge: human file-dialog time', () => {
     receive(0, { phase: 'working' }); receive(0, { result: { cancelled: true } });
     await expect(result).resolves.toEqual({ cancelled: true });
     expect(vi.getTimerCount()).toBe(0);
+  });
+  // RB-12 (0.8.42): every action whose Ruby branch opens a file chooser (with_user_dialog) waits for the user without
+  // the 120 s deadline; «obra_json» was missing and reported a false timeout while the save dialog was open.
+  const ruby = readFileSync('sketchup_offline/offline.rb', 'utf8');
+  const dialogActions = ['pdf', ...new Set(ruby.split(/\n\s*when '/).slice(1).filter(branch => branch.split(/\n\s*def /)[0].includes('with_user_dialog')).map(branch => branch.slice(0, branch.indexOf("'"))))];
+  it('the list of chooser actions comes from offline.rb and includes obra_json', () => {
+    expect(dialogActions).toEqual(expect.arrayContaining(['obra_json', 'cutlist_csv', 'maderera_txt', 'material_package_export']));
+  });
+  it.each(dialogActions)('waits for the user without a deadline in the native chooser of %s', async action => {
+    const result = request(action);
+    receive(0, { phase: 'waiting_user' });
+    await vi.advanceTimersByTimeAsync(300_000);
+    receive(0, { phase: 'working' }); receive(0, { result: { cancelled: true } });
+    await expect(result).resolves.toEqual({ cancelled: true });
   });
   it('still times out when native code never acknowledges an export', async () => {
     const result = request('pdf'); const rejected = expect(result).rejects.toThrow('SketchUp no respondió');
