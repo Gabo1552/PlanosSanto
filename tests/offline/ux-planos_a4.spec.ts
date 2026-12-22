@@ -36,15 +36,19 @@ test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual
 
 test('UX A4: un solo selector de vistas con flechas y orientación compartida solo en dos vistas',async({page},info)=>{
  await boot(page,info.outputDir);
- const group=page.getByRole('radiogroup',{name:'Vistas en el PDF',exact:true});await expect(group.getByRole('radio')).toHaveCount(3);
+ const group=page.getByRole('radiogroup',{name:'Vista del plano',exact:true}),drawing=page.locator('.planos-panel-adjust .diagram');await expect(group.getByRole('radio')).toHaveCount(3);
  await expect(page.getByRole('combobox',{name:'Vistas en el PDF'})).toHaveCount(0);await expect(page.getByRole('button',{name:'1 vista',exact:true})).toHaveCount(0);
  const exterior=group.getByRole('radio',{name:'Exterior',exact:true}),interior=group.getByRole('radio',{name:'Interior',exact:true}),both=group.getByRole('radio',{name:'Exterior + interior',exact:true});
- await expect(both).toHaveAttribute('aria-checked','true');await expect(both).toHaveAttribute('tabindex','0');await expect(exterior).toHaveAttribute('tabindex','-1');
- await expect(page.getByLabel('Compartir orientación entre exterior e interior',{exact:true})).toBeVisible();
+ // 0.8.47: un solo selector en toda la pestaña, abre en Interior y el dibujo lleva los tres totales.
+ await expect(page.getByRole('radiogroup')).toHaveCount(1);await expect(page.getByRole('button',{name:/^Ver (interior|exterior)$/})).toHaveCount(0);
+ await expect(interior).toHaveAttribute('aria-checked','true');await expect(interior).toHaveAttribute('tabindex','0');await expect(exterior).toHaveAttribute('tabindex','-1');
+ await expect(drawing).toHaveAttribute('data-view','back');await expect(drawing.locator('[data-dimension][data-total]')).toHaveCount(3);
+ await both.click();await expect(drawing).toHaveAttribute('data-view','front');await expect(page.getByLabel('Compartir orientación entre exterior e interior',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(drawing).toHaveAttribute('data-view','back');await expect(page.getByRole('button',{name:'Ver exterior',exact:true})).toBeVisible();
  await interior.click();await expect(interior).toHaveAttribute('aria-checked','true');await expect(page.getByLabel('Compartir orientación entre exterior e interior',{exact:true})).toHaveCount(0);
- await interior.press('ArrowLeft');await expect(exterior).toHaveAttribute('aria-checked','true');await expect(exterior).toBeFocused();
- await exterior.press('ArrowLeft');await expect(both).toHaveAttribute('aria-checked','true');await expect(both).toBeFocused();
- await both.press('Home');await expect(exterior).toHaveAttribute('aria-checked','true');
+ await interior.press('ArrowRight');await expect(exterior).toHaveAttribute('aria-checked','true');await expect(exterior).toBeFocused();await expect(drawing).toHaveAttribute('data-view','front');
+ await exterior.press('ArrowRight');await expect(both).toHaveAttribute('aria-checked','true');await expect(both).toBeFocused();
+ await both.press('Home');await expect(interior).toHaveAttribute('aria-checked','true');await exterior.click();
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  expect((await snapshot()).guide!.furniture[0].presentation!.guide!.mode).toBe('exterior');
 });

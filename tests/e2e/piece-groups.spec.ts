@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 test('web agrupa nombres y cantidades y conserva instancias al reabrir e imprimir',async({page,request})=>{
  await page.goto('/');await page.getByRole('button',{name:'Abrir demostración',exact:true}).click();await expect(page.locator('tbody tr')).toHaveCount(6);
  await page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true}).check();await expect(page.locator('tbody tr')).toHaveCount(4);await expect(page.locator('[data-label="P01"]')).toHaveCount(2);
- await page.getByLabel('Nombre P01',{exact:true}).fill('M01 PT');await page.getByRole('button',{name:'Guardar ahora',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Guardado'})).toBeVisible();
+ await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();await page.getByLabel('Nombre P01',{exact:true}).fill('M01 PT');await page.getByRole('button',{name:'Guardar ahora',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Guardado'})).toBeVisible();
  const id=new URL(page.url()).searchParams.get('proyecto')!;const p=await(await request.get(`/api/projects/${id}`)).json() as Project;
  expect(p.furniture[0].groupIdentical).toBe(true);expect(p.furniture[0].pieces).toHaveLength(6);expect(p.furniture[0].pieces.slice(0,2).map(p=>p.name)).toEqual(['M01 PT','M01 PT']);expect(p.furniture[0].pieces.every(p=>p.quantity===1)).toBe(true);
  await page.reload();await expect(page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true})).toBeChecked();await expect(page.locator('tbody tr')).toHaveCount(4);

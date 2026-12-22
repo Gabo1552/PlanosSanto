@@ -67,7 +67,7 @@ describe('Preferencia local «Agrupar por medidas»',()=>{
   rememberFoldTable(GUID,'modulo',true);
   expect(JSON.parse(storage.getItem(FOLD_KEY)!)).toEqual({[JSON.stringify([GUID,'modulo'])]:true});
   const {project,orphans}=mergeGuide(documentWith(GUID),saved([]));
-  expect(project.furniture[0].presentation?.guide).toEqual({mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:'',foldTable:true});
+  expect(project.furniture[0].presentation?.guide).toEqual({mode:'interior',hiddenPieceIds:[],sharedCamera:true,observations:'',foldTable:true});
   expect(project.furniture[1].presentation?.guide?.foldTable).toBeUndefined();
   expect(modelGuidOf(project)).toBe(GUID);
   expect(JSON.stringify(editsFor(project,orphans))).not.toContain('foldTable');

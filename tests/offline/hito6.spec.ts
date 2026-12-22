@@ -33,38 +33,34 @@ const count=(action:string)=>calls.filter(call=>call.action===action).length;
 const analysis=(page:Page,detail:Record<string,unknown>)=>page.evaluate(value=>window.dispatchEvent(new CustomEvent('planos-santo-analysis-state',{detail:value})),detail);
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
-test('ARQ-02: pintar o editar en SketchUp muestra la franja en vez de reanalizar; Reanalizar la quita y Deshacer también',async({page},info)=>{
+test('ARQ-02: pintar o editar en SketchUp actualiza la guía sola, sin franja; Deshacer a tiempo evita leer de nuevo',async({page},info)=>{
  await boot(page,info.outputDir);await expect.poll(()=>count('ui_ready')).toBe(1);
  await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  const scans=count('scan');
  await analysis(page,{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});
  const banner=page.getByRole('status',{name:'Análisis desactualizado'});
- await expect(banner).toContainText('Análisis desactualizado · Pintaste desde Planos Santo.');
- expect(count('scan')).toBe(scans);
+ // 0.8.47: nobody presses anything; the module and the guide stay on screen.
+ await expect.poll(()=>count('scan')).toBe(scans+1);await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(banner).toHaveCount(0);await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
+ await analysis(page,{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});
  // Simplificación punto 18: an old analysis never blocks saving; the guide is rebuilt by id on the live model and saved.
  await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);await expect(page.getByText(/Guía (guardada en el modelo abierto|y archivo SketchUp guardados)/)).toBeVisible();
  expect(count('scan')).toBeGreaterThan(scans);await expect(banner).toHaveCount(0);
- await analysis(page,{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});await expect(banner).toBeVisible();
- await analysis(page,{stale:false,reason:null,source:null});await expect(banner).toHaveCount(0);
- const before=count('scan');
+ const before=count('scan');await analysis(page,{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});await analysis(page,{stale:false,reason:null,source:null});
+ await page.waitForTimeout(1600);expect(count('scan')).toBe(before);
  await analysis(page,{stale:true,reason:'El modelo cambió en SketchUp (edición, Deshacer o Rehacer).',source:'model'});
- await banner.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- const discard=page.getByRole('button',{name:'Descartar y actualizar',exact:true});if(await discard.isVisible())await discard.click();
  await expect.poll(()=>count('scan')).toBeGreaterThan(before);await expect(banner).toHaveCount(0);
  await analysis(page,{stale:'sí'});await expect(banner).toHaveCount(0);
 });
 
-test('ARQ-07: abrir Materiales desde la barra no analiza el modelo; Muebles ofrece Analizar',async({page},info)=>{
+test('ARQ-07: abrir Materiales desde la barra no analiza el modelo; Muebles lo lee solo',async({page},info)=>{
  const intent={sequence:1,action:'materials',message:''};let consumed=false;
  await boot(page,info.outputDir,{ui_ready:()=>{const value=consumed?{}:{intent};consumed=true;return value;}},{ui_loading:result=>({...(result as object),intent})});
  await expect.poll(()=>count('ui_ready')).toBe(1);
  await expect(page.locator('.ux-module-heading')).toHaveText('Materiales');
  await expect.poll(()=>count('skm_library')).toBeGreaterThan(0);
  expect(count('scan')).toBe(0);await expect(page.getByRole('status',{name:'Modelo sin analizar'})).toHaveCount(0);
- await page.keyboard.press('Alt+3');const banner=page.getByRole('status',{name:'Modelo sin analizar'});
- await expect(banner).toContainText('Se abrió sin analizar');expect(count('scan')).toBe(0);
- await banner.getByRole('button',{name:'Analizar',exact:true}).click();
- await expect.poll(()=>count('scan')).toBe(1);await expect(banner).toHaveCount(0);
+ await page.keyboard.press('Alt+3');
+ await expect.poll(()=>count('scan')).toBe(1);await expect(page.getByRole('status',{name:'Modelo sin analizar'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeVisible();
 });
 

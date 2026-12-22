@@ -28,11 +28,19 @@ function foldPreferences(storageKey=FOLD_KEY):Record<string,boolean>{try{const v
 export const modelGuidOf=(project?:{importedDocument?:RawDocument})=>project?.importedDocument?.exporter?.modelGuid;
 function remember(storageKey:string,modelGuid:string|undefined,id:string,value:boolean){if(!modelGuid)return;try{const all=foldPreferences(storageKey),key=foldId(modelGuid,id);if(value)all[key]=true;else delete all[key];globalThis.localStorage?.setItem(storageKey,JSON.stringify(all));}catch{/* storage unavailable: the option lasts for this session */}}
 export function rememberFoldTable(modelGuid:string|undefined,id:string,value:boolean){remember(FOLD_KEY,modelGuid,id,value);}
-const DEFAULT_GUIDE={mode:'both' as const,hiddenPieceIds:[] as string[],sharedCamera:true,observations:''};
+/** 0.8.47: a new guide prints the interior alone, with its cotas and the whole width of the sheet. */
+export const DEFAULT_GUIDE={mode:'interior' as const,hiddenPieceIds:[] as string[],sharedCamera:true,observations:''};
 // detailSheet was the «Permitir hoja 2» consent until 0.8.15: the A4 now adds hoja 2 by itself (punto 29), and a stale value is never sent.
 function withoutLocalOptions(presentation:Presentation):Presentation{
   if(!presentation.guide||!('foldTable' in presentation.guide||'detailSheet' in presentation.guide))return presentation;
   const {foldTable:_omit,detailSheet:_local,...guide}=presentation.guide;void _omit;void _local;return {...presentation,guide};
+}
+
+/** «Exterior + interior» was the initial value of every guide until 0.8.46 and gives the cotas only to the exterior. A
+ * stored «both» without `modeChosen` was never chosen: it opens as the new default. Choosing it again keeps it. */
+function currentMode(presentation:Presentation|undefined):Presentation|undefined{
+  const guide=presentation?.guide;
+  return guide?.mode==='both'&&!guide.modeChosen?{...presentation,guide:{...guide,mode:'interior'}}:presentation;
 }
 
 export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
@@ -43,7 +51,7 @@ export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
     if(!previous){unsaved[furniture.id]=furniture.pieces.map(p=>p.id);continue;}
     if(!Array.isArray(previous.pieces)||!Array.isArray(previous.notes))throw new Error('La guía guardada es incompatible. No se sobrescribió.');
     furniture.groupIdentical=previous.groupIdentical;
-    furniture.presentation=structuredClone(previous.presentation);
+    furniture.presentation=structuredClone(currentMode(previous.presentation));
     if(furniture.presentation?.guide)furniture.presentation.guide.hiddenPieceIds=furniture.presentation.guide.hiddenPieceIds.filter(id=>furniture.pieces.some(p=>p.id===id));
     if(furniture.presentation?.dimensionOffsets)furniture.presentation.dimensionOffsets=furniture.presentation.dimensionOffsets.filter(ref=>furniture.pieces.some(p=>p.id===ref.pieceId));
     furniture.naming=structuredClone(previous.naming);
@@ -89,23 +97,39 @@ export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbere
  * - a piece that is gone leaves the guide with its name and code, the hidden list and its cotas; its notes stay only
  *   if they were already saved without a piece (the store never accepts a new one): the rest are `dropped`;
  * - a furniture that is not in `chosen` (gone from the model) is not rebuilt: the caller reports it. */
-export type KeptGuide={project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean};
-export function keepWindowEdits(result:Generated,chosen:readonly string[],source:Project|undefined,sourceOrphans:Record<string,Note[]>,workCode:string,renumbered?:ReadonlySet<string>):KeptGuide{
-  const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)):[];
+/** The name (without obra or módulo) of each piece as it was read, before any edit: `names[furniture][piece]`. */
+export type ReadNames=Record<string,Record<string,string>>;
+export const readNames=(project?:Project):ReadNames=>Object.fromEntries((project?.furniture||[]).map(f=>[f.id,Object.fromEntries(f.pieces.map(p=>[p.id,f.naming?.bases.find(b=>b.id===p.id)?.base??p.name]))]));
+export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean};
+export function keepWindowEdits(result:Generated,chosen:readonly string[],source:Project|undefined,sourceOrphans:Record<string,Note[]>,workCode:string,renumbered?:ReadonlySet<string>,baseline?:ReadNames):KeptGuide{
+  const finish=(guide:LocalGuide,groups?:Map<string,string>)=>autoModules(guide.project.furniture.map(f=>{const groupName=groups?.get(f.id);return withGuide(groupName===undefined?withNaming(f,workCode):withNaming({...f,name:groupName,groupName},workCode,moduleFromName(groupName)||f.naming?.moduleCode||''));}),workCode);
+  // What the model and the saved guide say now, without the window. A name nobody typed in the window (it is still the
+  // one that was read, `baseline`) follows them: a piece renamed in SketchUp is not turned back to its old name.
+  const read=mergeGuide(result.document,result.guide);read.project.furniture=finish(read);
+  const names=readNames(read.project);
+  const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)).map(f=>followRenamed(f,baseline?.[f.id],names[f.id])):[];
   const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]});
   const pending=new Map(source?.furniture.filter(f=>f.groupName!==undefined).map(f=>[f.id,f.groupName!])||[]);
-  merged.project.furniture=autoModules(merged.project.furniture.map(f=>{const groupName=pending.get(f.id);return withGuide(groupName===undefined?withNaming(f,workCode):withNaming({...f,name:groupName,groupName},workCode,moduleFromName(groupName)||f.naming?.moduleCode||''));}),workCode);
+  merged.project.furniture=finish(merged,pending);
   let dropped=0;const orphans:Record<string,Note[]>={};
   for(const [id,notes] of Object.entries(merged.orphans)){const saved=result.guide.furniture.find(f=>f.id===id)?.notes||[];orphans[id]=notes.filter(note=>{const ok=saved.some(old=>old.id===note.id&&old.pieceId===note.pieceId&&JSON.stringify(old.anchor)===JSON.stringify(note.anchor));if(!ok)dropped++;return ok;});}
   const unsaved=Object.fromEntries(merged.project.furniture.map(f=>{const saved=result.guide.furniture.find(g=>g.id===f.id);return [f.id,f.pieces.filter(p=>!saved?.pieces.some(old=>old.id===p.id)).map(p=>p.id)];}));
   const changed=editsFor(merged.project,orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
-  return {project:merged.project,orphans,unsaved,dropped,changed};
+  return {names,project:merged.project,orphans,unsaved,dropped,changed};
+}
+function followRenamed(f:GuideFurniture,before?:Record<string,string>,now?:Record<string,string>):GuideFurniture{
+  if(!before||!now||!f.naming)return f;
+  const base=new Map(f.naming.bases.map(b=>[b.id,b.base]));
+  const renamed=new Set(f.pieces.filter(p=>before[p.id]!==undefined&&now[p.id]!==undefined&&base.get(p.id)===before[p.id]&&now[p.id]!==before[p.id]).map(p=>p.id));
+  if(!renamed.size)return f;
+  return {...f,naming:{...f.naming,bases:f.naming.bases.map(b=>renamed.has(b.id)?{...b,base:now[b.id]}:b)},pieces:f.pieces.map(p=>renamed.has(p.id)?{...p,name:now[p.id]}:p)};
 }
 // Same as GuideViews' ensureGuide (kept here so this module does not import a component).
 function withGuide(f:Furniture):Furniture{return f.presentation?.guide?f:{...f,presentation:{...f.presentation,guide:{...DEFAULT_GUIDE,hiddenPieceIds:[]}}};}
 
-// Stored code history (previousCode) is owned by guide_store.rb and never sent back: compare without it.
-export function withoutCodeHistory(f?:GuideFurniture){return f&&{...f,pieces:f.pieces.map(({previousCode:_omit,...p})=>{void _omit;return p;})};}
+// Stored code history (previousCode) is owned by guide_store.rb and never sent back: compare without it. The old initial
+// «both» compares as the interior it opens as, so opening an old guide is not an unsaved change.
+export function withoutCodeHistory(f?:GuideFurniture){return f&&{...f,...(f.presentation?{presentation:currentMode(f.presentation)}:{}),pieces:f.pieces.map(({previousCode:_omit,...p})=>{void _omit;return p;})};}
 
 export function countPieces(node:{mesh?:unknown;children:typeof node[]}):number{
   return (node.mesh?1:0)+node.children.reduce((sum,n)=>sum+countPieces(n),0);

@@ -10,7 +10,7 @@ describe('Controles de cámara de guía A4',()=>{
     const before=createDemo().furniture[0];before.presentation={hideIds:true,cameras:{front:{yaw:22,pitch:38}}};
     const original=structuredClone(before),migrated=ensureGuide(before);
     expect(before).toEqual(original);
-    expect(migrated.presentation).toEqual({...original.presentation,guide:{mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:''}});
+    expect(migrated.presentation).toEqual({...original.presentation,guide:{mode:'interior',hiddenPieceIds:[],sharedCamera:true,observations:''}});
     expect(migrated.pieces).toBe(before.pieces);expect(migrated.notes).toBe(before.notes);
     expect(ensureGuide(migrated)).toBe(migrated);
   });

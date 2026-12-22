@@ -1,7 +1,7 @@
 import ViewAdjustments,{shiftDimensionRef,orbitCamera} from '../ViewAdjustments';
 import Diagram from '../Diagram';
 import DimensionControls from '../DimensionControls';
-import GuideViews,{ensureGuide} from '../../sketchup_offline/ui/GuideViews';
+import GuideViews,{ViewModeSwitch,ensureGuide} from '../../sketchup_offline/ui/GuideViews';
 import ArrowIcon from './ArrowIcon';
 import { setDimensionVisible } from '@/lib/dimensions';
 import { sheetView, type View } from '@/lib/scene';
@@ -19,7 +19,7 @@ export default function ViewerPanel({furniture:f,preview,view,tool,pieceId,draft
   const drafting=draftHidden!==null,locked=busy||drafting;
   return <section className="viewer-panel"><div className="panel-heading"><div><p className="eyebrow">VISTA DE ARMADO</p><h2>{f.name}</h2></div><span className="view-tag"><ArrowIcon/> Axonometría ortográfica</span></div>
     <div className="view-tools">
-      <div className="view-switch" role="group" aria-label="Vista del mueble">{(['front','back'] as const).map(v=><button className="text-button" key={v} aria-label={v==='front'?'Ver exterior':'Ver interior'} aria-pressed={view===v} onClick={()=>onView(v)}>{v==='front'?'Exterior':'Interior'}</button>)}</div>
+      <ViewModeSwitch furniture={f} view={view} disabled={locked} onChange={next=>onEdit(f=>{Object.assign(f,next);})} onView={onView}/>
       <label>Zoom <input aria-label="Zoom" disabled={locked} type="range" min="0.35" max="1.4" step="0.05" value={f.zoom} onChange={e=>onEdit(f=>{f.zoom=Number(e.target.value);})}/></label>
       <button className="text-button" disabled={locked} onClick={()=>onEdit(f=>{f.zoom=1;f.presentation={...f.presentation,cameras:undefined};})}>Restablecer vista</button>
     </div>

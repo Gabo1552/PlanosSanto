@@ -149,7 +149,7 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
   await sheet.focus();await page.keyboard.press('ArrowRight');await expect(tab).toBeFocused();await expect(tab).toHaveAttribute('aria-selected','true');
   await page.keyboard.press('Home');await expect(sheet).toBeFocused();await expect(sheet).toHaveAttribute('aria-selected','true');
   await page.keyboard.press('End');await expect(tab).toBeFocused();await expect(tab).toHaveAttribute('aria-selected','true');
-  await expect(page.getByRole('tabpanel',{name:'Ajustar vistas',exact:true}).getByRole('radiogroup',{name:'Vistas en el PDF',exact:true})).toBeVisible();
+  await expect(page.getByRole('tabpanel',{name:'Ajustar vistas',exact:true}).getByRole('radiogroup',{name:'Vista del plano',exact:true})).toBeVisible();
   await audit(page,'ajustar-vistas');
  });
 

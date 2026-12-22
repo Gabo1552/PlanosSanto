@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 
-// ARQ-02: SketchUp never rescans by itself after painting, naming or a native
-// edit. Ruby publishes the analysis state and the operator decides when.
+// ARQ-02: SketchUp never rescans by itself after painting, naming or a native edit: Ruby publishes the analysis state.
+// 0.8.47: the window refreshes by itself; this banner is what is left when that failed several times in a row.
 export type AnalysisState={stale:boolean;reason?:string|null;source?:string|null};
 export const ANALYSIS_EVENT='planos-santo-analysis-state';
 export function isAnalysisState(value:unknown):value is AnalysisState{
@@ -29,7 +29,7 @@ export default function StaleBanner({stale,deferred=false,busy=false,keepEdits=f
   if(!stale&&!deferred)return null;
   const title=stale?'Análisis desactualizado':'Modelo sin analizar';
   const keep=stale&&keepEdits;
-  const detail=stale?`${reason?`${reason} `:''}La guía usa el análisis anterior.${keep?' Tus cambios sin guardar se conservan al actualizar.':''}`:'Se abrió sin analizar para no demorar Materiales ni Maderera.';
+  const detail=stale?`${reason?`${reason} `:''}No se pudo actualizar sola: la guía usa el análisis anterior.${keep?' Tus cambios sin guardar se conservan al actualizar.':''}`:'No se pudo leer el modelo.';
   return <div className="warning ux-sheet-notice ux-stale-banner" role="status" aria-label={title}>
     <span><strong>{title}</strong> · {detail}</span>
     <span className="ux-stale-actions">

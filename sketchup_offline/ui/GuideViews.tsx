@@ -2,16 +2,40 @@ import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
 import type {Furniture} from '../../lib/model';
 import {camerasAwayFromFront,frontPieceIds,guideCamera,interiorCovered,interiorHidden,markedFront,type View} from '../../lib/scene';
 import HelpPopover from './HelpPopover';
-import {rememberFoldTable} from './guide';
+import {DEFAULT_GUIDE,rememberFoldTable} from './guide';
 import './tokens.css';
 import './guideViews.css';
 
 export function ensureGuide(f:Furniture):Furniture {
   if(f.presentation?.guide)return f;
-  return {...f,presentation:{...f.presentation,guide:{mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:''}}};
+  return {...f,presentation:{...f.presentation,guide:{...DEFAULT_GUIDE,hiddenPieceIds:[]}}};
 }
 type Mode=NonNullable<NonNullable<Furniture['presentation']>['guide']>['mode'];
-const MODES:{value:Mode;label:string}[]=[{value:'exterior',label:'Exterior'},{value:'interior',label:'Interior'},{value:'both',label:'Exterior + interior'}];
+const MODES:{value:Mode;label:string}[]=[{value:'interior',label:'Interior'},{value:'exterior',label:'Exterior'},{value:'both',label:'Exterior + interior'}];
+/** The view the drawing shows. With one view, that one; hiding pieces always works on the interior. */
+export function shownView(f:Furniture|undefined,last:View,editing:boolean):View{
+  const mode=f?.presentation?.guide?.mode;
+  return mode==='interior'||(mode==='exterior'&&editing)?'back':mode==='exterior'?'front':last;
+}
+/**
+ * 0.8.47: the only selector of views. What is chosen is what the drawing shows and what the A4 prints. With both views
+ * printed the drawing shows one at a time: the button next to it turns to the other.
+ */
+export function ViewModeSwitch({furniture:f,view,disabled,onChange,onView}:{furniture:Furniture;view:View;disabled:boolean;onChange:(f:Furniture)=>void;onView:(view:View)=>void}){
+  const guide=ensureGuide(f).presentation!.guide!,radios=useRef<(HTMLButtonElement|null)[]>([]);
+  function mode(next:Mode){
+    if(next===guide.mode)return;
+    const {modeChosen:_omit,...rest}=guide;void _omit;
+    onChange({...f,presentation:{...f.presentation,guide:{...rest,mode:next,...(next==='both'?{modeChosen:true as const}:{})}}});onView(next==='interior'?'back':'front');
+  }
+  function modeKeys(event:KeyboardEvent<HTMLButtonElement>,index:number){
+    const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
+    const target=event.key==='Home'?0:event.key==='End'?MODES.length-1:step?(index+step+MODES.length)%MODES.length:-1;
+    if(target<0)return;event.preventDefault();mode(MODES[target].value);radios.current[target]?.focus();
+  }
+  return <><div className="guide-view-count" role="radiogroup" data-fix-target="scale" aria-label="Vista del plano" aria-disabled={disabled||undefined}>{MODES.map((option,index)=>{const checked=guide.mode===option.value;return <button key={option.value} ref={node=>{radios.current[index]=node;}} type="button" role="radio" aria-checked={checked} tabIndex={checked?0:-1} disabled={disabled} onKeyDown={event=>modeKeys(event,index)} onClick={()=>mode(option.value)}>{option.label}</button>;})}</div>
+    {guide.mode==='both'&&<button type="button" className="guide-turn-view" disabled={disabled} title="La hoja imprime las dos vistas; el visor muestra una por vez." onClick={()=>onView(view==='front'?'back':'front')}>{view==='front'?'Ver interior':'Ver exterior'}</button>}</>;
+}
 const plural=(n:number,one:string,many:string)=>`${n} ${n===1?one:many}`;
 /** Draft versus applied hidden instances: what «Aplicar» would change in the sheet. */
 export function visibilityDiff(applied:string[],draft:string[]){
@@ -37,21 +61,15 @@ export default function GuideViews({furniture:f,modelGuid,view,selectedId,draftH
   // An empty draft means the same as an empty stored list: doors and fronts hidden by themselves. So the last of them
   // cannot be restored alone (an interior with the doors on is the exterior: choose «Exterior» instead).
   const hidden=draftHidden===null?applied:draftHidden.length?draftHidden:front,editing=draftHidden!==null,locked=(id:string)=>hidden.length===1&&hidden[0]===id&&front.includes(id);
-  const [query,setQuery]=useState(''),[wasEditing,setWasEditing]=useState(editing),list=useRef<HTMLDivElement>(null),radios=useRef<(HTMLButtonElement|null)[]>([]);
+  const [query,setQuery]=useState(''),[wasEditing,setWasEditing]=useState(editing),list=useRef<HTMLDivElement>(null);
   // The parent can close the edit (apply, cancel, another furniture): the next edit starts unfiltered.
   if(wasEditing!==editing){setWasEditing(editing);if(!editing)setQuery('');}
   const diff=visibilityDiff(applied,hidden),needle=query.trim().toLocaleLowerCase('es');
   const matches=needle?f.pieces.filter(p=>[p.code,p.name,p.id].some(v=>v?.toLocaleLowerCase('es').includes(needle))):f.pieces;
   function update(change:Partial<typeof guide>){onChange({...f,presentation:{...f.presentation,guide:{...guide,...change}}});}
   function toggle(id:string){onView('back');onDraft(hidden.includes(id)?hidden.filter(x=>x!==id):[...hidden,id]);}
-  function mode(next:Mode){update({mode:next});onView(next==='interior'?'back':'front');}
   function apply(){setQuery('');onApply();}
   function cancel(){setQuery('');onCancel();}
-  function modeKeys(event:KeyboardEvent<HTMLButtonElement>,index:number){
-    const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
-    const target=event.key==='Home'?0:event.key==='End'?MODES.length-1:step?(index+step+MODES.length)%MODES.length:-1;
-    if(target<0)return;event.preventDefault();mode(MODES[target].value);radios.current[target]?.focus();
-  }
   function keys(event:KeyboardEvent<HTMLElement>){
     if(!editing||disabled||event.defaultPrevented||(event.target as HTMLElement).closest('textarea'))return;
     if(event.key==='Escape'){event.preventDefault();if((event.target as HTMLElement).matches('input[type=search]')&&query){setQuery('');return;}cancel();}
@@ -61,8 +79,7 @@ export default function GuideViews({furniture:f,modelGuid,view,selectedId,draftH
   useEffect(()=>{if(!editing||!selectedId||!list.current)return;const row=[...list.current.querySelectorAll<HTMLElement>('[data-piece-path]')].find(node=>node.dataset.piecePath===selectedId);row?.scrollIntoView?.({block:'nearest'});},[editing,selectedId]);
   const pending=diff.count?`Sin aplicar: ${[diff.added.length&&plural(diff.added.length,'nueva oculta','nuevas ocultas'),diff.removed.length&&plural(diff.removed.length,'se restaura','se restauran')].filter(Boolean).join(' · ')}`:'Sin cambios respecto de lo aplicado';
   return <section data-testid="a4-view-editor" className="guide-views" aria-label="Configuración de vistas A4" onKeyDown={keys} aria-keyshortcuts={editing?'Escape Control+Enter':undefined}>
-    <div className="section-heading"><h2>Vistas de la guía A4</h2><HelpPopover title="Exterior e interior"><p>Las dos vistas miran el frente que marcaste en Muebles (o el propuesto, si no lo marcaste), como lo ve quien arma. Interior muestra ese mismo frente sin puertas ni frentes de cajón, así cada pieza queda del mismo lado en los dos dibujos; podés quitar otras piezas solo de esta representación para ver las uniones. No cambia la visibilidad ni la geometría de SketchUp.</p><p>El listado y las cantidades siempre conservan todas las piezas. Dos instancias iguales se pueden ocultar por separado.</p><p>Girá y ajustá el zoom en el visor. La cámara es ortográfica y se guarda en la guía; el modelo de SketchUp permanece intacto.</p></HelpPopover></div>
-    <div className="guide-view-count" role="radiogroup" data-fix-target="scale" aria-label="Vistas en el PDF" aria-disabled={disabled||editing||undefined}>{MODES.map((option,index)=>{const checked=guide.mode===option.value;return <button key={option.value} ref={node=>{radios.current[index]=node;}} type="button" role="radio" aria-checked={checked} tabIndex={checked?0:-1} disabled={disabled||editing} onKeyDown={event=>modeKeys(event,index)} onClick={()=>mode(option.value)}>{option.label}</button>;})}</div>
+    <div className="section-heading"><h2>Frente y piezas ocultas</h2><HelpPopover title="Exterior e interior"><p>Las dos vistas miran el frente que marcaste en Muebles (o el propuesto, si no lo marcaste), como lo ve quien arma. Interior muestra ese mismo frente sin puertas ni frentes de cajón, así cada pieza queda del mismo lado en los dos dibujos; podés quitar otras piezas solo de esta representación para ver las uniones. No cambia la visibilidad ni la geometría de SketchUp.</p><p>El listado y las cantidades siempre conservan todas las piezas. Dos instancias iguales se pueden ocultar por separado.</p><p>Girá y ajustá el zoom en el visor. La cámara es ortográfica y se guarda en la guía; el modelo de SketchUp permanece intacto.</p></HelpPopover></div>
     {markedFront(f)?<p className="hint guide-front">Exterior e interior miran el frente marcado en Muebles; el interior, sin puertas ni frentes.</p>:<p className="warning guide-front" role="status">Frente sin marcar: las vistas miran el frente propuesto.{onMarkFront&&<> <button type="button" className="link-button" onClick={onMarkFront}>Marcar el frente en Muebles</button></>}</p>}
     {away.length>0&&<p className="warning guide-away" role="status">{away.length>1?'Las vistas guardadas no miran':`La vista ${away[0]==='front'?'exterior':'interior'} guardada no mira`} el frente del mueble (se giró antes o a propósito). <button type="button" className="link-button" disabled={disabled||editing} onClick={()=>onChange({...f,presentation:{...f.presentation,cameras:guide.sharedCamera?undefined:{...f.presentation?.cameras,...Object.fromEntries(away.map(v=>[v,undefined]))}}})}>Mirar desde el frente</button></p>}
     {covered.length>0&&<p className="warning guide-covered" role="status">El interior mira desde el frente y las puertas o frentes de cajón tapan el armado. <button type="button" className="link-button" disabled={disabled||editing} onClick={()=>update({hiddenPieceIds:[...guide.hiddenPieceIds,...covered.filter(id=>!guide.hiddenPieceIds.includes(id))]})}>Ocultar puertas y frentes ({covered.length})</button></p>}

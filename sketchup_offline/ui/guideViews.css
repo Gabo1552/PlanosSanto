@@ -9,3 +9,5 @@
 .guide-detail-sheet{margin-top:6px}
 /* 0.8.41 limpieza: la casilla de orientación compartida va en la misma línea que su texto. */
 .guide-view-options>label.guide-shared{display:flex;align-items:center;gap:7px}
+/* 0.8.47: single selector of views, in the bar of the viewer. */
+.view-toolbar .guide-view-count{margin:0;flex-wrap:wrap}.view-toolbar .guide-view-count button{padding:8px 14px;white-space:nowrap}.guide-turn-view{min-height:36px;white-space:nowrap}

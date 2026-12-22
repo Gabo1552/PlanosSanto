@@ -13,7 +13,7 @@ import { request } from './bridge';
 import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor,type QuickIntent} from './quickActions';
 import {ensureRuntime,fitWindowOnce,setWindowFolded} from './runtime';
 import { loadA4Hardware, scopeSessionSides, useA4Hardware } from './hardwareState';
-import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, mergeGuide, modelGuidOf, withoutCodeHistory, type Generated, type Guide, type GuideFurniture } from './guide';
+import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, mergeGuide, modelGuidOf, readNames, withoutCodeHistory, type ReadNames, type Generated, type Guide, type GuideFurniture } from './guide';
 import { a4Furniture, createOfflinePdf, decode64, encode64, previewFileName, type OrderReferences, type PartialReferences } from './pdf';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
@@ -43,7 +43,7 @@ import {edgesByPiece} from './edgeOutline';
 import {checksSummary,exportChecks} from './exportChecks';
 import EdgeOutlineMark from './EdgeOutlineMark';
 import HardwarePanel from './HardwarePanel';
-import GuideViews,{GuideObservations,ensureGuide} from './GuideViews';
+import GuideViews,{GuideObservations,ViewModeSwitch,ensureGuide,shownView} from './GuideViews';
 import MaterialLibraryPanel from './MaterialLibraryPanel';
 import MaterialToolsMenu from './MaterialToolsMenu';
 import PhotoMaterialPanel from './PhotoMaterialPanel';
@@ -60,6 +60,15 @@ import './ux-layout.css';
 const {version}=release;
 
 type Scan={tree:{roots:RawNode[];warnings:string[];modelName:string};guide:Guide;selected:string[];path:string};
+/** 0.8.47, automatic refresh: first wait, longest wait and how many times the last reading a slow model waits (ms), and
+ * the failures in a row after which the banner asks for a hand. */
+const AUTO_WAIT=1200,AUTO_MAX_WAIT=15000,AUTO_COST_FACTOR=4,AUTO_TRIES=3;
+const TYPING_PAUSE=3000,DRAG_PAUSE=600;
+/** Someone is writing in a field of this window, or dragging (a slider, the drawing). */
+function someoneIsEditing(last:number){
+  const active=document.activeElement,writing=document.hasFocus()&&!!active?.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=range])');
+  return Date.now()-last<(writing?TYPING_PAUSE:DRAG_PAUSE);
+}
 const DEFERRED_SCAN_ACTIONS=new Set(['materials','order']);
 // Stable empty list: the code plan preview is memoized on it.
 const NO_UNSAVED_CODES:string[]=[];
@@ -126,7 +135,7 @@ export default function App(){
   const paintTrigger=useRef<HTMLButtonElement>(null),smartPaintTrigger=useRef<HTMLButtonElement>(null);
   const [showSmartPaint,setShowSmartPaint]=useState(false),[compactPaint,setCompactPaint]=useState(false),[quickIntent,setQuickIntent]=useState<QuickIntent>();
   const uiReady=useRef(false),lastQuick=useRef(0),quickHandler=useRef<(intent:QuickIntent)=>void>(()=>{});
-  const [contextChanged,setContextChanged]=useState(false),[modelAnalysisStale,setModelAnalysisStale]=useState(false),[scanDeferred,setScanDeferred]=useState(false),[windowFolded,setWindowFoldedState]=useState(false);
+  const [contextChanged,setContextChanged]=useState(false),[modelAnalysisStale,setModelAnalysisStale]=useState(false),[scanDeferred,setScanDeferred]=useState(false),[intentRead,setIntentRead]=useState(false),[modelReads,setModelReads]=useState(0),[windowFolded,setWindowFoldedState]=useState(false);
   const restoreSmartFocus=useRef(false);
   useEffect(()=>{if(showSmartPaint)restoreSmartFocus.current=true;else if(restoreSmartFocus.current){restoreSmartFocus.current=false;smartPaintTrigger.current?.focus();}},[showSmartPaint]);
   // Punto 22: what the operator typed; names only use a complete obra (two letters).
@@ -183,12 +192,12 @@ export default function App(){
   const namesKey=useMemo(()=>JSON.stringify([fingerprint,revision,windowFurniture?.map(f=>[f.id,f.name,f.naming?.moduleCode||'',f.pieces.map(p=>[p.id,p.name,p.code])])]),[fingerprint,revision,windowFurniture]);
   // 0.8.46 (FUN-10): Ruby reusa la última lectura mientras el modelo no cambie; «Actualizar desde el modelo» manda `fresh`.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- namesKey es la dependencia: la guía se lee al pedir.
-  const loadCutlist=useCallback((options?:CutlistLoadOptions)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<CutlistData>('cutlist',{...(furniture?{furniture}:{}),...(options?.fresh?{fresh:true}:{})})),[namesKey,windowGuide]);
+  const loadCutlist=useCallback((options?:CutlistLoadOptions)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<CutlistData>('cutlist',{...(furniture?{furniture}:{}),...(options?.fresh?{fresh:true}:{})})),[namesKey,windowGuide,modelReads]);
   const saveObra=useCallback((json:string,modelName:string)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<{path?:string;cancelled?:boolean}>('obra_json',{json,modelName,...(furniture?{furniture}:{})})),[windowGuide]);
   useEffect(()=>{if(!dirty)setPendingConfirm(undefined);},[dirty]);
   // 0.8.43: cantos por pieza para la tabla de Muebles. Una lectura por guía generada o guardada (huella, revisión y muebles),
   // no por tecla: los cantos salen del modelo pintado, no de los nombres. Sin respuesta, la tabla no muestra cantos.
-  const edgesKey=project?JSON.stringify([fingerprint,revision,project.furniture.map(f=>f.id)]):'';
+  const edgesKey=project?JSON.stringify([fingerprint,revision,modelReads,project.furniture.map(f=>f.id)]):'';
   useEffect(()=>{
     if(destination!=='furniture'||!edgesKey||contextChanged||edgesFor.current===edgesKey)return;
     edgesFor.current=edgesKey;
@@ -201,17 +210,18 @@ export default function App(){
     function cancel(event:KeyboardEvent){if(event.key==='Escape'&&!event.defaultPrevented){setMarkingFront(false);setFrontError('');}}
     document.addEventListener('keydown',cancel);return()=>document.removeEventListener('keydown',cancel);
   },[markingFront]);
-  const [view,setView]=useState<View>('front');
+  const [lastView,setView]=useState<View>('front');
   const [draftHidden,setDraftHidden]=useState<string[]|null>(null),[hideMode,setHideMode]=useState(false);
   const [previewReferences,setPreviewReferences]=useState<OrderReferences>(),[previewPending,setPreviewPending]=useState<string[]>(),[previewReferenceError,setPreviewReferenceError]=useState('');
   const noteInput=useRef<HTMLTextAreaElement>(null);
   const partsScroll=useRef<HTMLDivElement>(null);
   const furniture=project?.furniture.find(f=>f.id===furnitureId)||project?.furniture[0];
+  // 0.8.47: one selector of views. The drawing shows what the A4 prints; with both, the last one asked for.
+  const view=shownView(furniture,lastView,draftHidden!==null);
   const previewFurniture=useMemo(()=>furniture&&draftHidden!==null?{...furniture,presentation:{...furniture.presentation,guide:{...ensureGuide(furniture).presentation!.guide!,hiddenPieceIds:draftHidden}}}:furniture,[furniture,draftHidden]);
   useEffect(()=>{setDraftHidden(null);setHideMode(false);},[furniture?.id]);
   const sheetPreviewProject=useMemo(()=>project&&furniture?{...project,furniture:[furniture]}:undefined,[project,furniture]);
   useEffect(()=>{let current=true;setPreviewReferences(undefined);setPreviewPending(undefined);setPreviewReferenceError('');if(!printMaterials||destination!=='guides')return;void request<PartialReferences>('order_references_partial').then(result=>{if(current){setPreviewReferences(result.references);setPreviewPending(result.pending);}}).catch(value=>{if(current)setPreviewReferenceError(value instanceof Error?value.message:String(value));});return()=>{current=false;};},[printMaterials,destination,revision,fingerprint]);
-  useEffect(()=>{const mode=furniture?.presentation?.guide?.mode;if(mode==='exterior')setView('front');else if(mode==='interior')setView('back');},[furniture?.id,furniture?.presentation?.guide?.mode]);
   const orphanNotes=furniture?orphans[furniture.id]||[]:[];
   const note=furniture?[...furniture.notes,...orphanNotes].find(n=>n.id===noteId):undefined;
   const piece=furniture?.pieces.find(p=>p.id===pieceId)||furniture?.pieces[0];
@@ -246,7 +256,7 @@ export default function App(){
   // FUN-07: lo elegido por pieza y las fichas para el bloque «Herrajes» de la hoja (sin leerlo, salen por el nombre).
   const a4Hardware=useA4Hardware(planos);
   const scene=useMemo(()=>planos&&previewFurniture?a4ViewerScene(previewFurniture,view,printMaterials?previewReferences:undefined,printMaterials?previewPending:undefined):undefined,[planos,previewFurniture,view,printMaterials,previewReferences,previewPending]);
-  // Muebles only locates pieces: an interactive 3D viewer (PieceViewer) facing the front, every ID, no cotas or notes.
+  // Muebles only locates pieces: an interactive 3D viewer (PieceViewer) facing the front, no cotas or notes; only the selected piece shows its ID.
   const warnings=useMemo(()=>!furniture?[]:scene?[...new Set([...scene.warnings,...layoutWarnings(a4Furniture(furniture))]),...guideIssues(furniture),...namingIssues(furniture),...guideNotices(orphans[furniture.id]||[])]:namingIssues(furniture),[furniture,scene,orphans]);
   // Without a proposal, a piece whose SketchUp instance has no name of its own still counts as unnamed.
   const generic=(name:string)=>!name.trim()||genericName.test(name.trim());
@@ -264,14 +274,19 @@ export default function App(){
     document.addEventListener('keydown',cancel);return()=>document.removeEventListener('keydown',cancel);
   },[picking]);
 
-  async function run(label:string,operation:()=>Promise<void>){
+  // `quiet`: an automatic refresh leaves the notice on screen alone and does not report its own failure.
+  async function run(label:string,operation:()=>Promise<void>,quiet=false){
     const active=document.activeElement;if(!focusAfterBusy.current&&active instanceof HTMLElement&&active!==document.body)focusAfterBusy.current=active;
-    setBusy(label);setError('');setMessage('');
-    try{await operation();return true;}catch(error){const text=error instanceof Error?error.message:String(error);setError(text,noticeActionFor(text,label));return false;}
+    setBusy(label);if(!quiet){setError('');setMessage('');}
+    try{await operation();return true;}catch(error){if(!quiet){const text=error instanceof Error?error.message:String(error);setError(text,noticeActionFor(text,label));}return false;}
     finally{setBusy('');}
   }
-  // Edits by the operator since the last analysis or generation: only those block the automatic refresh.
+  // Edits by the operator since the last analysis or generation: discarding them always asks, refreshing keeps them.
   const userEdited=useRef(false);
+  // 0.8.47: piece names as they were read, before any edit (keepWindowEdits tells an edited name from an old one).
+  const namesRead=useRef<ReadNames>({});
+  // What is on screen when an answer arrives: an edit made while the model was being read is kept too.
+  const onScreen=useRef({project,orphans});onScreen.current={project,orphans};
   function markDirty(){userEdited.current=true;if(dirty)return;setDirty(true);void request('dirty',{value:true}).catch(()=>{});}
   function changeFurniture(change:(f:Furniture)=>Furniture){
     setProject(previous=>previous?{...previous,furniture:previous.furniture.map(f=>f.id===furniture?.id?change(f):f)}:previous);markDirty();
@@ -309,15 +324,30 @@ export default function App(){
   }
   // The analysis refreshes itself when the model changes (painting, native edits), like OpenCutList's
   // cutlist: no «Reanalizar» click. Guides that were open are generated again with the same pieces.
-  // With edits made by the operator it waits: rescanning would discard them, so the banner stays.
-  // A freshly generated guide that nobody touched counts as unsaved but not edited: it refreshes, and
-  // «Volver a analizar» or «Generar guías» never ask to discard it (UX-01): only operator edits are lost.
+  // 0.8.47: with edits made by the operator it refreshes too, keeping them (updateKeeping). The banner is only left for
+  // a refresh that failed AUTO_TRIES times in a row; a new change in the model tries again.
+  // A freshly generated guide that nobody touched counts as unsaved but not edited: «Volver a analizar» or
+  // «Generar guías» never ask to discard it (UX-01): only operator edits are lost.
+  const [autoFailed,setAutoFailed]=useState(false),autoTries=useRef(0),autoCost=useRef(0),lastActivity=useRef(0);
+  const analysisChanged=useCallback((stale:boolean)=>{autoTries.current=0;setAutoFailed(false);setModelAnalysisStale(stale);},[]);
   const autoRefresh=useRef<()=>Promise<void>>(async()=>{});
   autoRefresh.current=async()=>{
-    const hadGuides=!!project,pieces=ids,target=destination;
-    await analyze(undefined,true);
-    if(hadGuides&&pieces.length)await generate(pieces,target,true);
+    const started=Date.now(),marked=ids;
+    const done=project?await updateKeeping(undefined,true):await run('Analizando modelo…',async()=>{
+      await ensureRuntime();
+      const fresh=await request<Scan>('scan'),available=new Set(allIds(fresh.tree.roots)),kept=marked.filter(id=>available.has(id));
+      acceptScan(fresh);
+      if(kept.length){setIds(kept);setPinned(previous=>[...new Set([...previous,...kept])]);}
+    },true);
+    autoCost.current=Date.now()-started;
+    if(done){autoTries.current=0;setAutoFailed(false);}else if(++autoTries.current>=AUTO_TRIES)setAutoFailed(true);
   };
+  // A refresh disables the fields while it reads: it never starts under someone typing or dragging.
+  useEffect(()=>{
+    const mark=()=>{lastActivity.current=Date.now();},drag=(event:PointerEvent)=>{if(event.buttons)mark();};
+    document.addEventListener('input',mark,true);document.addEventListener('pointermove',drag,true);
+    return()=>{document.removeEventListener('input',mark,true);document.removeEventListener('pointermove',drag,true);};
+  },[]);
   // Piezas works like OpenCutList's cutlist: opening it is enough. Without guides it generates them
   // once for the marked furniture (the stored selection, or every furniture group by default).
   // Herrajes and Maderera (UX-03) read the same guides, so they do it too.
@@ -327,11 +357,16 @@ export default function App(){
     if(project||!scan||busy||contextChanged||!ids.length||piecesAutoGenerated.current)return;
     piecesAutoGenerated.current=true;void generate(ids,destination,true);
   },[destination,project,scan,busy,contextChanged,ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  // It waits while the window is folded, a brush or a question is open, or a draft would be lost (hidden pieces, codes,
+  // library, order), and in Materiales, which does not use the guide. A model that takes long to read is read less often.
+  const autoWaits=!!busy||contextChanged||windowFolded||draftHidden!==null||!!pendingConfirm||showCodePlan||showSmartPaint||workshopDirty||libraryDirty||destination==='materials';
   useEffect(()=>{
-    if(!modelAnalysisStale||userEdited.current||busy||contextChanged||!scan)return;
-    const timer=window.setTimeout(()=>{if(!userEdited.current)void autoRefresh.current();},1200);
+    // `scanDeferred`: opened on Materiales without reading the model; any other module reads it by itself.
+    if(autoFailed||autoWaits||!(scan?modelAnalysisStale:scanDeferred&&intentRead))return;
+    const tick=()=>{if(someoneIsEditing(lastActivity.current))timer=window.setTimeout(tick,500);else void autoRefresh.current();};
+    let timer=window.setTimeout(tick,scan?Math.min(AUTO_MAX_WAIT,Math.max(AUTO_WAIT,autoCost.current*AUTO_COST_FACTOR)):0);
     return()=>window.clearTimeout(timer);
-  },[modelAnalysisStale,dirty,busy,contextChanged,scan]);
+  },[modelAnalysisStale,autoFailed,autoWaits,scan,scanDeferred,intentRead]);
   // Point 23: choosing other furniture regenerates the guides by itself, keeping the unsaved edits by id.
   // One attempt per choice: a failure stays on screen instead of retrying in a loop.
   const autoSelection=useRef<()=>Promise<void>>(async()=>{}),selectionAttempt=useRef('');
@@ -370,13 +405,13 @@ export default function App(){
   useEffect(()=>{
     function action(event:Event){consumeQuick((event as CustomEvent<unknown>).detail);}
     function state(event:Event){const state=(event as CustomEvent<{contextChanged?:boolean;contextRestored?:boolean;error?:string}>).detail;if(state?.contextChanged){if(!heldScan.current)heldScan.current=currentScan.current;setContextChanged(true);setScan(undefined);setError(state.error||'Cambió el modelo activo. Los cambios de esta guía siguen en la ventana: copialos o guardalos en el modelo original antes de analizar otro.');}else if(state?.contextRestored){setContextChanged(false);setScan(heldScan.current||currentScan.current);heldScan.current=undefined;setError('');setMessage('Volviste al modelo de la guía. Los cambios pendientes se conservaron; revisalos antes de guardar.');}}
-    function invalidate(){setModelAnalysisStale(true);}
+    function invalidate(){analysisChanged(true);}
     window.addEventListener('planos-santo-document-invalidated',invalidate);window.addEventListener('planos-santo-quick-action',action);window.addEventListener('planos-santo-smart-paint',state);
     return()=>{window.removeEventListener('planos-santo-document-invalidated',invalidate);window.removeEventListener('planos-santo-quick-action',action);window.removeEventListener('planos-santo-smart-paint',state);};
-  },[consumeQuick,setError,setMessage]);
+  },[consumeQuick,setError,setMessage,analysisChanged]);
   useEffect(()=>{
     if((!scan&&!scanDeferred)||uiReady.current)return;uiReady.current=true;
-    void request<{intent?:unknown}>('ui_ready').then(result=>consumeQuick(result?.intent)).catch(()=>{uiReady.current=false;});
+    void request<{intent?:unknown}>('ui_ready').then(result=>{consumeQuick(result?.intent);setIntentRead(true);}).catch(()=>{uiReady.current=false;setIntentRead(true);});
   },[scan,scanDeferred,consumeQuick]);
 
   function toggle(id:string){
@@ -388,7 +423,7 @@ export default function App(){
       const result=await request<Generated>('generate',{ids:selectedIds});
       const merged=mergeGuide(result.document,result.guide);
       const code=workCodeNow.current;merged.project.furniture=autoModules(merged.project.furniture.map(f=>ensureGuide(withNaming(f,code))),code);
-      userEdited.current=false;setNameWarnings({});setHardwareEdited(false);setProposals(undefined);setMarkingFront(false);setDestination(target);setIds(selectedIds);setProject(merged.project);setOrphans(merged.orphans);setUnsavedCodes(merged.unsaved);setRenumbered(new Set());setRevision(result.guide.revision);setFingerprint(result.fingerprint);
+      namesRead.current=readNames(merged.project);userEdited.current=false;setNameWarnings({});setHardwareEdited(false);setProposals(undefined);setMarkingFront(false);setDestination(target);setIds(selectedIds);setProject(merged.project);setOrphans(merged.orphans);setUnsavedCodes(merged.unsaved);setRenumbered(new Set());setRevision(result.guide.revision);setFingerprint(result.fingerprint);
       const unsaved=editsFor(merged.project,merged.orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
       setPieceQuery('');setOnlySelected(false);setFurnitureId(merged.project.furniture[0].id);setPieceId('');setNoteId('');setPicking(undefined);setDirty(unsaved);
       await request('dirty',{value:unsaved});
@@ -401,7 +436,7 @@ export default function App(){
   // (keepWindowEdits in guide.ts says exactly what is kept when pieces appeared or are gone).
   // `rescan`: read the model first (true) or use a scan already read (0.8.46, «Actualizar y conservar cambios»).
   type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;missing:number};
-  async function refreshGuides(selection:string[],rescan:boolean|Scan,source:Project|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
+  async function refreshGuides(selection:string[],rescan:boolean|Scan,source:Project|null|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
     let chosen=selection;
     if(rescan){
       const fresh=rescan===true?await request<Scan>('scan'):rescan,available=new Set(allIds(fresh.tree.roots));
@@ -410,7 +445,8 @@ export default function App(){
       setScan(fresh);setModelAnalysisStale(false);
     }
     const result=await request<Generated>('generate',{ids:chosen});
-    const kept=keepWindowEdits(result,chosen,source,sourceOrphans,workCodeNow.current,renumbered);
+    const live=onScreen.current,kept=keepWindowEdits(result,chosen,source&&source===project&&live.project?live.project:source??undefined,sourceOrphans===orphans?live.orphans:sourceOrphans,workCodeNow.current,renumbered,namesRead.current);
+    namesRead.current=kept.names;
     setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
     if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}
     setDirty(kept.changed);void request('dirty',{value:kept.changed}).catch(()=>{});
@@ -418,21 +454,29 @@ export default function App(){
   }
   // 0.8.46 (UX-04) «Actualizar y conservar cambios»: reads the model again and rebuilds the open guides with the window
   // edits applied by id (keepWindowEdits). «Marcar todos» and «Usar selección» change which furniture, as when analyzing.
-  async function updateKeeping(mode?:'all'|'selected'){
-    const source=project;if(!source){await analyze(mode,true);return;}
+  // `automatic` (0.8.47): the model changed and nobody pressed anything. Without edits the names and notes of the window
+  // are read again too; it only speaks when something could not be kept.
+  async function updateKeeping(mode?:'all'|'selected',automatic=false):Promise<boolean>{
+    const source=project;if(!source){await analyze(mode,true);return true;}
     // The model changed while the question was open: never apply these edits to it; ask to discard them instead.
-    if(contextChanged){await analyze(mode);return;}
-    await run('Actualizando desde el modelo…',async()=>{
+    if(contextChanged){await analyze(mode);return true;}
+    const done=await run('Actualizando desde el modelo…',async()=>{
       await ensureRuntime();
       const fresh=await request<Scan>('scan');
       const roots=fresh.tree.roots.filter(n=>n.children.length>0&&countPieces(n)>0).map(n=>n.id);
       const current=selectionChanged&&ids.length?ids:source.furniture.map(f=>f.id);
       const wanted=mode==='selected'&&fresh.selected.length?fresh.selected:mode==='all'&&roots.length?roots:current;
-      const kept=await refreshGuides(wanted,fresh,source);
-      setPinned([...new Set([...fresh.selected,...kept.project.furniture.map(f=>f.id)])]);
+      const edited=userEdited.current||!automatic,available=new Set(allIds(fresh.tree.roots));
+      // Every furniture of an untouched guide was deleted: start again from what the model has now.
+      if(!edited&&!wanted.some(id=>available.has(id))){acceptScan(fresh);setMessage('Los muebles de la guía ya no están en el modelo. Elegí otros en Muebles.',undefined,'warning');return;}
+      const kept=await refreshGuides(wanted,fresh,edited?source:null,edited?orphans:{});
+      setPinned(previous=>[...new Set([...(automatic?previous:fresh.selected),...kept.project.furniture.map(f=>f.id)])]);setModelReads(value=>value+1);
       const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',kept.missing?` ${plural(kept.missing,'mueble ya no está','muebles ya no están')} en el modelo: no se conservó lo editado ahí.`:'',droppedNotice(kept.dropped)].join('');
-      setMessage(`Actualizado desde el modelo. Se conservaron los cambios sin guardar.${notes}`,undefined,notes?'warning':'success');
-    });
+      if(notes||!automatic)setMessage(`Actualizado desde el modelo.${edited?' Se conservaron los cambios sin guardar.':''}${notes}`,undefined,notes?'warning':'success');
+    },automatic);
+    // Reading the model clears SketchUp's «unsaved» mark: if the rest failed the edits are still here, so set it again.
+    if(!done&&dirty)void request('dirty',{value:true}).catch(()=>{});
+    return done;
   }
   // The confirmation is not modal: names typed while it is open must be kept too, so it calls the latest version.
   const updateKeepingNow=useRef(updateKeeping);updateKeepingNow.current=updateKeeping;
@@ -451,7 +495,7 @@ export default function App(){
       for(const f of prepared.furniture){const issues=[...guideIssues(f),...namingIssues(f)];if(issues.length)throw new Error(`${f.name}: ${issues.join(' ')}`);}
       const result=await request<{guide:Guide;modelSaved:boolean;path:string;fingerprint:string;document:RawDocument;skippedNames?:{id:string;reason:string}[];definitionNotes?:{id:string;reason:string}[]}>('save',{furniture:editsFor(prepared,current.orphans,renumbered),revision:current.revision,saveFile,syncNames,workCode:code,closeAfterSave});
       const stored=mergeGuide(result.document,result.guide);
-      stored.project.furniture=stored.project.furniture.map(ensureGuide);setProject(stored.project);setOrphans(stored.orphans);setUnsavedCodes(stored.unsaved);setRenumbered(new Set());setFingerprint(result.fingerprint);setRevision(result.guide.revision);setDirty(false);userEdited.current=false;setFilePending(!result.modelSaved);
+      stored.project.furniture=stored.project.furniture.map(ensureGuide);namesRead.current=readNames(stored.project);setProject(stored.project);setOrphans(stored.orphans);setUnsavedCodes(stored.unsaved);setRenumbered(new Set());setFingerprint(result.fingerprint);setRevision(result.guide.revision);setDirty(false);userEdited.current=false;setFilePending(!result.modelSaved);
       // Point 20: a row that could not be renamed keeps its name in SketchUp and shows why on the row.
       const skipped=result.skippedNames||[];setNameWarnings(Object.fromEntries(skipped.map(row=>[row.id,row.reason])));
       setNameNotes(Object.fromEntries((result.definitionNotes||[]).map(row=>[row.id,row.reason])));
@@ -506,7 +550,9 @@ export default function App(){
       }
     });
   }
-  function startNameEdit(id:string){if(editSnapshot.current?.id===id)return;editSnapshot.current={id,bases:structuredClone(furniture?.naming?.bases||[]),dirty,edited:userEdited.current};setPieceId(id);setEditingPieceId(id);}
+  /** Writing the shared name of identical pieces keeps the instance that was touched: its label must not jump to another one. */
+  const keepPicked=(row:string)=>(current:string)=>rows.find(item=>item.id===row)?.memberIds.includes(current)?current:row;
+  function startNameEdit(id:string){if(editSnapshot.current?.id===id)return;editSnapshot.current={id,bases:structuredClone(furniture?.naming?.bases||[]),dirty,edited:userEdited.current};setPieceId(keepPicked(id));setEditingPieceId(id);}
   function cancelNameEdit(id:string){const previous=editSnapshot.current;if(!previous||previous.id!==id||!furniture)return;const members=new Set(rows.find(row=>row.id===id)?.memberIds||[id]);setProject(project=>project?{...project,furniture:project.furniture.map(f=>f.id===furniture.id?withNaming({...f,naming:{...f.naming!,bases:f.naming!.bases.map(base=>members.has(base.id)?previous.bases.find(old=>old.id===base.id)||base:base)}},workCode):f)}:project);if(!previous.dirty){setDirty(false);void request('dirty',{value:false}).catch(()=>{});}userEdited.current=previous.edited;editSnapshot.current=undefined;setEditingPieceId('');}
   function stepNameEdit(id:string){editSnapshot.current=undefined;setEditingPieceId('');const index=visiblePieces.findIndex(row=>row.id===id),next=visiblePieces[index+1];if(next)requestAnimationFrame(()=>partsScroll.current?.querySelector<HTMLInputElement>(`input[data-piece-name="${CSS.escape(next.id)}"]`)?.focus());}
   async function highlightRoute(id:string){if(!scan||contextChanged||modelAnalysisStale||busy||showSmartPaint||showPhotoMaterial||showPaint)return;const sequence=++highlightSequence.current;try{await request('piece_highlight',{pieceId:id});}catch(value){if(sequence===highlightSequence.current)setMessage(`No se pudo resaltar esta pieza: ${value instanceof Error?value.message:String(value)}`,undefined,'warning');}}
@@ -672,13 +718,13 @@ export default function App(){
     return undefined;
   }
   const saveBlock=blockReason('save'),exportBlock=blockReason('export'),paintBlock=blockReason('paint'),navBlock=blockReason('nav'),toolsBlock=blockReason('tools');
-  const guidePending=contextChanged||modelAnalysisStale?'Análisis desactualizado':dirty?'Guía sin guardar':filePending?'Falta guardar el SKP':undefined;
+  const guidePending=contextChanged||(modelAnalysisStale&&autoFailed)?'Análisis desactualizado':dirty?'Guía sin guardar':filePending?'Falta guardar el SKP':undefined;
   // Lado de las bisagras elegido en la sesión (FUN-06): de este modelo, no del analizado antes.
   scopeSessionSides(modelGuidOf(project));
   const pending:Record<Module,string|undefined>={home:undefined,materials:libraryDirty?'Cambios de biblioteca sin guardar':undefined,furniture:guidePending,pieces:undefined,hardware:dirty&&hardwareEdited?'Herrajes sin guardar':undefined,order:workshopDirty?'Biblioteca sin guardar':undefined,guides:guidePending};
   // UX-02: the inline discard confirmation is not a dialog for shortcuts: a shortcut cancels it (edits kept) and acts.
   // UX-14: at most two notices at once, by priority: confirmation, progress, error, outdated analysis, message (they come back later).
-  const staleShown=(modelAnalysisStale&&!contextChanged)||(scanDeferred&&!scan&&!contextChanged&&!DEFERRED_SCAN_ACTIONS.has(destination));
+  const staleShown=autoFailed&&!contextChanged&&(scan?modelAnalysisStale:scanDeferred&&destination!=='materials');
   const showError=!!error&&!(pendingConfirm&&busy),showStale=staleShown&&[pendingConfirm,busy,showError].filter(Boolean).length<2,showMessage=!!message&&[pendingConfirm,busy,error,showStale].filter(Boolean).length<2;
   const dialogOpen=showSmartPaint||showPhotoMaterial||showPaint||showMaterials||showWorkshop||showCodePlan;
   function runNoticeAction(action:NoticeAction){setError('');setMessage('');if(action.kind==='analyze')void analyze();else if(action.kind==='generate')void generate();else if(action.kind==='save')void save(false,undefined,undefined,true);else if(action.kind==='workshop')openWorkshop('order');else if(action.module)navigateModule(action.module);}
@@ -723,7 +769,7 @@ export default function App(){
     {showPaint&&<PaintPanel initialPieceId={paintPieceId} onClose={()=>{setShowPaint(false);paintTrigger.current?.focus();}} onApplied={acceptPaintScan}/>}
     {showMaterials&&<MaterialReview onClose={()=>{setShowMaterials(false);materialTrigger.current?.focus();}}/>}
 
-    <div className="ux-stale-slot" hidden={!showStale}><StaleBanner stale={modelAnalysisStale&&!contextChanged} deferred={scanDeferred&&!scan&&!contextChanged&&!DEFERRED_SCAN_ACTIONS.has(destination)} busy={!!busy} keepEdits={dirty&&!!project} onStaleChange={setModelAnalysisStale} onReanalyze={()=>void(dirty&&project?updateKeeping():analyze())} onDiscard={()=>askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(undefined,true))}/></div>
+    <div className="ux-stale-slot" hidden={!showStale}><StaleBanner stale={staleShown&&!!scan} deferred={staleShown&&!scan} busy={!!busy} keepEdits={dirty&&!!project} onStaleChange={analysisChanged} onReanalyze={()=>void(dirty&&project?updateKeeping():analyze())} onDiscard={()=>askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(undefined,true))}/></div>
     <div className="ux-notices">{pendingConfirm&&<div role="alertdialog" aria-modal="false" aria-labelledby="ux-confirm-title" aria-describedby="ux-confirm-detail" className={`ux-confirm${pendingConfirm.keep?' ux-confirm-keep':''}`} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeConfirm(false);}}}><div><strong id="ux-confirm-title">{pendingConfirm.title}</strong><p id="ux-confirm-detail">{pendingConfirm.detail}</p></div><div className="ux-confirm-actions"><button ref={confirmCancel} type="button" onClick={()=>closeConfirm(false)}>Seguir editando</button><button type="button" className={pendingConfirm.keep?'ux-confirm-discard':'danger'} onClick={()=>closeConfirm(true)}>{pendingConfirm.confirmLabel}</button>{pendingConfirm.keep&&<button ref={confirmKeep} type="button" className="primary" onClick={()=>closeConfirm('keep')}>{pendingConfirm.keep.label}</button>}</div></div>}
     {busy&&<div role="status" className="status ux-busy"><span className="ux-spinner" aria-hidden="true"/><span>{busy}</span>{elapsed>=2&&<span className="ux-busy-time" aria-hidden="true"> · {elapsed} s</span>}</div>}
     {showError&&<div role="alert" className="error ux-notice"><span>{error}</span>{errorAction&&<button type="button" className="ux-notice-action" onClick={()=>runNoticeAction(errorAction)}>{errorAction.label}</button>}<button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>setError('')}>×</button></div>}
@@ -731,7 +777,7 @@ export default function App(){
     {toolNotice&&<div role="status" className="ux-toast"><span>{toolNotice}</span><button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>setToolNotice('')}>×</button></div>}
     {materialsVisited&&<div className="ux-materials-content" hidden={destination!=='materials'}><MaterialLibraryPanel tools={<MaterialToolsMenu><button ref={workshopTrigger} disabled={!!toolsBlock} onClick={()=>openWorkshop('catalog')}>Compatibilidades y variantes</button><button ref={materialTrigger} disabled={!!toolsBlock} onClick={()=>setShowMaterials(true)}>Informe de materiales y cantos</button><button ref={paintTrigger} disabled={!!paintBlock} onClick={()=>{setPaintPieceId(piece?.id);setShowPaint(true);}}>Asignar materiales por caras</button><button ref={smartPaintTrigger} disabled={!!paintBlock} onClick={()=>openPalette(false)}>Ajustes avanzados de pintura</button></MaterialToolsMenu>} initialModelMaterialId={libraryRequest?.kind==='model'?libraryRequest.id:undefined} initialCatalogId={libraryRequest?.kind==='catalog'?libraryRequest.id:undefined} navigationRequestKey={libraryRequest?.sequence} refreshKey={catalogRefresh} onApplied={acceptPaintScan} onEdit={id=>{setCatalogFocus(id);setWorkshopTab('catalog');setShowWorkshop(true);}} onPaint={(id,autoStart)=>openPalette(true,id,autoStart)} onDirtyChange={setLibraryDirty} onChanged={()=>setMessage('Biblioteca del taller actualizada. Revisá las fichas antes de usar materiales en producción.')} onClose={()=>navigateModule('home')}/></div>}
     {destination==='order'&&!project&&<section className="cutlist cutlist-empty ux-order-empty" aria-labelledby="ux-order-empty-title"><span className="eyebrow">MADERERA</span><h2 id="ux-order-empty-title">Primero generá las guías en Muebles</h2><p>La maderera optimiza las placas de los muebles generados.</p><div className="empty-actions">{scan&&ids.length?<button type="button" className="primary" disabled={!!busy||contextChanged} onClick={()=>void generate(ids,'order')}>Generar {plural(ids.length,'guía','guías')}</button>:!scan&&!contextChanged?<button type="button" className="primary" disabled={!!busy} onClick={()=>void analyze()}>Analizar el modelo</button>:null}<button type="button" onClick={()=>navigateModule('furniture')}>Ir a Muebles</button></div></section>}
-    {destination==='order'&&project&&<section className="ux-order-content" aria-label="Maderera"><PageHeader className="ux-module-intro" eyebrow="DEL MUEBLE AL CORTE" title="Placas del proyecto para la maderera"/><WorkshopPanel embedded initialTab="order" windowGuide={windowGuide} optimizationTarget={optimizationTarget} onDirtyChange={setWorkshopDirty} onClose={()=>{setWorkshopDirty(false);setDestination('home');}}/></section>}
+    {destination==='order'&&project&&<section className="ux-order-content" aria-label="Maderera"><PageHeader className="ux-module-intro" eyebrow="DEL MUEBLE AL CORTE" title="Placas del proyecto para la maderera"/><WorkshopPanel key={modelReads} embedded initialTab="order" windowGuide={windowGuide} optimizationTarget={optimizationTarget} onDirtyChange={setWorkshopDirty} onClose={()=>{setWorkshopDirty(false);setDestination('home');}}/></section>}
     {destination==='hardware'&&<HardwarePanel ready={!!project} load={loadCutlist} furniture={project?.furniture} unsaved={dirty&&hardwareEdited} onGoToFurniture={()=>navigateModule('furniture')} onChangeManual={(id,hardware)=>{setProject(previous=>previous&&{...previous,furniture:previous.furniture.map(f=>f.id===id?{...f,hardware}:f)});setHardwareEdited(true);markDirty();}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}}/>}
     {destination==='pieces'&&<CutlistView load={loadCutlist} saveObra={saveObra} onGoToHardware={()=>navigateModule('hardware')} obraFurniture={project?.furniture} onOptimizeMaterial={(catalogId,thicknessMm)=>{if(navigateModule('order'))setOptimizationTarget(previous=>({catalogId,thicknessMm,sequence:(previous?.sequence??0)+1}));}} ready={!!project} onGoToFurniture={id=>{if(navigateModule('furniture')&&id&&project?.furniture.some(f=>f.id===id)){setFurnitureId(id);setPieceId('');setNoteId('');}}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onCreateMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}}/>}
     <main hidden={destination==='materials'||destination==='order'||destination==='pieces'||destination==='hardware'} className={`editor-main ${planos&&project?'furniture-hidden':''} ${destination==='furniture'&&project?'chooser-collapsible':''}`}>
@@ -757,7 +803,7 @@ export default function App(){
               <div role="tabpanel" id="planos-panel-sheet" aria-labelledby="planos-tab-sheet" className="planos-panel planos-panel-sheet" hidden={planosTab!=='sheet'}>{sheetPreviewProject&&<>{printMaterials&&previewReferenceError&&<div className="warning ux-sheet-notice" role="status"><span>Hoja sin placa ni cantos: Maderera no pudo leer las placas. {previewReferenceError}</span><button type="button" onClick={()=>openWorkshop('order')}>Abrir Maderera</button></div>}<A4SheetPreview project={sheetPreviewProject} onReveal={revealAdjust} onProblem={setSheetProblem} textures={textures} hardware={a4Hardware} activeFurnitureId={furniture.id} references={printMaterials?previewReferences:undefined} pending={printMaterials?previewPending:undefined} disabled={draftHidden!==null||contextChanged||modelAnalysisStale||(printMaterials&&!previewReferences&&!previewReferenceError)} pendingReason={draftHidden!==null?'Aplicá o cancelá las piezas ocultas para actualizar la hoja.':contextChanged?'Volvé al modelo de la guía para revisar la hoja.':printMaterials&&!previewReferences&&!previewReferenceError?'Leyendo placa y cantos de Maderera…':undefined}/>{LABELS_ENABLED&&<LabelsPanel project={project} references={printMaterials?previewReferences:undefined} pending={printMaterials?previewPending:undefined} disabled={draftHidden!==null||contextChanged||modelAnalysisStale||(printMaterials&&!previewReferences&&!previewReferenceError)}/>}</>}</div>
               <div role="tabpanel" id="planos-panel-adjust" aria-labelledby="planos-tab-adjust" className="planos-panel planos-panel-adjust" hidden={planosTab!=='adjust'}>{sheetProblem&&<p className="warning planos-sheet-alert" role="status">La hoja A4 necesita un ajuste. <button type="button" className="link-button" onClick={()=>setPlanosTab('sheet')}>Ver la hoja</button></p>}
               <section className={`view ${picking?'picking':''}`} aria-label="Visor del mueble">
-                <div className="view-toolbar"><div className="view-switch" role="group" aria-label="Vista del mueble">{(['front','back'] as const).map(v=><button key={v} aria-label={v==='front'?'Ver exterior':'Ver interior'} aria-pressed={view===v} disabled={!!busy} onClick={()=>setView(v)}>{v==='front'?'Exterior':'Interior'}</button>)}</div><HelpPopover title="Vistas configurables"><h3>Exterior e interior</h3><p>Las dos vistas miran el frente del mueble (el marcado en Muebles o, si no se marcó, el propuesto). Interior muestra el mismo frente sin puertas ni frentes de cajón para ver el armado, y permite ocultar otras piezas de forma individual. Elegí abajo qué vistas se imprimirán en la hoja A4.</p><p>Girar o quitar piezas en el plano nunca cambia la geometría ni la visibilidad del modelo original. Las notas ancladas a una pieza oculta requieren revisar su visibilidad antes de imprimir.</p><h3>Zoom</h3><p>Ajusta el tamaño del dibujo en la guía y en el PDF. Si una pieza sale del encuadre, bajá el zoom antes de exportar.</p><p>El visor muestra la vista tal como sale en la hoja A4: lo que ves es lo que se imprime.</p><h3>Cotas</h3><p>Por defecto se acotan el alto, el ancho y la profundidad totales del mueble armado, por fuera del dibujo. Las cotas de cada pieza empiezan ocultas: activalas en «Mostrar u ocultar cotas». Cada medida de largo o ancho se acota una sola vez por mueble aunque se repita en varias piezas. Todas las piezas y sus medidas se conservan en el listado; el espesor se consulta en la tabla.</p><p>Podés mover u ocultar cotas. Si no caben legiblemente en la A4, se indica qué corregir antes de exportar.</p></HelpPopover><button className="highlight-toggle" disabled={!!busy||!piece} aria-pressed={highlight} onClick={()=>setHighlight(v=>!v)}>Resaltar pieza</button><button disabled={!!busy||!piece||contextChanged||modelAnalysisStale} onClick={()=>void highlightNativePiece()}>Resaltar en SketchUp</button></div>
+                <div className="view-toolbar"><ViewModeSwitch furniture={furniture} view={view} disabled={!!busy||draftHidden!==null} onChange={next=>changeFurniture(()=>next)} onView={setView}/><HelpPopover title="Vistas configurables"><h3>Exterior e interior</h3><p>Las dos vistas miran el frente del mueble (el marcado en Muebles o, si no se marcó, el propuesto). Interior muestra el mismo frente sin puertas ni frentes de cajón para ver el armado, y permite ocultar otras piezas de forma individual. Lo que elegís es lo que ves y lo que se imprime. Con una sola vista, el dibujo usa todo el ancho de la hoja y lleva las cotas; con «Exterior + interior», las cotas totales van en la exterior y el visor muestra una vista por vez.</p><p>Girar o quitar piezas en el plano nunca cambia la geometría ni la visibilidad del modelo original. Las notas ancladas a una pieza oculta requieren revisar su visibilidad antes de imprimir.</p><h3>Zoom</h3><p>Ajusta el tamaño del dibujo en la guía y en el PDF. Si una pieza sale del encuadre, bajá el zoom antes de exportar.</p><p>El visor muestra la vista tal como sale en la hoja A4: lo que ves es lo que se imprime.</p><h3>Cotas</h3><p>Por defecto se acotan el alto, el ancho y la profundidad totales del mueble armado, por fuera del dibujo. Las cotas de cada pieza empiezan ocultas: activalas en «Mostrar u ocultar cotas». Cada medida de largo o ancho se acota una sola vez por mueble aunque se repita en varias piezas. Todas las piezas y sus medidas se conservan en el listado; el espesor se consulta en la tabla.</p><p>Podés mover u ocultar cotas. Si no caben legiblemente en la A4, se indica qué corregir antes de exportar.</p></HelpPopover><button className="highlight-toggle" disabled={!!busy||!piece} aria-pressed={highlight} onClick={()=>setHighlight(v=>!v)}>Resaltar pieza</button><button disabled={!!busy||!piece||contextChanged||modelAnalysisStale} onClick={()=>void highlightNativePiece()}>Resaltar en SketchUp</button></div>
                 <div className="viewer-tools" role="group" aria-label="Herramienta del plano">{([['select','Seleccionar piezas','Seleccionar'],['orbit','Rotar con el mouse','Rotar'],['dimensions','Mover cotas','Mover cotas']] as const).map(([value,label,text])=><button key={value} disabled={!!busy||(draftHidden!==null&&value!=='select')} aria-label={label} aria-pressed={tool===value&&!picking} onClick={()=>{setTool(value);setPicking(undefined);}}><ToolIcon tool={value}/>{text}</button>)}<button aria-label="Agregar nota" disabled={!!busy||draftHidden!==null} onClick={()=>{setTool('select');setPicking('new');}}>+ Agregar nota</button></div>
                 {picking?<div className="pick-hint">Hacé clic sobre una superficie para anclar la flecha. <button onClick={()=>setPicking(undefined)}>Cancelar</button></div>:<p className="viewer-hint">{tool==='orbit'?'Arrastrá el dibujo para rotarlo. El giro de esta vista se guarda con la guía.':tool==='dimensions'?'Arrastrá una cota o usá las flechas del teclado. El visor es la hoja A4 tal como se imprime.':'Tocá una pieza o su código para encontrar su nombre en el listado.'}</p>}
                 <Diagram paper fit highlight={highlight} onOrbit={tool==='orbit'&&!busy&&draftHidden===null?delta=>changeFurniture(f=>({...f,presentation:orbitCamera(f,view,delta)})):undefined} onMoveDimension={tool==='dimensions'&&!busy&&draftHidden===null?(ref,delta)=>changeFurniture(f=>({...f,...shiftDimensionRef(f,view,ref,delta,[scene?.width||640,scene?.height||450])})):undefined} onHideDimension={busy||draftHidden!==null||tool!=='select'?undefined:ref=>changeFurniture(f=>({...f,dimensionDisplay:setDimensionVisible(f,ref,false)}))} layout="sheet" view={view} scene={scene} furniture={previewFurniture!} selected={piece?.id} onPick={busy||tool!=='select'?undefined:hideMode&&view==='back'&&draftHidden!==null?(id=>{selectPiece(id);setDraftHidden(previous=>previous===null?previous:previous.includes(id)?previous.filter(piece=>piece!==id):[...previous,id]);}):draftHidden!==null?(id=>selectPiece(id)):pick} onNote={busy?undefined:id=>setNoteId(id)} onMove={busy||draftHidden!==null||tool==='orbit'?undefined:(id,position)=>changeFurniture(f=>({...f,notes:f.notes.map(n=>n.id===id?{...n,position}:n)}))}/>
@@ -769,7 +815,7 @@ export default function App(){
                 <div className="view-toolbar"><button className="highlight-toggle" disabled={!!busy||!piece} aria-pressed={highlight} onClick={()=>setHighlight(v=>!v)}>Resaltar pieza</button><button disabled={!!busy||!piece||contextChanged||modelAnalysisStale} onClick={()=>void highlightNativePiece()}>Resaltar en SketchUp</button><button type="button" className="mark-front-toggle" aria-pressed={markingFront} disabled={!!busy} title="Tocá en el dibujo la cara exterior que mirás desde el frente." onClick={()=>{setFrontError('');setMarkingFront(value=>!value);}}>Marcar frente</button></div>
                 {markingFront&&<p className="pick-hint mark-front-hint" role="status">Tocá la cara exterior que mirás desde el frente (una puerta o un lateral visto de frente). Girá el visor si quedó atrás. <button type="button" onClick={()=>{setMarkingFront(false);setFrontError('');}}>Cancelar</button></p>}
                 {frontError&&<p className="inline-error mark-front-error" role="alert">{frontError}</p>}
-                <p className="viewer-hint">Arrastrá para girar · rueda para acercar · Mayús + arrastrar para desplazar. <HelpPopover inline title="Visor 3D"><p>Arrastrá para girar el mueble, usá la rueda para acercar y Mayús + arrastrar para desplazarlo.</p><p>Con «Mover piezas» o «Separar piezas» ves el interior: solo cambia esta vista, nunca el modelo.</p><p>Tocá una pieza o su código para encontrar su nombre en el listado. Las vistas, cotas y notas se arman en Planos A4.</p></HelpPopover></p>
+                <p className="viewer-hint">Arrastrá para girar · rueda para acercar · Mayús + arrastrar para desplazar. <HelpPopover inline title="Visor 3D"><p>Arrastrá para girar el mueble, usá la rueda para acercar y Mayús + arrastrar para desplazarlo.</p><p>Con «Mover piezas» o «Separar piezas» ves el interior: solo cambia esta vista, nunca el modelo.</p><p>Tocá una pieza para ver su código en el dibujo y encontrar su nombre en el listado. Las vistas, cotas y notas se arman en Planos A4.</p></HelpPopover></p>
                 <PieceViewer key={furniture.id} furniture={furniture} selected={piece?.id} highlight={highlight} disabled={!!busy} onSelect={id=>selectPiece(id,true,true)} pickFront={markingFront} onPickFront={pickFront}/>
               </section>}
               {!!warnings.length&&<><div className="warnings">{warnings.map(w=><p key={w}>{w}</p>)}</div><span role="status" className="sr-only">{warningAnnouncement}</span></>}
@@ -801,7 +847,7 @@ export default function App(){
                   if(!s)return <input data-piece-name={p.id} aria-label={`Nombre ${p.code}`} value={current} maxLength={70} disabled={!!busy} onFocus={()=>startNameEdit(p.id)} onBlur={()=>{editSnapshot.current=undefined;setEditingPieceId('');}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancelNameEdit(p.id);event.currentTarget.blur();}else if(event.key==='Enter'||(event.key==='Tab'&&!event.shiftKey)){event.preventDefault();stepNameEdit(p.id);if(event.key==='Enter')event.currentTarget.blur();}}} onChange={e=>changeFurniture(f=>withNaming(f,workCode,undefined,{id:p.id,base:e.target.value}))}/>;
                   // 0.8.43: an open proposal fills the row's own field; it reaches the guide with «Aplicar» or «Aplicar todas».
                   const value=chosen[p.id],picked=value!==undefined,final=picked?finalName(workCode,moduleCode,value):'',long=final.length>FULL_NAME_LIMIT,hint=`proposal-final-${p.id}`;
-                  return <><input data-piece-name={p.id} data-proposal={picked?'chosen':'review'} className="name-proposal-input" aria-label={`Nombre ${p.code}`} aria-describedby={hint} aria-invalid={picked&&(long||!value.trim())?true:undefined} value={picked?value:current} maxLength={60} disabled={!!busy} onFocus={()=>{proposalOrigin.current={id:p.id,value};setPieceId(p.id);setEditingPieceId(p.id);}} onBlur={()=>setEditingPieceId('')} onKeyDown={event=>proposalKey(event,s)} onChange={e=>updateChosen(s,e.target.value)}/>
+                  return <><input data-piece-name={p.id} data-proposal={picked?'chosen':'review'} className="name-proposal-input" aria-label={`Nombre ${p.code}`} aria-describedby={hint} aria-invalid={picked&&(long||!value.trim())?true:undefined} value={picked?value:current} maxLength={60} disabled={!!busy} onFocus={()=>{proposalOrigin.current={id:p.id,value};setPieceId(keepPicked(p.id));setEditingPieceId(p.id);}} onBlur={()=>setEditingPieceId('')} onKeyDown={event=>proposalKey(event,s)} onChange={e=>updateChosen(s,e.target.value)}/>
                     <div className="name-proposal" data-confidence={s.confidence} data-state={picked?'chosen':'review'}>
                       <p id={hint}>{picked?<><span className="name-proposal-tag">{s.confidence==='high'?'Propuesta geométrica':'Propuesta'}</span> Quedará: <strong>{final||'(vacío)'}</strong>{prefixNote}{long&&<> · supera {FULL_NAME_LIMIT} caracteres ({final.length})</>}{s.previous!==value&&<small> · antes: {s.previous}</small>}</>:<><span className="name-proposal-tag">Revisar</span> Sugerido: <strong>{s.base}</strong></>}</p>
                       <small className="name-proposal-reason">{[s.position,s.reason].filter(Boolean).join(' · ')}</small>

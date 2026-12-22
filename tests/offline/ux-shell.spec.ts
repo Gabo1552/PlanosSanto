@@ -65,11 +65,11 @@ test('motivo visible del bloqueo de exportar y avisos que se cierran o traen la 
  await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));
  await expect.poll(()=>count('scan')).toBe(scansBefore+1);await expect.poll(()=>count('generate')).toBe(generatesBefore+1);
  await expect(exportButton).toBeEnabled();await expect(rail(page,'Muebles')).not.toHaveAttribute('title',/Análisis desactualizado/);
- // Con cambios sin guardar no se reanaliza solo (los perdería): queda el aviso, pero exportar no se bloquea (punto 18):
+ // Exportar enseguida después de un cambio en SketchUp (antes de que se actualice sola) no se bloquea (punto 18):
  // regenera por id conservando la edición y exporta.
  await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
  await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));
- await expect(rail(page,'Muebles')).toHaveAttribute('title',/Análisis desactualizado/);await expect(exportButton).toBeEnabled();await expect(page.locator('#export-block-reason')).toHaveCount(0);
+ await expect(exportButton).toBeEnabled();await expect(page.locator('#export-block-reason')).toHaveCount(0);
  const scansStale=count('scan');await page.keyboard.press('Control+Shift+E');await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();expect(count('pdf')).toBe(1);expect(count('scan')).toBe(scansStale+1);
  await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveValue('Lateral editado');await expect(rail(page,'Muebles')).not.toHaveAttribute('title',/Análisis desactualizado/);
  const alert=page.getByRole('alert');

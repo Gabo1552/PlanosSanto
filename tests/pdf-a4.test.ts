@@ -47,7 +47,7 @@ describe('Guía offline A4 horizontal sin páginas adicionales',()=>{
  });
  it('migra sólo para imprimir guías anteriores sin modificar el proyecto',async()=>{
   const project=sample();delete project.furniture[0].presentation;const original=JSON.stringify(project);const {text}=await exportPage(project);
-  expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');expect(JSON.stringify(project)).toBe(original);
+  expect(text).toContain('VISTA INTERIOR');expect(text).not.toContain('VISTA EXTERIOR');expect(JSON.stringify(project)).toBe(original);
  });
  // Simplificación punto 29: una tabla extensa sigue sola en la hoja 2, sin truncar; los textos largos siguen bloqueando.
  it('pasa a la hoja 2 una tabla extensa y rechaza textos largos con opciones de ajuste sin truncar',async()=>{

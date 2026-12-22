@@ -28,8 +28,8 @@ test.afterEach(()=>{expect(errors).toEqual([]);});
 
 test('Muebles: girar, acercar, elegir, separar y mover piezas solo en la vista',async({page},info)=>{
  const stage=await harness(page,info.outputDir),selected=page.getByTestId('selected');
- // Faces the front (soft ¾) and shows every ID of a small model.
- await expect(stage).toHaveAttribute('data-yaw','-15');await expect(page.getByRole('button',{name:/^Seleccionar P01/}).first()).toBeVisible();
+ // Faces the front (soft ¾). 0.8.47: without a selected piece the drawing has no IDs on top.
+ await expect(stage).toHaveAttribute('data-yaw','-15');await expect(stage.locator('[data-label]')).toHaveCount(0);
  await page.screenshot({path:info.outputPath('visor-muebles-frente-SINTETICO.png')});
  // Dragging turns the furniture and never selects.
  const box=(await stage.boundingBox())!;
@@ -38,6 +38,7 @@ test('Muebles: girar, acercar, elegir, separar y mover piezas solo en la vista',
  // A click on a face selects that piece.
  await page.getByRole('button',{name:'Frente',exact:true}).click();await expect(stage).toHaveAttribute('data-yaw','-15');
  const door=await center(page,'PLACARD/puerta-der');await page.mouse.click(door.x,door.y);await expect(selected).toHaveText('PLACARD/puerta-der');
+ await expect(stage.locator('[data-label]')).toHaveCount(1);await expect(page.getByRole('button',{name:/^Seleccionar P\d+/})).toHaveCount(1);
  // Keyboard buttons and keys.
  await page.getByRole('button',{name:'Atrás',exact:true}).click();await expect(stage).toHaveAttribute('data-yaw','165');
  await page.getByRole('button',{name:'Girar 90° a la derecha',exact:true}).click();await expect(stage).toHaveAttribute('data-yaw','-105');

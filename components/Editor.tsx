@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ensureGuide } from '../sketchup_offline/ui/GuideViews';
+import { ensureGuide, shownView } from '../sketchup_offline/ui/GuideViews';
 import { pieceRows, pieceCodeMap } from '@/lib/pieceGroups';
 import RubyImport from './RubyImport';
 import ImportTree from './ImportTree';
@@ -25,16 +25,16 @@ export default function Editor(){
   const [busy,setBusy]=useState(false), [reanchor,setReanchor]=useState(false);
   const [opening,setOpening]=useState(false), [listed,setListed]=useState(false);
   const [tool,setTool]=useState<Tool>('select');
-  const [view,setView]=useState<View>('front');
+  const [lastView,setView]=useState<View>('front');
   const [draftHidden,setDraftHidden]=useState<string[]|null>(null);
   const upload=useRef<HTMLInputElement>(null);
   const refresh=useCallback(async()=>{setProjects(await request<Summary[]>('/api/projects'));setListed(true);},[]);
   const open=useCallback((source:Project)=>{const p=load(source);setDraftHidden(null);setFurnitureId(p.furniture[0].id);setPieceId(p.furniture[0].pieces[0].id);setNoteId('');setReanchor(false);window.history.replaceState(null,'',`?proyecto=${p.id}`);},[load]);
   useEffect(()=>{refresh().catch(e=>setError(e.message));const id=new URLSearchParams(window.location.search).get('proyecto');if(!id)return;setOpening(true);request<Project>(`/api/projects/${encodeURIComponent(id)}`).then(p=>{if(!hasProject())open(p);}).catch(e=>{if(e instanceof ApiError&&e.status===404){window.history.replaceState(null,'',window.location.pathname);setError(MISSING_LINK);}else setError(e.message);}).finally(()=>setOpening(false));},[refresh,open]); // eslint-disable-line react-hooks/exhaustive-deps
   const f=project?.furniture.find(f=>f.id===furnitureId);
+  const view=shownView(f,lastView,draftHidden!==null);
   const preview=f&&draftHidden!==null?{...f,presentation:{...f.presentation,guide:{...ensureGuide(f).presentation!.guide!,hiddenPieceIds:draftHidden}}}:f;
   useEffect(()=>{if(!reanchor)return;const handler=(e:KeyboardEvent)=>{if(e.key==='Escape')setReanchor(false);};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[reanchor]);
-  useEffect(()=>{const mode=f?.presentation?.guide?.mode;if(mode==='exterior')setView('front');else if(mode==='interior')setView('back');},[f?.id,f?.presentation?.guide?.mode]);
   const rows=f?pieceRows(f):[],codes=f?pieceCodeMap(f):new Map<string,string>();
   const piece=f?.pieces.find(p=>p.id===pieceId),note=f?.notes.find(n=>n.id===noteId);
   const warnings=project?.furniture.flatMap(f=>layoutWarnings(f).map(w=>`${f.name}: ${w}`))||[];

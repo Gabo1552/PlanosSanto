@@ -7,7 +7,7 @@ import {frontCamera,makeScene} from '../../lib/scene';
 import './tokens.css';
 import './pieceViewer.css';
 
-const LABEL_LIMIT=80,ZOOM=[.4,6] as const;
+const ZOOM=[.4,6] as const;
 type Mode='orbit'|'move'|'pan';
 type Drag={pointerId:number;x:number;y:number;startX:number;startY:number;pieceId?:string;mode:Mode;moved:boolean};
 const wrapYaw=(yaw:number)=>((yaw+540)%360)-180;
@@ -32,8 +32,8 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
   const [size,setSize]=useState({w:960,h:600});
   const angles=camera||home;
   const shown=useMemo(()=>({...f,presentation:{...f.presentation,hideIds:false}}),[f]);
-  // Large models only label the selected piece: 300 IDs do not fit legibly on screen.
-  const labels=useMemo(()=>dragging?false:f.pieces.length<=LABEL_LIMIT?true:new Set(selected?[selected]:[]),[dragging,f.pieces.length,selected]);
+  // 0.8.47: only the selected piece shows its ID. A kitchen of 73 pieces with every ID on cannot be read.
+  const labels=useMemo(()=>dragging?false:new Set(selected?[selected]:[]),[dragging,selected]);
   const scene=useMemo(()=>makeScene(shown,{camera:angles,zoom,pan,offsets,explosion:exploded?1:0,frame:'sphere',width:size.w,height:size.h,labels,notes:false,dimensions:false}),[shown,angles,zoom,pan,offsets,exploded,labels,size]);
   // Revisión del PR 42: la cara tocada con «Marcar frente» se guarda al soltar, y solo si no se arrastró (girar o
   // desplazar el dibujo para ver el frente no lo marca).

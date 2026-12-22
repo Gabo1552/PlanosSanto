@@ -3,7 +3,8 @@ import type { Furniture } from './model';
 import {dimensionCaption} from './dimensions';
 
 /** Footer under each printed view; the editor viewer shows the same line. */
-export const sheetCaption=(f:Furniture,view:'front'|'back')=>view==='front'?dimensionCaption(f):'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
+/** An interior printed alone carries the cotas (0.8.47: it is the default view), so its footer says so. */
+export const sheetCaption=(f:Furniture,view:'front'|'back')=>view==='front'?dimensionCaption(f):f.presentation?.guide?.mode==='interior'?`INTERIOR · ${dimensionCaption(f)}`:'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
 
 /**
  * One legend shared by both projections; numbers refer to the same local anchors.

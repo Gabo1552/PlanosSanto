@@ -12,7 +12,7 @@ export const dynamic='force-dynamic';
 export default async function Print({params}:{params:Promise<{id:string}>}) {
   let project;
   try{project=await getProject((await params).id);}catch{notFound();}
-  project.furniture=project.furniture.map(f=>f.presentation?.guide?f:{...f,presentation:{...f.presentation,guide:{mode:'both' as const,hiddenPieceIds:[],sharedCamera:true,observations:''}}});
+  project.furniture=project.furniture.map(f=>f.presentation?.guide?f:{...f,presentation:{...f.presentation,guide:{mode:'interior' as const,hiddenPieceIds:[],sharedCamera:true,observations:''}}});
   const warnings=project.furniture.flatMap(f=>layoutWarnings(f));
   if(warnings.length)return <div data-print-error>{warnings.join(' ')}</div>;
   return <div className="print-document" data-ready="true">{project.furniture.map((f,index)=><article className="sheet" key={f.id}>
