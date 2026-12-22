@@ -94,7 +94,7 @@ describe('0.8.29 · listado A4 siempre agrupado',()=>{
 });
 
 describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes',()=>{
- it('el recuadro «Notas del armador» está debajo de la tabla, llega al pie del contenido y nunca baja de 35 mm',async()=>{
+ it('el recuadro «Notas del armador» está debajo de la tabla, llega al pie del contenido y no baja de 35 mm mientras el listado entra (SAL-08: 15 mm como mínimo)',async()=>{
   const project=module(),f=project.furniture[0],composed=composeA4(project,f,fonts);
   expect(composed.notesBox.top).toBeGreaterThan(composed.tableBottom);
   expect(toMm(composed.notesBox.top+composed.notesBox.height)).toBeCloseTo(A4_LAYOUT.contentBottom,6);
@@ -103,13 +103,17 @@ describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes
   const {bytes}=await createOfflinePdfPages(project,regular,mono),page=words(bytes);
   const title=page.find(w=>w.text==='ARMADOR')!,lastRow=page.filter(w=>w.text==='Fondo'&&w.x1>A4_LAYOUT.tableX)[0];
   expect(title.y1).toBeGreaterThan(lastRow.y2);expect(title.x1).toBeGreaterThan(A4_LAYOUT.tableX);
-  // The longest list that stays on page 1 still leaves notesMin.
-  const long=module(),g=long.furniture[0],template=g.pieces[0];
+  // SAL-08: a list that fits over notesMin keeps it; a little longer, the notes shrink down to notesCompact before
+  // anything moves to hoja 2.
+  const long=module(),g=long.furniture[0],template=g.pieces[0];let compact=0;
   for(let count=10;count<60;count++){
    g.pieces=Array.from({length:count},(_,i)=>({...template,id:`p/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,mesh:box(18,300+i,700),dimensions:[700,300+i,18] as [number,number,number]}));
    const c=composeA4(long,g,fonts);if(c.detailSheets)break;
-   expect(toMm(c.notesBox.height)).toBeGreaterThanOrEqual(A4_LAYOUT.notesMin-1e-9);
+   expect(toMm(c.notesBox.height)).toBeGreaterThanOrEqual(A4_LAYOUT.notesCompact-1e-9);
+   if(toMm(c.notesBox.height)<A4_LAYOUT.notesMin)compact++;
+   else expect(toMm(c.tableBottom)).toBeLessThanOrEqual(A4_LAYOUT.contentBottom-A4_LAYOUT.notesMin-A4_LAYOUT.notesGap+1e-9);
   }
+  expect(compact).toBeGreaterThan(0);
  },60000);
  it('reemplaza la línea «Observaciones:» por el recuadro y conserva las notas automáticas compactas',async()=>{
   const project=module(),f=project.furniture[0];
@@ -153,15 +157,15 @@ describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes
  });
  it('una lista larga pasa a la hoja 2 y la hoja 1a deja «Notas del armador» bajo el aviso',async()=>{
   const project=module(),f=project.furniture[0],template=f.pieces[0];
-  f.pieces=Array.from({length:26},(_,i)=>({...template,definition:undefined,id:`p/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,mesh:box(18,300+i,700),dimensions:[700,300+i,18] as [number,number,number]}));
+  f.pieces=Array.from({length:45},(_,i)=>({...template,definition:undefined,id:`p/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,mesh:box(18,300+i,700),dimensions:[700,300+i,18] as [number,number,number]}));
   f.presentation={guide:{mode:'interior',hiddenPieceIds:f.pieces.slice(1).map(p=>p.id),sharedCamera:true,observations:''}};
   const composed=composeA4(project,f,fonts);expect(composed.detailSheets).toBeDefined();
   expect(toMm(composed.notesBox.height)).toBeGreaterThan(140);
-  const {bytes,pages}=await createOfflinePdfPages(project,regular,mono);expect(pages.map(p=>p.label)).toEqual(['1a','1b']);
+  const {bytes,pages}=await createOfflinePdfPages(project,regular,mono);expect(pages.map(p=>p.label)).toEqual(['1a','1b','1c']);
   const first=pdftotext(bytes,['-raw','-f','1','-l','1']).replace(/\s+/g,' ');
-  expect(first).toContain('El despiece completo de 26 piezas sigue en la hoja 1b, agrupado por placa.');expect(first).toContain(NOTES_TITLE);
+  expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b, agrupado por placa.');expect(first).toContain(NOTES_TITLE);
   // Hoja 2 starts under the same low header: its column titles at about 26 mm (0.8.28: 45 mm).
   const detail=words(bytes,2),header=detail.find(w=>w.text==='Corte')!;expect(header.y1).toBeLessThan(A4_LAYOUT.contentTop+5.5);
-  expect(detail.filter(w=>/^P\d{2}$/.test(w.text))).toHaveLength(26);expect(Math.max(...detail.map(w=>w.y2))).toBeLessThan(202);
+  const codes=[2,3].flatMap(page=>words(bytes,page)).filter(w=>/^P\d{2}$/.test(w.text));expect(codes).toHaveLength(45);expect(new Set(codes.map(w=>w.text)).size).toBe(45);expect(Math.max(...detail.map(w=>w.y2))).toBeLessThan(202);
  },60000);
 });

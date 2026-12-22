@@ -261,7 +261,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
  });
  it('un listado largo sin otra palanca nombra las filas de nombres más largos o sugiere separar el mueble',async()=>{
   const project=single(),f=project.furniture[0],template=f.pieces[0];
-  f.pieces=Array.from({length:22},(_,i)=>({...template,id:`largo/${i}`,code:`P${String(i+1).padStart(2,'0')}`,definition:`def-${i}`,
+  f.pieces=Array.from({length:26},(_,i)=>({...template,id:`largo/${i}`,code:`P${String(i+1).padStart(2,'0')}`,definition:`def-${i}`,
    name:i<3?`Lateral con nombre muy descriptivo del taller número ${i+1}`:`Pieza ${i+1}`,dimensions:[100+i,450,18] as [number,number,number]}));
   f.presentation={...f.presentation,guide:{mode:'interior',hiddenPieceIds:f.pieces.slice(1).map(p=>p.id),sharedCamera:true,observations:''}};
   expect((await fitAdvice(project)).action).toBe('Acortá los nombres más largos: P01, P02, P03.');

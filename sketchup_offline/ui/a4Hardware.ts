@@ -1,0 +1,25 @@
+// FUN-07 (0.8.44): herrajes de un mueble para su hoja A4. Las mismas cuentas que el módulo Herrajes, el CSV y el
+// paquete de obra (computeHardware y manualLines), sobre las piezas del mueble en lugar del listado de Ruby: el
+// conteo es por pieza física, así que agrupar filas no cambia los números.
+import type {Furniture} from '../../lib/model';
+import type {CutlistPiece} from './cutlistModel';
+import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareRoles} from './hardwareModel';
+
+/** `roles`: lo elegido en Piezas por pieza física (sin leer: los herrajes salen por el nombre, como el CSV).
+ * `catalog`: fichas activas de la biblioteca para nombrar los herrajes (sin ellas, el nombre genérico). */
+export type A4HardwareSource={roles?:HardwareRoles;catalog?:HardwareCatalogItem[]};
+/** Una línea del bloque «Herrajes»: `unit` «u» o «par» (correderas). `manual`: agregada a mano en Herrajes. */
+export type A4HardwareLine={name:string;quantity:number;unit:'u'|'par';manual:boolean};
+
+/** Lo que computeHardware lee de cada fila: nombre, ids, mueble y el lado más largo (solo sin mueble generado). */
+function pieceRows(f:Furniture):CutlistPiece[]{
+  return f.pieces.map(p=>({id:p.id,ids:[p.id],code:p.code,codes:[p.code],name:p.name,furnitureId:f.id,furnitureName:f.name,quantity:1,
+    lengthMm:Math.max(...p.dimensions),widthMm:0,thicknessMm:0,rectangular:true,mirrored:false,material:null,sectionKey:'',edges:[],strips:[],grain:'none',notes:[]}) as unknown as CutlistPiece);
+}
+/** Herrajes calculados (bisagras, correderas, tiradores) y los agregados a mano, con la ficha de la biblioteca si la hay. */
+export function furnitureHardware(f:Furniture,{roles={},catalog=[]}:A4HardwareSource={}):A4HardwareLine[]{
+  const computed=computeHardware({pieces:pieceRows(f)},[f],catalog,roles).lines.map((line):A4HardwareLine=>({name:line.ficha?.name||line.name,quantity:line.quantity,unit:line.unit,manual:false}));
+  return [...computed,...manualLines(f.hardware,catalog).map((line):A4HardwareLine=>({name:line.name,quantity:line.quantity,unit:'u',manual:true}))];
+}
+/** «8 u», «1 par», «3 pares». */
+export const hardwareQuantity=(line:Pick<A4HardwareLine,'quantity'|'unit'>)=>line.unit==='par'?`${line.quantity} ${line.quantity===1?'par':'pares'}`:`${line.quantity} u`;
