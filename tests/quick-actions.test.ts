@@ -36,8 +36,8 @@ describe('Ayuda de atajos y recuperación de errores',()=>{
   for(const target of [{tagName:'INPUT',getAttribute:()=>null},{tagName:'INPUT',type:'text',getAttribute:()=>null},{tagName:'INPUT',type:'number',getAttribute:()=>null},{tagName:'INPUT',type:'search',getAttribute:()=>null},{tagName:'TEXTAREA'},{tagName:'DIV',isContentEditable:true}])expect(shortcutFor({...base,key:'?',shiftKey:true,target})).toBeUndefined();
   expect(shortcutFor({...base,key:'?',ctrlKey:true})).toBeUndefined();expect(shortcutFor({...base,key:'?',altKey:true})).toBeUndefined();expect(shortcutFor({...base,key:'?'},true)).toBeUndefined();expect(shortcutFor({...base,key:'/'})).toBeUndefined();
  });
- it('ofrece Analizar de nuevo tras un cuelgue de SketchUp o un análisis fallido',()=>{
-  const action={label:'Analizar de nuevo',kind:'analyze'};
+ it('ofrece Actualizar desde el modelo tras un cuelgue de SketchUp o un análisis fallido',()=>{
+  const action={label:'Actualizar desde el modelo',kind:'analyze'};
   expect(noticeActionFor('SketchUp no respondió. No vuelvas a guardar todavía: revisá si sigue trabajando y luego analizá el modelo para recuperar el estado.','Guardando guía…')).toEqual(action);
   expect(noticeActionFor('No se pudo leer el grupo 12.','Analizando modelo…')).toEqual(action);
  });

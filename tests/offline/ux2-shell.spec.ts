@@ -21,7 +21,7 @@ async function boot(page:Page,folder:string,viewport={width:1500,height:1100}){
  await page.exposeFunction('shellRequest',async(raw:string)=>{const msg=JSON.parse(raw),{action,data}=msg;calls.push({action,data});
   if(action==='ui_ready')return {version:1,id:msg.id,result:{},error:null};
   if(action==='ui_loading'||action==='quick_action_ack')return {version:1,id:msg.id,result:true,error:null};
-  if(action==='order_references'||action==='order_references_partial')return {version:1,id:msg.id,result:null,error:'Guardá primero el borrador revisado del pedido.'};
+  if(action==='order_references'||action==='order_references_partial')return {version:1,id:msg.id,result:null,error:'Guardá los cambios de la guía antes de leer las placas de Maderera.'};
   if(action==='diagnostic'&&hang)return new Promise(()=>{});
   if(action==='diagnostic'&&held)await held;
   return native(raw);
@@ -94,7 +94,7 @@ test('un cuelgue de SketchUp ofrece Analizar de nuevo; el foco vuelve al botón 
  await openOptions(page);await page.getByRole('button',{name:'Ayuda: Atajos y diagnóstico',exact:true}).click();hang=true;await page.getByRole('button',{name:'Ver diagnóstico',exact:true}).click();await expect(page.locator('.ux-busy')).toBeVisible();
  await page.clock.fastForward(121_000);const alert=page.getByRole('alert');await expect(alert).toContainText('SketchUp no respondió');
  // The help popover and the «Opciones» menu stay open over the notice: close both first (Escape twice), as the operator would.
- hang=false;const scans=count('scan');await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'Atajos y diagnóstico'})).toHaveCount(0);await page.keyboard.press('Escape');await expect(page.locator('#ux-options-panel')).toHaveCount(0);await alert.getByRole('button',{name:'Analizar de nuevo',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);
+ hang=false;const scans=count('scan');await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'Atajos y diagnóstico'})).toHaveCount(0);await page.keyboard.press('Escape');await expect(page.locator('#ux-options-panel')).toHaveCount(0);await alert.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);
 });
 
 test('el riel conserva el foco durante una operación y explica el bloqueo al tabular o hacer clic',async({page},info)=>{
@@ -149,9 +149,9 @@ test('el foco vuelve a Proponer nombres, las advertencias no se releen enteras y
 
 test('si el pedido no está listo la hoja A4 se ve igual, sin materiales, con un aviso que lleva al pedido',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);
- await toggleOptions(page);await page.getByRole('checkbox',{name:/Incluir materiales y cantos/}).check();await toggleOptions(page);
- await page.keyboard.press('Alt+7');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Hoja sin materiales');await expect(notice).toContainText('Guardá primero el borrador revisado del pedido.');
- await expect(page.locator('.a4-sheet-preview')).not.toContainText('Guardá primero el borrador revisado del pedido.');await expect(page.locator('.a4-sheet-preview nav[aria-label="Acciones de vista previa"]')).toBeVisible({timeout:20000});
+ await toggleOptions(page);await page.getByRole('checkbox',{name:/Imprimir placa y cantos/}).check();await toggleOptions(page);
+ await page.keyboard.press('Alt+7');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Hoja sin placa ni cantos');await expect(notice).toContainText('Guardá los cambios de la guía antes de leer las placas de Maderera.');
+ await expect(page.locator('.a4-sheet-preview')).not.toContainText('Guardá los cambios de la guía antes de leer las placas de Maderera.');await expect(page.locator('.a4-sheet-preview nav[aria-label="Acciones de vista previa"]')).toBeVisible({timeout:20000});
  await notice.getByRole('button',{name:'Abrir Maderera',exact:true}).click();await expect(page.getByRole('dialog',{name:'Optimización de placas'})).toBeVisible();
 });
 

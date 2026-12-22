@@ -63,7 +63,7 @@ module PlanosSanto
         raise if ids.length == 1 || (focus && ids[focus] == id)
         @missing_ids << id
       end
-      raise ExportError, 'Ninguna de estas piezas sigue en el modelo: cambió o se borró. Tocá Generar para volver a leer.' if @shown.empty?
+      raise ExportError, 'Ninguna de estas piezas sigue en el modelo: cambió o se borró. Tocá «Actualizar desde el modelo».' if @shown.empty?
       @piece_id = focus ? ids[focus] : @shown.first['id']
       @instances = @shown.find { |row| row['id'] == @piece_id }['instances']
       @overlays = []; @overlay_key = nil
@@ -77,7 +77,7 @@ module PlanosSanto
       entities = @model.entities.to_a
       piece_id.split('/').map do |id|
         matches = entities.select { |entity| instance?(entity) && valid_entity?(entity) && persistent(entity) == id }
-        raise ExportError, 'La pieza cambió o la ruta de instancia no es completa. Volvé a analizar.' unless matches.length == 1
+        raise ExportError, 'La pieza cambió o la ruta de instancia no es completa. Actualizá desde el modelo.' unless matches.length == 1
         entity = matches.first
         matrix = entity.transformation.to_a
         unless matrix.is_a?(Array) && matrix.length == 16 && matrix.all? { |value| value.is_a?(Numeric) && value.finite? }
@@ -102,7 +102,7 @@ module PlanosSanto
     def current!
       verify_guard!
       @shown.each do |row|
-        raise ExportError, 'La pieza cambió. Volvé a analizar.' unless resolve_path(row['id']) == row['instances']
+        raise ExportError, 'La pieza cambió. Actualizá desde el modelo.' unless resolve_path(row['id']) == row['instances']
         own_faces(row['instances'].last)
       end
     end
@@ -331,7 +331,7 @@ module PlanosSanto
 
     def fail_readonly(error,view)
       clear;@active=false;@overlays=[]
-      emit('No se puede mantener el resaltado. Volvé a analizar.',error:error.message)
+      emit('No se puede mantener el resaltado. Actualizá desde el modelo.',error:error.message)
       invalidate(view)
     end
 

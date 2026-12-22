@@ -111,11 +111,11 @@ class SharedOccurrencesTest < Minitest::Test
     message=assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
     assert_equal '62228: Falta el módulo del mueble «M15 Guardado bajo» (por ejemplo M01).',message
     changes=edits;changes[0]['pieces'][2]['id']='62228/1/2';changes[0]['pieces'][2]['code']='P07';changes[0]['naming']['bases'][2]['id']='62228/1/2'
-    assert_equal '62228/1/2: La pieza P07 ya no existe. Volvé a analizar el modelo.',assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
+    assert_equal '62228/1/2: La pieza P07 ya no existe. Actualizá desde el modelo.',assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
     changes=edits;changes[0]['pieces'][3]['name']='VF M15 Otro nombre'
-    assert_equal "#{@paths[3]}: El nombre de la pieza P04 no coincide con obra, módulo y pieza. Volvé a analizar el modelo.",assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
+    assert_equal "#{@paths[3]}: El nombre de la pieza P04 no coincide con obra, módulo y pieza. Actualizá desde el modelo.",assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
     changes=edits;changes[0]['groupName']='Nuevo';@model.entities.clear
-    assert_equal '62228: El grupo ya no existe. Volvé a analizar el modelo.',assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
+    assert_equal '62228: El grupo ya no existe. Actualizá desde el modelo.',assert_raises(PlanosSanto::ExportError) { @manager.guide_changes(changes,'VF') }.message
     assert_empty @model.operations
   end
 end

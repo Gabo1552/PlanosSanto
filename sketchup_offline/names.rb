@@ -96,7 +96,7 @@ module PlanosSanto
       fingerprint = []; vertex_count = 0; meshes = {}
       visit = lambda do |entity, parents, stack|
         raise ExportError, 'La jerarquía supera 25 niveles o 5.000 ocurrencias.' if parents.length >= 25 || index.length >= 5000
-        raise ExportError, 'Hay una entidad eliminada. Volvé a analizar el modelo.' unless valid?(entity)
+        raise ExportError, 'Hay una entidad eliminada. Actualizá desde el modelo.' unless valid?(entity)
         raise ExportError, 'Definición recursiva: no se puede renombrar con seguridad.' if stack.include?(entity.definition.guid.to_s)
         route = (parents + [entity]).map { |e| e.persistent_id.to_s }.join('/')
         raise ExportError, 'Rutas de ocurrencia repetidas.' if index.key?(route)
@@ -172,7 +172,7 @@ module PlanosSanto
     def preview(id)
       snapshot = inventory
       root = snapshot[:index][id]
-      raise ExportError, 'El mueble no existe. Volvé a analizar el modelo.' unless root
+      raise ExportError, 'El mueble no existe. Actualizá desde el modelo.' unless root
       warnings = []; rows = []
       walk = lambda do |node, depth|
         piece = node['role'] == 'piece'
@@ -242,7 +242,7 @@ module PlanosSanto
         end
         if f.key?('groupName')
           root=snapshot[:index][f['id']]
-          raise ExportError, "#{f['id']}: El grupo ya no existe. Volvé a analizar el modelo." unless root
+          raise ExportError, "#{f['id']}: El grupo ya no existe. Actualizá desde el modelo." unless root
           desired=self.class.clean(f['groupName'])
           if desired!=root['currentName'] && desired!=root['displayName']
             if root['role']=='container'
@@ -258,11 +258,11 @@ module PlanosSanto
         f['pieces'].each do |piece|
           node=snapshot[:index][piece['id']]
           label=piece['code'].to_s.empty? ? 'La pieza' : "La pieza #{piece['code']}"
-          raise ExportError, "#{piece['id']}: #{label} ya no existe. Volvé a analizar el modelo." unless node
+          raise ExportError, "#{piece['id']}: #{label} ya no existe. Actualizá desde el modelo." unless node
           base=naming ? naming['bases'].find { |b| b['id']==piece['id'] }.fetch('base') : piece['name']
           prefix=work_code.empty? ? '' : "#{work_code} #{naming['moduleCode']}"
           desired=prefix.empty? ? self.class.clean(base) : self.class.clean("#{prefix} #{self.class.clean(base)}")
-          raise ExportError, "#{piece['id']}: El nombre de #{label.sub('La pieza','la pieza')} no coincide con obra, módulo y pieza. Volvé a analizar el modelo." unless desired==piece['name']
+          raise ExportError, "#{piece['id']}: El nombre de #{label.sub('La pieza','la pieza')} no coincide con obra, módulo y pieza. Actualizá desde el modelo." unless desired==piece['name']
           entity=node['_entity']
           proposals[node['id']]={node:node,name:desired}
           next if entity.name.to_s==desired

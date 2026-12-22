@@ -8,7 +8,7 @@ import {createDemo,box} from '../lib/demo';
 import type {Project} from '../lib/model';
 const regular=readFileSync('sketchup_offline/assets/DejaVuSans.ttf');
 const mono=readFileSync('sketchup_offline/assets/DejaVuSansMono.ttf');
-const LEGEND='Pendiente de pedido: la fila sigue en revisión en Maderera; se imprime sin placa ni cantos.';
+const LEGEND='Pendiente en Maderera: la fila sigue en revisión en Maderera; se imprime sin placa ni cantos.';
 const asymmetric:OrderReference={text:'TEST-18 / 18 mm',board:'TEST-18 / 18 mm',edgeMap:[1,1,0,2],principal:'EDGE-P',secondary:'EDGE-S',base:720,height:560};
 function sample(observations=''):Project{
  const project=createDemo();project.furniture=[project.furniture[0]];
@@ -24,17 +24,17 @@ function groupsProject(count:number){
 }
 function text(bytes:Uint8Array){const dir=mkdtempSync(join(tmpdir(),'ps-a4-pend-'));try{const path=join(dir,'guide.pdf');writeFileSync(path,bytes);return execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');}finally{rmSync(dir,{recursive:true,force:true});}}
 
-describe('F-DESP-B: filas pendientes de pedido',()=>{
- it('imprime «pendiente de pedido» bajo el nombre y la leyenda, sin tocar las filas con pedido',async()=>{
+describe('F-DESP-B: filas pendientes en Maderera',()=>{
+ it('imprime «pendiente en Maderera» bajo el nombre y la leyenda, sin tocar las filas con pedido',async()=>{
   const project=sample(),f=project.furniture[0],[a,b]=f.pieces;
   const references={[a.id]:asymmetric};
   const bytes=await createOfflinePdf(project,regular,mono,undefined,references,{pending:[b.id]}),output=text(bytes);
-  expect(output).toContain(`${b.name} pendiente de pedido`);expect(output).toContain(LEGEND);
+  expect(output).toContain(`${b.name} pendiente en Maderera`);expect(output).toContain(LEGEND);
   expect(output).toContain('1·1·0·2 TEST-18 / 18 mm · corte 720 × 560');
-  expect(output.match(/pendiente de pedido/g)).toHaveLength(1);
+  expect(output.match(/pendiente en Maderera/g)).toHaveLength(1);
   // Without pending rows the legend is absent; a pending id that has a reference is not pending.
-  expect(text(await createOfflinePdf(project,regular,mono,undefined,references))).not.toContain('Pendiente de pedido');
-  expect(text(await createOfflinePdf(project,regular,mono,undefined,references,{pending:[a.id]}))).not.toContain('Pendiente de pedido');
+  expect(text(await createOfflinePdf(project,regular,mono,undefined,references))).not.toContain('Pendiente en Maderera');
+  expect(text(await createOfflinePdf(project,regular,mono,undefined,references,{pending:[a.id]}))).not.toContain('Pendiente en Maderera');
  });
  // Simplificación punto 29: the extra line makes the list go on to hoja 2 earlier, by itself.
  it('la línea cuenta en la altura de la fila con las mismas reglas de ajuste',async()=>{
@@ -55,13 +55,13 @@ describe('F-DESP-B: filas pendientes de pedido',()=>{
    if(!await createOfflinePdf(project,regular,mono,undefined,{}).then(()=>true,()=>false))break;
    blocked=await createOfflinePdf(project,regular,mono,undefined,{},{pending:[f.pieces[0].id]}).then(()=>undefined,(e:A4FitError)=>e);
   }
-  expect(blocked?.kind).toBe('legend');expect(blocked?.reason).toBe('Las notas y observaciones no dejan lugar a la leyenda de filas pendientes de pedido debajo de las vistas.');
+  expect(blocked?.kind).toBe('legend');expect(blocked?.reason).toBe('Las notas y observaciones no dejan lugar a la leyenda de filas pendientes en Maderera debajo de las vistas.');
  },60000);
  it('TSV y cobertura distinguen las pendientes',()=>{
   const project=sample(),f=project.furniture[0],[a,b]=f.pieces,pending=[b.id];
   const lines=exportTableTsv(project,{[a.id]:asymmetric},pending).text.trimEnd().split('\r\n').map(line=>line.split('\t'));
   expect(lines[0].slice(-2)).toEqual(['Placa','Cantos']);
-  expect(lines[1].slice(-2)).toEqual(['TEST-18 / 18 mm','1·1·0·2']);expect(lines[2].slice(-2)).toEqual(['','pendiente de pedido']);
+  expect(lines[1].slice(-2)).toEqual(['TEST-18 / 18 mm','1·1·0·2']);expect(lines[2].slice(-2)).toEqual(['','pendiente en Maderera']);
   expect(referenceCoverage(project,{[a.id]:asymmetric},pending)).toEqual({covered:1,pending:1,total:f.pieces.length});
   expect(listRows(f,{[a.id]:asymmetric},false,pending).filter(r=>r.pending).map(r=>r.piece.memberIds)).toEqual([[b.id]]);
  });

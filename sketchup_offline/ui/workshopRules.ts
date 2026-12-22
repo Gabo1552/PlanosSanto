@@ -24,7 +24,7 @@ export function materialLabel(item:Pick<CatalogItem,'name'|'sku'|'kind'|'thickne
  const size=item.kind==='edge'?(widths.length?`ancho ${measures(widths)}`:'ancho sin cargar'):(thicknesses.length?measures(thicknesses):'espesor sin cargar');
  return `${item.name.trim()||'Sin nombre'} · ${item.sku.trim()||'Sin SKU'} · ${size}`;
 }
-/** Datos que le faltan a una ficha para usarla en un pedido (mismo criterio que CatalogStore.missing). Placa: SKU, algún espesor, largo, ancho y veta. Canto: algún ancho. */
+/** Datos que le faltan a una ficha para usarla en Maderera (mismo criterio que CatalogStore.missing). Placa: SKU, algún espesor, largo, ancho y veta. Canto: algún ancho. */
 export function catalogMissing(item:Pick<CatalogItem,'kind'|'sku'|'thicknessMm'|'widthMm'|'lengthMm'|'grain'>&Lists):string[]{
  if(item.kind==='hardware')return [];
  if(item.kind==='sheet')return [...(item.sku.trim()?[]:['SKU']),...(thicknessesOf(item).length?[]:['espesor']),...(measured(item.lengthMm)?[]:['largo']),...(measured(item.widthMm)?[]:['ancho']),...(item.grain===true||item.grain===false?[]:['veta'])];
@@ -43,7 +43,7 @@ export function rowDimensions(row:Pick<OrderRow,'axes'|'dimensionRule'|'cutBase'
  * tiene que ser el eje de veta de la pieza (`grainAxis` de la geometría, Grain en Ruby). Motivo si no lo es, o null. */
 export function grainBaseBlock(row:Pick<OrderRow,'axes'>,geometry:Pick<Geometry,'lengths'>&{grainAxis?:number|null},board:Pick<CatalogItem,'grain'>|undefined):string|null{
  if(board?.grain!==true||typeof geometry.grainAxis!=='number'||!row.axes)return null;
- return row.axes[0]===geometry.grainAxis?null:'La base de la pieza no sigue su veta: volvé a abrir el pedido para que se proponga desde el modelo (la veta se elige en Piezas).';
+ return row.axes[0]===geometry.grainAxis?null:'La base de la pieza no sigue su veta: tocá «Actualizar desde el modelo» en Maderera (la veta se elige en Piezas).';
 }
 /** Motivo por el que no se puede girar la pieza (rota 1), o null: solo placas sin veta y con cantos simétricos. */
 export function rotationBlock(row:Pick<OrderRow,'edgeMap'>,board:CatalogItem|undefined){

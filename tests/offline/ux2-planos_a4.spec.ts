@@ -47,12 +47,12 @@ test('UX2 A4: copiar tabla en TSV, estado del pedido, un único estado vivo y «
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview).not.toHaveAttribute('aria-busy');
  await expect(preview.getByRole('status').filter({hasText:/^Hoja lista · \d+(,\d)? (KB|MB)$/})).toBeVisible();
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin datos del pedido');
+ await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin placa ni cantos');
  const copy=preview.getByRole('button',{name:'Copiar tabla',exact:true});await copy.click();
  await expect(preview.getByRole('status').filter({hasText:'Tabla copiada:'})).toHaveText(/^Tabla copiada: \d+ filas de 1 mueble\. Pegala en Excel o Google Sheets\.$/);await expect(copy).toBeFocused();
  await expect(preview.getByRole('status')).toHaveCount(1);
  const clip=await page.evaluate(()=>navigator.clipboard.readText());const lines=clip.trimEnd().split('\r\n');
- expect(lines[0]).toBe('Mueble\tID\tNombre\tLargo\tAncho\tEsp.\tCant.');expect(lines[1]).toMatch(/^[^\t]+\tP01\t[^\t]+\t\d+(,\d+)?\t\d+(,\d+)?\t\d+(,\d+)?\t\d+$/);
+ expect(lines[0]).toBe('Mueble\tCódigo\tNombre\tLargo\tAncho\tEsp.\tCant.');expect(lines[1]).toMatch(/^[^\t]+\tP01\t[^\t]+\t\d+(,\d+)?\t\d+(,\d+)?\t\d+(,\d+)?\t\d+$/);
  // A sheet that does not fit still lets the list be copied, and «Ir a corregir» lands on the field to shorten.
  const observations=page.getByLabel('Observaciones de armado',{exact:true});
  await observations.fill('Revisar las uniones y la alineación antes del montaje. '.repeat(35));
@@ -87,11 +87,11 @@ test('UX2 A4: «Agrupar por medidas» se guarda sin romper la guía, plural de o
 
 test('UX2 A4: el pedido parcial se indica sin depender del color y «Ir a corregir» abre la hoja y activa el mueble que falla',async({page},info)=>{
  const preview=await harness(page,info.outputDir);
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin datos del pedido');
+ await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin placa ni cantos');
  await page.getByRole('button',{name:'Pedido parcial',exact:true}).click();
  const state=preview.locator('.a4-order-state');await expect(state).toHaveAttribute('data-order','partial');
- await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos del pedido · \d+ de \d+ piezas$/);
- await expect(state).toContainText('2 piezas excluidas del pedido se imprimen sin material.');
+ await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos de Maderera · \d+ de \d+ piezas$/);
+ await expect(state).toContainText('2 piezas fuera de Maderera se imprimen sin material.');
  const sheet=preview.getByRole('combobox',{name:'Hoja visible',exact:true});await expect(sheet).toHaveValue('0');
  await expect(preview.getByRole('link',{name:'Abrir PDF',exact:true})).toHaveAttribute('href',/^blob:/);
  await page.getByRole('button',{name:'Desbordar segundo mueble',exact:true}).click();

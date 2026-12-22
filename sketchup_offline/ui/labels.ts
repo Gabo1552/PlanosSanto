@@ -165,8 +165,8 @@ function drawLabel(page:PDFPage,plan:Plan,cell:LabelCell,fonts:Fonts,guides:bool
   text(page,plan.furniture,left,y,plan.furnitureSize,fonts.regular,GRAY);
   const small=Math.max(5,6*k),measureSize=Math.max(5.5,8*k);
   text(page,measureText(item),left,bottom-measureSize*1.05,measureSize,fonts.regular);
-  if(item.state==='pending')text(page,'PENDIENTE DE PEDIDO',left,bottom-measureSize*1.2-small*1.15,small,fonts.regular,AMBER,true);
-  else if(item.oriented)text(page,'base × altura del pedido',left,bottom-measureSize*1.2-small*1.15,small,fonts.regular,GRAY);
+  if(item.state==='pending')text(page,'PENDIENTE EN MADERERA',left,bottom-measureSize*1.2-small*1.15,small,fonts.regular,AMBER,true);
+  else if(item.oriented)text(page,'base × altura del TXT',left,bottom-measureSize*1.2-small*1.15,small,fonts.regular,GRAY);
   if(plan.scheme){
     const boxW=16*k*MM,boxH=item.edgeMap?10*k*MM:3*k*MM;
     edgeScheme(page,item,right,bottom,boxW,boxH);

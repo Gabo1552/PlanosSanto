@@ -9,6 +9,8 @@ import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareLine} 
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
 import {buildObra} from './obra';
 import {checksSummary,exportChecks} from './exportChecks';
+import ExportOpenActions from './ExportOpenActions';
+import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
 import type {Furniture} from '../../lib/model';
 import release from '../version.json';
 import './cutlist.css';
@@ -25,7 +27,7 @@ export type CutlistViewProps={
   /** Fuente de datos; por defecto la acción Ruby `cutlist`. */
   load?:()=>Promise<CutlistData>;
   /** Guardado del CSV; por defecto la acción Ruby `cutlist_csv` (diálogo nativo para elegir el archivo). */
-  saveCsv?:(csv:string,modelName:string)=>Promise<{path?:string;cancelled?:boolean}>;
+  saveCsv?:(csv:string,modelName:string)=>Promise<ExportReply>;
   /** Clic en una pieza o tira: todas las instancias de la fila (o una, con `focus`). Por defecto la acción Ruby
    * `piece_highlight` con encuadre: selecciona, mueve la cámara y dibuja el contorno. */
   highlight?:(pieceIds:string[],focus:number|null)=>Promise<CutlistHighlight>;
@@ -45,7 +47,7 @@ export type CutlistViewProps={
   /** 0.8.35 «Paquete de obra»: los muebles generados (matriz mundo y caja de cada pieza). Sin ellos el botón queda inactivo. */
   obraFurniture?:Furniture[];
   /** Guardado del paquete; por defecto la acción Ruby `obra_json` (compara con el modelo y abre el diálogo). */
-  saveObra?:(json:string,modelName:string)=>Promise<{path?:string;cancelled?:boolean}>;
+  saveObra?:(json:string,modelName:string)=>Promise<ExportReply>;
   /** 0.8.36: fichas de la biblioteca para nombrar los herrajes calculados; por defecto la acción Ruby `catalog_load`. */
   loadCatalog?:()=>Promise<HardwareCatalogItem[]>;
   /** 0.8.39: lo elegido por pieza (`hardware_status`): el CSV y el paquete esperan a tenerlo. */
@@ -56,8 +58,8 @@ export type CutlistViewProps={
 
 const defaultLoad=()=>request<CutlistData>('cutlist');
 const defaultAddThickness=(id:string,thicknessMm:number)=>request('catalog_add_thickness',{id,thicknessMm});
-const defaultSave=(csv:string,modelName:string)=>request<{path?:string;cancelled?:boolean}>('cutlist_csv',{csv,modelName});
-const defaultSaveObra=(json:string,modelName:string)=>request<{path?:string;cancelled?:boolean}>('obra_json',{json,modelName});
+const defaultSave=(csv:string,modelName:string)=>request<ExportReply>('cutlist_csv',{csv,modelName});
+const defaultSaveObra=(json:string,modelName:string)=>request<ExportReply>('obra_json',{json,modelName});
 const defaultHighlight=(pieceIds:string[],focus:number|null)=>request<{highlight?:CutlistHighlight}>('piece_highlight',{pieceIds,...(focus==null?{}:{focus}),frame:true})
   .then(result=>{if(!result?.highlight)throw new Error('Respuesta de resaltado incompatible: actualizá la extensión.');return result.highlight;});
 const defaultRestore=()=>request<{restored?:boolean}>('piece_highlight_restore');
@@ -117,7 +119,7 @@ function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'wi
 
 export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,onGoToHardware}:CutlistViewProps){
-  const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState('');
+  const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
   const [look,setLook]=useState<Look>(),[canRestore,setCanRestore]=useState(false),[announce,setAnnounce]=useState(''),[flash,setFlash]=useState('');
   const [options,setOptions]=useState<CutlistOptions>(readOptions),[showOptions,setShowOptions]=useState(false),[exporting,setExporting]=useState(false);
@@ -302,12 +304,14 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       {failed&&<span className="cutlist-grain-error" role="alert"><Icon name="warn"/>{failed}</span>}
     </td>;
   }
+  // UX-09: aviso corto con el nombre del archivo y «Abrir» / «Abrir carpeta» (el paquete de obra, solo la carpeta).
+  function saved(result:ExportReply|undefined,text:string,folderOnly=false){const file=result&&exportedFile(result,folderOnly);setNotice(text);setExported(file?{text,file}:undefined);}
   async function exportCsv(only?:{sheets:CutlistSection[];edges:CutlistEdgeSection[]}){
     if(!data||(!only&&!rolesSettled))return;
     setExporting(true);setNotice('');setError('');
     try{
       const result=await saveCsv(cutlistCsv(only?.sheets||shownSheets,only?.edges||shownEdges,only?[]:hardware.lines,only?[]:manual),data.modelName);
-      if(!result?.cancelled)setNotice(`CSV guardado${result?.path?` en ${result.path}`:''}.${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`);
+      if(!result?.cancelled)saved(result,`CSV guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
@@ -320,7 +324,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     try{
       const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles});
       const result=await saveObra(JSON.stringify(obra),data.modelName);
-      if(!result?.cancelled)setNotice(`Paquete de obra guardado${result?.path?` en ${result.path}`:''}.${rolesMissing}${checkNote()}`);
+      if(!result?.cancelled)saved(result,`Paquete de obra guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${rolesMissing}${checkNote()}`,true);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
@@ -338,8 +342,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     <header className="cutlist-head">
       <h2 id={`${uid}-title`}>Listado de piezas</h2>
       <div className="cutlist-actions">
-        <button type="button" className="cutlist-generate" disabled={loading} title="Volver a leer las piezas del modelo" onClick={()=>void refresh()}><Icon name="refresh"/>Generar</button>
-        <button type="button" disabled={!data||exporting||!rolesSettled} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar</button>
+        <button type="button" className="cutlist-generate" disabled={loading} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void refresh()}><Icon name="refresh"/>Actualizar desde el modelo</button>
+        <button type="button" disabled={!data||exporting||!rolesSettled} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
           {label:'Imprimir',disabled:!data,onSelect:print},
           {label:'Paquete de obra',disabled:!data||!obraFurniture?.length||exporting||!rolesSettled,onSelect:()=>void exportObra()},
@@ -355,7 +359,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
           </div></span>
         <HelpPopover title="Listado de piezas"><p>Resumen por material arriba: placas, cantos y lo que no tiene tipo («?»). Clic en una fila lleva a su sección; los avisos en rojo dicen qué le falta a la ficha.</p>
           <p>Clic en una pieza o tira: SketchUp la selecciona y la encuadra. Con varias iguales, otro clic (o ← →) las recorre. «~»: medida aproximada.</p>
-          <p>Exportar e Imprimir toman lo que se ve (filtros y secciones ocultas quedan afuera). El CSV suma los herrajes del módulo Herrajes y lleva ID mueble, SKU, unidad, veta y el canto de cada lado.</p>
+          <p>Exportar CSV e Imprimir toman lo que se ve (filtros y secciones ocultas quedan afuera). El CSV suma los herrajes del módulo Herrajes y lleva ID mueble, SKU, unidad, veta y el canto de cada lado.</p>
           <p>Más → Paquete de obra: JSON con todos los muebles generados para el visor 3D de App Santo.</p></HelpPopover>
       </div>
     </header>
@@ -368,7 +372,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         <p className="cutlist-totals" role="status">{data?`${plural(pieceCount,'pieza','piezas')} · ${plural(shownSheets.length,'material','materiales')} · ${formatM2(area)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}</p>
       </div>
       {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" onClick={()=>void refresh()}>Reintentar</button>}</div>}
-      {notice&&<p className="cutlist-notice" role="status">{notice}</p>}
+      {notice&&<p className="cutlist-notice" role="status">{notice}</p>}{notice&&exported?.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}
       {checks.length>0&&<div className="cutlist-warning cutlist-checks" role="note" aria-labelledby={`${uid}-checks`}>

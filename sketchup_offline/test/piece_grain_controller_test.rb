@@ -56,7 +56,7 @@ class PieceGrainControllerTest < Minitest::Test
   end
   def test_blocks_like_painting_before_writing
     GrainDouble.enable_unique(@left)
-    @controller.instance_variable_set(:@workshop_dirty,true);assert_match(/biblioteca o pedido/,grain_error)
+    @controller.instance_variable_set(:@workshop_dirty,true);assert_match(/cambios de la biblioteca antes de cambiar la veta/,grain_error)
     @controller.instance_variable_set(:@workshop_dirty,false);@controller.instance_variable_set(:@skm_preview_active,true);assert_match(/importación/,grain_error)
     @controller.instance_variable_set(:@skm_preview_active,false)
     assert_match(/ya no están en Piezas/,grain_error('ids'=>['9/99'],'mode'=>'rotate'))

@@ -69,8 +69,8 @@ describe('Etiquetas autoadhesivas A4',()=>{
   expect(doc.getTitle()).toBe('Planos Santo · Etiquetas · Obra Pérez');
   const text=extract(result.bytes);
   expect(text).toContain('M01·P01');expect(text).toContain('M01·P25');expect(text).toContain('Bajo mesada');
-  expect(text).toContain('700 × 450 × 18 mm');expect(text).toContain('base × altura del pedido');expect(text).toContain('Lote 01');expect(text).toContain('1·1·0·2');expect(text).toContain('veta');
-  expect(text).toContain('PENDIENTE DE PEDIDO');expect(text).toContain('720 × 560 × 18 mm');
+  expect(text).toContain('700 × 450 × 18 mm');expect(text).toContain('base × altura del TXT');expect(text).toContain('Lote 01');expect(text).toContain('1·1·0·2');expect(text).toContain('veta');
+  expect(text).toContain('PENDIENTE EN MADERERA');expect(text).toContain('720 × 560 × 18 mm');
   const two=await createLabelsPdf(p,regular,mono,{template:'2x5',margins:LABEL_DEFAULTS['2x5'],guides:true});expect(two.pages).toBe(3);
  });
  it('usa coma decimal sin separador de miles y no trunca nombres que no entran',async()=>{

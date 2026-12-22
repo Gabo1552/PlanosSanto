@@ -40,6 +40,6 @@ test('Pendientes de pedido: la píldora las cuenta y marca el pedido como parcia
  const preview=await harness(page,info.outputDir);
  await page.getByRole('button',{name:'Pedido con pendientes',exact:true}).click();
  const state=preview.locator('.a4-order-state');await expect(state).toHaveAttribute('data-order','partial');
- await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos del pedido · \d+ de \d+ piezas · 1 pendiente de pedido$/);
+ await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos de Maderera · \d+ de \d+ piezas · 1 pendiente en Maderera$/);
  await expect(preview.getByRole('status').filter({hasText:/^Hoja lista · /})).toBeVisible();
 });

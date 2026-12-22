@@ -32,7 +32,7 @@ type Ficha={mode:'edit';id:string;tab?:'general'|'texture'}|{mode:'create';kind:
 type Menu=''|'create'|'import'|'more';
 const oclValue=(value:unknown)=>value===undefined||value===null?'vacío':typeof value==='string'?value:JSON.stringify(value);
 const filterLabels:[Filter,string][]=[['all','Todos'],['sheet','Placas'],['edge','Cantos'],['hardware','Herrajes'],['other','Otros'],['review','Por completar'],['archived','Archivados']];
-const emptyCopy:Record<Filter,[string,string]>={hardware:['No hay herrajes con estos filtros','Creá una ficha de tipo Herraje para bisagras, correderas o accesorios.'],all:['No hay materiales con estos filtros','Probá otro nombre o quitá los filtros.'],sheet:['No hay placas con estos filtros','Probá otra búsqueda o creá una placa desde una foto.'],edge:['No hay cantos con estos filtros','Probá otra búsqueda o importá los cantos del proveedor.'],other:['No hay otros materiales','Maciza, perfiles y láminas aparecen acá cuando los clasificás.'],review:['No hay fichas por completar','Todas las fichas visibles tienen los datos que necesita un pedido.'],archived:['No hay fichas archivadas','Archivar oculta una ficha sin borrarla ni borrar sus archivos. Podés restaurarla cuando quieras.']};
+const emptyCopy:Record<Filter,[string,string]>={hardware:['No hay herrajes con estos filtros','Creá una ficha de tipo Herraje para bisagras, correderas o accesorios.'],all:['No hay materiales con estos filtros','Probá otro nombre o quitá los filtros.'],sheet:['No hay placas con estos filtros','Probá otra búsqueda o creá una placa desde una foto.'],edge:['No hay cantos con estos filtros','Probá otra búsqueda o importá los cantos del proveedor.'],other:['No hay otros materiales','Maciza, perfiles y láminas aparecen acá cuando los clasificás.'],review:['No hay fichas por completar','Todas las fichas visibles tienen los datos que necesita Maderera.'],archived:['No hay fichas archivadas','Archivar oculta una ficha sin borrarla ni borrar sus archivos. Podés restaurarla cuando quieras.']};
 export function readyForDesign(item:CatalogItem){const observed=item.observed as Record<string,unknown>|undefined;const photo=observed?.photo as Record<string,unknown>|undefined;return ['sheet','edge'].includes(item.kind)&&photo?.schema===1&&photo?.designReady===true;}
 const kindName=(kind:string)=>kindLabels[kind as keyof typeof kindLabels]||kind;
 // Biblioteca v4: una placa muestra sus espesores («3 a 25 mm»); el resto, su espesor.
@@ -147,7 +147,7 @@ function MaterialProperties(props:PropertiesProps){
   <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="material-properties-title" aria-describedby="material-properties-status" className="material-properties" aria-busy={!!busy}>
    <header className="material-properties-header">
     <div><h2 id="material-properties-title">{title}</h2>
-     <p id="material-properties-status" className={`material-properties-status ${missing&&missing.length?'incomplete':'complete'}`}>{missing===null?'Revisá los datos marcados.':missing.length?<>Ficha incompleta · para pedidos falta: {missing.join(', ')}</>:'Ficha completa: se puede usar en pedidos.'}{archived&&' · Archivada'}</p></div>
+     <p id="material-properties-status" className={`material-properties-status ${missing&&missing.length?'incomplete':'complete'}`}>{missing===null?'Revisá los datos marcados.':missing.length?<>Ficha incompleta · para Maderera falta: {missing.join(', ')}</>:'Ficha completa: lista para Maderera.'}{archived&&' · Archivada'}</p></div>
     <button type="button" className="material-icon-button" aria-label="Cerrar propiedades" disabled={disabled} onClick={props.onCancel}><Icon name="close"/></button>
    </header>
    {props.nativeSource&&<div className="material-native-context"><strong>Datos del material ya usado en SketchUp</strong><p>Se conserva su textura y color. Completá los datos que falten; guardar crea la ficha y vincula este material sin repintar piezas.</p>{props.nativeSource.warnings.length>0&&<ul>{props.nativeSource.warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}</div>}
@@ -177,7 +177,7 @@ function MaterialProperties(props:PropertiesProps){
       <label htmlFor="material-field-kind">Tipo</label>
       <div className="material-kind-field"><Icon name={kindIcon(draft.kind)}/><select id="material-field-kind" value={draft.kind} disabled={disabled} aria-invalid={nativeKindError||undefined} aria-describedby={nativeKindError?'material-native-kind-error':undefined} onChange={event=>{setNativeKindError(false);update(changeKind(draft,event.target.value,defaults));}}>{(['sheet','edge','hardware','solid_wood','dimensional','veneer','unknown'] as const).map(kind=><option key={kind} value={kind}>{kindLabels[kind]}</option>)}</select>{nativeKindError&&<p id="material-native-kind-error" role="alert" className="material-field-error">Elegí Placa, Canto o Herraje para crear esta ficha.</p>}</div>
      </div>
-     <div className="material-subtabs" role="tablist" aria-label="Datos para pedidos">
+     <div className="material-subtabs" role="tablist" aria-label="Datos para la maderera">
       <button type="button" role="tab" id="material-subtab-formats" aria-selected={sub==='formats'} aria-controls="material-subpanel-formats" tabIndex={sub==='formats'?0:-1} onClick={()=>setSub('formats')} onKeyDown={event=>subKey(event,'formats')}>Formatos</button>
       <button type="button" role="tab" id="material-subtab-price" aria-selected={sub==='price'} aria-controls="material-subpanel-price" tabIndex={sub==='price'?0:-1} onClick={()=>setSub('price')} onKeyDown={event=>subKey(event,'price')}>Precio</button>
      </div>
@@ -231,7 +231,7 @@ function MaterialProperties(props:PropertiesProps){
       <input id="material-field-date" type="date" value={draft.price.date} disabled={disabled} onChange={event=>update({...draft,price:{...draft.price,date:event.target.value}})}/>
       <label htmlFor="material-field-source">Fuente</label>
       <input id="material-field-source" value={draft.price.source} maxLength={160} disabled={disabled} onChange={event=>update({...draft,price:{...draft.price,source:event.target.value}})}/>
-      <span/><p className="material-field-hint">Vacío no bloquea nada: el pedido muestra «sin precio».</p>
+      <span/><p className="material-field-hint">Vacío no bloquea nada: queda «sin precio».</p>
      </div>
     </div>
     <div role="tabpanel" id="material-panel-texture" aria-labelledby="material-tab-texture" hidden={tab!=='texture'} className="material-texture-panel">
@@ -333,7 +333,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  // Closing a photo or texture panel opened from a ficha returns to that ficha.
  useEffect(()=>{if(photoOpen||textureId||busy||!returnToFicha.current)return;const id=returnToFicha.current;returnToFicha.current=undefined;if(library?.catalog.items.some(item=>item.id===id)){setFicha({mode:'edit',id,tab:'texture'});setFichaKey(key=>key+1);}},[photoOpen,textureId,busy,library]);
  useEffect(()=>{if(!menu)return;function key(event:KeyboardEvent){if(event.key==='Escape'){event.preventDefault();const trigger=menu==='create'?createTrigger:menu==='import'?importTrigger:null;setMenu('');trigger?.current?.focus();}}document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[menu]);
- async function photoCreated(result:PhotoMaterialResult,{paint}:{paint:boolean}){if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);try{await load();}catch(value){setError(`El material se guardó, pero no se pudo actualizar la biblioteca: ${value instanceof Error?value.message:String(value)}`);}setSelectedId(result.catalogId);setPhotoOpen(false);setPhotoTarget(undefined);onChanged?.();setNotice('Material guardado para diseño. Sus datos para pedidos no cambiaron.');if(paint){returnToFicha.current=undefined;paintAfterClose.current=result.catalogId;}else if(!returnToFicha.current)pendingFocus.current={card:result.catalogId};}
+ async function photoCreated(result:PhotoMaterialResult,{paint}:{paint:boolean}){if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);try{await load();}catch(value){setError(`El material se guardó, pero no se pudo actualizar la biblioteca: ${value instanceof Error?value.message:String(value)}`);}setSelectedId(result.catalogId);setPhotoOpen(false);setPhotoTarget(undefined);onChanged?.();setNotice('Material guardado para diseño. Sus datos para la maderera no cambiaron.');if(paint){returnToFicha.current=undefined;paintAfterClose.current=result.catalogId;}else if(!returnToFicha.current)pendingFocus.current={card:result.catalogId};}
  function openPhoto(target?:PhotoMaterialTarget){setPhotoTarget(target);setPhotoOpen(true);setMenu('');}
  async function cancelPreview(){await request('skm_cancel');pendingFocus.current='import';setPreview(undefined);setSelectedRows([]);setRenames({});setNotice('Importación cancelada. No se cambiaron los materiales del modelo.');}
  useEffect(()=>{
@@ -504,7 +504,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   await load();onChanged?.();
   const stored=(saved.catalog.items.find(row=>row.id===updated.id)||updated) as CatalogItem,missing=catalogMissing(stored);
   closeFicha(updated.id);
-  setNotice(`Ficha «${stored.name}» guardada.${missing.length?` Para pedidos falta: ${missing.join(', ')}.`:' Ficha completa.'}${colorNote}`);
+  setNotice(`Ficha «${stored.name}» guardada.${missing.length?` Para Maderera falta: ${missing.join(', ')}.`:' Ficha completa.'}${colorNote}`);
  }
  async function createFicha(draft:FichaDraft){
   if(!library)return;
@@ -516,7 +516,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   await load();onChanged?.();setSelectedId(item.id);
   closeFicha(item.id);
   const missing=result.item?catalogMissing(result.item):[];
-  setNotice(`Ficha «${item.name}» creada.${missing.length?` Para pedidos falta: ${missing.join(', ')}.`:''}`);
+  setNotice(`Ficha «${item.name}» creada.${missing.length?` Para Maderera falta: ${missing.join(', ')}.`:''}`);
  }
  async function install(item:CatalogItem,info:ModelInfo){
   if(!library||!info.canInstall)return;
@@ -536,7 +536,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(!preview)return;
   const result=await request<ImportResult>('skm_commit_typed',{token:preview.token,revision:preview.revision,selectedIds:selectedRows,renames,confirmed:true,kinds:typedKinds(selectedRows,kinds),applySuggestions});
   pendingFocus.current='search';setPreview(undefined);setSelectedRows([]);setRenames({});await load();onChanged?.();
-  setNotice(`${result.imported} materiales importados. ${result.skipped??result.duplicates??0} duplicados u omitidos. Completá las fichas a las que les falten datos para usarlas en pedidos.`);
+  setNotice(`${result.imported} materiales importados. ${result.skipped??result.duplicates??0} duplicados u omitidos. Completá las fichas a las que les falten datos para usarlas en Maderera.`);
  }
  const blocked=!!busy||!!preview||!!packagePreview;
  const fichaInfo=modelPreview?{bound:[{id:modelPreview.materialId,name:modelPreview.item.name,color:modelPreview.color,hasTexture:!!modelPreview.thumbnail}],installed:true,canInstall:false,designReady:false,photoMissing:false,photoAvailable:!!modelPreview.thumbnail,thumbnail:modelPreview.thumbnail,issues:[]}:fichaItem?infoFor(fichaItem):undefined;
@@ -551,7 +551,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
     <span className="material-tile-name">{item.name}</span>
    </button>
    <div className="material-tile-footer">
-    <span className="material-tile-meta">{summary(item)}{!complete&&<span className="material-tile-flag incomplete" title={`Para pedidos falta: ${catalogMissing(item).join(', ')}`}> · Incompleta</span>}{inModel&&<span className="material-tile-flag model"> · En el modelo</span>}{isArchived&&<span className="material-tile-flag"> · Archivada</span>}</span>
+    <span className="material-tile-meta">{summary(item)}{!complete&&<span className="material-tile-flag incomplete" title={`Para Maderera falta: ${catalogMissing(item).join(', ')}`}> · Incompleta</span>}{inModel&&<span className="material-tile-flag model"> · En el modelo</span>}{isArchived&&<span className="material-tile-flag"> · Archivada</span>}</span>
     <span className="material-tile-actions">
      {(info.issues.length>0||info.photoMissing)&&<span className="material-tile-issue" role="img" aria-label={info.photoMissing?'Faltan archivos de la foto':info.issues.join(' ')} title={info.photoMissing?'Faltan archivos de la foto':info.issues.join(' ')}><Icon name="warning"/></span>}
      {project&&(()=>{const inProject=project.has(item.id);return <button type="button" className="material-project-toggle material-icon-button" disabled={blocked} aria-pressed={inProject} aria-label={`Usar ${item.name} en este proyecto`} title={inProject?'Quitar de este proyecto':'Usar en este proyecto'} onClick={()=>void run(inProject?'Quitando del proyecto…':'Sumando al proyecto…',()=>toggleProject(item))}><Icon name="project" className={inProject?'filled':''}/></button>;})()}

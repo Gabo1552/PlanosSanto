@@ -119,7 +119,7 @@ module PlanosSanto
       roots = document['furniture'].map { |root| [root['id'], root] }.to_h
       total = 0
       plan = request.map do |entry|
-        raise ExportError, 'Pedido de herrajes inválido.' unless entry.is_a?(Hash) && entry['id'].is_a?(String) && entry['placements'].is_a?(Array)
+        raise ExportError, 'Lista de herrajes inválida.' unless entry.is_a?(Hash) && entry['id'].is_a?(String) && entry['placements'].is_a?(Array)
         root = roots[entry['id']]
         raise ExportError, 'Ese mueble ya no está en Piezas: volvé a generar.' unless root
         pieces = []
@@ -129,18 +129,18 @@ module PlanosSanto
         entry['placements'].each { |placement| check_placement!(placement, pieces) }
         { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'] }
       end
-      raise ExportError, 'Hay un mueble repetido en el pedido.' unless plan.map { |entry| entry[:id] }.uniq.length == plan.length
+      raise ExportError, 'Hay un mueble repetido en la lista de herrajes.' unless plan.map { |entry| entry[:id] }.uniq.length == plan.length
       plan
     end
 
     def check_placement!(placement, pieces)
-      raise ExportError, 'Pedido de herrajes inválido.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES.include?(placement['side'])
+      raise ExportError, 'Lista de herrajes inválida.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES.include?(placement['side'])
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless pieces.include?(placement['pieceId'])
       length = placement['lengthMm']
       if placement['kind'] == 'runner'
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
       else
-        raise ExportError, 'Pedido de herrajes inválido.' unless length.nil?
+        raise ExportError, 'Lista de herrajes inválida.' unless length.nil?
       end
       raise ExportError, 'Ubicación de herraje inválida.' unless matrix?(placement['matrix'])
     end

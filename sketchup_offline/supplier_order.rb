@@ -83,14 +83,14 @@ module PlanosSanto
     def validate(draft,collect_errors: false, only: nil, method: 'general')
       method=self.class.optimization_method(method)
       errors=[]
-      raise ExportError,'El modelo cambió desde que se preparó el pedido: volvé a abrir el pedido y se actualiza solo.' unless draft.is_a?(Hash) && draft['schema']==1 && draft['fingerprint']==@fingerprint
-      raise ExportError,'La biblioteca cambió desde que se preparó el pedido: volvé a abrir el pedido y se actualiza solo.' unless draft['catalogRevision']==@catalog['revision']
-      raise ExportError,'El perfil de maderera en uso cambió: volvé a abrir el pedido y se actualiza solo.' unless draft['maderera']==MaderaProfile.binding(@maderera)
+      raise ExportError,'El modelo cambió desde que se leyeron las placas: tocá «Actualizar desde el modelo» en Maderera.' unless draft.is_a?(Hash) && draft['schema']==1 && draft['fingerprint']==@fingerprint
+      raise ExportError,'La biblioteca cambió desde que se leyeron las placas: tocá «Actualizar desde el modelo» en Maderera.' unless draft['catalogRevision']==@catalog['revision']
+      raise ExportError,'El perfil de maderera en uso cambió: tocá «Actualizar desde el modelo» en Maderera.' unless draft['maderera']==MaderaProfile.binding(@maderera)
       draft=self.class.normalize(draft)
-      rows=draft['rows'];raise ExportError,'Listado físico de pedido incompleto o duplicado.' unless rows.is_a?(Array) && rows.map { |r| r.is_a?(Hash) ? r['id'] : nil }.sort_by(&:to_s)==@nodes.keys.sort
+      rows=draft['rows'];raise ExportError,'Listado de piezas para la maderera incompleto o duplicado.' unless rows.is_a?(Array) && rows.map { |r| r.is_a?(Hash) ? r['id'] : nil }.sort_by(&:to_s)==@nodes.keys.sort
       profile=draft['profile'];raise ExportError,'El perfil del archivo TXT no es válido: revisá codificación, decimal y encabezado en «Perfil del archivo para la maderera».' unless profile.is_a?(Hash) && profile.keys.sort==%w[decimal encoding header] && %w[utf8 windows1252].include?(profile['encoding']) && ['.',','].include?(profile['decimal']) && [true,false].include?(profile['header'])
       rows.each do |row|
-        raise ExportError,'Campos de pedido no permitidos.' unless row.keys.sort==ROW_KEYS.sort
+        raise ExportError,'Campos no permitidos en el listado para la maderera.' unless row.keys.sort==ROW_KEYS.sort
         raise ExportError,'Estado de inclusión inválido.' unless [true,false].include?(row['include'])
         %w[excludeReason detail].each { |key| CatalogStore.new.text(row[key]) }
         # An excluded piece needs no reason: the note is optional and only travels in the manifest.
@@ -109,7 +109,7 @@ module PlanosSanto
           end
         end
       end
-      raise ExportError,'No hay piezas incluidas en el pedido.' unless rows.any? { |row| row['include'] && (only.nil? || only.include?(row['id'])) }
+      raise ExportError,'No hay piezas incluidas para la maderera.' unless rows.any? { |row| row['include'] && (only.nil? || only.include?(row['id'])) }
       collect_errors ? errors : draft
     end
     # Any ficha of the library serves while it is complete; nothing is «approved» by hand any more.
@@ -186,7 +186,7 @@ module PlanosSanto
           raise ExportError,'Giro inválido: elegí mantener la orientación (rota 0) o permitir el giro (rota 1).' unless %w[locked rotate].include?(row['grainPolicy'])
           # Largo = medida a lo largo de la veta: con veta, la base del TXT tiene que ser el eje de la veta de la pieza.
           if board['grain']==true && g['grainAxis'].is_a?(Integer) && axes[0]!=g['grainAxis']
-            raise ExportError,'La base de la pieza no sigue su veta: volvé a abrir el pedido para que se proponga desde el modelo (la veta se elige en Piezas).'
+            raise ExportError,'La base de la pieza no sigue su veta: tocá «Actualizar desde el modelo» en Maderera (la veta se elige en Piezas).'
           end
           if row['grainPolicy']=='rotate'
             raise ExportError,'No se puede girar una placa con veta: mantené la orientación (rota 0).' unless board['grain']==false
@@ -201,7 +201,7 @@ module PlanosSanto
           fits=(base<=board['lengthMm']+0.1 && height<=board['widthMm']+0.1) || (row['grainPolicy']=='rotate' && height<=board['lengthMm']+0.1 && base<=board['widthMm']+0.1)
           raise ExportError,"La pieza no entra en la placa: mide #{mm(base)} × #{mm(height)} mm y la placa es #{mm(board['lengthMm'])} × #{mm(board['widthMm'])} mm." unless fits
           if method=='experto'
-            raise ExportError,'Experto admite lados de al menos 50 mm; corregí o excluí esta pieza del pedido.' unless base>=50 && height>=50
+            raise ExportError,'Experto admite lados de al menos 50 mm; corregí la pieza o usá el método General.' unless base>=50 && height>=50
             length=board['lengthMm']-10; width=board['widthMm']-10
             usable_fit=(base<=length+1e-9 && height<=width+1e-9) || (row['grainPolicy']=='rotate' && height<=length+1e-9 && base<=width+1e-9)
             raise ExportError,"Experto: la pieza de #{mm(base)} × #{mm(height)} mm no entra en la medida útil de #{mm(length)} × #{mm(width)} mm (refilado total de 10 mm por eje)." unless usable_fit

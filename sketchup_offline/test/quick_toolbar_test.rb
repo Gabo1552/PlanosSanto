@@ -99,7 +99,7 @@ class QuickToolbarTest < Minitest::Test
   def test_paint_commands_paint_in_the_view_and_the_menu_keeps_the_palette
     painted=[];palette=[];checks=[]
     @controller.define_singleton_method(:paint_in_view) { |key| painted << key;{'toolState'=>{}} }
-    @controller.define_singleton_method(:paint_block_reason) { |key| key=='remove_edge' ? 'Guardá los cambios de biblioteca o pedido antes de pintar.' : nil }
+    @controller.define_singleton_method(:paint_block_reason) { |key| key=='remove_edge' ? 'Guardá los cambios de la biblioteca antes de pintar.' : nil }
     @controller.define_singleton_method(:paint_validation) { |key| checks << key;key=='sheet' ? MF_CHECKED : MF_UNCHECKED }
     @controller.define_singleton_method(:open_paint_palette) { palette << :opened }
     registry=install
@@ -108,7 +108,7 @@ class QuickToolbarTest < Minitest::Test
     registry[:commands]['sample'].call;assert_equal ['sample'],@controller.actions
     assert_equal MF_CHECKED,registry[:commands]['sheet'].validation;assert_equal MF_UNCHECKED,registry[:commands]['edge'].validation
     registry[:commands]['remove_edge'].validation
-    assert_equal 'Guardá los cambios de biblioteca o pedido antes de pintar.',registry[:commands]['remove_edge'].status_bar_text
+    assert_equal 'Guardá los cambios de la biblioteca antes de pintar.',registry[:commands]['remove_edge'].status_bar_text
     assert_equal %w[sheet edge remove_edge],checks
     registry[:menu].items.find { |item,_| item=='Paleta de pintura…' }.last.call
     assert_equal [:opened],palette
