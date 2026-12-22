@@ -282,6 +282,8 @@ function MaterialProperties(props:PropertiesProps){
  </div>;
 }
 
+// Only reads: nothing is lost by leaving Materiales meanwhile, so they never count as unsaved changes.
+const READING=new Set(['Cargando biblioteca del taller…','Actualizando fichas…','Actualizando biblioteca…']);
 export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,onDirtyChange,onApplied,refreshKey,initialModelMaterialId,initialCatalogId,navigationRequestKey,tools}:Props){
  const [library,setLibrary]=useState<VisualLibrary>(),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [scope,setScope]=useState<'workshop'|'model'>('workshop'),[filter,setFilter]=useState<Filter>('all'),[query,setQuery]=useState(''),[favorites,setFavorites]=useState(false),[selectedId,setSelectedId]=useState('');
@@ -310,7 +312,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const modal=!!preview||!!packagePreview||!!textureId;
  const run=useCallback(async(label:string,operation:()=>Promise<void>,preserveNotice=false)=>{setBusy(label);setError('');if(!preserveNotice)setNotice('');try{await operation();}catch(value){setError(value instanceof Error?value.message:String(value));}finally{setBusy('');}},[]);
  useEffect(()=>{void run('Cargando biblioteca del taller…',async()=>{await load();});},[run,load]);
- useEffect(()=>{onDirtyChange?.(modal||!!busy||photoOpen||(!!ficha&&fichaDirty));return()=>{onDirtyChange?.(false);};},[modal,busy,photoOpen,ficha,fichaDirty,onDirtyChange]);
+ useEffect(()=>{onDirtyChange?.(modal||(!!busy&&!READING.has(busy))||photoOpen||(!!ficha&&fichaDirty));return()=>{onDirtyChange?.(false);};},[modal,busy,photoOpen,ficha,fichaDirty,onDirtyChange]);
  useEffect(()=>{if(lastRefresh.current===refreshKey||modal||busy||photoOpen||(ficha&&fichaDirty))return;lastRefresh.current=refreshKey;void run('Actualizando fichas…',async()=>{await load();},true);},[refreshKey,modal,busy,photoOpen,ficha,fichaDirty,run,load]);
  useEffect(()=>{if(preview)previewPanel.current?.focus();},[preview]);
  // The paint palette (adds what you paint) and SketchUp's Undo change the list too: reread only it.

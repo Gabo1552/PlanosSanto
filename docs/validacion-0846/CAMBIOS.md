@@ -25,6 +25,7 @@ Origen: los hallazgos RB-01, RB-04…11, RB-13…17, FUN-04, FUN-10 y UX-04 de l
 ## 3. Flujo y archivos (UX-04, RB-15, RB-16, RB-17)
 
 - **«Actualizar y conservar cambios» (UX-04).** Con cambios sin guardar es la opción principal; «Descartar y actualizar» queda como secundaria. Conserva nombres, códigos, notas, frente marcado, vistas, piezas ocultas y herrajes agregados a mano. Una pieza nueva toma su nombre de SketchUp y el código libre siguiente; una borrada sale de la guía y se avisa si se pierden notas. Si cambió el modelo activo no se ofrece conservar: los cambios son de la otra obra y solo se pueden descartar.
+- **Materiales mientras carga.** Cambiar de sección mientras se lee la biblioteca ya no se bloquea con un aviso falso de cambios sin guardar (venía de versiones anteriores).
 - **Sin pisar archivos (RB-15).** Si al agregar la extensión el archivo ya existe, PDF, CSV, paquete de obra y TXT preguntan antes de reemplazarlo. «No» cancela. Un archivo abierto en otro programa, una carpeta que falta o el disco lleno dan un mensaje claro.
 - **Rutas con acentos (RB-16).** Rutas y lecturas en UTF-8 para Ruby 2.7 en Windows.
 - **Herrajes 3D (RB-17).** Colocar o quitar borra solo lo generado; lo que se agregó a mano al grupo se conserva.

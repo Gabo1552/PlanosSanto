@@ -14,6 +14,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 // `held` retiene el diagnóstico hasta que la prueba llama a `release`: sin esperas fijas ni carreras con el reloj real.
 let held:Promise<void>|undefined,release=()=>{},child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
 function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+let heldLibrary:Promise<void>|undefined;
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];held=undefined;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -22,6 +23,7 @@ async function boot(page:Page,folder:string){
   if(action==='ui_ready')return {version:1,id:msg.id,result:{},error:null};
   if(action==='ui_loading'||action==='quick_action_ack')return {version:1,id:msg.id,result:true,error:null};
   if(action==='diagnostic'&&held)await held;
+  if(action==='skm_library'&&heldLibrary)await heldLibrary;
   return native(raw);
  });
  await page.addInitScript({content:'window.sketchup={request:function(raw){window.shellRequest(raw).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
@@ -175,4 +177,17 @@ test('los avisos de éxito no pasan a otra sección y se ven como máximo dos a 
  await expect(page.locator('.ux-notices > *')).toHaveCount(2);await expect(alert).toBeVisible();await expect(done).toHaveCount(0);
  // Al cambiar de sección el error vigente queda; la confirmación se cancela.
  await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');await expect(alert).toContainText('Cambió el modelo activo');await expect(page.locator('.ux-confirm')).toHaveCount(0);
+});
+
+// Leer la biblioteca no es un cambio sin guardar: mientras carga, salir de Materiales no se bloquea con un aviso falso.
+test('mientras Materiales carga la biblioteca se puede cambiar de sección sin aviso de cambios sin guardar',async({page},info)=>{
+ await boot(page,info.outputDir);let releaseLibrary=()=>{};heldLibrary=new Promise(done=>{releaseLibrary=done;});
+ try{
+  await page.keyboard.press('Alt+2');await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');await expect.poll(()=>count('skm_library')).toBe(1);
+  await expect(page.getByText('Cargando biblioteca del taller…',{exact:false}).first()).toBeVisible();
+  await expect(rail(page,'Materiales')).not.toHaveAttribute('title',/sin guardar/);
+  await page.keyboard.press('Alt+3');await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
+  await expect(page.getByText('Hay cambios sin guardar en Materiales',{exact:false})).toHaveCount(0);
+ }finally{releaseLibrary();heldLibrary=undefined;}
+ await page.keyboard.press('Alt+2');await expect(page.getByText('Cargando biblioteca del taller…',{exact:false})).toHaveCount(0);
 });
