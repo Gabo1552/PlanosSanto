@@ -166,7 +166,9 @@ module PlanosSanto
         raise ExportError, 'Modo compacto inválido.' if p.key?('compact') && ![true,false].include?(p['compact'])
         if p.key?('guide')
           g=p['guide']
-          keys!(g, %w[mode hiddenPieceIds sharedCamera observations], context: 'guía A4')
+          # 0.8.47: modeChosen marca que «Exterior + interior» se eligió (antes era el valor inicial de toda guía).
+          keys!(g, %w[mode hiddenPieceIds sharedCamera observations], %w[modeChosen], context: 'guía A4')
+          raise ExportError, 'Selección de vistas inválida.' if g.key?('modeChosen') && g['modeChosen'] != true
           raise ExportError, 'Selección de vistas inválida.' unless %w[exterior interior both].include?(g['mode'])
           raise ExportError, 'Cámara compartida inválida.' unless [true,false].include?(g['sharedCamera'])
           hidden=g['hiddenPieceIds']

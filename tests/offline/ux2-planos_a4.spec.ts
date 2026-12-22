@@ -73,6 +73,7 @@ test('UX2 A4: «Agrupar por medidas» se guarda sin romper la guía, plural de o
  await fold.check();await expect(fold).toBeChecked();
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  await expect(fold).toBeChecked();
+ await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();
  const share=page.getByRole('checkbox',{name:'Compartir orientación entre exterior e interior',exact:true});await expect(share).toBeVisible();await expect(share).not.toHaveAttribute('aria-label');
  await expect(page.getByText(/^Piezas visibles en la vista interior · 0 ocultas$/)).toBeVisible();
  await page.getByText(/^Piezas visibles en la vista interior ·/).click();await page.getByRole('button',{name:'Editar visibilidad interior',exact:true}).click();

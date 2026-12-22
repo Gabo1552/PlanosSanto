@@ -20,7 +20,7 @@ test('web: clic y lista ocultan/restauran cotas, persisten y llegan al PDF sin c
   await page.reload();await expect(depth).toHaveCount(0);await expect(page.locator('[data-dimension]')).toHaveCount(2);
   const response=await request.get(`/api/pdf/${project.id}`);expect(response.ok()).toBe(true);await mkdir('artifacts',{recursive:true});
   const path='artifacts/cota-oculta-WEB-SINTETICO-A4.pdf';await writeFile(path,await response.body());
-  const drawing=execFileSync('pdftotext',['-f','1','-l','1','-x','22','-y','70','-W','262','-H','458','-raw',path,'-'],{encoding:'utf8'});
+  const drawing=execFileSync('pdftotext',['-f','1','-l','1','-x','22','-y','70','-W','540','-H','458','-raw',path,'-'],{encoding:'utf8'});
   const values=[...drawing.matchAll(/(\d+(?:,\d+)?)\s+mm\b/g)].map(m=>Number(m[1].replace(',','.'))).sort((a,b)=>a-b);
   const kept=[...before];kept.splice(kept.indexOf(depthMm),1);
   expect(values).toEqual(kept.sort((a,b)=>a-b));expect(drawing).toContain('2 TOTALES');expect(drawing).not.toContain('profundidad');

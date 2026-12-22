@@ -42,7 +42,8 @@ describe('Guías locales; fixtures sintéticos, sin ejecutar SketchUp',()=>{
       const path=join(dir,'guide.pdf');await writeFile(path,bytes);
       const text=execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
       for(const f of project.furniture)for(const p of f.pieces){expect(text).toContain(p.code);expect(text).toContain(p.name);}
-      expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');
+      // 0.8.47: sin elegir vistas se imprime solo el interior, con los totales.
+      expect(text).toContain('VISTA INTERIOR');expect(text).not.toContain('VISTA EXTERIOR');expect(text).toContain('INTERIOR · COTAS EN mm · TOTALES DEL MUEBLE');
       expect(text).toContain('Alinear unión y después');expect(text).toContain('fijar');
     }finally{await rm(dir,{recursive:true,force:true});}
     expect(JSON.stringify(project.furniture.map(f=>f.pieces))).toBe(before);
@@ -58,7 +59,8 @@ describe('Guías locales; fixtures sintéticos, sin ejecutar SketchUp',()=>{
     f.notes=[];f.pieces=Array.from({length:90},(_,i)=>({...f.pieces[i%6],id:`board-${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`${f.pieces[i%6].name} ${i+1}`}));
     // IDs are hidden by default since 0.8.19: the list goes on to hoja 2. Shown IDs do not fit and block the sheet.
     expect((await PDFDocument.load(await createOfflinePdf(project,fonts[0],fonts[1]))).getPageCount()).toBeGreaterThan(2);
-    f.presentation={...f.presentation,hideIds:false};
+    // 0.8.47: one view alone (the default) is wide enough for them; two views on the sheet are not.
+    f.presentation={...f.presentation,hideIds:false,guide:{mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:''}};
     await expect(createOfflinePdf(project,fonts[0],fonts[1])).rejects.toThrow(/listado|etiquetas/);
     expect(f.pieces).toHaveLength(90);
   });

@@ -16,6 +16,9 @@ test('edita piezas/notas, conserva anclas, reabre y exporta dos hojas A4 legible
   await expect(page.locator('[data-label]')).toHaveCount(6);
   const frontPoints=await page.locator('[data-piece]').first().getAttribute('points');
   // Guide views (0.8.20): the interior looks from the same front; the demo module has no doors or fronts to hide.
+  // 0.8.47: one selector, interior by default; with both views the button turns the drawing to the other one.
+  await expect(page.getByRole('radio',{name:'Interior',exact:true})).toHaveAttribute('aria-checked','true');
+  await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();
   await page.getByRole('button',{name:'Ver interior',exact:true}).click();
   expect(await page.locator('[data-piece]').first().getAttribute('points')).toBe(frontPoints);
   await expect(page.locator('[data-label]')).toHaveCount(6);

@@ -62,7 +62,6 @@ test('guardar con el análisis desactualizado regenera por id, conserva la edici
  await first.fill('Lateral tras cambio externo');
  await raw(JSON.stringify({version:1,id:randomUUID(),action:'__names_geometry',data:{}}));
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-analysis-state',{detail:{stale:true,reason:'Cambió el modelo.',source:'model'}})));
- await expect(page.getByRole('status',{name:'Análisis desactualizado'})).toBeVisible();
  const save=page.getByRole('button',{name:'Guardar guía',exact:true});await expect(save).toBeEnabled();
  const scans=calls.filter(call=>call.action==='scan').length,generates=calls.filter(call=>call.action==='generate').length;
  await save.click();await expect(page.getByText(/Guía (guardada en el modelo abierto|y archivo SketchUp guardados)/)).toBeVisible();

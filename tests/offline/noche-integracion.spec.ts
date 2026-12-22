@@ -56,24 +56,21 @@ test('Paleta rápida en la ventana principal: los atajos del shell no actúan y 
 });
 
 // Simplificación punto 18: the stale banner stays as information but never blocks saving.
-test('pintar con la paleta abierta deja la franja «Pintaste…» al volver; guardar igual regenera por id y la quita',async({page},info)=>{
+test('pintar con la paleta abierta no lee el modelo hasta volver; guardar regenera por id y después se actualiza sola',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);
  await emit(page,'planos-santo-quick-action',{sequence:1,action:'sheet'});await expect(page.locator('.smart-paint-palette')).toBeVisible();
  // Ruby, en el mismo clic del pincel: estado de herramienta, documento invalidado y franja de escritura propia.
  await emit(page,'planos-santo-smart-paint',{active:true,mode:'sheet',changed:true,queuedCount:0});
  await emit(page,'planos-santo-document-invalidated',{scanRequired:true});
  await emit(page,'planos-santo-analysis-state',{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});
+ const painting=count('scan');await page.waitForTimeout(1600);expect(count('scan')).toBe(painting);
  await page.getByRole('button',{name:'Cerrar paleta',exact:true}).click();
  await expect(page.locator('.smart-paint-palette')).toHaveCount(0);
  const banner=page.getByRole('status',{name:'Análisis desactualizado'});
- await expect(banner).toContainText('Pintaste desde Planos Santo.');
  const scans=count('scan');
  await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(2);expect(count('scan')).toBe(scans+1);await expect(banner).toHaveCount(0);
- // La revisión diferida no cambia el motivo en una ráfaga de clics (mismo evento repetido).
+ // 0.8.47: otra pintada con la guía a la vista se lee sola, sin franja ni botones.
  await emit(page,'planos-santo-analysis-state',{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});
- await expect(banner).toContainText('Pintaste desde Planos Santo.');
- await banner.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
- const discard=page.getByRole('button',{name:'Descartar y actualizar',exact:true});if(await discard.isVisible())await discard.click();
  await expect.poll(()=>count('scan')).toBe(scans+2);await expect(banner).toHaveCount(0);
  await page.keyboard.press('Alt+2');await expect(page.locator('.ux-module-heading')).toHaveText('Materiales');
 });

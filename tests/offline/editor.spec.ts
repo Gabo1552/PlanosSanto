@@ -61,6 +61,8 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del di√
   await expect(page.locator('tbody tr')).toHaveCount(2);
   // IDs are hidden by default in the A4 and therefore in the viewer; the guide can show them.
   await expect(page.locator('[data-label]')).toHaveCount(0);await showIds(page);await expect(page.locator('[data-label]')).toHaveCount(2);
+  // 0.8.47: the guide opens in the interior; with both views the button next to the selector turns to the other one.
+  await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();await expect(page.locator('.planos-panel-adjust .diagram')).toHaveAttribute('data-view','front');
   const originalPoints=await page.locator('[data-piece]').first().getAttribute('points');
   const dirtyBefore=calls.filter(c=>c==='dirty').length;
   // 0.8.20: the interior looks from the same front; without doors or fronts to hide it draws the same pieces. Switching views edits nothing.
@@ -177,6 +179,7 @@ test('cotas: totales por defecto; activar una de pieza y ocultar una total, guar
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-total=profundidad]')).toHaveCount(0);
   expect(await page.locator('tbody').innerText()).toBe(table);
   // Two views: the totals go once, in the exterior; the interior keeps the piece cota turned on.
+  await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();
   await page.getByRole('button',{name:'Ver interior',exact:true}).click();await expect(page.locator('[data-dimension]')).toHaveCount(1);await expect(page.locator('[data-dimension][data-role=largo]')).toHaveCount(1);
   await page.getByRole('button',{name:'Ver exterior',exact:true}).click();
   await page.getByRole('button',{name:'Guardar gu√≠a',exact:true}).click();await expect(page.getByText('Falta guardar el archivo .skp',{exact:false})).toBeVisible();

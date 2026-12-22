@@ -27,7 +27,7 @@ export function metricFont(bytes:Uint8Array):MetricFont{
 }
 /** The furniture as the A4 prints it: a default guide, and piece IDs hidden unless the guide chose to show them. */
 export function a4Furniture(source:Furniture):Furniture{
-  return {...source,presentation:{...source.presentation,hideIds:source.presentation?.hideIds??true,guide:source.presentation?.guide||{mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:''}}};
+  return {...source,presentation:{...source.presentation,hideIds:source.presentation?.hideIds??true,guide:source.presentation?.guide||{mode:'interior',hiddenPieceIds:[],sharedCamera:true,observations:''}}};
 }
 
 export function decode64(value:string):Uint8Array{

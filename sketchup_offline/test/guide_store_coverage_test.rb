@@ -128,7 +128,10 @@ class GuideStoreCoverageTest < Minitest::Test
     base={'mode'=>'both','hiddenPieceIds'=>['1/13/12'],'sharedCamera'=>true,'observations'=>"Ver nota\ncanto 2 mm"}
     f=edit;f['presentation']={'guide'=>base,'compact'=>true};saved=@store.save(@document,[f],0)
     assert_equal ['1/13/12'],saved['furniture'][0]['presentation']['guide']['hiddenPieceIds']
-    [{'mode'=>'lateral'},{'sharedCamera'=>nil},{'hiddenPieceIds'=>['1/99']},{'hiddenPieceIds'=>['1/11','1/11']},{'observations'=>'x'*2001},{'observations'=>"a\u0001"}].each do |bad|
+    # 0.8.47: «Exterior + interior» elegido a propósito se guarda con su marca, y solo como true.
+    f=edit;f['presentation']={'guide'=>base.merge('modeChosen'=>true)};saved=@store.save(@document,[f],1)
+    assert_equal true,saved['furniture'][0]['presentation']['guide']['modeChosen']
+    [{'modeChosen'=>false},{'modeChosen'=>'si'},{'mode'=>'lateral'},{'sharedCamera'=>nil},{'hiddenPieceIds'=>['1/99']},{'hiddenPieceIds'=>['1/11','1/11']},{'observations'=>'x'*2001},{'observations'=>"a\u0001"}].each do |bad|
       f=edit;f['presentation']={'guide'=>base.merge(bad)};refute_nil refuse_save([f])
     end
     [{'hideIds'=>'si'},{'compact'=>1},{'cameras'=>{'front'=>{'yaw'=>0,'pitch'=>5}}},{'cameras'=>{'top'=>{'yaw'=>0,'pitch'=>30}}}].each do |bad|

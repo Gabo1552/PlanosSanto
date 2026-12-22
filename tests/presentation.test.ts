@@ -88,7 +88,7 @@ describe('Rotación, cotas e identificación persistentes',()=>{
   it('guarda y reabre vistas A4 por ruta física, cámara, zoom, observaciones y anotaciones sin tocar piezas',()=>{
     const p=createDemo(),f=p.furniture[0],hidden=f.pieces[1].id,geometry=JSON.stringify(f.pieces);
     expect(f.pieces[0].definition).toBe(f.pieces[1].definition);
-    f.zoom=.9;f.presentation={guide:{mode:'both',hiddenPieceIds:[hidden],sharedCamera:true,observations:'Montar zócalo al final'},cameras:{front:{yaw:31,pitch:44}}};
+    f.zoom=.9;f.presentation={guide:{mode:'both',modeChosen:true,hiddenPieceIds:[hidden],sharedCamera:true,observations:'Montar zócalo al final'},cameras:{front:{yaw:31,pitch:44}}};
     f.notes=[{id:crypto.randomUUID(),pieceId:f.pieces[0].id,anchor:[0,0,0],position:[718,32],text:'Alinear antes de fijar'}];
     const saved=applyEdit(p,toEdit(p));
     const guide:Guide={version:1,revision:1,selection:[f.id],furniture:editsFor(saved,{})};
