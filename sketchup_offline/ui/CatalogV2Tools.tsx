@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {request} from './bridge';
 import type {Catalog,CatalogItem} from './WorkshopPanel';
 import {suggestedSummary} from './maderaRules';
+import './tokens.css';
 import './madera.css';
 
 type Run=(operation:()=>Promise<void>,label?:string,action?:string)=>Promise<void>;

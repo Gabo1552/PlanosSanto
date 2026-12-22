@@ -9,6 +9,7 @@ import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
 import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type ManualHardware} from '../../lib/model';
+import './tokens.css';
 import './cutlist.css';
 import './hardware.css';
 

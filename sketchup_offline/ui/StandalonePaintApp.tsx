@@ -4,6 +4,7 @@ import PhotoMaterialPanel,{type PhotoMaterialResult} from './PhotoMaterialPanel'
 import {request} from './bridge';
 import {ensureRuntime} from './runtime';
 import {isQuickIntent,type QuickIntent} from './quickActions';
+import './tokens.css';
 import './smart-paint.css';
 type Ready={intent?:unknown;toolState?:{active:boolean}};
 // This entry deliberately imports no general App: opening Paint never scans or

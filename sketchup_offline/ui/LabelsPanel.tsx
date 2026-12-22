@@ -4,6 +4,7 @@ import {decode64,type OrderReferences} from './pdf';
 import {LABEL_DEFAULTS,LABEL_GRID,createLabelsPdf,labelsFileName,type LabelMargins,type LabelTemplate} from './labels';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
+import './tokens.css';
 import './labels.css';
 
 const STORAGE_KEY='planos-santo.labels.v1';

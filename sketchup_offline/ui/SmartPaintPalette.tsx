@@ -4,6 +4,7 @@ import {request} from './bridge';
 import type {QuickIntent} from './quickActions';
 import HelpPopover from './HelpPopover';
 import {paletteSections,projectIds,type ProjectMaterials} from './materialLibraryModel';
+import './tokens.css';
 import './smart-paint.css';
 
 type Mode='sheet'|'edge'|'remove_edge'|'replace';

@@ -2,6 +2,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {request} from './bridge';
 import type {Catalog,CatalogItem} from './WorkshopPanel';
 import HelpPopover from './HelpPopover';
+import './tokens.css';
 import './paint.css';
 
 type Face={id:string;verticesMm:number[][];triangles:number[][];normal:number[];areaMm2?:number;frontMaterialId:string|null;backMaterialId:string|null;selected?:boolean;warnings?:string[]};

@@ -9,6 +9,7 @@ import HelpPopover from './HelpPopover';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportedFile} from './exportOpen';
 import type {GuideFurniture} from './guide';
+import './tokens.css';
 import './workshop.css';
 
 type Price={amount:number;currency:string;unit:string;date:string;source:string};

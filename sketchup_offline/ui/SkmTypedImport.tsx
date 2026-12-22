@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {skmKinds} from './maderaRules';
+import './tokens.css';
 import './madera.css';
 
 /** Vista previa SKM: tipo en lote para los seleccionados y espesor sugerido por el nombre, editable después en la ficha. */

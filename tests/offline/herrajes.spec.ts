@@ -75,7 +75,8 @@ test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({p
  const {view,card}=await openHardware(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeVisible();
- await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  for(const name of ['Más','Ayuda: Herrajes'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
  await expect(card('Otro mueble').getByRole('table',{name:'Herrajes de Otro mueble'})).toBeVisible();
