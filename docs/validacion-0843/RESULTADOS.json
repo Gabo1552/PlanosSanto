@@ -5,7 +5,7 @@
   "nativeSketchupExecuted": false,
   "sketchup2022Executed": false,
   "productionParityApproved": false,
-  "rbzSha256": "eec0281ab5c5965cc46e869b185c6c45240420ffe2f0994cdad6896c52c74039",
+  "rbzSha256": "6745575da0b8d7e7a5d3310ae600f177971848b1da51a9f27199939b7f00b325",
   "checks": {
     "typecheck": "PASS",
     "lint": "PASS",

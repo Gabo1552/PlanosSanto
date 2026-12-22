@@ -23,6 +23,8 @@ Origen: los hallazgos HER- de la revisión integral de la 0.8.41 que quedaban pa
 - **Grupos y piezas sueltas.** Cada lista se divide en «Grupos» y «Piezas sueltas». Una pieza fuera de su grupo dice dónde está («· en Bajo Mesada»).
 - **Canto de cada pieza.** Junto a las medidas, un rectángulo chico marca en rojo los lados con canto (el largo horizontal) y muestra el nombre del canto, abreviado (completo al pasar el cursor). Sin canto: rectángulo vacío. Un lado sin leer va punteado. Si no se pudo leer el listado, no se muestra nada.
 
+- **Marcar frente (revisión del PR):** la cara se marca al soltar el clic y solo si no se arrastró; girar o desplazar el dibujo desde una cara ya no la guarda como frente.
+
 ## Pruebas nuevas
 
 - Ruby: `PavPincelEnVista0843Test` (14 pruebas) en `pincel_avanzado_tool_test.rb`; textos actualizados en `hito2_pincel_test.rb`.
