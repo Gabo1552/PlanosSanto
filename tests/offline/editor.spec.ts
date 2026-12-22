@@ -115,7 +115,7 @@ test('Ruby bloquea exportación si la geometría cambió después de generar',as
 test('notas completas: editar, marcador numerado, reanclar, eliminar; selección evita padre y descendiente',async({page},info)=>{
   await boot(page,info.outputDir);
   const parent=page.getByRole('checkbox',{name:'Mueble de contrato',exact:false}).first();
-  await page.locator('.tree > .tree-node').first().getByText('Ver contenido',{exact:true}).first().click();
+  await page.locator('.tree-selected .tree-groups > .tree-node').first().getByText('Ver contenido',{exact:true}).first().click();
   await parent.uncheck();
   await page.getByRole('checkbox',{name:'Lateral sintético',exact:false}).first().check();
   await parent.check();
@@ -202,15 +202,23 @@ test('cotas: totales por defecto; activar una de pieza y ocultar una total, guar
   expect(await page.locator('tbody').innerText()).toBe(table);
 });
 
-test('jerarquía compactada y filtros conservan la selección de guías',async({page},info)=>{
+// 0.8.43: the «Mostrar en el listado» filter became two lists: what is chosen/selected on top, the rest of the model folded.
+test('jerarquía compactada: elegidos arriba, el resto plegado y la selección de guías se conserva',async({page},info)=>{
  await boot(page,info.outputDir);await expect(page.locator('.tree details[open]')).toHaveCount(0);
- await page.getByLabel('Filtrar muebles').selectOption('unselected');await expect(page.locator('.tree > .tree-node')).toHaveCount(0);
- await page.getByLabel('Filtrar muebles').selectOption('all');
- await page.getByRole('checkbox',{name:'Mueble de contrato 2 piezas',exact:true}).uncheck();
- await page.getByLabel('Filtrar muebles').selectOption('selected');await expect(page.locator('.tree > .tree-node')).toHaveCount(1);await expect(page.locator('.tree')).toContainText('Mueble repetido sintético');
- await page.getByLabel('Filtrar muebles').selectOption('unselected');await expect(page.locator('.tree > .tree-node')).toHaveCount(1);await expect(page.locator('.tree')).toContainText('Mueble de contrato');
- await page.getByLabel('Filtrar muebles').selectOption('all');await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
- await expect(page.locator('.tree details[open]')).toHaveCount(0);
+ // Nothing selected in SketchUp and no saved guide: every furniture is chosen and listed on top; nothing is left folded.
+ const top=page.getByRole('region',{name:'Seleccionados',exact:true});await expect(top).toContainText('Nada seleccionado en SketchUp');
+ await expect(top.getByRole('group',{name:'Grupos seleccionados',exact:true}).locator(':scope > .tree-node')).toHaveCount(2);
+ await expect(page.locator('details.tree-rest')).toHaveCount(0);
+ // Unchecking does not move the row (focus stays), and the guides follow the choice.
+ const contract=page.getByRole('checkbox',{name:'Mueble de contrato 2 piezas',exact:true});await contract.uncheck();await expect(contract).toBeVisible();
+ await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
+ // «Usar selección de SketchUp» with an empty selection: a hint on top and the whole model in «Resto del modelo», folded.
+ await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
+ await expect(top).toContainText('Seleccioná muebles en SketchUp y tocá «Usar selección de SketchUp», o abrí el resto del modelo.');
+ const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2)');
+ await rest.locator(':scope > summary').click();await contract.check();await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2) · 1 elegido');
+ await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
+ await expect(page.locator('.tree-rest .tree-node details[open]')).toHaveCount(0);
 });
 
 

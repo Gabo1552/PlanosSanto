@@ -112,10 +112,11 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
  test(`axe ${w}px: nombres sugeridos`,async({page},info)=>{
   await page.setViewportSize({width:w,height:h});
   await boot(page,info.outputDir);await generate(page);
-  await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();
-  await page.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre'}).check();
-  const dialog=page.getByRole('dialog',{name:'Sugerencias de nombres',exact:true});await expect(dialog.locator('[aria-label^="Nombre sugerido"]').first()).toBeVisible();
-  await audit(page,'nombres-sugerencias',dialog);
+  // 0.8.43: the proposals fill the rows of the pieces table; the bar and the table are audited together.
+  await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();
+  const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await bar.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre'}).check();
+  await expect(page.locator('input[data-proposal]').first()).toBeVisible();
+  await audit(page,'nombres-sugerencias',page.locator('.parts-config'));
  });
 
  // Simplificación punto 20: no batch dialog; the row notice of a name that was not synced is what gets audited.

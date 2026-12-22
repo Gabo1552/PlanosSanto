@@ -25,45 +25,45 @@ async function boot(page:Page,folder:string,driver:'names'|'recognition'){
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
 }
 async function modules(page:Page,work=''){if(work)await page.getByLabel('Abreviatura de la obra').fill(work);await page.getByLabel('Módulo de este mueble').fill('M01');await page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true}).click();await page.getByLabel('Módulo de este mueble').fill('M02');}
-async function openProposals(page:Page){await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Sugerencias de nombres',exact:true});await expect(dialog).toBeVisible();return dialog;}
+// 0.8.43: the proposals fill the rows of «Grupos y piezas»; there is no «Sugerencias de nombres» dialog.
+async function openProposals(page:Page){await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await expect(bar).toBeVisible();return bar;}
 // Simplificación punto 20: no batch dialog; «Guardar guía» renames.
 async function saveGuide(page:Page){await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText(/Guía (guardada en el modelo abierto|y archivo SketchUp guardados)/)).toBeVisible();}
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
-test('sugerencias: nombres accesibles iguales al rótulo, código compuesto, fila resaltada sin aria-selected y nombre final',async({page},info)=>{
+test('sugerencias: nombres accesibles iguales al rótulo, nombre final con obra y módulo, una sola acción principal',async({page},info)=>{
  await boot(page,info.outputDir,'recognition');await modules(page,'VF');await page.getByRole('button',{name:'Bajo Mesada 2 piezas',exact:true}).click();
- const dialog=await openProposals(page);
+ const bar=await openProposals(page);await expect(page.getByLabel('Nombre P01',{exact:true})).toBeFocused();
  // WCAG 2.5.3: the accessible name is exactly the visible label (voice control says what it sees).
- await dialog.getByText('Ajustar ejes del mueble',{exact:true}).click();await expect(dialog.getByRole('combobox',{name:'Vertical local',exact:true})).toBeVisible();await expect(dialog.getByRole('combobox',{name:'Frente local',exact:true})).toBeVisible();
- // Punto 21: the group axes are the default orientation; focus goes to the first proposal.
- await expect(dialog.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo',exact:true})).toHaveCount(0);await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toBeVisible();
- await expect(dialog.locator('[aria-selected]')).toHaveCount(0);
- // 0.8.26: el doble tiene dos piezas iguales en la misma posición; se desagrupan para revisarlas fila por fila.
- await dialog.getByRole('checkbox',{name:'Agrupar piezas iguales en las sugerencias',exact:true}).uncheck();await dialog.getByRole('button',{name:'M01·P02',exact:true}).click();const current=dialog.locator('tr[data-current="true"]');await expect(current).toHaveCount(1);await expect(current).toContainText('M01·P02');await expect(current.getByText('(pieza resaltada)',{exact:true})).toHaveClass('sr-only');
- const p01=dialog.getByLabel('Nombre sugerido P01',{exact:true});await p01.fill('Estante medio');
- const hint=await p01.getAttribute('aria-describedby');expect(hint).toBeTruthy();await expect(dialog.locator(`[id="${hint}"]`)).toHaveText('Quedará: VF M01 Estante medio');
- await expect(dialog.getByRole('checkbox',{name:'Aplicar propuesta P01',exact:true})).toBeChecked();
- // TC-05: a single primary action, the same close pattern as the batch and an error style.
- const save=dialog.getByRole('button',{name:'Confirmar y guardar nombres',exact:true});await expect(save).toHaveClass(/primary/);
- await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await expect(dialog).toHaveCount(0);expect(count('save')).toBe(0);
- const again=await openProposals(page);await again.getByRole('button',{name:'Cerrar',exact:true}).click();await expect(again).toHaveCount(0);
+ await bar.getByText('Ajustar ejes',{exact:true}).click();await expect(bar.getByRole('combobox',{name:'Vertical local',exact:true})).toBeVisible();await expect(bar.getByRole('combobox',{name:'Frente local',exact:true})).toBeVisible();
+ // Punto 21: the group axes are the default orientation (focus went to the first proposal, checked above).
+ await expect(page.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo',exact:true})).toHaveCount(0);
+ const p01=page.getByLabel('Nombre P01',{exact:true});
+ // The proposal stays in the row of its piece: choosing P02 in the table keeps every proposal in place.
+ await page.getByRole('button',{name:'Elegir P02',exact:true}).click();await expect(page.locator('tr[data-piece-row][aria-selected="true"]')).toContainText('P02');
+ await p01.fill('Estante medio');
+ const hint=await p01.getAttribute('aria-describedby');expect(hint).toBeTruthy();await expect(page.locator(`[id="${hint}"]`)).toContainText('Quedará: VF M01 Estante medio');
+ await expect(p01).toHaveAttribute('data-proposal','chosen');
+ // TC-05: a single primary action; «Descartar» closes without saving and the button opens them again.
+ const save=bar.getByRole('button',{name:/^Aplicar todas \(\d+\)$/});await expect(save).toHaveClass(/primary/);await expect(bar.locator('button.primary')).toHaveCount(1);
+ await bar.getByRole('button',{name:'Descartar',exact:true}).click();await expect(bar).toHaveCount(0);expect(count('save')).toBe(0);
+ await openProposals(page);await expect(p01).not.toHaveValue('Estante medio');
 });
 
 test('sugerencias: sin obra se aclara que no hay prefijo',async({page},info)=>{
- await boot(page,info.outputDir,'recognition');const dialog=await openProposals(page);const p01=dialog.getByLabel('Nombre sugerido P01',{exact:true});await p01.fill('Lateral');
- await expect(dialog.locator(`[id="${await p01.getAttribute('aria-describedby')}"]`)).toHaveText('Quedará: Lateral (sin prefijo de obra)');
+ await boot(page,info.outputDir,'recognition');await openProposals(page);const p01=page.getByLabel('Nombre P01',{exact:true});await p01.fill('Lateral');
+ await expect(page.locator(`[id="${await p01.getAttribute('aria-describedby')}"]`)).toContainText('Quedará: Lateral (sin prefijo de obra)');
 });
 
-test('sugerencias: «no ambiguas» suma sin pisar lo editado y reorientar conserva las ediciones manuales',async({page},info)=>{
- await boot(page,info.outputDir,'recognition');const dialog=await openProposals(page),front=dialog.getByRole('combobox',{name:'Frente local',exact:true});
- const p01=dialog.getByLabel('Nombre sugerido P01',{exact:true});await p01.fill('Editado a mano');
- await dialog.getByRole('button',{name:'Seleccionar propuestas no ambiguas',exact:true}).click();
- await expect(p01).toHaveValue('Editado a mano');await expect(dialog.getByRole('checkbox',{name:'Aplicar propuesta P01',exact:true})).toBeChecked();
- const notice=dialog.locator('.naming-notice');await expect(notice).toHaveAttribute('role','status');await expect(notice).toHaveText(/(Se sum(ó|aron) .* geométricas?; lo ya elegido o editado se conservó\.|No había propuestas geométricas nuevas para sumar\.)/);
+test('sugerencias: reorientar e incluir piezas con nombre conservan las ediciones manuales',async({page},info)=>{
+ await boot(page,info.outputDir,'recognition');const bar=await openProposals(page),front=bar.getByRole('combobox',{name:'Frente local',exact:true});
+ const p01=page.getByLabel('Nombre P01',{exact:true});await p01.fill('Editado a mano');
+ const notice=bar.locator('.name-proposals-notice');await expect(notice).toHaveAttribute('role','status');
  // Correcting the front: the manual edit survives, automatic proposals are recalculated.
- await dialog.getByText('Ajustar ejes del mueble',{exact:true}).click();await front.selectOption('0,1');await expect(p01).toHaveValue('Editado a mano');await expect(notice).toContainText('Se conservó 1 nombre editado');
- await front.selectOption('1,-1');await expect(p01).toHaveValue('Editado a mano');await expect(dialog.getByRole('checkbox',{name:'Aplicar propuesta P01',exact:true})).toBeChecked();
- await dialog.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre o revisión guardada'}).check();await expect(p01).toHaveValue('Editado a mano');
+ await bar.getByText('Ajustar ejes',{exact:true}).click();await front.selectOption('0,1');await expect(p01).toHaveValue('Editado a mano');await expect(notice).toContainText('Se conservó 1 nombre editado');
+ await expect(bar.locator('.name-proposals-front')).toHaveAttribute('data-front-source','manual');
+ await front.selectOption('1,-1');await expect(p01).toHaveValue('Editado a mano');await expect(p01).toHaveAttribute('data-proposal','chosen');
+ await bar.getByRole('checkbox',{name:'Incluir piezas que ya tienen nombre o revisión guardada'}).check();await expect(p01).toHaveValue('Editado a mano');
  expect(count('save')).toBe(0);
 });
 

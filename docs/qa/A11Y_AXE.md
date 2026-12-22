@@ -13,7 +13,7 @@
 | Inicio | Carga inicial, antes de generar | Página completa | 0 violaciones |
 | Guía y editor (incluye `GuideViews`) | «Generar guías (2)» | Página completa | 0 (1 corregida) |
 | Ayuda (`HelpPopover`) | «Ayuda: Vistas configurables» | Diálogo | 0 violaciones |
-| Nombres: sugerencias (`NameSuggestions`) | «Proponer nombres por geometría…» con piezas con nombre | Diálogo | 0 violaciones |
+| Nombres: propuestas en la tabla (0.8.43, antes `NameSuggestions`) | «Proponer nombres por geometría» con piezas con nombre | `.parts-config` (barra y tabla) | 0 violaciones |
 | Nombres: lote (`NameBatchPreview`) | Editar P01 y «Aplicar renombrado» | Diálogo | 0 violaciones |
 | Vista previa A4 (`A4SheetPreview`) | Módulo «Planos A4» con el PDF generado | Página completa | 0 (1 corregida) |
 | Biblioteca (`WorkshopPanel`) | «Biblioteca y pedidos» | Diálogo | 0 violaciones |

@@ -27,7 +27,8 @@ async function boot(page:Page,folder:string,driver:'names'|'recognition',mode='s
 }
 // Simplificación punto 20: there is no «Aplicar renombrado» dialog; saving the guide renames.
 async function saveGuide(page:Page){await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText(/Guía (guardada en el modelo abierto|y archivo SketchUp guardados)/)).toBeVisible();}
-async function openProposals(page:Page){await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Sugerencias de nombres',exact:true});await expect(dialog).toBeVisible();return dialog;}
+// 0.8.43: the proposals fill the rows of «Grupos y piezas»; there is no «Sugerencias de nombres» dialog.
+async function openProposals(page:Page){await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await expect(bar).toBeVisible();return bar;}
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
 test('lote: guardar la guía renombra todo en una operación, sin vista previa ni paso intermedio',async({page},info)=>{
@@ -50,41 +51,39 @@ test('lote vacío: guardar sin nombres nuevos no escribe nombres ni deja avisos'
  await expect(page.getByRole('table',{name:'Piezas del mueble'}).getByRole('note')).toHaveCount(0);await expect(page.getByText(/no se cambi/)).toHaveCount(0);
 });
 
-test('sugerencias: foco útil, motivos pendientes, Enter avanza, Esc deshace la fila y Ctrl+Enter confirma',async({page},info)=>{
- await boot(page,info.outputDir,'recognition');const dialog=await openProposals(page),confirm=dialog.getByRole('button',{name:'Confirmar y guardar nombres',exact:true});
+test('sugerencias: foco útil, motivos pendientes, Enter avanza, Esc deshace la fila y Ctrl+Enter aplica todas',async({page},info)=>{
+ await boot(page,info.outputDir,'recognition');const bar=await openProposals(page),apply=bar.getByRole('button',{name:/^Aplicar todas \(\d+\)$/});
  // Punto 21: no «Confirmé frente y vertical»; the group axes are the default and focus goes to the first proposal.
- await expect(dialog.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo',exact:true})).toHaveCount(0);await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toBeFocused();
- await expect(dialog).toContainText('Frente −Y · arriba +Z · tomado de los ejes del grupo.');
- // 0.8.26: el doble tiene dos piezas iguales en la misma posición; se desagrupan para revisarlas fila por fila.
- await dialog.getByRole('checkbox',{name:'Agrupar piezas iguales en las sugerencias',exact:true}).uncheck();
- const reasons=dialog.getByRole('list',{name:'Falta para confirmar'});await expect(reasons).not.toContainText('Confirmá frente');await expect(reasons).toContainText('Elegí al menos una propuesta.');
- await expect(confirm).toHaveAttribute('aria-describedby','naming-pending');await expect(confirm).toBeDisabled();
- const p01=dialog.getByLabel('Nombre sugerido P01',{exact:true}),p02=dialog.getByLabel('Nombre sugerido P02',{exact:true});
+ await expect(page.getByRole('checkbox',{name:'Confirmé frente y vertical en el dibujo',exact:true})).toHaveCount(0);
+ const p01=page.getByLabel('Nombre P01',{exact:true}),p02=page.getByLabel('Nombre P02',{exact:true});await expect(p01).toBeFocused();
+ await expect(bar).toContainText('Frente −Y · arriba +Z · tomado de los ejes del grupo.');
+ // El doble tiene dos piezas iguales en la misma posición: dos filas «para revisar», sin propuesta completada.
+ await expect(bar).toContainText('0 listas para aplicar · 2 para revisar');await expect(apply).toHaveText('Aplicar todas (0)');await expect(apply).toBeDisabled();
  // Enter only moves between rows: walking through them never accepts a proposal, not even on the last row.
- await p01.click();await p01.press('Enter');await expect(p02).toBeFocused();await p02.press('Enter');await expect(p02).toBeFocused();await p02.press('Shift+Enter');await expect(p01).toBeFocused();await expect(dialog).toContainText('0 de 2 propuestas seleccionadas');
- await expect(dialog.getByRole('checkbox',{name:'Aplicar propuesta P01',exact:true})).not.toBeChecked();await expect(dialog.getByRole('checkbox',{name:'Aplicar propuesta P02',exact:true})).not.toBeChecked();
- await p01.fill('Estante por teclado');await p01.press('Enter');await expect(p02).toBeFocused();await expect(dialog).toContainText('1 de 2 propuestas seleccionadas');
- await p02.fill('Borrador descartado');await p02.press('Escape');await expect(dialog).toBeVisible();await expect(p02).not.toHaveValue('Borrador descartado');await expect(dialog).toContainText('1 de 2 propuestas seleccionadas');
+ await p01.press('Enter');await expect(p02).toBeFocused();await p02.press('Enter');await expect(p02).toBeFocused();await p02.press('Shift+Enter');await expect(p01).toBeFocused();
+ await expect(p01).toHaveAttribute('data-proposal','review');await expect(p02).toHaveAttribute('data-proposal','review');
+ await p01.fill('Estante por teclado');await p01.press('Enter');await expect(p02).toBeFocused();await expect(apply).toHaveText('Aplicar todas (1)');await expect(p01).toHaveAttribute('data-proposal','chosen');
+ await p02.fill('Borrador descartado');await p02.press('Escape');await expect(bar).toBeVisible();await expect(p02).not.toHaveValue('Borrador descartado');await expect(apply).toHaveText('Aplicar todas (1)');
  await p02.press('Shift+Enter');await expect(p01).toBeFocused();await expect(p01).toHaveValue('Estante por teclado');
- await p02.fill('');await expect(reasons).toContainText('Completá o desmarcá 1 propuesta vacía.');await p02.fill('Piso por teclado');await expect(reasons).toHaveCount(0);
- await p02.press('Control+Enter');await expect(dialog).toHaveCount(0);await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();expect(count('save')).toBe(1);
+ const reasons=bar.getByRole('list',{name:'Falta para aplicar'});
+ await p02.fill('');await expect(reasons).toContainText('Completá o descartá 1 propuesta vacía.');await expect(apply).toBeDisabled();await expect(apply).toHaveAttribute('aria-describedby','name-proposals-pending');
+ await p02.fill('Piso por teclado');await expect(reasons).toHaveCount(0);await expect(apply).toHaveText('Aplicar todas (2)');
+ await p02.press('Control+Enter');await expect(bar).toHaveCount(0);await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();expect(count('save')).toBe(1);
 });
 
-test('sugerencias: filtros por confianza, maestro de la tabla y Desmarcar todas sin perder selección oculta',async({page},info)=>{
- await boot(page,info.outputDir,'recognition');const dialog=await openProposals(page);
- // 0.8.26: el doble tiene dos piezas iguales en la misma posición; se desagrupan para revisarlas fila por fila.
- await dialog.getByRole('checkbox',{name:'Agrupar piezas iguales en las sugerencias',exact:true}).uncheck();
- const group=dialog.getByRole('group',{name:'Filtrar propuestas por confianza'}),all=group.getByRole('button',{name:/^Todas \(\d+\)$/});await expect(all).toHaveAttribute('aria-pressed','true');
- const master=dialog.getByRole('checkbox',{name:'Aplicar todas las propuestas visibles',exact:true});await master.check();await expect(dialog).toContainText('2 de 2 propuestas seleccionadas');
- for(const name of [/^Geométricas \(\d+\)$/,/^Revisar \(\d+\)$/,/^Sin clasificar \(\d+\)$/]){const button=group.getByRole('button',{name});await button.click();await expect(button).toHaveAttribute('aria-pressed','true');const rows=await dialog.locator('[data-suggestion-row]').count(),shown=Number((await button.textContent())!.match(/\((\d+)\)/)![1]);expect(rows).toBe(shown);}
- await expect(dialog).toContainText('2 de 2 propuestas seleccionadas');await all.click();
- // An empty proposal hidden by a filter can still be reached from the pending reason.
- const p02=dialog.getByLabel('Nombre sugerido P02',{exact:true});await p02.fill('');
- for(const name of [/^Geométricas \(\d+\)$/,/^Revisar \(\d+\)$/,/^Sin clasificar \(\d+\)$/]){await group.getByRole('button',{name}).click();if(!await p02.count())break;}
- await expect(p02).toHaveCount(0);const reasons=dialog.getByRole('list',{name:'Falta para confirmar'});await expect(reasons).toContainText('Completá o desmarcá 1 propuesta vacía.');
- await reasons.getByRole('button',{name:'Ir a la propuesta vacía',exact:true}).click();await expect(all).toHaveAttribute('aria-pressed','true');await expect(p02).toBeFocused();
- await dialog.getByRole('button',{name:'Desmarcar todas',exact:true}).click();await expect(dialog).toContainText('0 de 2 propuestas seleccionadas');await expect(master).not.toBeChecked();
- await dialog.getByRole('button',{name:'Cerrar',exact:true}).click();await expect(dialog).toHaveCount(0);expect(count('save')).toBe(0);
+test('sugerencias: «Con propuesta» filtra la tabla, la propuesta vacía oculta se alcanza y Descartar no guarda',async({page},info)=>{
+ await boot(page,info.outputDir,'recognition');const bar=await openProposals(page);
+ const filter=page.getByRole('group',{name:'Filtrar piezas'}),withProposal=filter.getByRole('button',{name:'Con propuesta',exact:true});
+ await withProposal.click();await expect(withProposal).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('tr[data-piece-row]')).toHaveCount(await page.locator('input[data-proposal]').count());
+ await filter.getByRole('button',{name:'Todas',exact:true}).click();
+ // An empty proposal hidden by the search can still be reached from the pending reason.
+ const p02=page.getByLabel('Nombre P02',{exact:true});await page.getByRole('button',{name:'Usar propuesta P02',exact:true}).click();await p02.fill('');
+ await page.getByRole('searchbox',{name:'Buscar piezas'}).fill('P01');await expect(p02).toHaveCount(0);
+ const reasons=bar.getByRole('list',{name:'Falta para aplicar'});await expect(reasons).toContainText('Completá o descartá 1 propuesta vacía.');
+ await reasons.getByRole('button',{name:'Ir a la propuesta vacía',exact:true}).click();await expect(p02).toBeFocused();
+ await bar.getByRole('button',{name:'Descartar',exact:true}).click();await expect(bar).toHaveCount(0);expect(count('save')).toBe(0);
+ await expect(page.getByRole('button',{name:'Proponer nombres por geometría',exact:true})).toBeFocused();
 });
 
 test('lote bloqueado: la fila compartida queda con aviso y su nombre en SketchUp; la guía se guarda igual',async({page},info)=>{

@@ -8,6 +8,8 @@ import {existsSync} from 'node:fs';
 // 0.8.26 · Sugerencias agrupadas. Placard SINTÉTICO (iguales_bridge_driver.rb): P01 y P02 laterales iguales de
 // definiciones distintas, P03 divisor que es otra instancia de la definición de P01, P04/P05 piso y tapa de una
 // misma definición y P06/P07 estantes que comparten definición. Dobles Ruby, no SketchUp.
+// 0.8.43: las propuestas van en las filas de «Grupos y piezas» (una por fila de la tabla). «Agrupar componentes iguales»
+// junta solo instancias de un mismo componente: P06/P07 quedan en una fila ×2; P01/P02 (otras definiciones), separadas.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[],calls:{action:string}[];
@@ -24,43 +26,45 @@ async function boot(page:Page,folder:string){
  await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
  await page.getByRole('button',{name:'M01 Placard 7 piezas',exact:true}).click();
- await page.getByRole('button',{name:'Proponer nombres por geometría…',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Sugerencias de nombres',exact:true});await expect(dialog).toBeVisible();return dialog;
+ await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();
+ const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});await expect(bar).toBeVisible();return bar;
 }
-// `has` se busca dentro de cada fila: el localizador interno parte de la página, no del diálogo.
-const row=(dialog:ReturnType<Page['getByRole']>,code:string)=>dialog.locator('tbody tr').filter({has:dialog.page().getByLabel(`Nombre sugerido ${code}`,{exact:true})});
+const input=(page:Page,code:string)=>page.getByLabel(`Nombre ${code}`,{exact:true});
+const row=(page:Page,code:string)=>page.locator('tr[data-piece-row]').filter({has:input(page,code)});
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
-test('agrupa piezas iguales (otras definiciones e instancias compartidas) sin juntar Lateral con Divisor, y aplica a toda la fila',async({page},info)=>{
- const dialog=await boot(page,info.outputDir);const grouped=dialog.getByRole('checkbox',{name:'Agrupar piezas iguales en las sugerencias',exact:true});
- await expect(grouped).toBeChecked();
- // P01 y P02: definiciones distintas, mismas medidas y función → una fila ×2.
- await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toHaveValue('Lateral');await expect(dialog.getByLabel('Nombre sugerido P02',{exact:true})).toHaveCount(0);
- await expect(row(dialog,'P01').locator('.naming-count')).toHaveText('×2');await expect(row(dialog,'P01')).toContainText('2 piezas: M01·P01, M01·P02');
- // P03 comparte definición con P01 pero divide el ancho: fila propia.
- await expect(dialog.getByLabel('Nombre sugerido P03',{exact:true})).toHaveValue('Divisor');await expect(row(dialog,'P03').locator('.naming-count')).toHaveCount(0);
- // Piso y tapa: instancias de una definición con funciones distintas → dos filas.
- await expect(dialog.getByLabel('Nombre sugerido P04',{exact:true})).toHaveValue('Piso');await expect(dialog.getByLabel('Nombre sugerido P05',{exact:true})).toHaveValue('Tapa');
- // Estantes: instancias compartidas con la misma función → una fila ×2.
- await expect(row(dialog,'P06').locator('.naming-count')).toHaveText('×2');await expect(dialog.getByLabel('Nombre sugerido P07',{exact:true})).toHaveCount(0);
- await dialog.getByLabel('Nombre sugerido P01',{exact:true}).fill('Lateral placard');
- await dialog.getByRole('checkbox',{name:'Aplicar propuesta P06',exact:true}).check();await dialog.getByLabel('Nombre sugerido P06',{exact:true}).fill('Estante móvil');
- await dialog.getByRole('button',{name:'Confirmar y guardar nombres',exact:true}).click();await expect(dialog).toHaveCount(0);
- await expect.poll(async()=>{const n=await names();return [n['11'],n['12'],n['13'],n['16'],n['17']];}).toEqual(['Lateral placard','Lateral placard','Divisor','Estante móvil','Estante móvil']);
+test('una propuesta por fila: con «Agrupar componentes iguales» la fila ×2 recibe un nombre para sus dos piezas',async({page},info)=>{
+ const bar=await boot(page,info.outputDir);
+ // Sin agrupar: cada pieza su fila, con la propuesta geométrica completada; Lateral y Divisor no se juntan.
+ await expect(input(page,'P01')).toHaveValue('Lateral');await expect(input(page,'P02')).toHaveValue('Lateral');await expect(input(page,'P03')).toHaveValue('Divisor');
+ await expect(input(page,'P04')).toHaveValue('Piso');await expect(input(page,'P05')).toHaveValue('Tapa');
+ await expect(row(page,'P01').locator('.name-proposal')).toHaveAttribute('data-confidence','high');
+ // Agrupar componentes iguales junta instancias del mismo componente: los estantes (P06/P07) y el lateral P01 con el
+ // divisor P03. Esa fila ya no es solo «Lateral»: queda para revisar y sin nombre propuesto, para no renombrar el divisor.
+ await page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true}).check();
+ await expect(input(page,'P07')).toHaveCount(0);await expect(row(page,'P06')).toContainText('×2');await expect(input(page,'P02')).toHaveValue('Lateral');
+ await expect(input(page,'P03')).toHaveCount(0);await expect(row(page,'P01')).toContainText('×2');
+ await expect(row(page,'P01').locator('.name-proposal')).toHaveAttribute('data-state','review');await expect(input(page,'P01')).not.toHaveAttribute('data-proposal','chosen');
+ const shelf=row(page,'P06');if(await shelf.getByRole('button',{name:'Usar propuesta P06',exact:true}).count())await shelf.getByRole('button',{name:'Usar propuesta P06',exact:true}).click();
+ await input(page,'P06').fill('Estante móvil');
+ await bar.getByRole('button',{name:/^Aplicar todas \(\d+\)$/}).click();await expect(bar).toHaveCount(0);
+ await expect.poll(async()=>(await names())['16']).toBe('Estante móvil');
+ const after=await names();expect([after['12'],after['16'],after['17']]).toEqual(['Lateral','Estante móvil','Estante móvil']);
+ // La fila ×2 sin propuesta no recibió «Lateral» ni «Divisor»: lateral y divisor conservan el nombre que da la guía.
+ expect(after['11']).toBe(after['13']);expect(after['11']).not.toMatch(/Lateral|Divisor/);
 });
 
-test('desagrupar y volver a agrupar conserva cada edición por pieza; ediciones distintas quedan en filas separadas',async({page},info)=>{
- const dialog=await boot(page,info.outputDir);const grouped=dialog.getByRole('checkbox',{name:'Agrupar piezas iguales en las sugerencias',exact:true}),notice=dialog.locator('.naming-notice');
- await dialog.getByLabel('Nombre sugerido P01',{exact:true}).fill('Lateral placard');
- await grouped.uncheck();
- await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toHaveValue('Lateral placard');await expect(dialog.getByLabel('Nombre sugerido P02',{exact:true})).toHaveValue('Lateral placard');
- await expect(notice).toContainText('Se conservó 1 nombre editado');
- await grouped.check();await expect(dialog.getByLabel('Nombre sugerido P02',{exact:true})).toHaveCount(0);await expect(row(dialog,'P01').locator('.naming-count')).toHaveText('×2');
- await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toHaveValue('Lateral placard');
- // Una pieza con otra edición: al agrupar no se pisa, queda en su fila y se avisa.
- await grouped.uncheck();await dialog.getByLabel('Nombre sugerido P02',{exact:true}).fill('Lateral derecho');await grouped.check();
- await expect(dialog.getByLabel('Nombre sugerido P01',{exact:true})).toHaveValue('Lateral placard');await expect(dialog.getByLabel('Nombre sugerido P02',{exact:true})).toHaveValue('Lateral derecho');
- await expect(notice).toContainText('1 fila de piezas iguales quedó separada porque sus piezas tenían nombres editados distintos.');
- await dialog.getByRole('button',{name:'Confirmar y guardar nombres',exact:true}).click();await expect(dialog).toHaveCount(0);
- await expect.poll(async()=>{const n=await names();return [n['11'],n['12']];}).toEqual(['Lateral placard','Lateral derecho']);
+test('agrupar y desagrupar con propuestas abiertas conserva lo escrito en cada fila',async({page},info)=>{
+ const bar=await boot(page,info.outputDir);const grouped=page.getByRole('checkbox',{name:'Agrupar componentes iguales',exact:true});
+ await input(page,'P02').fill('Lateral derecho');
+ await grouped.check();await expect(input(page,'P07')).toHaveCount(0);await expect(input(page,'P02')).toHaveValue('Lateral derecho');
+ await grouped.uncheck();await expect(input(page,'P07')).toHaveCount(1);await expect(input(page,'P02')).toHaveValue('Lateral derecho');
+ await expect(input(page,'P01')).toHaveValue('Lateral');
+ // Descartar una fila la saca de las propuestas y deja su nombre como estaba.
+ const before=await input(page,'P03').inputValue();
+ await row(page,'P03').getByRole('button',{name:'Descartar propuesta P03',exact:true}).click();
+ await expect(row(page,'P03').locator('input[data-proposal]')).toHaveCount(0);await expect(bar.locator('.name-proposals-notice')).toHaveText('P03: propuesta descartada.');
+ await bar.getByRole('button',{name:/^Aplicar todas \(\d+\)$/}).click();await expect(bar).toHaveCount(0);
+ await expect.poll(async()=>{const n=await names();return [n['11'],n['12']];}).toEqual(['Lateral','Lateral derecho']);
+ expect(before).not.toBe('');
 });

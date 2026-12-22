@@ -1,0 +1,62 @@
+/* 0.8.43 Muebles: lista de elección partida, propuestas de nombres en la tabla y cantos de cada pieza. */
+
+/* «01 Elegí los muebles»: seleccionados arriba; el resto del modelo plegado. Grupos y piezas sueltas por separado. */
+.ux-shell .tree{max-height:none;overflow:visible}
+.tree-section{margin:0 0 10px}
+.tree-section>h3{margin:0;font-size:13px;color:var(--navy)}
+.tree-status{margin:2px 0 4px;font-size:12px;color:var(--muted)}
+.tree-hint{margin:4px 0 8px;font-size:12px;line-height:1.45}
+.tree-list{max-height:34vh;overflow:auto;scrollbar-width:thin;margin:6px 0 8px}
+.tree-list-title{margin:6px 0 2px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.tree-list-title small{font-weight:400;letter-spacing:0}
+.tree-loose .tree-node{border-left-style:dashed}
+.tree-rest{border-top:1px solid var(--line);padding-top:6px}
+.tree-rest>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:12px;font-weight:700;color:var(--blue)}
+.tree-rest>summary small{font-weight:400;color:var(--muted)}
+
+/* «Marcar frente» en el visor de Muebles. */
+.ux-shell .mark-front-toggle[aria-pressed=true]{background:#fbe9df;border-color:#b14a1c;color:#7a2e0e;font-weight:700}
+.mark-front-hint{margin:8px 12px 0;font-size:12px}
+.mark-front-hint button{margin-left:6px;min-height:32px}
+.mark-front-error{margin:8px 12px 0}
+
+/* Propuestas de nombres en la tabla (antes, un diálogo aparte). */
+.name-proposals{margin:0 12px 10px;padding:10px 12px;border:1px solid #d9c9a8;border-radius:8px;background:#fffaf0}
+.name-proposals-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.name-proposals-head h3{margin:0;font-size:14px;color:var(--navy)}
+.name-proposals-head p{margin:0;font-size:12px;color:#5e4e37}
+.name-proposals-front{margin:6px 0;font-size:12px;line-height:1.5}
+.name-proposals-front .link-button{margin-left:4px}
+.name-proposals-axes summary{cursor:pointer;font-size:12px;min-height:32px;display:flex;align-items:center}
+.name-proposals-selects{display:flex;flex-wrap:wrap;gap:8px 16px;margin:4px 0 8px}
+.name-proposals-selects label{display:flex;flex-direction:column;gap:3px;font-size:12px}
+.name-proposals-selects select{min-height:32px;padding:4px 8px;border:1px solid #7E8A83;border-radius:5px;background:#fff}
+.name-proposals-include{display:flex;align-items:flex-start;gap:6px;margin:4px 0;font-size:12px}
+.name-proposals-pending{margin:6px 0;padding:8px 12px 8px 28px;background:#f5ecd9;color:#5e4e37;border-radius:6px;font-size:12px}
+.name-proposals-notice{margin:4px 0;font-size:12px;color:#2f5a3a}.name-proposals-notice:empty{margin:0}
+.name-proposals-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.ux-shell .name-proposals-actions .primary{background:#19483d;border-color:#19483d;color:#fff}
+.name-proposals>.hint{margin:4px 0 0;font-size:12px;line-height:1.5}
+.name-proposals kbd{font:inherit;font-weight:700;border:1px solid #c4ccc3;border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff}
+.parts-config input.name-proposal-input{border-style:dashed;border-color:#b07a1a;background:#fffaf0}
+.parts-config input.name-proposal-input[data-proposal=chosen]{border-style:solid;border-color:#19483d;background:#f1f6ef}
+.parts-config input.name-proposal-input[aria-invalid=true]{border-color:#a0322a;background:#fff0eb}
+.name-proposal{margin:5px 0 0;font-size:12px;line-height:1.45}
+.name-proposal p{margin:0;overflow-wrap:anywhere}
+.name-proposal small{color:var(--muted)}
+.name-proposal-reason{display:block;font-size:11px}
+.name-proposal-tag{display:inline-block;margin-right:4px;padding:0 6px;border-radius:999px;background:#e2eadf;color:#19483d;font-size:11px;font-weight:700}
+.name-proposal[data-state=review] .name-proposal-tag{background:#f5ecd9;color:#6a4511}
+.name-proposal-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ux-shell .name-proposal-actions button{min-height:32px;padding:3px 10px;font-size:12px}
+
+/* Cantos: rectángulo con el largo en horizontal y los lados con canto en trazo grueso, como la planilla de corte. */
+.piece-measures-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 12px}
+.piece-measures-row>.piece-measures{flex:1 1 180px}
+.piece-edges{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.piece-edges svg{flex:none;overflow:visible}
+.piece-edges-board{fill:#f6f3ec;stroke:#7d8a82;stroke-width:1}
+.piece-edges-edge{stroke:#c62828;stroke-width:4;stroke-linecap:square}
+.piece-edges-unknown{stroke:#7d8a82;stroke-width:1.5;stroke-dasharray:3 2}
+.piece-edge-names{font-size:12px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.piece-edges[data-edges=none] .piece-edge-names{color:var(--muted)}
