@@ -300,7 +300,8 @@ export default function App(){
       detail:`Al actualizar desde el modelo se conservan los nombres, códigos, notas, frentes marcados y piezas ocultas que editaste${count?` en ${plural(count,'mueble','muebles')}`:''}. Las piezas nuevas entran con el próximo código libre y las que ya no están salen de la guía. Descartar los pierde; la guía guardada en el modelo no cambia.`});
   }
   async function analyze(mode?:'all'|'selected',confirmed=false){
-    if(userEdited.current&&!confirmed){if(project)askUpdate(mode);else askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(mode,true));return;}
+    // Another active model: IDs belong to each model, so the edits cannot be kept, only discarded.
+    if(userEdited.current&&!confirmed){if(project&&!contextChanged)askUpdate(mode);else askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(mode,true));return;}
     await run('Analizando modelo…',async()=>{
       await ensureRuntime();
       acceptScan(await request<Scan>('scan'),mode);
@@ -419,6 +420,8 @@ export default function App(){
   // edits applied by id (keepWindowEdits). «Marcar todos» and «Usar selección» change which furniture, as when analyzing.
   async function updateKeeping(mode?:'all'|'selected'){
     const source=project;if(!source){await analyze(mode,true);return;}
+    // The model changed while the question was open: never apply these edits to it; ask to discard them instead.
+    if(contextChanged){await analyze(mode);return;}
     await run('Actualizando desde el modelo…',async()=>{
       await ensureRuntime();
       const fresh=await request<Scan>('scan');

@@ -108,3 +108,39 @@ test('«Actualizar desde el modelo» con cambios pregunta y la opción principal
  await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena renombrada en SketchUp');
  await expect(update).toBeFocused();
 });
+
+// Los ID son de cada modelo: con otro modelo activo, conservar mezclaría los nombres de una obra con los muebles de otra.
+const switchModel=(page:Page)=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:{active:false,contextChanged:true,error:'Cambió el modelo activo.'}})));
+test('con otro modelo activo no ofrece conservar los cambios: solo descartarlos y analizar',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
+ await switchModel(page);
+ const scans=count('scan'),generates=count('generate');
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
+ await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar']);
+ expect(count('scan')).toBe(scans);
+ await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await expect.poll(()=>count('scan')).toBe(scans+1);expect(count('generate')).toBe(generates);
+ // El modelo nuevo queda utilizable: se generan sus guías con sus propios nombres.
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await expect(name).toHaveValue('Lateral - Blanco');
+ await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
+});
+
+test('si el modelo cambia con la pregunta abierta, conservar no lee el otro modelo y pide descartar',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const keep=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Actualizar y conservar cambios',exact:true});
+ await expect(keep).toBeVisible();
+ const scans=count('scan');
+ await switchModel(page);
+ await keep.click();
+ const discard=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
+ await expect(discard).toBeVisible();expect(count('scan')).toBe(scans);
+ await discard.getByRole('button',{name:'Seguir editando',exact:true}).click();
+ await expect(name).toHaveValue('Nombre de la otra obra');expect(count('scan')).toBe(scans);
+});

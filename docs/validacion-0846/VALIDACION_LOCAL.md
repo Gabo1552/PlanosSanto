@@ -20,7 +20,7 @@
 ## Flujo y archivos
 
 1. Cambiá un nombre sin guardar, agregá una pieza en SketchUp y tocá «Actualizar y conservar cambios»: el nombre queda y la pieza nueva aparece.
-2. Repetí con «Descartar y actualizar»: vuelve lo del modelo.
+2. Repetí con «Descartar y actualizar»: vuelve lo del modelo. Con cambios sin guardar, abrí otro modelo y tocá «Actualizar desde el modelo»: no ofrece conservarlos.
 3. Exportá un PDF escribiendo un nombre existente sin «.pdf»: pregunta antes de reemplazar. «No» no toca el archivo.
 4. Dejá el CSV abierto en Excel y exportá encima: mensaje claro.
 5. Agregá algo a mano dentro del grupo de herrajes 3D y volvé a colocar: lo tuyo queda.
