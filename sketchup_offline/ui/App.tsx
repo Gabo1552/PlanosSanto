@@ -291,8 +291,12 @@ export default function App(){
   function changeFurniture(change:(f:Furniture)=>Furniture){
     setProject(previous=>previous?{...previous,furniture:previous.furniture.map(f=>f.id===furniture?.id?change(f):f)}:previous);markDirty();
   }
+  // Automatic refresh (0.8.47): `autoFailed` shows the banner, `autoPaused` stops trying until the model changes again.
+  const [autoFailed,setAutoFailed]=useState(false),[autoPaused,setAutoPaused]=useState(false),autoTries=useRef(0),autoCost=useRef(0),lastActivity=useRef(0);
+  const autoFailedNow=useRef(false);autoFailedNow.current=autoFailed;
+  const refreshed=useCallback(()=>{autoTries.current=0;setAutoFailed(false);setAutoPaused(false);},[]);
   const acceptScan=useCallback((result:Scan,mode?:'all'|'selected')=>{
-    heldScan.current=undefined;editSnapshot.current=undefined;userEdited.current=false;setNameWarnings({});setContextChanged(false);setModelAnalysisStale(false);// The obra typed for this model survives the automatic re-analysis; another model brings its own.
+    heldScan.current=undefined;editSnapshot.current=undefined;userEdited.current=false;setNameWarnings({});setContextChanged(false);setModelAnalysisStale(false);refreshed();// The obra typed for this model survives the automatic re-analysis; another model brings its own.
     const keepCode=workCodeTyped.current&&currentScan.current?.path===result.path;workCodeTyped.current=keepCode;if(!keepCode)setWorkCodeInput(result.guide.workCode||'');setPieceQuery('');setOnlySelected(false);setEditingPieceId('');setScan(result);setProject(undefined);setOrphans({});setRenumbered(new Set());setDirty(false);setPicking(undefined);
     const available=new Set(allIds(result.tree.roots));
     const stored=result.guide.selection.filter(id=>available.has(id));
@@ -302,7 +306,7 @@ export default function App(){
     setRevision(result.guide.revision);
     setFilePending(!result.path&&result.guide.revision>0);
     if(mode==='selected'&&!result.selected.length)setMessage('No hay grupos o componentes seleccionados en SketchUp. Seleccionalos en el modelo y volvé a usar la selección.',undefined,'warning');
-  },[setMessage]);
+  },[setMessage,refreshed]);
   function askDiscard(title:string,confirmLabel:string,run:()=>void){const count=project?.furniture.length||0;setPendingConfirm({title,confirmLabel,run,opener:document.activeElement as HTMLElement|null,detail:`Se pierden los nombres, notas y ajustes de vista que no guardaste${count?` en ${count} ${count===1?'mueble':'muebles'}`:''}. La guía guardada en el modelo no cambia.`});}
   function closeConfirm(confirmed:boolean|'keep'){const current=pendingConfirm;setPendingConfirm(undefined);if(!current)return;const opener=current.opener,heading=document.querySelector<HTMLElement>('.ux-module-heading'),target=opener&&opener.isConnected&&opener!==document.body&&!opener.closest('.ux-confirm')?opener:heading;if(confirmed){focusAfterBusy.current=target;if(confirmed==='keep'&&current.keep)current.keep.run();else current.run();}
     // Without a usable opener focus lands on the module heading, never on body; a disabled opener waits for the busy effect.
@@ -328,8 +332,12 @@ export default function App(){
   // a refresh that failed AUTO_TRIES times in a row; a new change in the model tries again.
   // A freshly generated guide that nobody touched counts as unsaved but not edited: «Volver a analizar» or
   // «Generar guías» never ask to discard it (UX-01): only operator edits are lost.
-  const [autoFailed,setAutoFailed]=useState(false),autoTries=useRef(0),autoCost=useRef(0),lastActivity=useRef(0);
-  const analysisChanged=useCallback((stale:boolean)=>{autoTries.current=0;setAutoFailed(false);setModelAnalysisStale(stale);},[]);
+  // Every change in the model arrives here. After a failure it earns a single attempt, with the banner still up: a model
+  // that cannot be read is not read three times after each stroke.
+  const analysisChanged=useCallback((stale:boolean)=>{
+    if(!stale)refreshed();else{autoTries.current=autoFailedNow.current?AUTO_TRIES-1:0;setAutoPaused(false);}
+    setModelAnalysisStale(stale);
+  },[refreshed]);
   const autoRefresh=useRef<()=>Promise<void>>(async()=>{});
   autoRefresh.current=async()=>{
     const started=Date.now(),marked=ids;
@@ -340,7 +348,7 @@ export default function App(){
       if(kept.length){setIds(kept);setPinned(previous=>[...new Set([...previous,...kept])]);}
     },true);
     autoCost.current=Date.now()-started;
-    if(done){autoTries.current=0;setAutoFailed(false);}else if(++autoTries.current>=AUTO_TRIES)setAutoFailed(true);
+    if(done)refreshed();else if(++autoTries.current>=AUTO_TRIES){setAutoFailed(true);setAutoPaused(true);}
   };
   // A refresh disables the fields while it reads: it never starts under someone typing or dragging.
   useEffect(()=>{
@@ -362,11 +370,11 @@ export default function App(){
   const autoWaits=!!busy||contextChanged||windowFolded||draftHidden!==null||!!pendingConfirm||showCodePlan||showSmartPaint||workshopDirty||libraryDirty||destination==='materials';
   useEffect(()=>{
     // `scanDeferred`: opened on Materiales without reading the model; any other module reads it by itself.
-    if(autoFailed||autoWaits||!(scan?modelAnalysisStale:scanDeferred&&intentRead))return;
+    if(autoPaused||autoWaits||!(scan?modelAnalysisStale:scanDeferred&&intentRead))return;
     const tick=()=>{if(someoneIsEditing(lastActivity.current))timer=window.setTimeout(tick,500);else void autoRefresh.current();};
     let timer=window.setTimeout(tick,scan?Math.min(AUTO_MAX_WAIT,Math.max(AUTO_WAIT,autoCost.current*AUTO_COST_FACTOR)):0);
     return()=>window.clearTimeout(timer);
-  },[modelAnalysisStale,autoFailed,autoWaits,scan,scanDeferred,intentRead]);
+  },[modelAnalysisStale,autoPaused,autoWaits,scan,scanDeferred,intentRead]);
   // Point 23: choosing other furniture regenerates the guides by itself, keeping the unsaved edits by id.
   // One attempt per choice: a failure stays on screen instead of retrying in a loop.
   const autoSelection=useRef<()=>Promise<void>>(async()=>{}),selectionAttempt=useRef('');
@@ -452,6 +460,7 @@ export default function App(){
     // The scan was accepted but the guides on screen are still the old ones (the model can change between the two
     // requests): they stay out of date, so the automatic refresh tries again and the banner can show.
     }catch(error){if(rescan)setModelAnalysisStale(true);throw error;}
+    refreshed();
     namesRead.current=kept.names;
     setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
     if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}

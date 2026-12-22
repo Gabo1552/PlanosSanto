@@ -2129,17 +2129,19 @@ module PlanosSanto
       return unless @analysis_session && @dialog
       # No baseline (fingerprint failed at scan): be conservative on any change.
       return mark_stale('model') unless @analysis_fingerprint || @analysis_stale
-      return unless @analysis_fingerprint
+      # 0.8.47: every early exit while already stale still tells the window that the model changed again. After
+      # failed automatic readings that is what makes it try once more (e.g. the geometry over the limit was erased).
+      return publish_analysis_state unless @analysis_fingerprint
       # Already stale and the analyzed session was replaced (own write): it can
       # only become fresh by reanalyzing, so skip the walk (painting bursts).
-      return if @analysis_stale && !@analysis_session.equal?(@session)
+      return publish_analysis_state if @analysis_stale && !@analysis_session.equal?(@session)
       # 0.8.46 (RB-10): already stale, only Deshacer/Rehacer can bring the model back to the analyzed state: a
       # plain commit (each Mover, each pintada) no longer walks the whole model. Staying stale is the safe side.
-      return if @analysis_stale && !undo
+      return publish_analysis_state if @analysis_stale && !undo
       current=safe_fingerprint
-      return unless current
+      return (publish_analysis_state if @analysis_stale) unless current
       if current!=@analysis_fingerprint
-        mark_stale('model') unless @analysis_stale
+        @analysis_stale ? publish_analysis_state : mark_stale('model')
       elsif @analysis_stale && @analysis_session.equal?(@session)
         # Undo back to the analyzed state with the same session: fresh again.
         @analysis_stale=false;@analysis_reason=nil

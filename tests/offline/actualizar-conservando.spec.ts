@@ -93,9 +93,14 @@ test('si no puede leer el modelo prueba tres veces, avisa una sola vez y ofrece 
  await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
  await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
  await confirm.getByRole('button',{name:'Seguir editando',exact:true}).click();
- // Otro cambio en SketchUp vuelve a intentar solo; ahora puede y la franja se va.
- scanFails=false;await invalidate(page);
- await expect.poll(()=>count('scan')).toBe(scans+4);await expect(banner(page)).toHaveCount(0);await expect(name).toHaveValue('Nombre editado');
+ // Otro cambio en SketchUp llega por el estado que publica Ruby (check_analysis): si sigue sin poder, prueba una sola vez
+ // y la franja no parpadea.
+ const changed=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-analysis-state',{detail:{stale:true,reason:'El modelo cambió en SketchUp (edición, Deshacer o Rehacer).',source:'model'}})));
+ await changed();await expect(banner(page)).toBeVisible();await expect.poll(()=>count('scan')).toBe(scans+4);
+ await page.waitForTimeout(1600);expect(count('scan')).toBe(scans+4);await expect(banner(page)).toBeVisible();
+ // Se borró lo que no dejaba leer: el cambio siguiente la actualiza sin tocar nada y la franja se va.
+ scanFails=false;await changed();
+ await expect.poll(()=>count('scan')).toBe(scans+5);await expect(banner(page)).toHaveCount(0);await expect(name).toHaveValue('Nombre editado');
 });
 
 // PR 46: el modelo puede cambiar entre la lectura y la generación; la guía vieja no puede quedar como si estuviera al día.

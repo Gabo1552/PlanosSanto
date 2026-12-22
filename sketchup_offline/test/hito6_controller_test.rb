@@ -135,6 +135,20 @@ class Hito6ControllerTest < Minitest::Test
     assert_equal false,stale_events.last['stale']
     assert_equal 1,Hito6ScanCounter.count
   end
+  # 0.8.47 (PR 46): the window stops after failed automatic readings; a later change must reach it although the analysis
+  # was already stale, without walking the model again.
+  def test_a_change_while_already_stale_is_published_again_without_walking_the_model
+    face.material=@model.materials[2];@controller.model_watch_changed(['model']);assert_equal 1,stale_events.length
+    PlanosSanto::ModelWatch.stub(:fingerprint,->(_model) { raise 'no debe recorrer el modelo' }) do
+      @controller.model_watch_changed(['model'])
+      assert_equal 2,stale_events.length;assert_equal true,stale_events.last['stale']
+      # A scan that fails leaves a new session without an analysis.
+      failing=Object.new;failing.define_singleton_method(:scan) { raise PlanosSanto::ExportError,'El modelo supera el límite.' }
+      PlanosSanto::NativeSession.stub(:new,failing) { assert_raises(PlanosSanto::ExportError) { @controller.dispatch('scan',{}) } }
+      @controller.model_watch_changed(%w[model undo])
+      assert_equal 3,stale_events.length;assert_equal true,stale_events.last['stale']
+    end
+  end
   def test_painting_marks_stale_without_rescanning
     start_tool;@tool.changed
     # smart_event is owned by the painting flow: it keeps its document-invalidated notice.

@@ -26,7 +26,7 @@ Origen: tres capturas del uso real de la 0.8.46.
 - Al salir de Materiales el modelo se analiza solo.
 - Piezas, Herrajes y Maderera se releen después de cada actualización.
 - Espera mientras se escribe, se arrastra, se pinta o hay una pregunta abierta, y también con la ventana plegada o en Materiales. En un modelo lento espera más entre lecturas (hasta 15 s).
-- La franja «Análisis desactualizado» solo aparece si falla tres veces seguidas; ahí ofrece hacerlo a mano. Otro cambio en el modelo vuelve a intentarlo.
+- La franja «Análisis desactualizado» solo aparece si falla tres veces seguidas; ahí ofrece hacerlo a mano. Cada cambio posterior en el modelo da un intento más, sin sacar la franja hasta que funcione. Si nunca se pudo leer el modelo desde que se abrió la ventana, hay que tocar «Analizar».
 - Si algo no se pudo conservar, se avisa.
 
 ## Pruebas nuevas
