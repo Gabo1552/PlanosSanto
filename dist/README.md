@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.43-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.42 — correcciones críticas de la revisión integral, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.42-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.41: el CSV, el paquete de obra, Piezas, Herrajes y el TXT usan los mismos nombres y códigos que el PDF (lo que se ve en la ventana, aunque no esté guardado); el pincel pregunta antes de renombrar u ocultar una pieza dentro de un módulo copiado y deja de tratar los herrajes 3D como piezas; el PDF A4 ya no se bloquea con medidas de 1000 mm o más con decimales; un cajón ya no cuenta correderas y tiradores dos veces; no se puede analizar con un grupo abierto; menos confirmaciones innecesarias, Maderera sin errores la primera vez y atajos Alt+1…7 en el orden del riel. Validar con `docs/validacion-0842/VALIDACION_LOCAL.md` (más los pasos de 0.8.26 a 0.8.41). Producción no aprobada; SketchUp 2022 sin probar.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.41 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.42 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
