@@ -24,10 +24,10 @@
 .ux-shell .planos-tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}
 .ux-shell .planos-tabs [role=tab]{min-height:36px;padding:8px 14px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--muted);font-weight:600;box-shadow:none}
 .ux-shell .planos-tabs [role=tab][aria-selected=true]{color:#242437;box-shadow:inset 0 -3px 0 var(--navy)}
-.ux-shell .planos-tab-alert{display:inline-block;width:8px;height:8px;margin-left:7px;border-radius:50%;background:#b2782c;vertical-align:middle}
+.ux-shell .planos-tab-alert{display:inline-block;width:8px;height:8px;margin-left:7px;border-radius:50%;background:var(--warning-solid);vertical-align:middle}
 .ux-shell .planos-panel{display:flex;flex-direction:column;gap:12px;min-width:0}
 .ux-shell .planos-panel>*{margin-top:0;margin-bottom:0}
-.ux-shell .planos-sheet-alert{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-left:4px solid #b2782c;font-size:13px}
+.ux-shell .planos-sheet-alert{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-left:4px solid var(--warning-solid);font-size:13px}
 
 /* DIS-10: one page header. Title and short subtitle on the left, actions on the right. */
 .ux-shell .page-header{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 18px;margin:0 0 16px;padding:0;background:transparent;border:0}
