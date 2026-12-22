@@ -3,6 +3,7 @@ import type {Furniture} from '../../lib/model';
 import {camerasAwayFromFront,frontPieceIds,guideCamera,interiorCovered,interiorHidden,markedFront,type View} from '../../lib/scene';
 import HelpPopover from './HelpPopover';
 import {rememberFoldTable} from './guide';
+import './tokens.css';
 import './guideViews.css';
 
 export function ensureGuide(f:Furniture):Furniture {

@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {request} from './bridge';
 import type {Catalog,CatalogItem} from './WorkshopPanel';
+import './tokens.css';
 import './material-library.css';
 import {SkmBatchKind,SkmRowKind} from './SkmTypedImport';
 import {initialKinds,typedKinds} from './maderaRules';

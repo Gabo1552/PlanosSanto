@@ -7,6 +7,7 @@ import {optimizeBoards,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
 import type {GuideFurniture} from './guide';
+import './tokens.css';
 import './workshop.css';
 
 type Price={amount:number;currency:string;unit:string;date:string;source:string};

@@ -1,4 +1,4 @@
 /* Catálogo v2 (valores sugeridos, variantes) y lote SKM tipado. Estados con texto además del color. */
 .catalog-v2-presets{flex-wrap:wrap}.catalog-v2-suggested{margin:8px 0}
-.skm-typed-batch{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin:8px 0;padding:8px 12px;border:1px solid #d9ded7;border-radius:8px}.skm-typed-batch small{flex-basis:100%;color:#5d6b64}
+.skm-typed-batch{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin:8px 0;padding:8px 12px;border:1px solid var(--border);border-radius:8px}.skm-typed-batch small{flex-basis:100%;color:var(--text-muted)}
 .skm-typed-row{display:flex;align-items:center;gap:6px;margin:4px 0}

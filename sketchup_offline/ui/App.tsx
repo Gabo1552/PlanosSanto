@@ -48,6 +48,7 @@ import {TextureContext} from '../../components/textureContext';
 import {NO_TEXTURES,texturedMaterialIds,type TextureImages} from '../../lib/textures';
 import {loadTextures,resetTextures,type TextureReply} from './textures';
 const fetchTextures=(ids:string[])=>request<TextureReply>('material_textures',{ids});
+import './tokens.css';
 import './ux-shell.css';
 import './muebles.css';
 const {version}=release;

@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {mm,type Furniture} from '../../lib/model';
 import {codePlan,referenceBoard} from './names';
 import type {OrderReferences} from './pdf';
+import './tokens.css';
 import './name-batch-preview.css';
 import './codePlanDialog.css';
 // DESPIECE-01 «Codificar despiece»: preview of workshop-ordered codes for the active furniture.

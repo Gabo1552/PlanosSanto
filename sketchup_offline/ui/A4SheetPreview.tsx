@@ -7,6 +7,7 @@ import type {A4HardwareSource} from './a4Hardware';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
 import logo from '../assets/santo-carpintero.png?inline';
+import './tokens.css';
 import './a4SheetPreview.css';
 
 type Composed={project:Project;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;attempt:number;error?:unknown};

@@ -1,58 +1,57 @@
 /* Vista «Piezas» (0.8.18): listado de partes con resumen por material y secciones por placa y canto.
-   Colores alineados con Materiales 0.8.17 (naranja de acción y de placa, azul de canto); contraste AA sobre blanco. */
-.cutlist{--cl-ink:#24302c;--cl-muted:#5b6560;--cl-line:#d9ddd6;--cl-line-soft:#e6e8e3;--cl-head:#f3f3f0;--cl-bar:#ebebe7;--cl-action:#a64c0a;--cl-action-dark:#86400a;
-  --cl-sheet:#a64c0a;--cl-edge:#3f51b5;--cl-other:#55615b;--cl-red:#a12a12;--cl-select:#fdf1e6;--cl-warn-bg:#fff1d6;--cl-warn-ink:#6b4300;
-  min-width:0;padding:16px 22px 40px;background:#f6f6f3;color:var(--cl-ink);font:13px/1.4 Arial,Helvetica,sans-serif}
+   0.8.45: los --cl-* son alias de tokens.css (acción en azul marino, placa madera, canto azul de marca). */
+.cutlist{--cl-ink:var(--text);--cl-muted:var(--text-muted);--cl-line:var(--border);--cl-line-soft:var(--border-soft);--cl-head:var(--surface-2);--cl-bar:var(--surface-sunken);--cl-action:var(--color-primary);--cl-action-dark:var(--color-primary-hover);
+  --cl-sheet:var(--kind-sheet);--cl-edge:var(--kind-edge);--cl-other:var(--kind-other);--cl-red:var(--danger-solid);--cl-select:var(--color-accent-soft);--cl-warn-bg:var(--warning-bg);--cl-warn-ink:var(--warning-ink);
+  min-width:0;padding:16px 22px 40px;background:var(--canvas);color:var(--cl-ink);font:13px/1.4 var(--font)}
 .cutlist *{box-sizing:border-box}
 .cutlist [hidden]{display:none!important}
 .cutlist .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .cutlist button,.cutlist input,.cutlist select{font:inherit}
-.cutlist button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;border:1px solid #c5ccc4;border-radius:4px;background:#fff;color:var(--cl-ink);padding:4px 10px;cursor:pointer;line-height:1.3}
-.cutlist button:hover:not(:disabled){border-color:#7d867f;background:#fafaf7}
-.cutlist button:disabled{opacity:.55;cursor:not-allowed}
-.cutlist :is(button,input,select,[tabindex]):focus-visible{outline:3px solid #1f5fbf;outline-offset:1px}
+.cutlist button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:var(--control-md);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:#fff;color:var(--cl-ink);padding:4px 10px;cursor:pointer;line-height:1.3}
+.cutlist button:hover:not(:disabled){border-color:var(--border-input);background:var(--surface-hover)}
+.cutlist :is(button,input,select,[tabindex]):focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:1px}
 .cutlist .primary{background:var(--cl-action);border-color:var(--cl-action);color:#fff}
 /* Sin esto, el hover general de .cutlist button dejaba el texto blanco sobre casi blanco. */
 .cutlist .primary:hover:not(:disabled){background:var(--cl-action-dark);border-color:var(--cl-action-dark);color:#fff}
 .cutlist-icon{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.cutlist .eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;color:#6b5844}
+.cutlist .eyebrow{font-size:var(--fs-eyebrow);font-weight:700;letter-spacing:.08em;color:var(--text-muted)}
 .cutlist-empty{max-width:640px;padding:24px 28px}
 .cutlist-empty h2{margin:4px 0 6px;font-size:22px}
 .cutlist-empty p{color:var(--cl-muted)}
 
-/* Encabezado: título y botones a la derecha (Generar en naranja) */
+/* Encabezado: título y botones a la derecha (Generar en azul marino, como el resto de la app) */
 .cutlist-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;margin-bottom:8px}
-.cutlist-head h2{margin:0;font-size:24px;font-weight:400;line-height:1.2}
+.cutlist-head h2{margin:0;font-size:var(--fs-2xl);font-weight:700;line-height:1.2}
 .cutlist-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .cutlist .cutlist-generate{background:var(--cl-action);border-color:var(--cl-action);color:#fff}
 .cutlist .cutlist-generate:hover:not(:disabled){background:var(--cl-action-dark);border-color:var(--cl-action-dark);color:#fff}
-.cutlist .help-trigger{width:30px;height:30px;min-height:30px;border-radius:4px;border-color:#c5ccc4;color:var(--cl-ink);font-size:14px}
+.cutlist .help-trigger{width:var(--control-md);height:var(--control-md);min-height:var(--control-md);border-radius:var(--radius-md);border-color:var(--border-strong);color:var(--cl-ink);font-size:14px}
 .cutlist-options-anchor{position:relative;display:inline-flex}
-.cutlist-options{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:240px;padding:10px 12px;border:1px solid var(--cl-line);border-radius:6px;background:#fff;box-shadow:0 8px 24px #1a221e29}
+.cutlist-options{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:240px;padding:10px 12px;border:1px solid var(--cl-line);border-radius:6px;background:#fff;box-shadow:0 8px 24px #00002829}
 .cutlist-options fieldset{margin:0 0 8px;padding:0;border:0}
 .cutlist-options legend{margin-bottom:4px;font-size:12px;font-weight:700;color:var(--cl-muted)}
-.cutlist-options label{display:flex;align-items:center;gap:7px;min-height:26px}
-.cutlist-options input{width:16px;height:16px;margin:0;accent-color:var(--cl-action)}
+.cutlist-options label{display:flex;align-items:center;gap:7px;min-height:var(--control-sm)}
+.cutlist-options input{width:16px;height:16px;margin:0}
 .cutlist-options-unit{margin:0 0 8px}
 .cutlist-options-unit span{font-size:12px;font-weight:700;color:var(--cl-muted);margin-right:4px}
 
 /* Pestaña del documento: nombre del modelo y unidad */
-.cutlist-doc-tabs{display:flex;border-bottom:2px solid #b9bfb7}
-.cutlist-doc-tab{display:inline-flex;align-items:baseline;gap:10px;padding:7px 12px 6px;margin-bottom:-2px;border:1px solid #b9bfb7;border-bottom:2px solid #fff;border-radius:4px 4px 0 0;background:#fff}
+.cutlist-doc-tabs{display:flex;border-bottom:2px solid var(--border-strong)}
+.cutlist-doc-tab{display:inline-flex;align-items:baseline;gap:10px;padding:7px 12px 6px;margin-bottom:-2px;border:1px solid var(--border-strong);border-bottom:2px solid #fff;border-radius:4px 4px 0 0;background:#fff}
 .cutlist-doc-tab strong{font-size:13px}
-.cutlist-doc-tab span{padding-left:10px;border-left:1px solid var(--cl-line);font-size:11px;color:var(--cl-muted)}
-.cutlist-sheet{padding:10px 12px 16px;background:#fff;border:1px solid #d3d7d0;border-top:0}
+.cutlist-doc-tab span{padding-left:10px;border-left:1px solid var(--cl-line);font-size:var(--fs-xs);color:var(--cl-muted)}
+.cutlist-sheet{padding:10px 12px 16px;background:#fff;border:1px solid var(--border);border-top:0}
 
 /* Filtros y totales */
 .cutlist-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;margin-bottom:10px}
 .cutlist-field{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:var(--cl-muted)}
-.cutlist-field select,.cutlist-field input{min-height:30px;min-width:170px;border:1px solid #b6bfb6;border-radius:4px;background:#fff;color:var(--cl-ink);padding:4px 8px;font-size:13px;font-weight:400}
+.cutlist-field select,.cutlist-field input{min-height:var(--control-md);min-width:170px;border:1px solid var(--border-strong);border-radius:4px;background:#fff;color:var(--cl-ink);padding:4px 8px;font-size:13px;font-weight:400}
 .cutlist-search input{min-width:200px}
 .cutlist-tool-buttons{display:flex;flex-wrap:wrap;gap:6px}
 .cutlist-totals{margin:0 0 0 auto;align-self:center;color:var(--cl-muted);font-variant-numeric:tabular-nums}
-.cutlist-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border:1px solid #c6887c;border-radius:6px;background:#fff2ed;color:#6e3326}
-.cutlist-notice{margin:6px 0;padding:8px 12px;border-left:4px solid #2e6b45;background:#eef6ef;color:#1d4a2e}
-.cutlist-warning{margin:8px 0;padding:8px 12px;border-left:4px solid #b07a1e;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.cutlist-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border:1px solid var(--danger-line);border-radius:6px;background:var(--danger-bg);color:var(--danger-ink)}
+.cutlist-notice{margin:6px 0;padding:8px 12px;border-left:4px solid var(--success-solid);background:var(--success-bg);color:var(--success-ink)}
+.cutlist-warning{margin:8px 0;padding:8px 12px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .cutlist-checks p{margin:0}
 .cutlist-checks ul{margin:4px 0 8px;padding-left:18px}
 .cutlist-checks li{margin:2px 0}
@@ -61,36 +60,37 @@
 /* Tablas: filas de unos 32 px, bordes grises finos y encabezados gris claro */
 .cutlist-summary,.cutlist-table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
 .cutlist-summary{margin-bottom:16px;border:1px solid var(--cl-line)}
-.cutlist-summary th,.cutlist-table th{height:30px;padding:4px 8px;background:var(--cl-head);border:1px solid var(--cl-line);color:#3a4540;font-weight:400;text-align:center;white-space:nowrap}
+.cutlist-summary th,.cutlist-table th{height:30px;padding:4px 8px;background:var(--cl-head);border:1px solid var(--cl-line);color:var(--text-muted);font-size:var(--fs-xs);font-weight:600;text-align:left;white-space:nowrap}
+.cutlist th.num{text-align:right}.cutlist th[colspan]{text-align:center}
 .cutlist-summary td,.cutlist-table td{height:32px;padding:3px 8px;border:1px solid var(--cl-line-soft);vertical-align:middle}
 .cutlist abbr{text-decoration:none}
 .cutlist .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cutlist td.qty{text-align:center;font-variant-numeric:tabular-nums}
 .cutlist th.qty{width:90px}
 .cutlist-summary .type{width:60px;text-align:center}
-.cutlist-summary tr.is-off td{color:var(--cl-muted);background:#fafaf8}
+.cutlist-summary tr.is-off td{color:var(--cl-muted);background:var(--surface-zebra)}
 .cutlist-summary tr.is-off .cutlist-material-label{opacity:.7}
 .cutlist-summary tr.is-unknown .cutlist-material-name{font-style:italic;color:var(--cl-muted)}
-.cutlist .is-hatched{background:repeating-linear-gradient(135deg,#f5f5f2 0 5px,#e3e4df 5px 6px)}
+.cutlist .is-hatched{background:repeating-linear-gradient(135deg,var(--surface-2) 0 5px,var(--border-soft) 5px 6px)}
 .cutlist-material{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
 .cutlist-material-label{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
 .cutlist-row-tools{display:inline-flex;gap:2px;margin-left:auto}
-.cutlist .cutlist-icon-button{min-height:26px;min-width:26px;padding:0;border-color:transparent;background:transparent;color:#5b6560}
-.cutlist .cutlist-icon-button:hover:not(:disabled){border-color:#c5ccc4;background:#fff;color:var(--cl-ink)}
-.cutlist .cutlist-icon-button[aria-pressed=false]{color:#8b938e}
-.cutlist .is-approx{color:var(--cl-red)}
+.cutlist .cutlist-icon-button{min-height:var(--control-sm);min-width:var(--control-sm);padding:0;border-color:transparent;background:transparent;color:var(--text-muted)}
+.cutlist .cutlist-icon-button:hover:not(:disabled){border-color:var(--border-strong);background:#fff;color:var(--cl-ink)}
+.cutlist .cutlist-icon-button[aria-pressed=false]{color:var(--border-input)}
+.cutlist .is-approx{color:var(--warning-ink);text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 .cutlist-dot{display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;border:1px solid #0000004d}
-.cutlist-dot.is-empty{background:repeating-linear-gradient(135deg,#fff 0 2px,#c9ceca 2px 3px)}
-.cutlist-warn{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:3px;background:var(--cl-red);color:#fff;font-size:11px;font-weight:700;line-height:1.6;white-space:nowrap}
+.cutlist-dot.is-empty{background:repeating-linear-gradient(135deg,#fff 0 2px,var(--border-strong) 2px 3px)}
+.cutlist-warn{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .cutlist-warn .cutlist-icon{width:12px;height:12px;stroke-width:1.8}
 
-/* Ícono de tipo: placa naranja, canto azul, «?» gris */
+/* Ícono de tipo: placa madera, canto azul de marca, «?» gris */
 .cutlist-type{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:5px;vertical-align:middle;color:#fff;flex:none}
 .cutlist-type svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 .cutlist-type.is-sheet{background:var(--cl-sheet)}
 .cutlist-type.is-edge{background:var(--cl-edge)}
-.cutlist-type.is-hardware{background:var(--cl-other)}
-.cutlist-type.is-unknown{color:#6b736f;font-size:17px;font-weight:700}
+.cutlist-type.is-hardware{background:var(--kind-hardware)}
+.cutlist-type.is-unknown{color:var(--text-muted);font-size:17px;font-weight:700}
 
 /* Secciones por material: barra de título con borde izquierdo de color por tipo */
 .cutlist-group{margin:0 0 14px;border:1px solid var(--cl-line);border-left:4px solid var(--cl-other);background:#fff}
@@ -98,62 +98,62 @@
 .cutlist-group.is-edge{border-left-color:var(--cl-edge)}
 .cutlist-group-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-height:38px;padding:5px 8px;background:var(--cl-bar);border-bottom:1px solid var(--cl-line)}
 .cutlist-group-title{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:14px;font-weight:400;overflow-wrap:anywhere}
-.cutlist-group.is-unknown .cutlist-group-title{font-style:italic;color:#4a544f}
-.cutlist-grain{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--cl-muted)}
+.cutlist-group.is-unknown .cutlist-group-title{font-style:italic;color:var(--text-muted)}
+.cutlist-grain{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);color:var(--cl-muted)}
 .cutlist-group-count{font-size:12px;color:var(--cl-muted);font-variant-numeric:tabular-nums}
 .cutlist-group-tools{display:inline-flex;align-items:center;gap:4px;margin-left:auto}
-.cutlist-group-tools .cutlist-icon-button{border-color:#c5ccc4;background:#fff}
+.cutlist-group-tools .cutlist-icon-button{border-color:var(--border-strong);background:#fff}
 .cutlist-menu{position:relative;display:inline-flex}
-.cutlist-menu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:15;display:flex;flex-direction:column;min-width:230px;padding:4px;border:1px solid var(--cl-line);border-radius:5px;background:#fff;box-shadow:0 8px 24px #1a221e29}
+.cutlist-menu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:15;display:flex;flex-direction:column;min-width:230px;padding:4px;border:1px solid var(--cl-line);border-radius:5px;background:#fff;box-shadow:0 8px 24px #00002829}
 .cutlist .cutlist-menu-list button{justify-content:flex-start;border:0;border-radius:3px;text-align:left}
-.cutlist .cutlist-menu-list button:hover,.cutlist .cutlist-menu-list button:focus{background:#f1efe9}
+.cutlist .cutlist-menu-list button:hover,.cutlist .cutlist-menu-list button:focus{background:var(--surface-hover)}
 .cutlist-table-wrap{overflow-x:auto}
 .cutlist-table{border:0}
 .cutlist-table th:first-child,.cutlist-table td:first-child{border-left:0}
 .cutlist-table th:last-child,.cutlist-table td:last-child{border-right:0}
 .cutlist-table .no{width:60px;text-align:center}
-.cutlist-table td.no{color:var(--cl-red)}
+.cutlist-table td.no{color:var(--text);font-weight:600}
 .cutlist-table th.num{width:150px}
 .cutlist-table tbody tr{cursor:pointer}
-.cutlist-table tbody tr:hover td{background:#f7f7f4}
+.cutlist-table tbody tr:hover td{background:var(--surface-zebra)}
 .cutlist-table tbody tr.is-selected td{background:var(--cl-select)}
 .cutlist-table tbody tr.is-selected td:first-child{box-shadow:inset 3px 0 0 var(--cl-action)}
-.cutlist .cutlist-row-button{min-height:24px;border:0;background:transparent;padding:0;text-align:left;color:var(--cl-ink)}
+.cutlist .cutlist-row-button{min-height:var(--control-sm);border:0;background:transparent;padding:0;text-align:left;color:var(--cl-ink)}
 .cutlist .cutlist-row-button:hover:not(:disabled){background:transparent;text-decoration:underline}
-.cutlist-detail{font-size:11px;color:var(--cl-muted)}
+.cutlist-detail{font-size:var(--fs-xs);color:var(--cl-muted)}
 
 /* 0.8.20: resumen → sección (toda la fila lleva; el nombre es el botón) y marca breve de la sección elegida. */
 .cutlist-summary tbody tr{cursor:pointer}
-.cutlist-summary tbody tr:hover td{background:#f7f7f4}
-.cutlist .cutlist-summary-link{min-height:26px;justify-content:flex-start;border:0;background:transparent;padding:0 2px;text-align:left;color:var(--cl-ink)}
+.cutlist-summary tbody tr:hover td{background:var(--surface-zebra)}
+.cutlist .cutlist-summary-link{min-height:var(--control-sm);justify-content:flex-start;border:0;background:transparent;padding:0 2px;text-align:left;color:var(--cl-ink)}
 .cutlist .cutlist-summary-link:hover:not(:disabled){background:transparent;text-decoration:underline}
 .cutlist-group{scroll-margin-top:12px}
 .cutlist-group.is-flash{animation:cutlist-flash 1.6s ease-out}
-@keyframes cutlist-flash{0%,40%{box-shadow:0 0 0 3px #1f5fbf}100%{box-shadow:0 0 0 3px #1f5fbf00}}
-@media(prefers-reduced-motion:reduce){.cutlist-group.is-flash{animation:none;box-shadow:0 0 0 3px #1f5fbf}}
+@keyframes cutlist-flash{0%,40%{box-shadow:0 0 0 3px #1f4fd1}100%{box-shadow:0 0 0 3px #1f4fd100}}
+@media(prefers-reduced-motion:reduce){.cutlist-group.is-flash{animation:none;box-shadow:0 0 0 3px var(--focus-color)}}
 /* Pieza mostrada en SketchUp: aviso, «2 de 4» y vuelta a la vista anterior, bajo la designación. */
 .cutlist-look{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:5px 0 2px;padding:4px 8px;border-left:3px solid var(--cl-action);background:#fff;color:var(--cl-ink);font-size:12px;cursor:default}
 .cutlist-look.is-busy{color:var(--cl-muted)}
-.cutlist-look.is-error{border-left-color:var(--cl-red);background:#fff2ed;color:#6e3326}
+.cutlist-look.is-error{border-left-color:var(--cl-red);background:var(--danger-bg);color:var(--danger-ink)}
 .cutlist-look-text{display:inline-flex;align-items:center;gap:5px}
 .cutlist-look-steps{display:inline-flex;align-items:center;gap:2px}
 .cutlist-look-count{min-width:62px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
-.cutlist .cutlist-look-restore{min-height:26px;padding:2px 8px;font-size:12px}
-.cutlist-actions .cutlist-look-restore{min-height:30px;font-size:13px}
-.cutlist-flag{display:inline-block;margin-left:8px;padding:0 6px;border-radius:3px;background:var(--cl-warn-bg);color:var(--cl-warn-ink);font-size:11px}
+.cutlist .cutlist-look-restore{min-height:var(--control-sm);padding:2px 8px;font-size:12px}
+.cutlist-actions .cutlist-look-restore{min-height:var(--control-md);font-size:13px}
+.cutlist-flag{display:inline-flex;align-items:center;margin-left:8px}
 /* 0.8.26 · Veta por pieza: ↕/↔ y auto/manual, el aviso del caso ambiguo y los dos botones de la fila. */
 .cutlist-table th.grain{width:220px}
 .cutlist-table td.grain{cursor:default;font-size:12px}
 .cutlist-grain-cell{display:inline-flex;align-items:baseline;gap:4px;margin-right:6px;font-weight:700}
 .cutlist-grain-symbol{font-size:16px;line-height:1;color:var(--cl-sheet)}
-.cutlist-grain-cell small{font-size:11px;font-weight:400;color:var(--cl-muted)}
-.cutlist-grain-cell.is-manual small{padding:0 4px;border-radius:3px;background:#e8eefb;color:#23408e}
+.cutlist-grain-cell small{font-size:var(--fs-xs);font-weight:400;color:var(--cl-muted)}
+.cutlist-grain-cell.is-manual small{padding:0 6px;border-radius:var(--radius-pill);background:var(--info-bg);color:var(--info-ink)}
 .cutlist-grain-tools{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
-.cutlist .cutlist-grain-tools button{min-height:24px;padding:1px 7px;font-size:12px}
-.cutlist-grain-review,.cutlist-grain-blocked,.cutlist-grain-error,.cutlist-grain-status{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:11px;line-height:1.3;white-space:normal}
+.cutlist .cutlist-grain-tools button{min-height:var(--control-sm);padding:1px 8px;font-size:12px}
+.cutlist-grain-review,.cutlist-grain-blocked,.cutlist-grain-error,.cutlist-grain-status{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:var(--fs-xs);line-height:1.3;white-space:normal}
 .cutlist-grain-review{color:var(--cl-warn-ink)}
 .cutlist-grain-blocked{color:var(--cl-muted)}
-.cutlist-grain-error{color:#6e3326}
+.cutlist-grain-error{color:var(--danger-ink)}
 .cutlist-grain-status{color:var(--cl-muted)}
 
 @media(max-width:760px){.cutlist{padding:12px}.cutlist-field select,.cutlist-field input{min-width:0;width:100%}.cutlist-totals{margin-left:0}.cutlist-table th.num{width:auto}}
@@ -179,9 +179,9 @@
 
 /* 0.8.41: encabezado más corto (Más, Opciones solo ícono), plegar/expandir en un botón y acceso a Herrajes. */
 .cutlist .cutlist-menu-text{gap:4px}
-.cutlist .cutlist-options-trigger{width:30px;padding:0}
+.cutlist .cutlist-options-trigger{width:var(--control-md);padding:0}
 .cutlist-fold-all{align-self:flex-end}
-.cutlist-hardware-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 14px;padding:6px 10px;border:1px solid var(--cl-line);border-left:4px solid var(--cl-other);border-radius:4px;background:#fafaf8;color:var(--cl-muted)}
+.cutlist-hardware-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 14px;padding:6px 10px;border:1px solid var(--cl-line);border-left:4px solid var(--kind-hardware);border-radius:4px;background:var(--surface-zebra);color:var(--cl-muted)}
 .cutlist-hardware-link .cutlist-type{width:22px;height:22px}
-.cutlist .cutlist-link-button{margin-left:auto;border-color:transparent;background:transparent;color:#1f5c8a;font-weight:600;padding:2px 6px}
-.cutlist .cutlist-link-button:hover:not(:disabled){border-color:#c5ccc4;background:#fff;color:#174669}
+.cutlist .cutlist-link-button{margin-left:auto;border-color:transparent;background:transparent;color:var(--color-link);font-weight:600;padding:2px 6px}
+.cutlist .cutlist-link-button:hover:not(:disabled){border-color:transparent;background:transparent;color:var(--color-link);text-decoration:underline}

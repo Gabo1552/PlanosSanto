@@ -4,6 +4,7 @@ import Diagram from '../../components/Diagram';
 import type {Furniture,Vec3} from '../../lib/model';
 import type {CameraAngles} from '../../lib/presentation';
 import {frontCamera,makeScene} from '../../lib/scene';
+import './tokens.css';
 import './pieceViewer.css';
 
 const LABEL_LIMIT=80,ZOOM=[.4,6] as const;

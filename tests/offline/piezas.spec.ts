@@ -76,7 +76,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await page.keyboard.press('Escape');await expect(listMenu).toHaveCount(0);await expect(view.getByRole('button',{name:'Más',exact:true})).toBeFocused();
  // Sin herrajes en este modelo: no hay renglón de herrajes.
  await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
- await expect(view.getByRole('button',{name:'Generar',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
+ await expect(view.getByRole('button',{name:'Generar',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  await expect(view.locator('.cutlist-doc-tab')).toContainText('Milímetro');
  if(result.modelName)await expect(view.locator('.cutlist-doc-tab strong')).toHaveText(result.modelName);
 
@@ -91,7 +92,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(rows.nth(3).locator('td.material')).toContainText('Jade synthetic / Placa sin aplicar / 19,05 mm');
  await expect(rows.nth(3).locator('td.is-hatched')).toHaveCount(3);
  await expect(rows.nth(3).locator('.cutlist-material-name')).toHaveCSS('font-style','italic');
- await expect(rows.nth(0).locator('.cutlist-warn')).toHaveCSS('background-color','rgb(161, 42, 18)');
+ // 0.8.45 (DIS-05): «Sin ficha» es un aviso (ámbar suave), no un bloqueo en rojo.
+ await expect(rows.nth(0).locator('.cutlist-warn')).toHaveCSS('background-color','rgb(255, 244, 220)');
  // Los Σ de la UI salen de las mismas cuentas que Ruby.
  expect(result.sections.map(s=>[s.name,s.totals])).toEqual([['Jade synthetic',{pieces:2,lengthM:1.219,areaM2:0.495,volumeM3:0.0094}],['Jade synthetic / Placa sin aplicar',{pieces:1,lengthM:0.61,areaM2:0.248,volumeM3:0.0047}]]);
  expect(result.edgeSections.map(s=>[s.name,s.missing,s.totals])).toEqual([['Canto de prueba',['ficha'],{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:null}],['Canto secundario de prueba',['ficha'],{strips:3,lengthM:1.219,areaM2:0.023,volumeM3:null}]]);
@@ -100,11 +102,13 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Una sección por material en el orden del resumen, con borde izquierdo de color por tipo.
  await expect(groups).toHaveCount(4);
  await expect(groups.locator('h3')).toHaveText(['Jade synthetic / 19,05 mm','Canto de prueba / 19,05 mm','Canto secundario de prueba / 19,05 mm','Jade synthetic / Placa sin aplicar / 19,05 mm']);
- await expect(groups.nth(0)).toHaveCSS('border-left-color','rgb(166, 76, 10)');await expect(groups.nth(1)).toHaveCSS('border-left-color','rgb(63, 81, 181)');
+ // 0.8.45 (DIS-18): color por tipo dentro de la paleta de marca (placa = madera, canto = azul pizarra).
+ await expect(groups.nth(0)).toHaveCSS('border-left-color','rgb(138, 90, 43)');await expect(groups.nth(1)).toHaveCSS('border-left-color','rgb(59, 74, 122)');
  const board=view.getByRole('table',{name:'Piezas de Jade synthetic / 19,05 mm'});
  await expect(board.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A']);
  await expect(board.locator('tbody tr')).toHaveCount(2);
- await expect(board.locator('td.no')).toHaveText(['A','B']);await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(161, 42, 18)');
+ await expect(board.locator('td.no')).toHaveText(['A','B']);// 0.8.45 (DIS-05): la letra de la pieza no es una alarma; va en el color de texto.
+ await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(36, 36, 55)');
  // 0.8.42: con los códigos de la guía de la ventana (P01, P02…, los del PDF) el listado va por código.
  await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');

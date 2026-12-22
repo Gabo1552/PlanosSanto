@@ -3,7 +3,7 @@ import {changePieceGrain,request,type PieceGrainMode,type PieceGrainResult} from
 import ActionMenu,{type ActionMenuItem} from './ActionMenu';
 import HelpPopover from './HelpPopover';
 import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,formatMm,grainCell,grainNote,grainNotice,
-  highlightNotice,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,
+  highlightNotice,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
@@ -11,6 +11,7 @@ import {buildObra} from './obra';
 import {checksSummary,exportChecks} from './exportChecks';
 import type {Furniture} from '../../lib/model';
 import release from '../version.json';
+import './tokens.css';
 import './cutlist.css';
 
 // Pestaña «Piezas»: listado de partes de los muebles generados. Arriba, un resumen por material (placas,
@@ -107,8 +108,10 @@ function TypeIcon({kind}:{kind:SummaryKind}){
 }
 const Dot=({color}:{color:string|null})=><span className={`cutlist-dot${color?'':' is-empty'}`} style={color?{background:color}:undefined} aria-hidden="true"/>;
 const Warnings=({items}:{items:string[]})=>items.length?<>{items.map(text=><span key={text} className="cutlist-warn"><Icon name="warn"/>{text}</span>)}</>:null;
+/** 0.8.45 (DIS-05): «Sin ficha» va solo en la fila del resumen; la barra de cada sección no lo repite. */
+const NO_FICHA=missingLabels(['ficha'])[0];
 
-/** Nombre del material con su medida: «Placa / 18 mm» o «Canto / 0,45 mm x 22 mm» (en rojo lo aproximado). */
+/** Nombre del material con su medida: «Placa / 18 mm» o «Canto / 0,45 mm x 22 mm» (lo aproximado, subrayado en ámbar). */
 function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'widthMm'|'widthApprox'>}){
   if(row.kind!=='edge')return <><span className="cutlist-material-name">{row.name}</span>{row.thicknessMm!=null&&<> / <strong>{formatMm(row.thicknessMm)} mm</strong></>}</>;
   const width=row.widthMm==null?null:<strong className={row.widthApprox?'is-approx':undefined} title={row.widthApprox?'Ancho aproximado: espesor de la pieza':undefined}>{formatMm(row.widthMm)} mm</strong>;
@@ -415,7 +418,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
           <div className="cutlist-group-bar">
             <TypeIcon kind={row.kind}/>
             <h3 id={titleId} tabIndex={-1} className="cutlist-group-title"><Dot color={row.color}/><MaterialName row={row}/></h3>
-            <Warnings items={row.warnings}/>
+            <Warnings items={row.warnings.filter(text=>text!==NO_FICHA)}/>
             {sheet?.info.thicknessInList===false&&<span className="cutlist-flag" role="note">Espesor fuera de la lista de la ficha</span>}
             {sheet?.info.thicknessInList===false&&sheet.info.catalogId&&<button type="button" disabled={loading} onClick={()=>void addToFicha(sheet.info)}>Agregar {formatMm(sheet.info.thicknessMm)} mm a la ficha</button>}
             {note&&<span className="cutlist-grain"><Icon name="grain"/>{note}</span>}
