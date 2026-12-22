@@ -91,18 +91,43 @@ module PlanosSanto
     # built and hashed once per definition (Hito 6), and still counts toward
     # the vertex limit once per occurrence. The signature is only compared in
     # memory between two inventories, never persisted.
+    # RB-04 (0.8.46): el tope era 5.000 apariciones de todo el modelo, y una cocina con tornillería copiada fuera del
+    # mueble dejaba sin pincel y sin Piezas. Las apariciones fuera de los muebles igual se recorren (una pieza
+    # compartida con ellas no se puede pintar sola sin saberlo), pero cada definición se separa en caras e hijos una
+    # sola vez y el recorrido tiene dos topes con mensaje claro: MAX_OCCURRENCES (≥ Exporter::MAX_NODES, así lo que
+    # se puede analizar se puede pintar y renombrar) y WALK_SECONDS de reloj, para no colgar SketchUp.
+    MAX_OCCURRENCES = 50_000
+    WALK_SECONDS = 20.0
+    MAX_DEPTH = 25
+
+    def self.limit_message(count)
+      "El modelo tiene más de #{count.to_s.reverse.scan(/\d{1,3}/).join('.').reverse} apariciones de grupos y componentes " \
+        '(por ejemplo, tornillos o herrajes copiados uno por uno). Agrupá las copias repetidas en un componente o ' \
+        'pasalas a otro archivo y volvé a intentar.'
+    end
+
+    def self.time_message
+      "Revisar el modelo tardó más de #{WALK_SECONDS.to_i} segundos y se detuvo para no colgar SketchUp. " \
+        'Agrupá las copias repetidas (tornillos, herrajes) en un componente o pasalas a otro archivo y volvé a intentar.'
+    end
+
     def inventory(geometry: true)
       index = {}; occurrences = Hash.new { |h,k| h[k] = [] }; definitions = Hash.new(0)
-      fingerprint = []; vertex_count = 0; meshes = {}
+      fingerprint = []; vertex_count = 0; meshes = {}; parts = {}
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + WALK_SECONDS
       visit = lambda do |entity, parents, stack|
-        raise ExportError, 'La jerarquía supera 25 niveles o 5.000 ocurrencias.' if parents.length >= 25 || index.length >= 5000
+        raise ExportError, 'La jerarquía supera 25 niveles.' if parents.length >= MAX_DEPTH
+        raise ExportError, self.class.limit_message(MAX_OCCURRENCES) if index.length >= MAX_OCCURRENCES
+        raise ExportError, self.class.time_message if (index.length & 255).zero? && Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
         raise ExportError, 'Hay una entidad eliminada. Actualizá desde el modelo.' unless valid?(entity)
         raise ExportError, 'Definición recursiva: no se puede renombrar con seguridad.' if stack.include?(entity.definition.guid.to_s)
         route = (parents + [entity]).map { |e| e.persistent_id.to_s }.join('/')
         raise ExportError, 'Rutas de ocurrencia repetidas.' if index.key?(route)
-        source = @reader.entities_of(entity)
-        faces = source.select { |e| e.is_a?(Sketchup::Face) }
-        children = @reader.containers(source)
+        # Same definition, same faces and children (a group's entities are its definition's): split once.
+        faces, children = parts[definition_key(entity.definition)] ||= begin
+          source = @reader.entities_of(entity)
+          [source.select { |e| e.is_a?(Sketchup::Face) }, @reader.containers(source)]
+        end
         role = faces.empty? ? (children.empty? ? 'empty' : 'container') : (children.empty? ? 'piece' : 'mixed')
         node = { 'id' => route, 'currentName' => entity.name.to_s, 'displayName' => display(entity, role == 'piece'),
                  'role' => role, 'kind' => entity.is_a?(Sketchup::Group) ? 'group' : 'component', 'children' => [],

@@ -103,7 +103,8 @@ class ModelWatchTest < Minitest::Test
     @model.observers[0].onTransactionUndo(@model);@model.observers[0].onTransactionRedo(@model)
     s=@model.selection.observers[0];s.onSelectionCleared(1);s.onSelectionAdded(1,2);s.onSelectionRemoved(1,2)
     m=@model.materials.observers[0];m.onMaterialAdd(1,2);m.onMaterialRemove(1,2);m.onMaterialUndoRedo(1,2)
-    assert_equal %w[materials model selection],@watch.pending_kinds
+    # 0.8.46 (RB-10): Deshacer/Rehacer also arrive as 'undo'.
+    assert_equal %w[materials model selection undo],@watch.pending_kinds
   end
   def test_abort_and_start_are_not_watched
     @watch.attach

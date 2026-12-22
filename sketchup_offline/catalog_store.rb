@@ -413,12 +413,52 @@ module PlanosSanto
         Tempfile.create(['.catalog-','.json'],@directory) do |file|
           file.binmode;file.write(bytes);file.flush;file.fsync;file.close;File.rename(file.path,@path)
         end
+        self.class.prune_backups(@directory) if original
         result
       ensure
         lock.flock(File::LOCK_UN) if lock
       end
     rescue SystemCallError,IOError => error
       raise ExportError,"No se pudo guardar la biblioteca (#{error.class.name.split('::').last}); la versión anterior quedó intacta."
+    end
+    # RB-14 (0.8.46): copias de seguridad acotadas. Cada guardado de la biblioteca, del índice visual, de las fichas
+    # archivadas y de los perfiles de maderera deja una copia en backups/, y nada las borraba. Después de cada
+    # escritura que deja una copia, por tipo (prefijo del nombre) se conservan las BACKUP_KEEP más nuevas y, además,
+    # las de los últimos BACKUP_RECENT_DAYS días hasta BACKUP_MAX; las demás se borran. Nunca la más reciente, nunca
+    # las copias «premigracion» (una por cambio de esquema), nunca un archivo con otro nombre ni un enlace. Si no se
+    # puede borrar, queda: la poda jamás hace fallar el guardado.
+    BACKUP_KEEP=20
+    BACKUP_MAX=100
+    BACKUP_RECENT_DAYS=14
+    BACKUP_NAME=/\A(catalog|material-assets|material-states|maderera-profiles)-(?:\d+-)?[0-9a-f]{6,32}\.json\z/
+    def self.prune_backups(directory,now: Time.now)
+      folder=File.join(directory,'backups')
+      return 0 if File.symlink?(folder) || !File.directory?(folder)
+      groups=Hash.new { |hash,key| hash[key]=[] }
+      Dir.children(folder).each do |name|
+        kind=name[BACKUP_NAME,1]
+        path=File.join(folder,name)
+        next unless kind && !File.symlink?(path) && File.file?(path)
+        groups[kind] << [File.mtime(path),name,path]
+      rescue SystemCallError
+        next
+      end
+      removed=0
+      groups.each_value do |copies|
+        copies.sort_by! { |mtime,name,_path| [mtime,name] }.reverse!
+        copies.each_with_index do |(mtime,_name,path),index|
+          next if index<BACKUP_KEEP || (index<BACKUP_MAX && now-mtime<BACKUP_RECENT_DAYS*86_400)
+          begin
+            File.delete(path);removed+=1
+          rescue SystemCallError
+            next
+          end
+        end
+      end
+      removed
+    rescue StandardError => error
+      warn("Planos Santo: no se pudieron podar las copias de seguridad (#{error.class})")
+      0
     end
     # Written to a temporary name, verified, then published: a truncated copy
     # never looks like a valid backup.

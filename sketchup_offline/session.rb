@@ -64,6 +64,16 @@ module PlanosSanto
       { 'document' => @document, 'guide' => @store.read, 'fingerprint' => @fingerprint }
     end
 
+    # RB-11 (0.8.46): after Planos Santo's own write (piece_grain), analyze and generate the same furniture in the same
+    # synchronous call. Nothing can change the model between the two, so the scan's tree is the generate tree: one
+    # model walk instead of two (#generate walks again only to catch changes between two separate requests).
+    def rescan_and_generate(ids)
+      scan
+      @document = @exporter.document(@snapshot, ids)
+      @fingerprint = furniture_fingerprint(@document['furniture'])
+      { 'document' => @document, 'guide' => @store.read, 'fingerprint' => @fingerprint }
+    end
+
     def check_current!
       raise ExportError, 'Primero generá las guías.' unless @document
       current = NativeExporter.new(@model)

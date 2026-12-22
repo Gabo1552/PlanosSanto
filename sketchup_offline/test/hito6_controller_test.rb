@@ -99,7 +99,7 @@ class Hito6ControllerTest < Minitest::Test
     calls=0
     PlanosSanto::ModelWatch.stub(:fingerprint,->(_model) { calls+=1;'otra' }) do
       @observers[0].onTransactionCommit(@model);@observers[0].onTransactionUndo(@model)
-      assert_equal 0,calls;assert_equal ['model'],watch.pending_kinds
+      assert_equal 0,calls;assert_equal %w[model undo],watch.pending_kinds
       watch.flush
     end
     assert_equal 1,calls
@@ -130,7 +130,8 @@ class Hito6ControllerTest < Minitest::Test
     @controller.model_watch_changed(['model'])
     assert_equal true,stale_events.last['stale'];assert_match(/Deshacer/,stale_events.last['reason'])
     face.material=original
-    @controller.model_watch_changed(['model'])
+    # 0.8.46 (RB-10): back to the analyzed state is only looked for on Deshacer/Rehacer (ModelWatch adds 'undo').
+    @controller.model_watch_changed(%w[model undo])
     assert_equal false,stale_events.last['stale']
     assert_equal 1,Hito6ScanCounter.count
   end

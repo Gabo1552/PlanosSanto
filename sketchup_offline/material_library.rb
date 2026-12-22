@@ -59,7 +59,18 @@ module PlanosSanto
     end
 
     def observed(material)
-      MaterialResolver.observe_binding(material)
+      return MaterialResolver.observe_binding(material) unless @observed_memo
+      key = material.respond_to?(:entityID) ? [:entity, material.entityID] : [:object, material.object_id]
+      @observed_memo.fetch(key) { @observed_memo[key] = MaterialResolver.observe_binding(material) }
+    end
+
+    # RB-11 (0.8.46): inside a read-only pass nothing writes the materials, so each binding is read once.
+    def memoize_observed
+      outer = @observed_memo
+      @observed_memo ||= {}
+      yield
+    ensure
+      @observed_memo = outer
     end
 
     # Design issues only: these block painting. Commercial differences are
@@ -102,28 +113,37 @@ module PlanosSanto
       File.file?(path) && !File.symlink?(path) && Digest::SHA256.file(path).hexdigest == record['assetHash']
     end
 
+    # RB-11 (0.8.46): same result as before, without the per-material × per-item rereads: each binding is read once
+    # (memoize_observed), the binding checks and the visual check run once, items and visual records by id.
     def status
       catalog = @catalog.read
       index = assets
-      duplicates = duplicate_uuids
-      { 'catalogRevision' => catalog['revision'], 'assetRevision' => index['revision'],
-        'materials' => materials.map do |material|
-          color = material.respond_to?(:color) ? material.color : nil
-          { 'id' => material_id(material), 'nativeId' => material_id(material), 'name' => material.name.to_s,
-            'color' => color && color.respond_to?(:red) ? [color.red, color.green, color.blue] : nil,
-            'hasTexture' => material.respond_to?(:texture) && !material.texture.nil?,
-            'designReady' => !observed(material)['binding'].nil? && binding_issues(material, catalog, duplicates).empty?,
-            'supplierReady' => catalog['items'].any? { |item| item['id']==observed(material).dig('binding','catalogId') && CatalogStore.complete?(item) },
-            'binding' => observed(material)['binding'], 'issues' => binding_issues(material, catalog, duplicates),
-            'commercialIssues' => commercial_issues(material, catalog) }
-        end,
-        'visuals' => catalog['items'].select { |item| %w[sheet edge].include?(item['kind']) }.map do |item|
-          record = index['records'].find { |r| r['catalogId'] == item['id'] }
-          available = MaterialPolicy.paintable?(item,directory:@directory)
-          { 'catalogId' => item['id'], 'available' => available, 'assetHash' => record && record['assetHash'],
-            'assetName' => record && record['assetName'], 'status' => available ? 'available' : 'needs_review',
-            'designReady' => MaterialPolicy.paintable?(item,directory:@directory), 'supplierReady' => CatalogStore.complete?(item), 'warnings' => MaterialPolicy.warnings(item) }
-        end, 'issues' => [], 'ambiguous' => link_plan(catalog)['ambiguous'] }
+      memoize_observed do
+        duplicates = duplicate_uuids
+        items = catalog['items'].group_by { |item| item['id'] }
+        records = {}
+        index['records'].each { |record| records[record['catalogId']] ||= record }
+        { 'catalogRevision' => catalog['revision'], 'assetRevision' => index['revision'],
+          'materials' => materials.map do |material|
+            color = material.respond_to?(:color) ? material.color : nil
+            binding = observed(material)['binding']
+            issues = binding_issues(material, catalog, duplicates)
+            { 'id' => material_id(material), 'nativeId' => material_id(material), 'name' => material.name.to_s,
+              'color' => color && color.respond_to?(:red) ? [color.red, color.green, color.blue] : nil,
+              'hasTexture' => material.respond_to?(:texture) && !material.texture.nil?,
+              'designReady' => !binding.nil? && issues.empty?,
+              'supplierReady' => Array(items[binding && binding['catalogId']]).any? { |item| CatalogStore.complete?(item) },
+              'binding' => binding, 'issues' => issues,
+              'commercialIssues' => commercial_issues(material, catalog) }
+          end,
+          'visuals' => catalog['items'].select { |item| %w[sheet edge].include?(item['kind']) }.map do |item|
+            record = records[item['id']]
+            available = MaterialPolicy.paintable?(item,directory:@directory)
+            { 'catalogId' => item['id'], 'available' => available, 'assetHash' => record && record['assetHash'],
+              'assetName' => record && record['assetName'], 'status' => available ? 'available' : 'needs_review',
+              'designReady' => available, 'supplierReady' => CatalogStore.complete?(item), 'warnings' => MaterialPolicy.warnings(item) }
+          end, 'issues' => [], 'ambiguous' => link_plan(catalog)['ambiguous'] }
+      end
     end
 
     def validate_request(data, message = 'Confirmá el vínculo del material.')
@@ -166,8 +186,11 @@ module PlanosSanto
         backups = File.join(@directory, 'backups')
         FileUtils.mkdir_p(backups)
         File.open(File.join(backups, "material-assets-#{SecureRandom.hex(8)}.json"), File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o600) { |f| f.write(File.binread(@path)); f.flush; f.fsync }
+        backed_up = true
       end
-      atomic_write(@path, bytes)
+      result = atomic_write(@path, bytes)
+      CatalogStore.prune_backups(@directory) if backed_up
+      result
     end
 
     def atomic_write(path, bytes)
@@ -285,8 +308,10 @@ module PlanosSanto
         folder=File.join(@directory,'backups');FileUtils.mkdir_p(folder)
         target=File.join(folder,"catalog-#{revision}-#{SecureRandom.hex(8)}.json")
         File.open(target,File::WRONLY|File::CREAT|File::EXCL,0o600) { |file| file.binmode;file.write(File.binread(path));file.flush;file.fsync }
+        backed_up=true
       end
       atomic_write(path,bytes)
+      CatalogStore.prune_backups(@directory) if backed_up
       catalog
     end
 
@@ -712,8 +737,11 @@ module PlanosSanto
       if File.file?(states_path)
         backups=File.join(@directory,'backups');FileUtils.mkdir_p(backups)
         File.open(File.join(backups,"material-states-#{SecureRandom.hex(8)}.json"),File::WRONLY|File::CREAT|File::EXCL|File::BINARY,0o600) { |f| f.write(File.binread(states_path));f.flush;f.fsync }
+        backed_up=true
       end
-      atomic_write(states_path,bytes)
+      result=atomic_write(states_path,bytes)
+      CatalogStore.prune_backups(@directory) if backed_up
+      result
     end
 
     def normalized_name(value);value.to_s.unicode_normalize(:nfc).strip.downcase;end

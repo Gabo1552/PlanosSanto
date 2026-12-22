@@ -33,7 +33,7 @@ import LabelsPanel from './LabelsPanel';
 import {LABELS_ENABLED} from './labels';
 import PieceViewer from './PieceViewer';
 import A4SheetPreview,{a4ViewerScene} from './A4SheetPreview';
-import CutlistView from './CutlistView';
+import CutlistView,{type CutlistLoadOptions} from './CutlistView';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {frontFromPick,proposeOrientation,type NameSuggestion,type NamingOrientation} from '../../lib/nameSuggestions';
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,SOURCE_TEXT,startProposals,withRow,type InlineProposals} from './inlineNames';
@@ -179,8 +179,9 @@ export default function App(){
   };
   const windowGuide=useCallback(()=>windowGuideNow.current(),[]);
   const namesKey=useMemo(()=>JSON.stringify([fingerprint,revision,windowFurniture?.map(f=>[f.id,f.name,f.naming?.moduleCode||'',f.pieces.map(p=>[p.id,p.name,p.code])])]),[fingerprint,revision,windowFurniture]);
+  // 0.8.46 (FUN-10): Ruby reusa la última lectura mientras el modelo no cambie; «Actualizar desde el modelo» manda `fresh`.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- namesKey es la dependencia: la guía se lee al pedir.
-  const loadCutlist=useCallback(()=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<CutlistData>('cutlist',furniture?{furniture}:{})),[namesKey,windowGuide]);
+  const loadCutlist=useCallback((options?:CutlistLoadOptions)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<CutlistData>('cutlist',{...(furniture?{furniture}:{}),...(options?.fresh?{fresh:true}:{})})),[namesKey,windowGuide]);
   const saveObra=useCallback((json:string,modelName:string)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<{path?:string;cancelled?:boolean}>('obra_json',{json,modelName,...(furniture?{furniture}:{})})),[windowGuide]);
   useEffect(()=>{if(!dirty)setPendingConfirm(undefined);},[dirty]);
   // 0.8.43: cantos por pieza para la tabla de Muebles. Una lectura por guía generada o guardada (huella, revisión y muebles),
