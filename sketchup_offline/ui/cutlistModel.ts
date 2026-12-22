@@ -139,7 +139,10 @@ export const dimensions=(piece:CutlistPiece)=>`${formatMm(piece.lengthMm)} × ${
 export function designationDetail(piece:CutlistPiece,info?:{name:string}):string{
   return [codeText(piece),piece.furnitureName,dimensions(piece),info?.name||piece.material?.name||'Sin material'].filter(Boolean).join(' · ');
 }
-export const stripDesignation=(piece:CutlistPiece,strip:CutlistStrip)=>`${piece.name} – ${strip.label}`;
+/** 0.8.44 (SAL-13): lados con el vocabulario de la tabla de Muebles (contorno de cantos) y del TXT (Arr·Aba·Izq·Der):
+ * «arr» y «aba» corren a lo largo de L, «izq» y «der» a lo largo de A. Hasta 0.8.43, «Longitud/Ancho del borde 1/2». */
+export const SIDE_NAMES:Record<CutlistSide,string>={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'};
+export const stripDesignation=(piece:CutlistPiece,strip:CutlistStrip)=>`${piece.name} – ${SIDE_NAMES[strip.side]||strip.label}`;
 
 /** Título de la sección de placa: «Nombre / 18 mm». */
 export const sectionTitle=(info:{name:string;thicknessMm:number|null})=>info.thicknessMm==null?info.name:`${info.name} / ${formatMm(info.thicknessMm)} mm`;
@@ -182,27 +185,52 @@ function csvCell(value:string|number|null|undefined):string{
   const text=/^[=+\-@\t\r]/.test(value)?`'${value}`:value;
   return /[;"\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text;
 }
-export const CSV_HEADER=['Tipo','Material','Espesor material (mm)','No.','Designación','Mueble','Código','Cant.','L (mm)','A (mm)','E (mm)','Aproximada','Aviso de la ficha'];
-/** Herraje calculado (hardwareModel.ts), sin depender de ese módulo: lo que necesita el CSV. */
-export type CsvHardwareLine={name:string;lengthMm:number|null;ficha:{name:string}|null;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
-/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). */
-export type CsvManualLine={name:string;quantity:number;furnitureName:string};
+/** Columnas hasta 0.8.43, en el mismo orden. 0.8.44 agrega las de CSV_EXTRA al final para no correr las que ya leen
+ * App Santo y las planillas (formato en docs/integracion-app-santo/CSV_PIEZAS.md). */
+export const CSV_BASE_HEADER=['Tipo','Material','Espesor material (mm)','No.','Designación','Mueble','Código','Cant.','L (mm)','A (mm)','E (mm)','Aproximada','Aviso de la ficha'];
+/** 0.8.44: «ID mueble» (SAL-02, el `muebles[].id` del paquete de obra), «SKU» y «Unidad» de «Cant.» (SAL-04), «Veta» y un
+ * canto por lado (SAL-05), con los lados de la tabla de Muebles (SAL-13). */
+export const CSV_EXTRA=['ID mueble','SKU','Unidad','Veta','Canto largo sup','Canto largo inf','Canto ancho izq','Canto ancho der'];
+export const CSV_HEADER=[...CSV_BASE_HEADER,...CSV_EXTRA];
+/** Herraje calculado (hardwareModel.ts), sin depender de ese módulo: lo que necesita el CSV. `unit`: las correderas van por par. */
+export type CsvHardwareLine={name:string;lengthMm:number|null;unit?:'u'|'par';ficha:{name:string;sku?:string|null}|null;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
+/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha. */
+export type CsvManualLine={name:string;quantity:number;furnitureName:string;furnitureId?:string;sku?:string|null};
+/** Veta de la fila para el CSV: el eje de la pieza que sigue la fibra; vacío si la ficha no dice si la placa tiene veta. */
+export function grainText(piece:CutlistPiece):string{
+  return piece.grain==='length'?'A lo largo (L)':piece.grain==='width'?'A lo ancho (A)':piece.grain==='none'?'Sin veta':'';
+}
+/** Canto de cada lado para el CSV, en el orden de CSV_EXTRA (sup, inf, izq, der): nombre de la ficha o del material pintado,
+ * vacío sin canto y «Sin leer» si no se pudo leer el lado. Sin datos de cantos (respuesta vieja), cuatro vacíos. */
+export function edgeCells(piece:CutlistPiece):string[]{
+  const by=new Map((piece.edges||[]).map(edge=>[edge.side,edge]));
+  return SIDES.map(side=>{const edge=by.get(side);if(!edge)return '';
+    if(edge.status==='catalog'||edge.status==='observed')return edge.name||edge.sku||'Canto';
+    return edge.status==='unknown'?'Sin leer':'';});
+}
+const WIDTH_APPROX='A estimado con el espesor de la pieza';
 /** CSV de lo que se ve: una fila por pieza de cada placa, una por tira de cada canto, (0.8.36) una por herraje de cada
- * pieza y (0.8.41) una por herraje agregado a mano. */
+ * pieza y (0.8.41) una por herraje agregado a mano. 0.8.44: «Aproximada» es solo la medida de una pieza no rectangular;
+ * el ancho de canto estimado (ficha sin ancho) va como aviso. Los herrajes usan el nombre de la ficha en Material y Designación. */
 export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],hardware:CsvHardwareLine[]=[],manual:CsvManualLine[]=[]):string{
   const lines:(string|number|null)[][]=[CSV_HEADER];
+  const none=['','','',''];
   const sheets=[...sections.filter(s=>s.info.kind==='sheet'),...sections.filter(s=>s.info.kind!=='sheet')];
   for(const {info,pieces} of sheets){const warning=missingLabels(info.missing).join(', ');
     pieces.forEach((piece,index)=>lines.push([info.kind==='sheet'?'Placa':'Sin tipo',info.name,info.thicknessMm,rowLetter(index),piece.name,piece.furnitureName,codeText(piece,99),piece.quantity,
-      piece.lengthMm,piece.widthMm,piece.thicknessMm,piece.rectangular?'No':'Sí',warning]));}
-  for(const {info,rows} of edges){const warning=missingLabels(info.missing).join(', ');
+      piece.lengthMm,piece.widthMm,piece.thicknessMm,piece.rectangular?'No':'Sí',warning,
+      piece.furnitureId,info.sku||piece.material?.sku||'','u',grainText(piece),...edgeCells(piece)]));}
+  for(const {info,rows} of edges){const missing=missingLabels(info.missing);
     for(const {letter,piece,strip} of rows)lines.push(['Canto',info.name,info.thicknessMm,letter,stripDesignation(piece,strip),piece.furnitureName,codeText(piece,99),piece.quantity,
-      strip.lengthMm,strip.widthMm,info.thicknessMm,strip.approximate||strip.widthApprox?'Sí':'No',warning]);}
-  for(const line of hardware)line.sources.forEach(({piece,quantity},index)=>lines.push(['Herraje',line.ficha?.name||line.name,null,rowLetter(index),`${line.name} – ${piece.name}`,piece.furnitureName,codeText(piece,99),quantity,
-    line.lengthMm,null,null,'No',line.warning||'']));
+      strip.lengthMm,strip.widthMm,info.thicknessMm,strip.approximate?'Sí':'No',[...missing,...(strip.widthApprox?[WIDTH_APPROX]:[])].join(', '),
+      piece.furnitureId,info.sku||'','u','',...none]);}
+  for(const line of hardware){const name=line.ficha?.name||line.name;
+    line.sources.forEach(({piece,quantity},index)=>lines.push(['Herraje',name,null,rowLetter(index),`${name} – ${piece.name}`,piece.furnitureName,codeText(piece,99),quantity,
+      line.lengthMm,null,null,'No',line.warning||'',piece.furnitureId,line.ficha?.sku||'',line.unit||'u','',...none]));}
   // Como los calculados: las letras cuentan dentro de cada herraje (el mismo nombre en varios muebles: A, B…).
   const letters=new Map<string,number>();
-  manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','']);});
+  manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);
+    lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','',line.furnitureId||'',line.sku||'','u','',...none]);});
   return lines.map(line=>line.map(csvCell).join(';')).join('\r\n')+'\r\n';
 }
 

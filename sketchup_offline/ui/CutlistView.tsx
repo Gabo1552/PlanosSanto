@@ -7,7 +7,8 @@ import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,d
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
-import {buildObra,obraNameIssues} from './obra';
+import {buildObra} from './obra';
+import {checksSummary,exportChecks} from './exportChecks';
 import type {Furniture} from '../../lib/model';
 import release from '../version.json';
 import './cutlist.css';
@@ -30,7 +31,8 @@ export type CutlistViewProps={
   highlight?:(pieceIds:string[],focus:number|null)=>Promise<CutlistHighlight>;
   /** «Volver a la vista anterior»: cámara, grupo abierto y selección de antes de mirar piezas (`piece_highlight_restore`). */
   restoreView?:()=>Promise<{restored?:boolean}>;
-  onGoToFurniture?:()=>void;
+  /** Ir a Muebles; con `furnitureId` (0.8.44, «Ir a nombrar»), a ese mueble. */
+  onGoToFurniture?:(furnitureId?:string)=>void;
   /** Lápiz: abre la ficha de la biblioteca en Materiales. */
   onCreateMaterial?:(modelMaterialId:string)=>void;
   onEditMaterial?:(catalogId:string)=>void;
@@ -163,7 +165,11 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const summary=useMemo(()=>summaryRows(sections,edgeSections),[sections,edgeSections]);
   // Herrajes del mueble elegido (la búsqueda no los filtra: se calculan por mueble) y los agregados a mano en Herrajes.
   const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles]);
-  const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,furnitureName:entry.name}))),[data,furnitureId,obraFurniture,catalog]);
+  const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,furnitureName:entry.name,furnitureId:entry.id,sku:line.ficha?.sku||null}))),[data,furnitureId,obraFurniture,catalog]);
+  // 0.8.44 (SAL-02, SAL-17): nombres repetidos o de SketchUp y muebles de tamaño imposible, antes de exportar. No frena.
+  const checks=useMemo(()=>data?exportChecks(data.furniture,obraFurniture):[],[data,obraFurniture]);
+  const naming=checks.some(check=>check.kind==='repeated'||check.kind==='generic');
+  const checkNote=(scope?:string)=>{const list=scope?checks.filter(check=>check.furnitureIds.includes(scope)):checks;return list.length?` ${checksSummary(list)}`:'';};
   // Orden del listado = orden del resumen (placas, cantos, «?»).
   const groups=useMemo(()=>{
     const byKey=new Map<string,{kind:'sheet'|'edge';section:CutlistSection|CutlistEdgeSection}>([...sections.map(section=>[section.info.key,{kind:'sheet' as const,section}] as const),...edgeSections.map(section=>[section.info.key,{kind:'edge' as const,section}] as const)]);
@@ -301,7 +307,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     setExporting(true);setNotice('');setError('');
     try{
       const result=await saveCsv(cutlistCsv(only?.sheets||shownSheets,only?.edges||shownEdges,only?[]:hardware.lines,only?[]:manual),data.modelName);
-      if(!result?.cancelled)setNotice(`CSV guardado${result?.path?` en ${result.path}`:''}.${only?'':rolesMissing}`);
+      if(!result?.cancelled)setNotice(`CSV guardado${result?.path?` en ${result.path}`:''}.${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
@@ -314,12 +320,12 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     try{
       const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles});
       const result=await saveObra(JSON.stringify(obra),data.modelName);
-      if(!result?.cancelled)setNotice([`Paquete de obra guardado${result?.path?` en ${result.path}`:''}.`,...obraNameIssues(obra)].join(' ')+rolesMissing);
+      if(!result?.cancelled)setNotice(`Paquete de obra guardado${result?.path?` en ${result.path}`:''}.${rolesMissing}${checkNote()}`);
     }catch(value){setError(value instanceof Error?value.message:String(value));}
     finally{setExporting(false);}
   }
 
-  if(!ready)return <section className="cutlist cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">LISTADO DE PIEZAS</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>El listado se arma con los muebles generados: material, espesor, medidas y cantos de cada pieza.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={onGoToFurniture}>Ir a Muebles</button>}</section>;
+  if(!ready)return <section className="cutlist cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">LISTADO DE PIEZAS</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>El listado se arma con los muebles generados: material, espesor, medidas y cantos de cada pieza.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>}</section>;
 
   const sigmaCell=(row:SummaryRow,column:'length'|'area'|'volume')=>{
     if(row.kind==='unknown')return <td key={column} className="num is-hatched"><span className="sr-only">Sin dato: material sin tipo</span></td>;
@@ -349,7 +355,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
           </div></span>
         <HelpPopover title="Listado de piezas"><p>Resumen por material arriba: placas, cantos y lo que no tiene tipo («?»). Clic en una fila lleva a su sección; los avisos en rojo dicen qué le falta a la ficha.</p>
           <p>Clic en una pieza o tira: SketchUp la selecciona y la encuadra. Con varias iguales, otro clic (o ← →) las recorre. «~»: medida aproximada.</p>
-          <p>Exportar e Imprimir toman lo que se ve (filtros y secciones ocultas quedan afuera). El CSV suma los herrajes del módulo Herrajes.</p>
+          <p>Exportar e Imprimir toman lo que se ve (filtros y secciones ocultas quedan afuera). El CSV suma los herrajes del módulo Herrajes y lleva ID mueble, SKU, unidad, veta y el canto de cada lado.</p>
           <p>Más → Paquete de obra: JSON con todos los muebles generados para el visor 3D de App Santo.</p></HelpPopover>
       </div>
     </header>
@@ -361,10 +367,15 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         {allKeys.length>0&&<button type="button" className="cutlist-fold-all" onClick={()=>setCollapsed(anyOpen?new Set(allKeys):new Set())}><Icon name={anyOpen?'up':'down'}/>{anyOpen?'Plegar todo':'Expandir todo'}</button>}
         <p className="cutlist-totals" role="status">{data?`${plural(pieceCount,'pieza','piezas')} · ${plural(shownSheets.length,'material','materiales')} · ${formatM2(area)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}</p>
       </div>
-      {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture?<button type="button" onClick={onGoToFurniture}>Ir a Muebles</button>:<button type="button" onClick={()=>void refresh()}>Reintentar</button>}</div>}
+      {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" onClick={()=>void refresh()}>Reintentar</button>}</div>}
       {notice&&<p className="cutlist-notice" role="status">{notice}</p>}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}
+      {checks.length>0&&<div className="cutlist-warning cutlist-checks" role="note" aria-labelledby={`${uid}-checks`}>
+        <p id={`${uid}-checks`}><strong>Revisá antes de exportar</strong>{naming?': App Santo empareja los muebles por nombre.':'.'}</p>
+        <ul>{checks.map(check=><li key={`${check.kind}:${check.furnitureIds.join(',')}`}>{check.text}</li>)}</ul>
+        {onGoToFurniture&&<button type="button" onClick={()=>onGoToFurniture(checks[0].furnitureIds[0])}>{naming?'Ir a nombrar':'Ir a Muebles'}</button>}
+      </div>}
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh()}>Reintentar</button></div>}
       {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">

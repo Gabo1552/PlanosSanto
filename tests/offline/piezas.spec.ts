@@ -109,12 +109,12 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');
  await expect(board.locator('tbody tr').nth(1).locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
- // Cantos: una fila por tira, «Pieza – Longitud del borde 1» o «Ancho del borde 1», con su L.
+ // Cantos: una fila por tira, «Pieza – Largo superior» o «Ancho izquierdo» (los lados de la tabla de Muebles), con su L.
  const tape=view.getByRole('table',{name:'Tiras de Canto de prueba'});
  await expect(tape.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L']);
- await expect(tape.locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Longitud del borde 1','Base – Longitud del borde 1','Base ajena – Longitud del borde 1']);
+ await expect(tape.locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Largo superior','Base – Largo superior','Base ajena – Largo superior']);
  await expect(tape.locator('tbody td.num:last-child')).toHaveText(['609,6 mm','609,6 mm','609,6 mm']);
- await expect(view.getByRole('table',{name:'Tiras de Canto secundario de prueba'}).locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Ancho del borde 1','Base – Ancho del borde 1','Base ajena – Ancho del borde 1']);
+ await expect(view.getByRole('table',{name:'Tiras de Canto secundario de prueba'}).locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Ancho izquierdo','Base – Ancho izquierdo','Base ajena – Ancho izquierdo']);
  // Sin tipo: L, A y E.
  await expect(view.getByRole('table',{name:'Piezas de Jade synthetic / Placa sin aplicar / 19,05 mm'}).locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A','E']);
  found.push(...await axe(page,'Piezas'));
@@ -159,7 +159,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Filtro por mueble y búsqueda por nombre: el resumen y los cantos siguen al filtro.
  await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Otro mueble'});
  await expect(rows).toHaveCount(3);await expect(groups).toHaveCount(3);
- await expect(tape.locator('tbody td.designation button')).toHaveText(['Base ajena – Longitud del borde 1']);
+ await expect(tape.locator('tbody td.designation button')).toHaveText(['Base ajena – Largo superior']);
  await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Todos los muebles'});
  await view.getByLabel('Buscar',{exact:true}).fill('lateral');
  await expect(board.locator('tbody tr')).toHaveCount(1);await expect(view.locator('.cutlist-totals')).toContainText('1 pieza · 1 material');
@@ -244,14 +244,16 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  await expect(view.locator('.cutlist-notice')).toHaveText(`CSV guardado en ${saved.path}.`);
  const bytes=await readFile(saved.path);expect([...bytes.subarray(0,3)]).toEqual([0xef,0xbb,0xbf]);
  const lines=bytes.subarray(3).toString('utf8').split('\r\n');
- expect(lines[0]).toBe('Tipo;Material;Espesor material (mm);No.;Designación;Mueble;Código;Cant.;L (mm);A (mm);E (mm);Aproximada;Aviso de la ficha');
+ expect(lines[0]).toBe('Tipo;Material;Espesor material (mm);No.;Designación;Mueble;Código;Cant.;L (mm);A (mm);E (mm);Aproximada;Aviso de la ficha;ID mueble;SKU;Unidad;Veta;Canto largo sup;Canto largo inf;Canto ancho izq;Canto ancho der');
  expect(lines.slice(1,-1)).toEqual([
-  'Placa;Melamina Jade;19,05;A;Lateral - Blanco;Bajo Mesada;P01;1;609,6;406,4;19,05;No;',
-  'Placa;Melamina Jade;19,05;B;Base;Bajo Mesada;P02;1;609,6;406,4;19,05;No;',
-  'Placa;Melamina Jade;19,05;C;Base ajena;Otro mueble;P01;1;609,6;406,4;19,05;No;',
-  'Canto;Canto ABS sin ancho;0,8;A;Lateral - Blanco – Longitud del borde 1;Bajo Mesada;P01;1;609,6;19,05;0,8;Sí;Ancho no definido',
-  'Canto;Canto ABS sin ancho;0,8;B;Base – Longitud del borde 1;Bajo Mesada;P02;1;609,6;19,05;0,8;Sí;Ancho no definido',
-  'Canto;Canto ABS sin ancho;0,8;C;Base ajena – Longitud del borde 1;Otro mueble;P01;1;609,6;19,05;0,8;Sí;Ancho no definido']);
+  // 0.8.44: ID mueble (el id del paquete de obra), SKU, Unidad, Veta y el canto de cada lado; la sección oculta no sale ni en
+  // las tiras, pero su canto sí se nombra en el lado de la pieza. «Aproximada» ya no marca el ancho estimado: va como aviso.
+  'Placa;Melamina Jade;19,05;A;Lateral - Blanco;Bajo Mesada;P01;1;609,6;406,4;19,05;No;;1;MJ-18;u;A lo largo (L);Canto ABS sin ancho;;Canto secundario de prueba;',
+  'Placa;Melamina Jade;19,05;B;Base;Bajo Mesada;P02;1;609,6;406,4;19,05;No;;1;MJ-18;u;A lo largo (L);Canto ABS sin ancho;;Canto secundario de prueba;',
+  'Placa;Melamina Jade;19,05;C;Base ajena;Otro mueble;P01;1;609,6;406,4;19,05;No;;2;MJ-18;u;A lo largo (L);Canto ABS sin ancho;;Canto secundario de prueba;',
+  'Canto;Canto ABS sin ancho;0,8;A;Lateral - Blanco – Largo superior;Bajo Mesada;P01;1;609,6;19,05;0,8;No;Ancho no definido, A estimado con el espesor de la pieza;1;ABS-SA;u;;;;;',
+  'Canto;Canto ABS sin ancho;0,8;B;Base – Largo superior;Bajo Mesada;P02;1;609,6;19,05;0,8;No;Ancho no definido, A estimado con el espesor de la pieza;1;ABS-SA;u;;;;;',
+  'Canto;Canto ABS sin ancho;0,8;C;Base ajena – Largo superior;Otro mueble;P01;1;609,6;19,05;0,8;No;Ancho no definido, A estimado con el espesor de la pieza;2;ABS-SA;u;;;;;']);
  expect(lines.at(-1)).toBe('');
 
  // Un clic agrega 19,05 mm a los espesores de la ficha y el listado se vuelve a leer, sin la marca.
@@ -409,12 +411,15 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
  expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[1],row[4],row[5],row[7],row[12]])).toEqual([
-  ['Bisagra cazoleta codo 0','Bisagra cazoleta 35 mm – Puerta','Otro mueble','2',''],['Tirador','Tirador – Puerta','Otro mueble','1','Sin ficha en la biblioteca']]);
+  ['Bisagra cazoleta codo 0','Bisagra cazoleta codo 0 – Puerta','Otro mueble','2',''],['Tirador','Tirador – Puerta','Otro mueble','1','Sin ficha en la biblioteca']]);
+ // 0.8.44 (SAL-04): SKU de la ficha (vacío sin ficha) y unidad de «Cant.»; ID mueble como el paquete.
+ expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[13],row[14]!=='',row[15]])).toEqual([['2',true,'u'],['2',false,'u']]);
  await fromMore(view,'Paquete de obra');
  await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
  const obra=parseObra(JSON.parse(await readFile((replies.get('obra_json')!.result as {path:string}).path,'utf8')));
  expect(obra.muebles.map(m=>[m.nombre,(m.herrajes||[]).map(h=>[h.nombre,h.cantidad,h.unidad])])).toEqual([
   ['Bajo Mesada',[]],['Otro mueble',[['Bisagra cazoleta codo 0',2,'u'],['Tirador',1,'u']]]]);
+ expect(obra.muebles.map(m=>m.id)).toEqual(['1','2']);
  // «Ver herrajes» abre el módulo Herrajes.
  await link.getByRole('button',{name:'Ver herrajes',exact:true}).click();
  await expect(rail(page,'Herrajes')).toHaveAttribute('aria-current','page');
@@ -493,6 +498,7 @@ test('Piezas: el CSV y el paquete de obra llevan los nombres y códigos de la ve
  await expect(view.locator('td.designation').filter({hasText:'Lateral renombrado'}).first()).toBeVisible();
  const renamed=await exportCsv(view);
  expect(renamed).toContainEqual(['Lateral renombrado','Bajo Mesada M04','M04·P01']);
+ const ids=new Map((await csvRows()).map(row=>[row[5],row[13]]));
  expect(renamed.map(([name])=>name)).not.toContain(before);
  // El paquete de obra usa el mismo mueble renombrado (Ruby lo compara con la guía de la ventana).
  await fromMore(view,'Paquete de obra');
@@ -501,7 +507,35 @@ test('Piezas: el CSV y el paquete de obra llevan los nombres y códigos de la ve
  const mueble=obra.muebles.find(m=>m.nombre==='Bajo Mesada M04')!;
  expect(mueble.codigo).toBe('M04');
  expect(mueble.piezas.find(p=>p.nombre==='Lateral renombrado')?.codigo).toBe('M04·P01');
+ // SAL-02: la columna «ID mueble» del CSV es el muebles[].id del paquete, para emparejar sin depender del nombre.
+ expect(new Map(obra.muebles.map(m=>[m.nombre,m.id]))).toEqual(ids);
  expect(calls.some(call=>call.action==='save')).toBe(false);
+});
+
+// 0.8.44 (SAL-02): App Santo empareja por nombre; con dos muebles iguales, Piezas avisa antes de exportar (sin frenar),
+// el CSV distingue los muebles por «ID mueble» y «Ir a nombrar» lleva al mueble en Muebles.
+test('Piezas: nombres de mueble repetidos avisan antes de exportar, el CSV los separa por ID y «Ir a nombrar» lleva a Muebles',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');
+ let {view}=await openPieces(page);
+ await expect(view.locator('.cutlist-checks')).toHaveCount(0);
+ await rail(page,'Muebles').click();
+ const group=page.getByLabel('Nombre del grupo',{exact:true});
+ const shown=await group.inputValue();
+ await group.fill(shown==='Otro mueble'?'Bajo Mesada':'Otro mueble');
+ replies.delete('cutlist');
+ ({view}=await openPieces(page));
+ const checks=view.locator('.cutlist-checks');
+ await expect(checks).toContainText('Revisá antes de exportar: App Santo empareja los muebles por nombre.');
+ await expect(checks.locator('li')).toHaveText([/^Hay 2 muebles llamados «(Otro mueble|Bajo Mesada)»\.$/]);
+ expect(await axe(page,'avisos de salida en Piezas')).toEqual([]);
+ const rows=await exportCsv(view);
+ expect(new Set(rows.map(([,mueble])=>mueble)).size).toBe(1);
+ expect(new Set((await csvRows()).map(row=>row[13]))).toEqual(new Set(['1','2']));
+ await expect(view.locator('.cutlist-notice')).toContainText('Hay 2 muebles llamados');
+ await expect(view.locator('.cutlist-notice')).toContainText('nombralos en Muebles.');
+ await checks.getByRole('button',{name:'Ir a nombrar',exact:true}).click();
+ await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
+ await expect(page.getByLabel('Nombre del grupo',{exact:true})).toHaveValue(/^(Otro mueble|Bajo Mesada)$/);
 });
 
 test('Piezas: guardar la guía estando en Piezas vuelve a leer el listado y el CSV siguiente trae los códigos',async({page},info)=>{

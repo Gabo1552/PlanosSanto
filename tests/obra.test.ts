@@ -5,7 +5,8 @@ import {box} from '../lib/demo';
 import {importDocument,MAX_FURNITURE,type Furniture,type Mesh,type RawDocument,type RawNode} from '../lib/model';
 import {OBRA_SCHEMA,obraSchema,parseObra,type Obra} from '../lib/obra';
 import {buildObra,obraNameIssues} from '../sketchup_offline/ui/obra';
-import {buildEdgeSections,buildSections,cutlistCsv,type CutlistData,type CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
+import {CSV_HEADER,buildEdgeSections,buildSections,cutlistCsv,type CutlistData,type CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
+import {commonModule} from '../lib/naming';
 
 // Paquete de obra (planos-santo.obra.v1) para el visor 3D de App Santo. Geometría y nombres SINTÉTICOS:
 // un bajo mesada de 600 × 560 × 720 y una alacena rotada 90° en planta, sin datos de clientes.
@@ -122,6 +123,26 @@ describe('Paquete de obra: nombre del mueble igual al CSV de Piezas',()=>{
       expect(pieces.map(p=>p.codigo).filter(Boolean)).toEqual(list.map(code=>code.includes('·')?code:prefix+code));
     }
     expect(new Set(csv.map(row=>row[5]))).toEqual(new Set(obra.muebles.map(m=>m.nombre)));
+  });
+  it('la columna «ID mueble» del CSV es el muebles[].id del paquete: con nombres repetidos se empareja por id (SAL-02)',()=>{
+    const twins=data();twins.furniture[1].name='M01 Bajo mesada';twins.pieces=twins.pieces.map(p=>p.furnitureId==='202'?{...p,furnitureName:'M01 Bajo mesada'}:p);
+    const obra=build({data:twins}),index=CSV_HEADER.indexOf('ID mueble');
+    const csv=cutlistCsv(buildSections(twins),buildEdgeSections(twins)).split('\r\n').slice(1,-1).map(line=>line.split(';'));
+    const byId=new Map(obra.muebles.map(m=>[m.id,m]));
+    for(const row of csv){
+      const mueble=byId.get(row[index]);
+      expect(mueble,`ID «${row[index]}» del CSV no está en el paquete`).toBeDefined();
+      expect(mueble!.nombre).toBe(row[5]);
+      expect(mueble!.piezas.filter(p=>p.nombre===row[4])).toHaveLength(Number(row[7]));
+    }
+    expect(new Set(csv.map(row=>row[index]))).toEqual(new Set(['101','202']));
+  });
+  it('sin módulo en la guía ni en el nombre del mueble, toma el que repiten los nombres de sus piezas (SAL-02)',()=>{
+    const named=data();named.furniture[1].name='Grupo#15';
+    named.pieces=named.pieces.map(p=>p.furnitureId==='202'?{...p,name:'SP M13 Puerta',furnitureName:'Grupo#15'}:p);
+    expect(build({data:named}).muebles.map(m=>m.codigo)).toEqual(['M01','M13']);
+    expect([commonModule(['SP M13 Puerta','SP M13 Lateral','Estante']),commonModule(['SP M13 Puerta','SP M14 Lateral']),commonModule(['SP M13 Puerta','Lateral','Estante']),commonModule([])])
+      .toEqual(['M13','','','']);
   });
   it('avisa los nombres repetidos, que App Santo no puede distinguir',()=>{
     const twins=data();twins.furniture[1].name='M01 Bajo mesada';

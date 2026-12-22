@@ -3,6 +3,12 @@ import type {Furniture} from './model';
 export type NamingReference={upAxis:number;upSign?:number;frontAxis:number;frontSign:number;confirmed:boolean};
 export type PieceNaming={moduleCode:string;bases:{id:string;base:string}[];reference?:NamingReference;reviews?:{id:string;proposed:string;base:string}[]};
 export const moduleFromName=(name:string)=>name.match(/(?:^|[^\p{L}\p{N}])(M\d{1,3})(?![\p{L}\p{N}])/iu)?.[1].toUpperCase()||'';
+/** 0.8.44 (SAL-02): módulo común en los nombres de las piezas («SP M13 Puerta», «SP M13 Lateral» → M13) para un mueble
+ * sin módulo propio. Solo si más de la mitad de las piezas lo nombran y ninguna nombra otro; si no, ''. */
+export function commonModule(names:readonly string[]):string{
+  const codes=names.map(moduleFromName).filter(Boolean),distinct=new Set(codes);
+  return distinct.size===1&&codes.length*2>names.length?codes[0]:'';
+}
 export const fullPieceName=(workCode:string,moduleCode:string,base:string)=>workCode?`${workCode} ${moduleCode} ${base}`.replace(/\s+/g,' ').trim():base;
 export function withNaming(f:Furniture,workCode:string,moduleCode=f.naming?.moduleCode||moduleFromName(f.name),edit?:{id:string;base:string}):Furniture{
   const groups=groupedPieces(f);

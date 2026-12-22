@@ -3,7 +3,7 @@
 // y los muebles generados (matriz mundo y caja local de cada pieza, medidas totales como en las cotas del A4).
 // Solo lectura: no pide nada a SketchUp; Ruby después lo compara con el modelo vigente y lo escribe.
 import {bounds,type Furniture} from '../../lib/model';
-import {moduleFromName} from '../../lib/naming';
+import {commonModule,moduleFromName} from '../../lib/naming';
 import {OBRA_SCHEMA,obraSchema,type Obra,type ObraHerraje,type ObraPieza} from '../../lib/obra';
 import {furnitureEnvelope} from '../../lib/scene';
 import {hexColor,type CutlistData,type CutlistPiece} from './cutlistModel';
@@ -48,7 +48,9 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
     // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.
     for(const line of manualLines(f.hardware,catalog))herrajes.push({nombre:line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:'u',largo:null,piezas:[],origen:'manual'});
-    return {id:entry.id,nombre:entry.name,codigo:f.naming?.moduleCode||moduleFromName(entry.name),medidas:totals(f),piezas,herrajes};
+    // 0.8.44 (SAL-02): sin módulo en la guía ni en el nombre del mueble, el que repiten los nombres de sus piezas.
+    const codigo=f.naming?.moduleCode||moduleFromName(entry.name)||commonModule(piezas.map(p=>p.nombre));
+    return {id:entry.id,nombre:entry.name,codigo,medidas:totals(f),piezas,herrajes};
   });
   if(used!==rows.size)throw new Error(STALE);
   return obraSchema.parse({schema:OBRA_SCHEMA,version,modelo:data.modelName,exportado:exportedAt,unidades:'mm',muebles});

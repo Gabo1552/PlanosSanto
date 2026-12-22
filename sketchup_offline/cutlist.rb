@@ -20,7 +20,8 @@ module PlanosSanto
     SIDES=%w[arr aba izq der].freeze
     TOLERANCE=0.1
     # Tira de canto por lado: arriba y abajo corren a lo largo de la pieza; izquierda y derecha, a lo ancho.
-    STRIP_LABELS={'arr'=>'Longitud del borde 1','aba'=>'Longitud del borde 2','izq'=>'Ancho del borde 1','der'=>'Ancho del borde 2'}.freeze
+    # 0.8.44 (SAL-13): el vocabulario de la tabla de Muebles y del TXT (Arr·Aba·Izq·Der); antes «Longitud/Ancho del borde 1/2».
+    STRIP_LABELS={'arr'=>'Largo superior','aba'=>'Largo inferior','izq'=>'Ancho izquierdo','der'=>'Ancho derecho'}.freeze
     CSV_MAX_BYTES=5*1024*1024
 
     # Punto de entrada del controlador: arma el pedido como Workshop#order, sin validarlo.

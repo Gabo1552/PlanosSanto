@@ -157,7 +157,7 @@ class CutlistTest < Minitest::Test
     piece('1/3',[600,300,18],{'+y'=>'edge-a'},name:'Estante')
     result=build;lateral=find(result,'Lateral')
     assert_equal 2,lateral['quantity']
-    assert_equal [['arr','Longitud del borde 1',700.0,22,false],['aba','Longitud del borde 2',700.0,22,false],['izq','Ancho del borde 1',450.0,18.0,true]],
+    assert_equal [['arr','Largo superior',700.0,22,false],['aba','Largo inferior',700.0,22,false],['izq','Ancho izquierdo',450.0,18.0,true]],
                  lateral['strips'].map { |s| s.values_at('side','label','lengthMm','widthMm','widthApprox') },'Una tira por lado con canto; sin ficha, el ancho es el espesor de la pieza'
     assert_equal ["catalog:#{@a['id']}","catalog:#{@a['id']}",'model:edge-b'],lateral['strips'].map { |s| s['edgeKey'] }
     refute lateral['strips'].any? { |s| s['approximate'] },'Pieza rectangular: medidas exactas'
