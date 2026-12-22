@@ -100,7 +100,9 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  // TXT de la placa: diálogo de guardado nativo con obra-material-espesor.txt; medidas de las piezas, no del diagrama.
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true}).click();
  const status=region.getByRole('status').first();
- await expect(status).toContainText(`TXT de Melamina Jade · 19,05 mm guardado en ${join(info.outputDir,fileName)}: 3 piezas`);
+ // UX-09: el aviso dice el nombre del archivo (no la ruta) y ofrece abrir su carpeta.
+ await expect(status).toContainText(`TXT guardado: ${fileName} (3 piezas).`);await expect(status).not.toContainText(info.outputDir);
+ await expect(region.getByRole('group',{name:`Abrir ${fileName}`}).getByRole('button')).toHaveText(['Abrir carpeta']);
  await expect(status).toContainText('En el portal elegí Melamina Jade de 19,05 mm, canto 1 CJ-SINT.');
  const single=join(info.outputDir,fileName),bytes=await readFile(single);
  expect([...bytes.subarray(0,3)]).not.toEqual([0xef,0xbb,0xbf]);expect(validate(single)).toEqual(ok);
@@ -124,8 +126,10 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  // «Exportar todos»: un TXT por placa en una carpeta nueva. Placa con veta: aunque se pida girar, rota 0.
  const again=page.getByRole('region',{name:'Optimización de placas'});
  await again.getByRole('button',{name:'Exportar todos los TXT…',exact:true}).click();
- await expect(again.getByRole('status').first()).toContainText(`1 TXT guardado en ${info.outputDir}`);
+ await expect(again.getByRole('status').first()).toContainText('1 TXT guardado en la carpeta ');
  const folder=(await readdir(info.outputDir)).find(name=>/-maderera-\d{8}-\d{4}$/.test(name))!;expect(folder).toBeTruthy();
+ await expect(again.getByRole('status').first()).toContainText(`1 TXT guardado en la carpeta ${folder}: ${fileName}.`);
+ await expect(again.getByRole('group',{name:`Abrir ${folder}`}).getByRole('button')).toHaveText(['Abrir carpeta']);
  expect(await readdir(join(info.outputDir,folder))).toEqual([fileName]);
  const all=join(info.outputDir,folder,fileName);expect(validate(all)).toEqual(ok);expect(await readFile(all)).toEqual(bytes);
  // Ni pedido, ni perfil: nada se guardó en el modelo ni en los perfiles.
@@ -181,7 +185,7 @@ test('girar una placa sin veta revalida los botones y el TXT; volver a bloquear 
  await expect(button).toBeEnabled();await expect(all).toBeEnabled();
  await expect(board.getByRole('list',{name:'Problemas de Melamina Jade · 19,05 mm'})).toHaveCount(0);
  expect(boardRotations.at(-1)).toBe(true);
- await button.click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');
+ await button.click();await expect(region.getByRole('status').first()).toContainText('TXT guardado: Modelo sintético de nombres-Melamina Jade-19,05mm.txt (');
  const file=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
  const cells=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(line=>line.split('\t'));
  expect(cells.every(row=>row.length===9&&row[4]==='1')).toBe(true);
@@ -211,13 +215,13 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  // 0.8.44 (SAL-06): Experto refila 10 mm solo arriba y a la izquierda: la zona útil llega al borde final de la placa.
  const zone=board.locator('.workshop-sheet-usable');await expect(zone).toHaveAttribute('x','10');await expect(zone).toHaveAttribute('y','10');await expect(zone).toHaveAttribute('width','2740');await expect(zone).toHaveAttribute('height','1820');
  await expect(board).toContainText('Refilado 10 mm arriba e izquierda');
- await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');
+ await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT guardado: Modelo sintético de nombres-Melamina Jade-19,05mm.txt (');
  const file=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');const rows=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(rows.every(row=>row.length===9&&row[4]==='1')).toBe(true);expect(validate(join(info.outputDir,file))).toEqual(ok);
  expect(rows.every(row=>row.slice(5).filter(value=>value==='1').length===1)).toBe(true);
  expect(await axe(page)).toEqual([]);await page.screenshot({path:info.outputPath('experto-detalle-SINTETICO.png'),fullPage:true});
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();await expect(method).toHaveValue('experto');await expect(cut).toHaveCount(0);
  await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
- await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT de Melamina Jade · 19,05 mm guardado');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
+ await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT guardado: Modelo sintético de nombres-Melamina Jade-19,05mm.txt (');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
 });
 
 test('Piezas abre directamente la optimización del material y espesor y permite ampliar el plano',async({page},info)=>{
@@ -235,7 +239,7 @@ test('Piezas abre directamente la optimización del material y espesor y permite
 
 test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres que muestra la ventana',async({page},info)=>{
  await boot(page,info.outputDir);await library({});
- // Guías generadas y sin guardar: antes Ruby frenaba con «Guardá los cambios de la guía antes de preparar el pedido».
+ // Guías generadas y sin guardar: antes Ruby frenaba con «Guardá los cambios de la guía antes de leer las placas de Maderera».
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByRole('button',{name:'Guardar guía',exact:true})).toBeEnabled();
  // 0.8.42 (FUN-01): un nombre cambiado sin guardar llega al TXT, como al PDF.
@@ -243,7 +247,7 @@ test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres
  await rail(page,'Maderera').click();
  const region=page.getByRole('region',{name:'Optimización de placas'});
  await expect(region.getByRole('list',{name:'Materiales y espesores del proyecto'})).toBeVisible();
- await expect(page.getByText('Guardá los cambios de la guía antes de preparar el pedido.')).toHaveCount(0);
+ await expect(page.getByText('Guardá los cambios de la guía antes de leer las placas de Maderera.')).toHaveCount(0);
  await expect(region.getByText('La guía tiene cambios sin guardar',{exact:false})).toHaveCount(0);
  const optim=region.getByRole('region',{name:'Placas del proyecto'});
  await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
@@ -252,12 +256,12 @@ test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres
  const fileName=(await board.locator('.workshop-board-export small').textContent())!.replace(/^Archivo: /,'');
  await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true}).click();
  const status=region.getByRole('status').first();
- await expect(status).toContainText(`guardado en ${join(info.outputDir,fileName)}: 3 piezas`);
+ await expect(status).toContainText(`TXT guardado: ${fileName} (3 piezas).`);
  await expect(status).not.toContainText('última guía guardada');
  expect(validate(join(info.outputDir,fileName))).toEqual(ok);
  expect(readFileSync(join(info.outputDir,fileName),'utf8').split('\r\n').map(line=>line.split('\t')[3])).toContain('Lateral de la ventana');
  expect(await axe(page)).toEqual([]);
  // El pedido viejo, que escribe su borrador en el modelo, sigue pidiendo guardar la guía.
  const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'order_plan',data:{}}));
- expect(reply.error).toContain('Guardá los cambios de la guía antes de preparar el pedido.');
+ expect(reply.error).toContain('Guardá los cambios de la guía antes de leer las placas de Maderera.');
 });

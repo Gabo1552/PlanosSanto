@@ -1,0 +1,110 @@
+/* 0.8.45 · Componentes del sistema visual (DIS-01…DIS-19). Se carga al final (index.tsx y palette.tsx)
+   para que estas reglas, con los mismos selectores que las heredadas, ganen por orden y no por especificidad.
+   Valores: tokens.css. Cada bloque dice qué hallazgo resuelve. */
+
+/* Foco (DIS-15): un solo anillo. Las reglas por módulo ya usan --focus-color; esto cubre lo que no tenía. */
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:var(--focus-offset)}
+
+/* Botón primario (DIS-01, DIS-02): azul marino en todos los módulos, hover más claro, nunca naranja. */
+.primary:hover:not(:disabled),.ux-shell .primary:hover:not(:disabled),.ux-shell .ux-document-actions .primary:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}
+
+/* Deshabilitado (DIS-08): un solo aspecto para primario y secundario, sin opacidad. La razón va en el texto o el title. */
+button:disabled,.primary:disabled,
+.ux-shell button:disabled,.ux-shell .primary:disabled,.ux-shell .ux-document-actions .primary:disabled,.ux-shell button[aria-disabled=true],
+.cutlist button:disabled,.cutlist .primary:disabled,.cutlist .cutlist-generate:disabled,
+.visual-material-library button:disabled,.visual-material-library .primary:disabled,.visual-material-library .material-refresh:disabled,
+.photo-material-panel button:disabled,.photo-material-panel .primary:disabled,
+.smart-paint-palette button:disabled,.smart-paint-palette button.primary:disabled,
+.workshop-panel button:disabled,.workshop-panel .workshop-primary:disabled,
+.name-batch-preview button:disabled,.name-batch-preview .primary:disabled,
+.labels-panel button:disabled,.labels-panel .labels-generate:disabled,
+.a4-sheet-pager button:disabled,.a4-copy-table:disabled,.guide-view-count button[role=radio]:disabled,
+.dimension-controls-body>button:disabled{background:var(--surface-2);border-color:var(--border);color:var(--text-disabled);opacity:1;cursor:not-allowed;box-shadow:none}
+/* Botones sin caja (enlaces, íconos, filas) siguen sin caja al deshabilitarse. */
+:is(.ux-shell,.cutlist,.visual-material-library,.smart-paint-palette,.workshop-panel,.photo-material-panel) :is(.link-button,.quiet,.help-trigger,.cutlist-row-button,.cutlist-summary-link,.cutlist-link-button,.cutlist-icon-button,.material-link-button,.material-search-clear,.workshop-piece-link,.paint-others-toggle,.ux-notice-close):disabled{background:transparent;border-color:transparent}
+.visual-material-library .material-tile-actions button:disabled{background:transparent;border-color:transparent}
+.visual-material-library .material-card-select:disabled,.visual-material-library .material-fold-toggle:disabled{background:transparent;color:inherit;cursor:default}
+.ux-shell .ux-rail button:disabled,.ux-shell .ux-rail button[aria-disabled=true]{background:transparent;color:#f7f5ef;opacity:.53}
+
+/* Tamaños de botón (DIS-12): 28 (fila y tabla), 36 (por defecto), 44 (llamada de un estado vacío).
+   El relleno base de style.css (10 px) daba 39 px; con 7 px el botón por defecto queda en 36. */
+button{padding:7px 13px}
+.piece-navigation button,.ux-shell .piece-navigation button,.parts-filter button,.ux-shell .parts-filter button{min-height:var(--control-sm)}
+.parts-filter button{padding:3px 10px;font-size:var(--fs-xs)}
+.ux-shell .parts-config .table-heading .suggest-names,.ux-shell .parts-config .table-heading .code-plan-open,.ux-diagnostic-actions button,.ux-shell .ux-options-help .help-trigger-labeled{min-height:var(--control-md)}
+.ux-shell .ux-notice-action,.ux-shell .ux-notice-close{min-height:var(--control-sm)}
+.ux-shell .ux-notice-close{width:var(--control-sm)}
+.ux-shell .empty-actions .primary{min-height:var(--control-lg);padding-inline:18px}
+/* Enlace (DIS-12): una sola variante, en el azul de enlace de la marca. */
+.ux-shell .link-button,.visual-material-library .material-link-button{color:var(--color-link)}
+.ux-shell .link-button:hover,.visual-material-library .material-link-button:hover{color:var(--color-primary)}
+
+/* Control segmentado y chips de filtro (DIS-06): activo relleno en azul marino con texto blanco.
+   Los interruptores sueltos (resaltar, transparencia) y las pestañas mantienen el tono suave seleccionado. */
+.ux-shell .view-switch button[aria-pressed=true],.ux-shell .viewer-tools button[aria-pressed=true],
+.ux-shell .parts-filter button[aria-pressed=true],.ux-shell .part-filter button[aria-pressed=true],
+.adjustment-controls [aria-pressed=true],
+.guide-view-count button[aria-pressed=true],.guide-single-view button[aria-pressed=true],.guide-view-count button[role=radio][aria-checked=true],.guide-hide-shortcut button[aria-pressed=true],
+.piece-viewer-tools>button[aria-pressed=true],.piece-viewer-mode button[aria-pressed=true],
+.visual-material-library .material-library-scopes button[aria-pressed=true],.visual-material-library .material-library-filters button[aria-pressed=true],
+.name-batch-summary button[aria-pressed=true],
+.smart-paint-palette nav button[aria-pressed=true],.immediate-palette .immediate-segmented button[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--text-on-primary)}
+.ux-shell .view-switch button[aria-pressed=true]:hover:not(:disabled),.ux-shell .viewer-tools button[aria-pressed=true]:hover:not(:disabled),
+.ux-shell .parts-filter button[aria-pressed=true]:hover:not(:disabled),.ux-shell .part-filter button[aria-pressed=true]:hover:not(:disabled),
+.guide-view-count button[aria-pressed=true]:hover:not(:disabled),.guide-single-view button[aria-pressed=true]:hover:not(:disabled),.guide-view-count button[role=radio][aria-checked=true]:hover:not(:disabled),
+.piece-viewer-tools>button[aria-pressed=true]:hover:not(:disabled),.piece-viewer-mode button[aria-pressed=true]:hover:not(:disabled),
+.visual-material-library .material-library-scopes button[aria-pressed=true]:hover:not(:disabled),.visual-material-library .material-library-filters button[aria-pressed=true]:hover:not(:disabled),
+.name-batch-summary button[aria-pressed=true]:hover:not(:disabled),
+.smart-paint-palette nav button[aria-pressed=true]:hover:not(:disabled),.immediate-palette .immediate-segmented button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}
+.smart-paint-palette nav button[aria-pressed=true],.immediate-palette .immediate-segmented button[aria-pressed=true]{border-width:1px}
+.ux-shell .highlight-toggle[aria-pressed=true],.ux-shell .furniture-tabs button.active{border-color:var(--color-primary)}
+
+/* Tabla de datos (DIS-07): una cabecera gris clara, 12 px/600, alineada como su columna. Sin petróleo ni azul macizo.
+   La banda azul marino de los paneles (.table-heading) queda como título de panel, no como cabecera de columna. */
+th,.ux-shell .parts-config th,.ux-shell .workshop-panel table th,.ux-shell .workshop-panel table thead th,.names-table th,.material-review th,.name-batch-preview th,.name-batch-group th{background:var(--surface-2);color:var(--text-muted);font-size:var(--fs-xs);font-weight:600;text-align:left;border-bottom:1px solid var(--border)}
+th.num,th.qty,.workshop-panel table th.num{text-align:right}
+.workshop-estimate-table th[scope=row]{background:none;color:inherit;font-size:inherit;font-weight:400;border-bottom:0}
+.ux-shell tbody tr:nth-child(even):not(.selected){background:var(--surface-zebra)}
+
+/* Badges y pastillas (DIS-05, DIS-17): 20 px, radio completo, 12 px/600, tono suave.
+   Rojo solo para bloqueos reales: «Sin ficha» y lo que falta en una ficha son avisos, no errores. */
+.cutlist-warn,.cutlist-flag,.hardware-tag,.material-status-chip,.guide-pending-tag,.name-proposal-tag,.a4-sheet-preview .a4-order-pill,.a4-stale-badge,.ux-save-state,.ux-version-chip,.ux-shell .front-status{display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 8px;border:1px solid var(--border);border-radius:var(--radius-pill);background:var(--surface-2);color:var(--text-muted);font-size:var(--fs-xs);font-style:normal;font-weight:600;line-height:1.4;white-space:nowrap}
+.cutlist-warn,.cutlist-flag,.material-status-chip.pending,.guide-pending-tag,.ux-save-state[data-state=dirty],.ux-save-state[data-state=skp],.a4-order-state[data-order=partial] .a4-order-pill,.name-proposal[data-state=review] .name-proposal-tag,.a4-stale-badge,.ux-shell .front-status[data-front=proposed]{background:var(--warning-bg);border-color:var(--warning-line);color:var(--warning-ink)}
+.a4-sheet-preview .a4-order-pill,.guide-physical-pieces>div[data-pending=se\ restaura] .guide-pending-tag,.ux-save-state[data-state=saved]{background:var(--success-bg);border-color:var(--success-line);color:var(--success-ink)}
+.hardware-tag.is-manual,.name-proposal-tag{background:var(--info-bg);border-color:var(--info-line);color:var(--info-ink)}
+.hardware-tag.is-calculated,.material-status-chip.duplicate,.a4-order-state[data-order=none] .a4-order-pill,.ux-version-chip{background:var(--surface-2);border-color:var(--border);color:var(--text-muted)}
+.cutlist-warn .cutlist-icon{width:12px;height:12px;stroke-width:1.8}
+.a4-stale-badge{box-shadow:var(--shadow-1)}
+.ux-shell .ux-project-chip .ux-version-chip{min-height:18px;padding:0 6px;font-size:var(--fs-eyebrow);background:#fff}
+
+/* Tipografía (DIS-09): una familia, títulos de página en 700, nada por debajo de 11 px (11 solo para rótulos). */
+.ux-shell .ux-home h2{font-size:var(--fs-3xl)}
+@media(max-width:700px){.ux-shell .ux-home h2{font-size:var(--fs-2xl)}}
+.ux-brand span,.ux-offline,.guide-heading .eyebrow,.ux-shell .guide-heading .eyebrow{font-size:var(--fs-eyebrow)}
+.viewer-sliders output,.ux-shell .viewer-sliders output,.piece-count,.ux-shell .piece-count,.ux-shell small,.parts-config td:first-child>small,.ux-shell .parts-config td:first-child>small,.piece-measures dt,.ux-shell .piece-measures dt,.parts-filter>span,.parts-config .table-unit,.furniture-tabs small,.ux-shell .furniture-tabs small,.piece-navigation small,.selected-piece-summary strong{font-size:var(--fs-xs)}
+.notice span,.ux-shell .notice span,.help-popover>small,.project-card>span,.eyebrow,.ux-shell .eyebrow{font-size:var(--fs-eyebrow)}
+.diagnostics pre,.ux-shell .left-panel .diagnostics pre{font-size:var(--fs-xs);font-family:var(--font-mono)}
+
+/* Controles nativos (DIS-19): SketchUp 2022 (Chromium 88) ignora accent-color; casillas, radios y deslizadores
+   se dibujan acá para que se vean igual en 2022 y en 2024+. Tamaños por módulo siguen mandando (:where = 0). */
+:where(input[type=checkbox],input[type=radio]){-webkit-appearance:none;appearance:none;display:inline-block;width:16px;height:16px;padding:0;border:1.5px solid var(--border-input);border-radius:4px;background:#fff center/100% 100% no-repeat;vertical-align:middle;cursor:pointer;flex:none}
+:where(input[type=radio]){border-radius:50%}
+input[type=checkbox]:checked{border-color:var(--color-primary);background-color:var(--color-primary);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.3l3 3 6-6.6' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+input[type=checkbox]:indeterminate{border-color:var(--color-primary);background-color:var(--color-primary);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
+input[type=radio]:checked{border-color:var(--color-primary);background-image:radial-gradient(circle,var(--color-primary) 0 42%,#fff 46%)}
+input[type=checkbox]:hover:not(:disabled):not(:checked),input[type=radio]:hover:not(:disabled):not(:checked){border-color:var(--color-primary)}
+input[type=checkbox]:disabled,input[type=radio]:disabled{border-color:var(--border);background-color:var(--surface-2);cursor:not-allowed}
+input[type=checkbox]:checked:disabled,input[type=checkbox]:indeterminate:disabled{border-color:var(--text-disabled);background-color:var(--text-disabled)}
+input[type=radio]:checked:disabled{border-color:var(--text-disabled);background-image:radial-gradient(circle,var(--text-disabled) 0 42%,var(--surface-2) 46%)}
+td input[type=checkbox],td input[type=radio]{width:16px;height:16px;min-width:0;padding:0}
+:where(input[type=range]){-webkit-appearance:none;appearance:none;height:20px;padding:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--border-strong)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-6px;border:2px solid #fff;border-radius:50%;background:var(--color-primary);box-shadow:0 0 0 1px var(--color-primary)}
+input[type=range]:disabled{cursor:not-allowed}
+input[type=range]:disabled::-webkit-slider-thumb{background:var(--text-disabled);box-shadow:0 0 0 1px var(--text-disabled)}
+
+/* Capas (DIS-15): ::backdrop no hereda variables en Chromium 88, por eso el valor va escrito. */
+::backdrop{background:rgba(0,0,40,.45)}
+
+/* Cerrar de diálogo (DIS-12): ícono cuadrado de 36 px, sin estirarse con la cabecera. */
+.name-batch-close,.naming-close{align-self:flex-start;width:var(--control-md);min-width:var(--control-md);height:var(--control-md);min-height:var(--control-md);padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px;line-height:1}

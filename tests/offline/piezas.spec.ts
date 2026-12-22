@@ -68,7 +68,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  const {view,summary,groups,result}=await openPieces(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
  // Encabezado: Generar (naranja), Exportar, «Más» (Imprimir y Paquete de obra), Opciones y ayuda; debajo, la pestaña del modelo con la unidad.
- for(const name of ['Generar','Exportar','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ for(const name of ['Actualizar desde el modelo','Exportar CSV','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
  for(const name of ['Imprimir','Paquete de obra'])await expect(view.getByRole('button',{name,exact:true})).toHaveCount(0);
  await view.getByRole('button',{name:'Más',exact:true}).click();
  const listMenu=page.getByRole('menu',{name:'Más acciones del listado'});await expect(listMenu.getByRole('menuitem')).toHaveText(['Imprimir','Paquete de obra']);
@@ -76,7 +76,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await page.keyboard.press('Escape');await expect(listMenu).toHaveCount(0);await expect(view.getByRole('button',{name:'Más',exact:true})).toBeFocused();
  // Sin herrajes en este modelo: no hay renglón de herrajes.
  await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
- await expect(view.getByRole('button',{name:'Generar',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
+ await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  await expect(view.locator('.cutlist-doc-tab')).toContainText('Milímetro');
  if(result.modelName)await expect(view.locator('.cutlist-doc-tab strong')).toHaveText(result.modelName);
 
@@ -91,7 +92,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(rows.nth(3).locator('td.material')).toContainText('Jade synthetic / Placa sin aplicar / 19,05 mm');
  await expect(rows.nth(3).locator('td.is-hatched')).toHaveCount(3);
  await expect(rows.nth(3).locator('.cutlist-material-name')).toHaveCSS('font-style','italic');
- await expect(rows.nth(0).locator('.cutlist-warn')).toHaveCSS('background-color','rgb(161, 42, 18)');
+ // 0.8.45 (DIS-05): «Sin ficha» es un aviso (ámbar suave), no un bloqueo en rojo.
+ await expect(rows.nth(0).locator('.cutlist-warn')).toHaveCSS('background-color','rgb(255, 244, 220)');
  // Los Σ de la UI salen de las mismas cuentas que Ruby.
  expect(result.sections.map(s=>[s.name,s.totals])).toEqual([['Jade synthetic',{pieces:2,lengthM:1.219,areaM2:0.495,volumeM3:0.0094}],['Jade synthetic / Placa sin aplicar',{pieces:1,lengthM:0.61,areaM2:0.248,volumeM3:0.0047}]]);
  expect(result.edgeSections.map(s=>[s.name,s.missing,s.totals])).toEqual([['Canto de prueba',['ficha'],{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:null}],['Canto secundario de prueba',['ficha'],{strips:3,lengthM:1.219,areaM2:0.023,volumeM3:null}]]);
@@ -100,11 +102,13 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Una sección por material en el orden del resumen, con borde izquierdo de color por tipo.
  await expect(groups).toHaveCount(4);
  await expect(groups.locator('h3')).toHaveText(['Jade synthetic / 19,05 mm','Canto de prueba / 19,05 mm','Canto secundario de prueba / 19,05 mm','Jade synthetic / Placa sin aplicar / 19,05 mm']);
- await expect(groups.nth(0)).toHaveCSS('border-left-color','rgb(166, 76, 10)');await expect(groups.nth(1)).toHaveCSS('border-left-color','rgb(63, 81, 181)');
+ // 0.8.45 (DIS-18): color por tipo dentro de la paleta de marca (placa = madera, canto = azul pizarra).
+ await expect(groups.nth(0)).toHaveCSS('border-left-color','rgb(138, 90, 43)');await expect(groups.nth(1)).toHaveCSS('border-left-color','rgb(59, 74, 122)');
  const board=view.getByRole('table',{name:'Piezas de Jade synthetic / 19,05 mm'});
  await expect(board.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A']);
  await expect(board.locator('tbody tr')).toHaveCount(2);
- await expect(board.locator('td.no')).toHaveText(['A','B']);await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(161, 42, 18)');
+ await expect(board.locator('td.no')).toHaveText(['A','B']);// 0.8.45 (DIS-05): la letra de la pieza no es una alarma; va en el color de texto.
+ await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(36, 36, 55)');
  // 0.8.42: con los códigos de la guía de la ventana (P01, P02…, los del PDF) el listado va por código.
  await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');
@@ -237,11 +241,13 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
 
  // Exportar: CSV de lo que se ve (sin la sección oculta), guardado por Ruby con BOM UTF-8.
  await sectionMenu(groups.nth(2),'Ocultar la sección');await expect(groups).toHaveCount(2);
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const saved=replies.get('cutlist_csv')!.result as {path:string;bytes:number};
  expect(saved.path).toBe(resolve(info.outputDir,'piezas-exportadas.csv'));
- await expect(view.locator('.cutlist-notice')).toHaveText(`CSV guardado en ${saved.path}.`);
+ await expect(view.locator('.cutlist-notice')).toHaveText('CSV guardado: piezas-exportadas.csv.');
+ // UX-09: el aviso muestra solo el nombre y ofrece abrir el archivo o su carpeta.
+ await expect(view.getByRole('group',{name:'Abrir piezas-exportadas.csv'}).getByRole('button')).toHaveText(['Abrir','Abrir carpeta']);
  const bytes=await readFile(saved.path);expect([...bytes.subarray(0,3)]).toEqual([0xef,0xbb,0xbf]);
  const lines=bytes.subarray(3).toString('utf8').split('\r\n');
  expect(lines[0]).toBe('Tipo;Material;Espesor material (mm);No.;Designación;Mueble;Código;Cant.;L (mm);A (mm);E (mm);Aproximada;Aviso de la ficha;ID mueble;SKU;Unidad;Veta;Canto largo sup;Canto largo inf;Canto ancho izq;Canto ancho der');
@@ -360,16 +366,17 @@ test('Piezas: el paquete de obra lleva todos los muebles con los mismos nombres 
  await boot(page,info.outputDir,'materials-cutlist-pair');
  const {view}=await openPieces(page);
  // Exportar se habilita cuando terminó de leer lo elegido para los herrajes (hardware_status, solo lectura).
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toBeEnabled();
  // La lectura de herrajes colocados (`hardware_status`) llega después del listado: se espera antes de contar, si no la carrera la cuenta como acción del export.
  await expect.poll(()=>calls.some(call=>call.action==='hardware_status')).toBe(true);
  const before=calls.filter(call=>!['cutlist','obra_json','cutlist_csv','ui_ready','ui_loading','quick_action_ack'].includes(call.action)).length;
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  await fromMore(view,'Paquete de obra');
  await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
  const saved=replies.get('obra_json')!.result as {path:string;bytes:number};
- await expect(view.locator('.cutlist-notice')).toHaveText(`Paquete de obra guardado en ${saved.path}.`);
+ await expect(view.locator('.cutlist-notice')).toHaveText('Paquete de obra guardado: Modelo sintético de nombres.obra.json.');
+ await expect(view.getByRole('group',{name:'Abrir Modelo sintético de nombres.obra.json'}).getByRole('button')).toHaveText(['Abrir carpeta']);
  expect(saved.path).toBe(resolve(info.outputDir,'Modelo sintético de nombres.obra.json'));
  const obra=parseObra(JSON.parse(await readFile(saved.path,'utf8')));
  expect(obra.muebles.map(m=>m.nombre)).toEqual(['Bajo Mesada','Otro mueble']);
@@ -407,7 +414,7 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  await view.getByLabel('Mueble').selectOption({label:'Bajo Mesada'});
  await expect(link).toHaveCount(0);
  await view.getByLabel('Mueble').selectOption({label:'Todos los muebles'});
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
  expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[1],row[4],row[5],row[7],row[12]])).toEqual([
@@ -433,8 +440,8 @@ test('Piezas: si no se puede leer lo elegido para los herrajes, se exporta igual
  fake.hardware_status=()=>({__error:'falla sintética'});
  const {view}=await openPieces(page);
  await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.');
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toBeEnabled();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  await expect(view.locator('.cutlist-notice')).toContainText('Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.');
  await view.getByRole('button',{name:'Más',exact:true}).click();
@@ -446,7 +453,7 @@ test('Piezas: si no se puede leer lo elegido para los herrajes, se exporta igual
  delete fake.hardware_status;
  await view.getByRole('button',{name:'Reintentar'}).click();
  await expect(view.getByText('No se pudo leer lo elegido para los herrajes',{exact:false})).toHaveCount(0);
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toBeEnabled();
 });
 
 test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el nombre y no con lo leído antes',async({page},info)=>{
@@ -463,7 +470,7 @@ test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el no
  await page.keyboard.press('Control+s');
  await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
  await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
  expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[4],row[7]])).toEqual([['Bisagra cazoleta 35 mm – Puerta','2'],['Tirador – Puerta','1']]);
@@ -475,7 +482,7 @@ test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el no
 const csvRows=async()=>(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
 async function exportCsv(view:Locator){
  replies.delete('cutlist_csv');
- await view.getByRole('button',{name:'Exportar',exact:true}).click();
+ await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  return (await csvRows()).filter(row=>row[0]==='Placa'||row[0]==='Sin tipo').map(row=>[row[4],row[5],row[6]]);
 }
@@ -488,7 +495,7 @@ test('Piezas: el CSV y el paquete de obra llevan los nombres y códigos de la ve
  for(const [name,,code] of first)expect(code,`«${name}» sin código`).toMatch(/^P\d{2}$/);
  // Renombrar pieza y mueble en Muebles, sin guardar.
  await rail(page,'Muebles').click();
- await page.getByLabel('Nombre del grupo',{exact:true}).fill('Bajo Mesada M04');
+ await page.getByLabel('Nombre del mueble',{exact:true}).fill('Bajo Mesada M04');
  const piece=page.getByLabel('Nombre P01',{exact:true});const before=await piece.inputValue();
  await piece.fill('Lateral renombrado');
  replies.delete('cutlist');
@@ -519,7 +526,7 @@ test('Piezas: nombres de mueble repetidos avisan antes de exportar, el CSV los s
  let {view}=await openPieces(page);
  await expect(view.locator('.cutlist-checks')).toHaveCount(0);
  await rail(page,'Muebles').click();
- const group=page.getByLabel('Nombre del grupo',{exact:true});
+ const group=page.getByLabel('Nombre del mueble',{exact:true});
  const shown=await group.inputValue();
  await group.fill(shown==='Otro mueble'?'Bajo Mesada':'Otro mueble');
  replies.delete('cutlist');
@@ -535,13 +542,13 @@ test('Piezas: nombres de mueble repetidos avisan antes de exportar, el CSV los s
  await expect(view.locator('.cutlist-notice')).toContainText('nombralos en Muebles.');
  await checks.getByRole('button',{name:'Ir a nombrar',exact:true}).click();
  await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
- await expect(page.getByLabel('Nombre del grupo',{exact:true})).toHaveValue(/^(Otro mueble|Bajo Mesada)$/);
+ await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue(/^(Otro mueble|Bajo Mesada)$/);
 });
 
 test('Piezas: guardar la guía estando en Piezas vuelve a leer el listado y el CSV siguiente trae los códigos',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist');
  const {view}=await openPieces(page);
- await expect(view.getByRole('button',{name:'Exportar',exact:true})).toBeEnabled();
+ await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toBeEnabled();
  const loads=calls.filter(call=>call.action==='cutlist').length;
  await page.keyboard.press('Control+s');
  await expect(page.getByText('Guía guardada',{exact:false})).toBeVisible();

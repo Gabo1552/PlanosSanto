@@ -48,8 +48,8 @@ test('ARQ-02: pintar o editar en SketchUp muestra la franja en vez de reanalizar
  await analysis(page,{stale:false,reason:null,source:null});await expect(banner).toHaveCount(0);
  const before=count('scan');
  await analysis(page,{stale:true,reason:'El modelo cambió en SketchUp (edición, Deshacer o Rehacer).',source:'model'});
- await banner.getByRole('button',{name:'Reanalizar',exact:true}).click();
- const discard=page.getByRole('button',{name:'Descartar y analizar',exact:true});if(await discard.isVisible())await discard.click();
+ await banner.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const discard=page.getByRole('button',{name:'Descartar y actualizar',exact:true});if(await discard.isVisible())await discard.click();
  await expect.poll(()=>count('scan')).toBeGreaterThan(before);await expect(banner).toHaveCount(0);
  await analysis(page,{stale:'sí'});await expect(banner).toHaveCount(0);
 });

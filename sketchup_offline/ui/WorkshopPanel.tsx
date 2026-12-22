@@ -6,7 +6,10 @@ import CatalogV2Tools,{ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
+import ExportOpenActions from './ExportOpenActions';
+import {exportedFile,exportedName,type ExportedFile} from './exportOpen';
 import type {GuideFurniture} from './guide';
+import './tokens.css';
 import './workshop.css';
 
 type Price={amount:number;currency:string;unit:string;date:string;source:string};
@@ -21,8 +24,8 @@ export type OrderPlan={schema:1;fingerprint:string;catalogRevision:number;profil
 /** 0.8.20 «Maderera»: todas las piezas de los muebles analizados, por placa (Workshop#boards). */
 type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];unlinkedEdges?:UnlinkedEdges;guideUnsaved?:boolean};
 type TxtFile={key:string;name:string;sku:string;thicknessMm:number;edges:BoardEdge[];pieces:number;textRows:number;rotated:number};
-type TxtResult={cancelled?:boolean;path:string;guideUnsaved?:boolean}&TxtFile;
-type AllResult={cancelled?:boolean;guideUnsaved?:boolean;directory:string;files:(TxtFile&{file:string})[];skipped:{key:string;name:string;thicknessMm:number;reason:string}[]};
+type TxtResult={cancelled?:boolean;path:string;guideUnsaved?:boolean;openId?:string;fileName?:string}&TxtFile;
+type AllResult={cancelled?:boolean;guideUnsaved?:boolean;directory:string;openId?:string;fileName?:string;files:(TxtFile&{file:string})[];skipped:{key:string;name:string;thicknessMm:number;reason:string}[]};
 const kinds:Record<string,string>={hardware:'Herraje',unknown:'Sin resolver',sheet:'Placa',edge:'Canto',solid_wood:'Madera maciza',dimensional:'Listón / perfil',veneer:'Lámina'};
 const n=(value:string)=>value.trim()===''?null:Number(value);
 const discardCatalog='Hay cambios de la biblioteca sin guardar. ¿Descartarlos?';
@@ -42,7 +45,7 @@ type WindowGuide=()=>GuideFurniture[]|undefined;
 const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
 export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
  const boards=initialTab==='order';
- const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
  const mark=useCallback((value:boolean)=>{setDirty(value);onDirtyChange?.(value);void request('workshop_dirty',{value}).catch(()=>{});},[onDirtyChange]);
  // Each process names itself in the status line and on the button that started it.
@@ -64,12 +67,13 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   {embedded&&boards?<h2 id="workshop-title" className="workshop-sr-only">{title}</h2>:<header><div><h2 id="workshop-title">{title}</h2><p>{subtitle}</p></div><button autoFocus={!embedded} disabled={busy} onClick={close}>{embedded?'Volver al inicio':boards?'Cerrar':'Cerrar biblioteca'}</button></header>}
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
-   {boards?<BoardsSection windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={setNotice} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {!busy&&exported&&exported.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}
+   {boards?<BoardsSection windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file)=>{setNotice(text);setExported(file?{text,file}:undefined);}} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
 type Run=(operation:()=>Promise<void>,label?:string,action?:string)=>Promise<void>;
-type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string)=>void};
+type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile)=>void};
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
 function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
@@ -92,12 +96,15 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  const refreshAfter=async(operation:()=>Promise<void>)=>{try{await operation();}catch(e){try{await load();}catch{/* el error original es el que se muestra */}throw e;}};
  const exportBoard=(board:ProjectBoard)=>{keepFocus();void run(()=>refreshAfter(async()=>{
   const result=await request<TxtResult>('maderera_txt',{key:board.key,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
-  notify(result.cancelled?'Exportación cancelada.':`TXT de ${boardLabel(board)} guardado en ${result.path}: ${plural(result.pieces,'pieza','piezas')} en ${plural(result.textRows,'línea','líneas')}. ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`);
+  // UX-09: el nombre del archivo, no la ruta; «líneas» solo si no coinciden con las piezas. «Abrir carpeta» va al lado.
+  if(result.cancelled){notify('Exportación cancelada.');return;}
+  const rows=result.textRows!==result.pieces?` en ${plural(result.textRows,'línea','líneas')}`:'';
+  notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}). ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
  }),`Exportando el TXT de ${boardLabel(board)}…`,board.key);};
  const exportAll=()=>void run(()=>refreshAfter(async()=>{
   const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   if(result.cancelled){notify('Exportación cancelada.');return;}
-  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en ${result.directory}: ${result.files.map(file=>file.file).join(', ')}.${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`);
+  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}: ${result.files.map(file=>file.file).join(', ')}.${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
  }),'Exportando un TXT por placa…','all');
  const unsavedNote=' La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.';
  const highlight=(id:string)=>{keepFocus();void run(async()=>{await request('piece_highlight',{pieceId:id});notify('Pieza resaltada en SketchUp. Volvé a esta ventana para seguir.');},'Resaltando en SketchUp…','highlight');};
@@ -110,7 +117,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
   </div>
   {settingsOpen&&<div id="workshop-cut-settings" className="workshop-settings">
    <div className="workshop-method"><label>Método de optimización <select aria-label="Método de optimización" value={method} disabled={busy} onChange={e=>chooseMethod(e.target.value as OptimizationMethod)}><option value="general">General</option><option value="experto">Experto</option></select></label>
-    <HelpPopover title="Métodos de optimización"><p>General: implementación independiente por cortes de guillotina, basada en criterios de OpenCutList; los resultados pueden diferir. Girar solo afecta placas sin veta y piezas con cantos simétricos; con veta nunca se gira.</p><p>Experto: disco 4,4 mm, refilado total de 10 mm por eje, lado mínimo 50 mm y giro automático sin veta. Conserva las medidas nominales y los lados con canto. Estimación según la referencia suministrada; pendiente de contrastar con pedidos reales.</p><p>Sobrante de canto (General): lo que la canteadora deja en cada tira, sumado a los metros de canto a comprar. Sugerido: 30 mm por tira. Experto suma 15 %.</p><p>Las medidas de placa salen de su ficha en Materiales. Disco, refilado, sobrante y giro se recuerdan en esta computadora.</p></HelpPopover></div>
+    <HelpPopover title="Métodos de optimización"><p>General: implementación independiente por cortes de guillotina, basada en criterios de OpenCutList; los resultados pueden diferir. Girar solo afecta placas sin veta y piezas con cantos simétricos; con veta nunca se gira.</p><p>Experto: disco 4,4 mm, refilado total de 10 mm por eje, lado mínimo 50 mm y giro automático sin veta. Conserva las medidas nominales y los lados con canto. Estimación según la referencia suministrada; pendiente de contrastar con cortes reales de la maderera.</p><p>Sobrante de canto (General): lo que la canteadora deja en cada tira, sumado a los metros de canto a comprar. Sugerido: 30 mm por tira. Experto suma 15 %.</p><p>Las medidas de placa salen de su ficha en Materiales. Disco, refilado, sobrante y giro se recuerdan en esta computadora.</p></HelpPopover></div>
    {method==='experto'?<p className="workshop-hint">Experto: disco 4,4 mm · refilado total 10 mm por eje · lado mínimo 50 mm · giro automático sin veta.</p>:<fieldset className="workshop-cut"><legend>Corte de la seccionadora</legend>
     {(Object.keys(cutFields) as CutField[]).map(field=><label key={field}>{cutFields[field].label}<input type="number" inputMode="decimal" min={cutFields[field].range[0]} max={cutFields[field].range[1]} step="any" value={texts[field]} aria-invalid={invalid(field)||undefined} aria-describedby={invalid(field)?`workshop-cut-${field}`:undefined} onChange={e=>edit(field,e.target.value)}/>{invalid(field)&&<small id={`workshop-cut-${field}`} className="workshop-field-error">Entre {cutFields[field].range[0]} y {cutFields[field].range[1]} mm. Se sigue usando {mm(cut[field])} mm.</small>}</label>)}
     <label className="workshop-cut-rotate"><input type="checkbox" checked={cut.allowRotate} disabled={busy} onChange={e=>choose({...cut,allowRotate:e.target.checked})}/> Girar piezas en placas sin veta (rota 1)</label>

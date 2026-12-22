@@ -1,0 +1,43 @@
+/* 0.8.45 · Sistema visual (DIS-03): un solo juego de tokens para el editor y la paleta.
+   Se carga antes que cualquier otra hoja (index.tsx y palette.tsx) y cada componente con hoja propia
+   también lo importa, para que los arneses que montan un componente solo tengan los mismos valores
+   (esbuild incluye el archivo una sola vez). Los juegos por módulo (--cl-*, --material-*, --ws-*,
+   --sp-*, --hw-*, --chip-*) quedan como alias de estos; workshop.css lleva además valor de respaldo
+   porque una prueba inyecta esa hoja sola. Marca Santo Carpintero:
+   azul marino para la acción principal, madera solo para acentos (nunca botones).
+   Los grises verdosos heredados (#24302c, #d9ddd6, #19483d…) se reemplazaron por estos tokens. */
+:root{
+  /* Marca */
+  --color-primary:#000028;--color-primary-hover:#1a1a4a;--color-primary-ink:#fff;
+  --color-accent:#b78553;--color-accent-strong:#8a5a2b;--color-accent-soft:#f5ede3;
+  --color-link:#1f3a8a;
+  /* Superficies (un solo gris: lienzo cálido, líneas azuladas de la marca) */
+  --canvas:#f6f5f0;--surface:#fff;--surface-2:#f3f2ee;--surface-sunken:#eceae4;--surface-zebra:#faf9f6;
+  --surface-hover:#f3f2ee;--surface-selected:#f0f1f7;
+  --border:#d9dce5;--border-soft:#e7e8ee;--border-strong:#b9bdcb;--border-input:#7b7f92;
+  /* Texto (AA sobre --surface, --surface-2 y --canvas salvo --text-disabled, exento) */
+  --text:#242437;--text-muted:#53566a;--text-subtle:#6e7389;--text-disabled:#8a8d9f;--text-on-primary:#fff;
+  /* Estados: siempre en variante suave; el sólido solo para bloqueos reales */
+  --success-bg:#e8f2ea;--success-ink:#2c5238;--success-line:#b9d3c1;--success-solid:#2c7a4b;
+  --warning-bg:#fff4dc;--warning-ink:#7a4e12;--warning-line:#d9a441;--warning-solid:#b2782c;
+  --danger-bg:#fdecea;--danger-ink:#8c3025;--danger-line:#e5b1a7;--danger-solid:#a12a12;
+  --info-bg:#eef1fa;--info-ink:#2a3566;--info-line:#c5cce6;
+  /* Tipos de material (DIS-18): tonos de marca, AA con texto blanco */
+  --kind-sheet:#8a5a2b;--kind-edge:#3b4a7a;--kind-hardware:#6e7389;--kind-other:#6e7389;
+  /* Foco y capas (DIS-15): un anillo; sobre fondos oscuros, el arena de la marca */
+  --focus-color:#1f4fd1;--focus-on-dark:#dbc3a4;--focus-width:3px;--focus-offset:2px;
+  --backdrop:rgba(0,0,40,.45);
+  --shadow-1:0 1px 2px rgba(0,0,40,.06);--shadow-pop:0 12px 32px rgba(0,0,40,.18);--shadow-dialog:0 20px 70px rgba(0,0,40,.3);
+  /* Tipografía (DIS-09): 11 px solo para rótulos en mayúsculas */
+  --font:"Segoe UI",system-ui,Arial,sans-serif;--font-mono:Consolas,"Cascadia Mono",ui-monospace,monospace;
+  --fs-eyebrow:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:20px;--fs-2xl:24px;--fs-3xl:28px;
+  --fw-regular:400;--fw-semibold:600;--fw-bold:700;
+  /* Controles (DIS-12): tres alturas */
+  --control-sm:28px;--control-md:36px;--control-lg:44px;
+  /* Espaciado (base 4) y radios */
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px;--space-6:32px;
+  --radius-sm:4px;--radius-md:7px;--radius-lg:12px;--radius-pill:999px;
+  /* Nombres heredados (style.css, ux-shell.css): alias, no valores propios */
+  --navy:var(--color-primary);--teal:var(--color-primary);--blue:var(--color-primary);--accent:var(--color-primary);
+  --line:var(--border);--muted:var(--text-muted);--wood:var(--color-accent);--accent-soft:var(--surface-selected);
+}

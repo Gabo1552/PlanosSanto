@@ -75,7 +75,8 @@ test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({p
  const {view,card}=await openHardware(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeVisible();
- await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(166, 76, 10)');
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  for(const name of ['Más','Ayuda: Herrajes'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
  await expect(card('Otro mueble').getByRole('table',{name:'Herrajes de Otro mueble'})).toBeVisible();
@@ -282,7 +283,7 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  await rail(page,'Piezas').click();
  const pieces=page.locator('section.cutlist:not(.hardware)');
  await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados · 2 agregados a mano. Suman al CSV.Ver herrajes');
- await pieces.getByRole('button',{name:'Exportar',exact:true}).click();
+ await pieces.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  expect((await csvRows()).filter(row=>row[0]==='Herraje').map(row=>[row[1],row[3],row[4],row[5],row[7]])).toEqual([
   ['Bisagra cazoleta 35 mm','A','Bisagra cazoleta 35 mm – Puerta','Otro mueble','2'],['Tirador','A','Tirador – Puerta','Otro mueble','1'],

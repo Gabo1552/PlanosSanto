@@ -58,7 +58,7 @@ module PlanosSanto
       tree = current.tree
       candidate = @exporter.document(@snapshot, ids)
       actual = current.document(tree, ids)
-      raise ExportError, 'El modelo cambió. Volvé a analizar antes de generar.' unless furniture_fingerprint(candidate['furniture']) == furniture_fingerprint(actual['furniture'])
+      raise ExportError, 'El modelo cambió. Actualizá desde el modelo antes de generar.' unless furniture_fingerprint(candidate['furniture']) == furniture_fingerprint(actual['furniture'])
       @document = actual
       @fingerprint = furniture_fingerprint(@document['furniture'])
       { 'document' => @document, 'guide' => @store.read, 'fingerprint' => @fingerprint }
@@ -69,8 +69,8 @@ module PlanosSanto
       current = NativeExporter.new(@model)
       doc = current.document(current.tree, @document['exporter']['selectionPaths'])
       hash = furniture_fingerprint(doc['furniture'])
-      raise ExportError, 'La geometría o la selección cambió. Volvé a analizar y generar las guías.' unless hash == @fingerprint
-      raise ExportError, 'La guía cambió en SketchUp (puede ser Deshacer). Volvé a analizar.' unless @store.read['revision'] == @revision
+      raise ExportError, 'La geometría o la selección cambió. Actualizá desde el modelo y generá las guías.' unless hash == @fingerprint
+      raise ExportError, 'La guía cambió en SketchUp (puede ser Deshacer). Actualizá desde el modelo.' unless @store.read['revision'] == @revision
       true
     end
 

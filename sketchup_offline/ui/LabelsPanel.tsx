@@ -4,6 +4,7 @@ import {decode64,type OrderReferences} from './pdf';
 import {LABEL_DEFAULTS,LABEL_GRID,createLabelsPdf,labelsFileName,type LabelMargins,type LabelTemplate} from './labels';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
+import './tokens.css';
 import './labels.css';
 
 const STORAGE_KEY='planos-santo.labels.v1';
@@ -57,7 +58,7 @@ export default function LabelsPanel({project,references,pending,disabled=false}:
     finally{setBusy(false);}
   }
   return <section className="labels-panel" aria-label="Etiquetas para piezas" data-testid="labels-panel">
-    <header><h2>Etiquetas de piezas</h2><p>Hojas A4 autoadhesivas · una etiqueta por pieza con código, medidas, lote y cantos del pedido.</p></header>
+    <header><h2>Etiquetas de piezas</h2><p>Hojas A4 autoadhesivas · una etiqueta por pieza con código, medidas, lote y cantos de Maderera.</p></header>
     <div className="labels-options">
       <fieldset role="radiogroup" aria-label="Plantilla" data-testid="labels-template"><legend>Plantilla</legend>
         {TEMPLATES.map(t=><label key={t}><input type="radio" name={`${id}-template`} value={t} checked={template===t} onChange={()=>chooseTemplate(t)} data-testid={`labels-template-${t}`}/> {templateName(t)} · {LABEL_GRID[t].cols*LABEL_GRID[t].rows} por hoja</label>)}

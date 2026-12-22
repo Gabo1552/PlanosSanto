@@ -27,9 +27,9 @@ export default function StaleBanner({stale,deferred=false,busy=false,onStaleChan
   useEffect(()=>{if(!stale)setReason('');},[stale]);
   if(!stale&&!deferred)return null;
   const title=stale?'Análisis desactualizado':'Modelo sin analizar';
-  const detail=stale?`${reason?`${reason} `:''}La guía y el pedido usan el análisis anterior.`:'Se abrió sin analizar para no demorar Materiales ni Maderera.';
+  const detail=stale?`${reason?`${reason} `:''}La guía usa el análisis anterior.`:'Se abrió sin analizar para no demorar Materiales ni Maderera.';
   return <div className="warning ux-sheet-notice ux-stale-banner" role="status" aria-label={title}>
     <span><strong>{title}</strong> · {detail}</span>
-    <button type="button" className="primary" disabled={busy} onClick={onReanalyze}>{stale?'Reanalizar':'Analizar'}</button>
+    <button type="button" className="primary" disabled={busy} onClick={onReanalyze}>{stale?'Actualizar desde el modelo':'Analizar'}</button>
   </div>;
 }

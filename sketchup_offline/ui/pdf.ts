@@ -89,8 +89,8 @@ export type A4Options={pending?:readonly string[];textures?:TextureImages;hardwa
 /** `lead`: what went on to hoja 2 (the list, its last rows or the hardware); without it, «El listado sigue en la hoja 2.». */
 export type A4FitAdvice={detail:string;action:string;lead?:string};
 export type A4Page={furnitureId:string;name:string;label:string;fit?:A4FitAdvice;notices?:string[]};
-export const PENDING_TEXT='pendiente de pedido';
-const PENDING_LEGEND={full:'Pendiente de pedido: la fila sigue en revisión en Maderera; se imprime sin placa ni cantos.',compact:'Pendiente de pedido: sin placa ni cantos hasta revisarla.'};
+export const PENDING_TEXT='pendiente en Maderera';
+const PENDING_LEGEND={full:'Pendiente en Maderera: la fila sigue en revisión en Maderera; se imprime sin placa ni cantos.',compact:'Pendiente en Maderera: sin placa ni cantos hasta revisarla.'};
 /**
  * Rows of the printed list, always grouped since 0.8.29 (lib/pieceGroups sheetGroups): pieces that print the same name,
  * are physically equal (measures ±0,5 mm, material and painted faces, grain, shape) and carry the same order assignment
@@ -108,7 +108,7 @@ function printedRows(f:Furniture,references?:OrderReferences,pending?:readonly s
     const keys=assigned.map(referenceKey),other=keys.findIndex(key=>key!==keys[0]);
     if(other>0){
       const a=codes.get(ids[0])||code,b=codes.get(ids[other])||ids[other];
-      throw new A4FitError(undefined,{furniture:f.name,furnitureId:f.id,kind:'order',reason:a===b?`${a}: las piezas agrupadas tienen placa o cantos distintos en el pedido.`:`${a} y ${b} comparten el ID ${code} pero tienen placa o cantos distintos en el pedido.`});
+      throw new A4FitError(undefined,{furniture:f.name,furnitureId:f.id,kind:'order',reason:a===b?`${a}: las piezas agrupadas tienen placa o cantos distintos en Maderera.`:`${a} y ${b} comparten el código ${code} pero tienen placa o cantos distintos en Maderera.`});
     }
     order.set(unit,{reference:assigned[0],pending:!assigned[0]&&ids.some(id=>waiting.has(id))});
   }
@@ -159,7 +159,7 @@ export function exportTableTsv(project:Project,references?:OrderReferences,pendi
   // Every other code of the row (grouped or folded), so the spreadsheet still finds each label of the TXT.
   const others=(piece:PieceRow)=>[...new Set(piece.memberIds.map(id=>codes.get(id)||id))].filter(code=>code!==piece.code);
   const listed=project.furniture.map(f=>({f,rows:listRows(f,references,undefined,pending).map(row=>({...row,also:others(row.piece)}))})),folded=listed.some(({rows})=>rows.some(r=>r.also.length));
-  const lines=[['Mueble','ID','Nombre','Largo','Ancho','Esp.','Cant.',...(folded?['También']:[]),...(withOrder?['Placa','Cantos']:[])].join('\t')];
+  const lines=[['Mueble','Código','Nombre','Largo','Ancho','Esp.','Cant.',...(folded?['También']:[]),...(withOrder?['Placa','Cantos']:[])].join('\t')];
   for(const {f,rows} of listed)for(const {piece,reference,also,pending:waiting} of rows){
     lines.push([tsvCell(f.name),tsvCell(piece.code),tsvCell(piece.name),...piece.dimensions.map(plainMm),String(piece.quantity),
       ...(folded?[tsvCell(also.join(', '))]:[]),...(withOrder?[tsvCell(reference?reference.board||reference.text:''),waiting?PENDING_TEXT:edgeCode(reference)]:[])].join('\t'));
@@ -319,7 +319,7 @@ const TABLE_LIMIT=roomFor(L.notesCompact);
 /** SAL-08: only the last rows move to hoja 2 when at most this share of the rows does not fit; otherwise the whole list moves, grouped by board. */
 const SPLIT_SHARE=1/3;
 /**
- * Name (and «también …», then «pendiente de pedido» for a row still under review) inside the Nombre cell; with an order row, the edge glyph at the cell's right and,
+ * Name (and «también …», then «pendiente en Maderera» for a row still under review) inside the Nombre cell; with an order row, the edge glyph at the cell's right and,
  * below, one line «1·1·0·2  SKU / 18 mm · corte 720 × 560» that spans the measure columns (they hold a single value).
  */
 function tableRows(rows:ListRow[],fonts:Metrics):TableRow[]{
@@ -363,11 +363,11 @@ function edgeLegend(rows:TableRow[]):{full:string;compact:string}|undefined{
     const groups=new Map<string,typeof structured>();
     for(const reference of structured){const board=reference.board||'Placa sin identificación';groups.set(board,[...(groups.get(board)||[]),reference]);}
     const assignments=[...groups].map(([board,group])=>`${board}: ${([1,2] as const).flatMap(role=>{const values=skus(group,role);return values.length?[`${role} = ${values.join(' / ')}`]:[];}).join(', ')}`).join(' · ');
-    return {full:`Cantos por placa: ${assignments} · 0 = sin canto · orden Arr·Aba·Izq·Der sobre base × altura del pedido.`,
+    return {full:`Cantos por placa: ${assignments} · 0 = sin canto · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
       compact:`Cantos Arr·Aba·Izq·Der por placa: ${assignments} · 0 = sin canto.`};
   }
   const principal=skus(structured,1).join(' / '),secondary=skus(structured,2).join(' / ');
-  return {full:`Cantos: ${[principal&&`1 = ${principal} (principal)`,secondary&&`2 = ${secondary} (secundario)`,'0 = sin canto'].filter(Boolean).join(' · ')} · orden Arr·Aba·Izq·Der sobre base × altura del pedido.`,
+  return {full:`Cantos: ${[principal&&`1 = ${principal} (principal)`,secondary&&`2 = ${secondary} (secundario)`,'0 = sin canto'].filter(Boolean).join(' · ')} · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
     compact:`Cantos Arr·Aba·Izq·Der: ${[principal&&`1 = ${principal}`,secondary&&`2 = ${secondary}`,'0 = sin canto'].filter(Boolean).join(' · ')}.`};
 }
 function rowCount(f:Furniture,references:OrderReferences|undefined,pending:readonly string[]|undefined,fold:boolean){try{return listRows(f,references,fold,pending).length;}catch{return Infinity;}}
@@ -377,7 +377,7 @@ function tableDiagnosis(f:Furniture,rows:TableRow[],used:number,references?:Orde
   const detail=`Necesita ${Math.round(used/MM)} mm de ${Math.round(TABLE_LIMIT/MM)} mm: ${over===1?'sobra 1 fila':`sobran unas ${over} filas`}.`;
   const total=rows.reduce((n,r)=>n+r.lines.length+r.extra.length+(r.detail?r.detail.lines.length:0),0),fromOrder=rows.reduce((n,r)=>n+r.orderLines,0);
   let action:string;
-  if(references&&fromOrder*2>total)action='Desactivá «Incluir materiales y cantos del pedido» en Opciones de guardado o activá «Agrupar por medidas en el listado A4».';
+  if(references&&fromOrder*2>total)action='Desactivá «Imprimir placa y cantos» en Opciones de guardado o activá «Agrupar por medidas en el listado A4».';
   else if(!f.groupIdentical&&rowCount({...f,groupIdentical:true},references,pending,!!f.presentation?.guide?.foldTable)<rows.length)action='Activá Agrupar componentes iguales en este mueble.';
   else if(!f.presentation?.guide?.foldTable&&rowCount(f,references,pending,true)<rows.length)action='Activá «Agrupar por medidas en el listado A4» en Vistas de la guía A4.';
   else{const long=rows.filter(r=>r.lines.length>1).sort((a,b)=>b.lines.length-a.lines.length).slice(0,3).map(r=>r.piece.code);action=long.length?`Acortá los nombres más largos: ${long.join(', ')}.`:'Separá el mueble en dos grupos de SketchUp para imprimir cada uno en su hoja.';}
@@ -399,7 +399,7 @@ function detailGroups(rows:ListRow[]){
   for(const row of rows){
     const board=row.reference?row.reference.board||row.reference.text:undefined,key=board!==undefined?`placa:${board}`:row.pending?'pending':'none';
     let group=groups.get(key);
-    if(!group){group={title:board!==undefined?`Placa: ${board}`:row.pending?'Pendiente de pedido':'Sin pedido',rank:[board!==undefined?0:row.pending?1:2,Infinity,board||''],rows:[]};groups.set(key,group);}
+    if(!group){group={title:board!==undefined?`Placa: ${board}`:row.pending?'Pendiente en Maderera':'Sin placa',rank:[board!==undefined?0:row.pending?1:2,Infinity,board||''],rows:[]};groups.set(key,group);}
     if(typeof row.reference?.lot==='number')group.rank[1]=Math.min(group.rank[1],row.reference.lot);
     group.rows.push(row);
   }
@@ -441,7 +441,7 @@ function drawDetail(page:PDFPage,items:DetailItem[],fonts:Fonts,mode:DetailMode=
   // A page with hardware only has no piece columns: its lines start under the band.
   if(pieces){
     page.drawRectangle({x:DETAIL_X,y:PAGE_H-DETAIL_TOP,width:SHEET2_W,height:DETAIL_TOP-DETAIL_HEAD,color:INK});
-    ['ID','Nombre','Largo','Ancho','Esp.','Cant.','Corte','Cantos'].forEach((value,i)=>text(page,value,col[i]+MM,DETAIL_HEAD+1.6*MM,7.3,fonts.regular,WHITE));
+    ['Cód.','Nombre','Largo','Ancho','Esp.','Cant.','Corte','Cantos'].forEach((value,i)=>text(page,value,col[i]+MM,DETAIL_HEAD+1.6*MM,7.3,fonts.regular,WHITE));
   }
   let top=pieces?DETAIL_TOP:DETAIL_HEAD,stripe=0;
   for(const item of items){
@@ -499,8 +499,8 @@ function sheetFrame(f:Furniture,rows:TableRow[],entries:string[],fonts:Metrics,f
   if(legend.height>LEGEND_LIMIT){
     const detail=`Necesita ${Math.round(legend.height/MM)} mm de ${Math.round(LEGEND_LIMIT/MM)} mm.`;
     if(order.length&&legendFor().height<=LEGEND_LIMIT){
-      if(cantos&&!waiting)fail('Las notas y observaciones no dejan lugar a la leyenda de cantos del pedido debajo de las vistas.','legend','Acortá observaciones o notas para dejar una línea a la leyenda de cantos, o desactivá «Incluir materiales y cantos del pedido» en Opciones de guardado.',detail);
-      fail(`Las notas y observaciones no dejan lugar a la leyenda ${cantos?'de cantos y de filas pendientes de pedido':'de filas pendientes de pedido'} debajo de las vistas.`,'legend','Acortá observaciones o notas para dejar lugar a la leyenda del pedido, o terminá de revisar las filas pendientes en Maderera.',detail);
+      if(cantos&&!waiting)fail('Las notas y observaciones no dejan lugar a la leyenda de cantos debajo de las vistas.','legend','Acortá observaciones o notas para dejar una línea a la leyenda de cantos, o desactivá «Imprimir placa y cantos» en Opciones de guardado.',detail);
+      fail(`Las notas y observaciones no dejan lugar a la leyenda ${cantos?'de cantos y de filas pendientes en Maderera':'de filas pendientes en Maderera'} debajo de las vistas.`,'legend','Acortá observaciones o notas para dejar lugar a la leyenda, o terminá de revisar las filas pendientes en Maderera.',detail);
     }
     fail('Las notas y observaciones no caben legiblemente debajo de las vistas.','legend',undefined,detail);
   }
@@ -591,7 +591,7 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   }
   if(detailSheets&&detailSheets.length>DETAIL_PAGES)fail(`El despiece completo necesita ${detailSheets.length} hojas; el máximo es ${DETAIL_PAGES} hojas por mueble.`,'size','Separá el mueble en dos grupos de SketchUp para imprimir cada uno con su despiece.');
   // The ID must fit its own column, with 1,5 mm of padding. Measures shrink instead (tableRows, SAL-01).
-  for(const {piece} of rows)if(fonts.regular.widthOfTextAtSize(piece.code,TABLE_FONT)>tableRoom(0))fail(`${piece.code}: el identificador no entra en la columna ID.`,'table','Acortá el código de la pieza.');
+  for(const {piece} of rows)if(fonts.regular.widthOfTextAtSize(piece.code,TABLE_FONT)>tableRoom(0))fail(`${piece.code}: el código no entra en su columna.`,'table','Acortá el código de la pieza.');
   const frame=sheetFrame(f,rows,legendEntries(f,printed),fonts,fail),{legendLines,legendTop}=frame,notices:string[]=[];
   const scenes=frame.views.map(({view,box,width,height})=>{
     const scene=makeScene(f,{view,layout:'sheet',width,height,groups:printed.groups}),name=view==='front'?'Vista exterior':'Vista interior',scale=box.width/width;
@@ -705,7 +705,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     }else{
     const col=TABLE_COLS.map(c=>tx+c*MM);
     page.drawRectangle({x:tx,y:PAGE_H-ROWS_TOP,width:tw,height:ROWS_TOP-CONTENT_TOP,color:INK});
-    ['ID','Nombre','Largo','Ancho','Esp.','Cant.'].forEach((value,i)=>text(page,value,col[i]+MM,CONTENT_TOP+1.4*MM,7.3,fonts.regular,WHITE));
+    ['Cód.','Nombre','Largo','Ancho','Esp.','Cant.'].forEach((value,i)=>text(page,value,col[i]+MM,CONTENT_TOP+1.4*MM,7.3,fonts.regular,WHITE));
     let top=ROWS_TOP;
     for(const [rowIndex,{piece,lines,extra,reference,detail,height,pending,cells}] of rows.entries()){
       if(rowIndex%2===1)page.drawRectangle({x:tx,y:PAGE_H-top-height,width:tw,height,color:rgb(0.95,0.96,0.97)});

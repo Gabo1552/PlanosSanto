@@ -9,6 +9,7 @@ import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
 import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type ManualHardware} from '../../lib/model';
+import './tokens.css';
 import './cutlist.css';
 import './hardware.css';
 
@@ -146,15 +147,15 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   if(!ready)return <section className="cutlist hardware cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">HERRAJES</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>Los herrajes se calculan con las piezas de los muebles generados.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={onGoToFurniture}>Ir a Muebles</button>}</section>;
 
   return <section ref={root} className="cutlist hardware" aria-labelledby={`${uid}-title`} aria-busy={loading||busy||undefined}>
-    <header className="cutlist-head">
-      <h2 id={`${uid}-title`}>Herrajes</h2>
-      <div className="cutlist-actions">
+    <header className="cutlist-head page-header">
+      <h2 id={`${uid}-title`} className="page-header-title">Herrajes</h2>
+      <div className="cutlist-actions page-header-actions">
         <button type="button" className="cutlist-generate" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar en el modelo':'Colocar en el modelo'}</button>
-        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Volver a leer las piezas',disabled:loading,onSelect:()=>void refresh()}]}/>
+        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh()}]}/>
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente cajón» (o «Fte») lleva un par de correderas y tirador. Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
           <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
-          <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni el pedido. Si movés un mueble, volvé a colocar.</p></HelpPopover>
+          <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p></HelpPopover>
       </div>
     </header>
     <div className="cutlist-sheet hardware-sheet">

@@ -72,8 +72,8 @@ test('pintar con la paleta abierta deja la franja «Pintaste…» al volver; gua
  // La revisión diferida no cambia el motivo en una ráfaga de clics (mismo evento repetido).
  await emit(page,'planos-santo-analysis-state',{stale:true,reason:'Pintaste desde Planos Santo.',source:'paint'});
  await expect(banner).toContainText('Pintaste desde Planos Santo.');
- await banner.getByRole('button',{name:'Reanalizar',exact:true}).click();
- const discard=page.getByRole('button',{name:'Descartar y analizar',exact:true});if(await discard.isVisible())await discard.click();
+ await banner.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const discard=page.getByRole('button',{name:'Descartar y actualizar',exact:true});if(await discard.isVisible())await discard.click();
  await expect.poll(()=>count('scan')).toBe(scans+2);await expect(banner).toHaveCount(0);
  await page.keyboard.press('Alt+2');await expect(page.locator('.ux-module-heading')).toHaveText('Materiales');
 });

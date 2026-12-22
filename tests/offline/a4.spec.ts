@@ -5,7 +5,7 @@ import {readFile,mkdir,copyFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {toPlanos} from './fixtures/modules';
+import {toPlanos,planosTab} from './fixtures/modules';
 import {showIds} from './ids';
 
 // Actual Ruby controller and browser/PDF generation with synthetic API doubles.
@@ -30,12 +30,12 @@ async function boot(page:Page,folder:string){
  await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
  await page.getByRole('checkbox',{name:/Otro mueble/}).uncheck();
- await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);
+ await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');
 }
 async function save(page:Page){await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();}
 async function openVisibility(page:Page){const button=page.getByRole('button',{name:'Editar visibilidad interior',exact:true});if(!await button.isVisible())await page.getByText(/^Piezas visibles en la vista interior ·/).click();await button.click();}
 function unchanged(before:Snapshot,after:Snapshot){expect(after.geometryHash).toBe(before.geometryHash);expect(after.visibility).toEqual(before.visibility);expect(after.definitions).toEqual(before.definitions);expect(after.definitionGuids).toEqual(before.definitionGuids);}
-async function pdf(page:Page,folder:string){await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();const path=resolve(folder,'PlanosSanto-A4.pdf'),info=execFileSync('pdfinfo',[path],{encoding:'utf8'}),text=execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(info).toMatch(/Pages:\s+1/);expect(info).toMatch(/Page size:\s+841\.89\d* x 595\.27\d* pts \(A4\)/);return {path,text};}
+async function pdf(page:Page,folder:string){await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();const path=resolve(folder,'PlanosSanto-A4.pdf'),info=execFileSync('pdfinfo',[path],{encoding:'utf8'}),text=execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');expect(info).toMatch(/Pages:\s+1/);expect(info).toMatch(/Page size:\s+841\.89\d* x 595\.27\d* pts \(A4\)/);return {path,text};}
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
 test('A4 exterior ensamblada: cámara y zoom se guardan, reabren y exportan una hoja con medidas y nota',async({page},info)=>{
@@ -48,11 +48,27 @@ test('A4 exterior ensamblada: cámara y zoom se guardan, reabren y exportan una 
  await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Alinear esta pieza antes de fijar');
  await page.getByLabel('Observaciones de armado',{exact:true}).fill('Revisar escuadra antes del montaje');await save(page);
  const after=await snapshot();unchanged(before,after);expect(after.guide!.furniture[0].presentation!.guide!.mode).toBe('exterior');expect(after.guide!.furniture[0].notes).toHaveLength(1);expect(after.guide!.furniture[0].presentation!.cameras!.front!.yaw).toBe(24);
- await page.reload();await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);await expect(page.getByRole('radio',{name:'Exterior',exact:true})).toHaveAttribute('aria-checked','true');
+ await page.reload();await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.getByRole('radio',{name:'Exterior',exact:true})).toHaveAttribute('aria-checked','true');
  await page.getByText('Rotar vista, mover cotas y mostrar IDs',{exact:true}).click();await expect(page.getByRole('slider',{name:'Giro horizontal',exact:true})).toHaveValue('24');await expect(page.getByRole('slider',{name:'Zoom',exact:true})).toHaveValue('1.15');
  const output=await pdf(page,info.outputDir);expect(output.text).toContain('Alinear esta pieza antes de fijar');expect(output.text).toContain('Revisar escuadra antes del montaje');expect(output.text).toContain('P01');expect(output.text).toContain('P02');expect(output.text).toContain('609,6');expect(output.text).toContain('406,4');await copyFile(output.path,'artifacts/A4-exterior-SINTETICO.pdf');
 });
 
+test('UX-09: el PDF propone el nombre de la obra y el aviso ofrece Abrir y Abrir carpeta del archivo recién exportado',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();
+ const notice=page.getByRole('status').filter({hasText:'PDF guardado:'});
+ await expect(notice).toContainText('PDF guardado: PlanosSanto-A4.pdf.');await expect(notice).not.toContainText(info.outputDir);
+ const log=async()=>(await send('__export_open_log')).result as {proposed:string[];opened:string[]};
+ const proposed=(await log()).proposed.at(-1)!;
+ expect(proposed).toMatch(/-A4-\d{4}-\d{2}-\d{2}\.pdf$/);expect(proposed).not.toBe('PlanosSanto-A4.pdf');
+ await notice.getByRole('button',{name:'Abrir',exact:true}).click();
+ await expect.poll(async()=>(await log()).opened.length).toBe(1);
+ await notice.getByRole('button',{name:'Abrir carpeta',exact:true}).click();
+ await expect.poll(async()=>(await log()).opened.length).toBe(2);
+ const folder=resolve(info.outputDir).split('/').map(part=>encodeURIComponent(part)).join('/');
+ expect((await log()).opened).toEqual([`file://${folder}/PlanosSanto-A4.pdf`,`file://${folder}/`]);
+ await expect(page.getByRole('alert')).toHaveCount(0);
+});
 test('A4 interior: previsualizar, cancelar y restaurar; ocultar una ruta anidada conserva otra instancia compartida y la tabla',async({page},info)=>{
  await boot(page,info.outputDir);const before=await snapshot();await page.getByRole('radio',{name:'Interior',exact:true}).click();
  await openVisibility(page);await page.getByLabel('Visible en interior 1/13/12',{exact:true}).uncheck();
@@ -63,7 +79,7 @@ test('A4 interior: previsualizar, cancelar y restaurar; ocultar una ruta anidada
  await page.getByLabel('Visible en interior 1/13/12',{exact:true}).uncheck();await page.getByRole('button',{name:'Aplicar visibilidad interior',exact:true}).click();await expect(page.locator('[data-piece-row="1/13/12"]')).toBeVisible();await save(page);
  const after=await snapshot();unchanged(before,after);expect(after.guide!.furniture[0].pieces).toHaveLength(2);expect(after.guide!.furniture[0].presentation!.guide!.hiddenPieceIds).toEqual(['1/13/12']);
  const output=await pdf(page,info.outputDir);expect(output.text).toContain('P02');await copyFile(output.path,'artifacts/A4-interior-SINTETICO.pdf');
- await page.reload();await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);await expect(page.locator('polygon[data-piece="1/13/12"]')).toHaveCount(0);expect(await page.locator('polygon[data-piece="1/11"]').count()).toBeGreaterThan(0);
+ await page.reload();await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.locator('polygon[data-piece="1/13/12"]')).toHaveCount(0);expect(await page.locator('polygon[data-piece="1/11"]').count()).toBeGreaterThan(0);
 });
 
 test('A4 dos vistas: orientación compartida e interior distinto persisten en una página y Undo revierte solo ajustes',async({page},info)=>{
@@ -128,7 +144,7 @@ test('A4: elegir la ruta durante 158 segundos conserva la confirmación final y 
  await expect(page.getByRole('alert')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Exportar PDF A4',exact:true})).toBeDisabled();
  await page.evaluate(()=>(window as unknown as {releasePdf:()=>void}).releasePdf());
- await expect(page.getByText('PDF A4 guardado:',{exact:false})).toBeVisible();
+ await expect(page.getByText('PDF guardado:',{exact:false})).toBeVisible();
  await expect(page.getByRole('alert')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Exportar PDF A4',exact:true})).toBeEnabled();
  const path=resolve(info.outputDir,'PlanosSanto-A4.pdf');

@@ -89,7 +89,7 @@ test('la ficha se abre desde la tarjeta: espesores disponibles con + y −, sin 
  const dialog=page.getByRole('dialog',{name:'Propiedades del material «Caju 18mm»',exact:true});await expect(dialog).toBeVisible();
  await expect(dialog.getByRole('textbox',{name:'Nombre',exact:true})).toBeFocused();
  await expect(dialog.getByRole('tab',{name:'General',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(dialog).toContainText('Ficha completa: se puede usar en pedidos.');
+ await expect(dialog).toContainText('Ficha completa: lista para Maderera.');
  await expect(dialog.getByText('#8f6240',{exact:true})).toBeVisible();
  const rows=dialog.getByRole('textbox',{name:/^Espesor disponible \d+ \(mm\)$/});
  await expect(rows).toHaveCount(6);await expect(rows.nth(4)).toHaveValue('18');
@@ -150,10 +150,10 @@ test('canto: espesores 0,45 y 2 mm, anchos estándar 22 y 45 mm; errores accesib
  await name.fill('Camellia (variante)');
  await dialog.getByRole('button',{name:'Quitar ancho 22 mm',exact:true}).click();await dialog.getByRole('button',{name:'Quitar ancho 45 mm',exact:true}).click();
  await expect(dialog).toContainText('Sin anchos: agregá al menos uno para pedir el canto.');
- await expect(dialog).toContainText('Ficha incompleta · para pedidos falta: ancho');
+ await expect(dialog).toContainText('Ficha incompleta · para Maderera falta: ancho');
  await dialog.getByRole('button',{name:'Aplicar',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect((requests('catalog_save')[0].data.items as FichaItem[]).find(row=>row.id===uuid(3))).toMatchObject({widthMm:null,widthsMm:[]});
- await expect(page.getByText('Para pedidos falta: ancho.',{exact:false})).toBeVisible();
+ await expect(page.getByText('Para Maderera falta: ancho.',{exact:false})).toBeVisible();
  expect(errors).toEqual([]);
 });
 

@@ -52,7 +52,7 @@ module PlanosSanto
 
     def save(document, edits, expected_revision, work_code: nil)
       old = read
-      raise ExportError, 'La guía cambió en SketchUp. Volvé a analizar antes de guardar.' unless old['revision'] == expected_revision
+      raise ExportError, 'La guía cambió en SketchUp. Actualizá desde el modelo antes de guardar.' unless old['revision'] == expected_revision
       furniture = validate(document, edits, old)
       selected = furniture.map { |f| f['id'] }
       merged = old['furniture'].reject { |f| selected.include?(f['id']) } + furniture

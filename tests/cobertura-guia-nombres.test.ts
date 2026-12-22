@@ -172,7 +172,7 @@ describe('Acciones rápidas: casos borde',()=>{
    {...ok,message:3},{...ok,selectionPaths:'1/2'},{...ok,selectionPaths:[1]},{...ok,scanRequired:'yes'},{...ok,refreshWarning:false},{...ok,toggleOff:1}])expect(isQuickIntent(bad)).toBe(false);
  });
  it('ofrece reanalizar solo cuando sirve',()=>{
-  expect(noticeActionFor('Algo falló','Analizando modelo…')).toEqual({label:'Analizar de nuevo',kind:'analyze'});
+  expect(noticeActionFor('Algo falló','Analizando modelo…')).toEqual({label:'Actualizar desde el modelo',kind:'analyze'});
   expect(noticeActionFor('Actualización pendiente: SketchUp no respondió')).toBeUndefined();
   expect(noticeActionFor('Abrí Planos Santo desde el menú Extensiones','Analizando modelo')).toBeUndefined();
   expect(noticeActionFor('Nombre inválido','Guardando')).toBeUndefined();

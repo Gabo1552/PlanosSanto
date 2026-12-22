@@ -13,7 +13,7 @@ module PlanosSanto
       ['sample', 'Tomar material (cuentagotas)', 'Consultar el material de una cara sin modificar el modelo.'],
       ['component', 'Dibujar pieza', 'Dibujar una pieza nueva: primera esquina, rectángulo y espesor. Medidas exactas en la casilla Medidas; flechas fijan el plano.'],
       ['furniture', 'Muebles', 'Revisar muebles, piezas y nombres antes de confirmar cambios.'],
-      ['order', 'Maderera', 'Preparar y revisar pedidos; no exporta ni guarda automáticamente.'],
+      ['order', 'Maderera', 'Placas del proyecto y TXT para la maderera; no exporta ni guarda automáticamente.'],
       ['guides', 'Planos', 'Configurar vistas, cotas y notas; exportar PDF requiere una acción adicional.']
     ].map(&:freeze).freeze unless const_defined?(:ACTIONS, false)
 
