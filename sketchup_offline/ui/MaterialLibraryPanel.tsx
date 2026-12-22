@@ -14,7 +14,9 @@ export type SkmLibraryRow={catalogId:string;sha256?:string;assetHash?:string;nam
 type NativeMaterial={id:string;name:string;color?:number[]|null;hasTexture?:boolean;binding?:{catalogId:string;kind:string;uuid:string}|null;issues?:string[]};
 /** 0.8.17: a model material whose ficha cannot be chosen automatically (same name twice, or another OpenCutList type). */
 export type LinkAmbiguity={materialId:string;name:string;reason:'name'|'ocl_type';message:string;candidates:{catalogId:string;name:string;kind:string;thicknessMm:number|null}[]};
-export type VisualLibrary={catalog:Catalog;rows:SkmLibraryRow[];materials?:NativeMaterial[];visuals?:{catalogId:string;available:boolean;designReady:boolean}[];assetRevision?:number;ambiguous?:LinkAmbiguity[];autoLink?:{changed?:number};standardThicknessesMm?:StandardThicknesses;standardWidthsMm?:{edge:number[]};projectMaterials?:ProjectMaterials};
+// RB-06 (0.8.46): abrir Materiales solo dice qué vincularía; vincular es el botón «Vincular» (material_link_auto).
+export type LinkPreview={changed?:number;pending?:number;proposed?:{type:string;materialId:string;name:string;catalogId?:string|null;message:string}[]};
+export type VisualLibrary={catalog:Catalog;rows:SkmLibraryRow[];materials?:NativeMaterial[];visuals?:{catalogId:string;available:boolean;designReady:boolean}[];assetRevision?:number;ambiguous?:LinkAmbiguity[];autoLink?:LinkPreview;standardThicknessesMm?:StandardThicknesses;standardWidthsMm?:{edge:number[]};projectMaterials?:ProjectMaterials};
 export type SkmPreviewRow={id:string;sha256:string;hash?:string;name:string;sourceName:string;bytes:number;thumbnail?:string|null;suggestions?:Suggestions;warnings:string[];status:'new'|'duplicate'|'conflict'};
 export type SkmPreview={token:string;revision:number;rows:SkmPreviewRow[]};
 type PreviewResult=SkmPreview|{cancelled:true};
@@ -307,7 +309,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const archived=useMemo(()=>new Set(archivedIds),[archivedIds]);
  const modal=!!preview||!!packagePreview||!!textureId;
  const run=useCallback(async(label:string,operation:()=>Promise<void>,preserveNotice=false)=>{setBusy(label);setError('');if(!preserveNotice)setNotice('');try{await operation();}catch(value){setError(value instanceof Error?value.message:String(value));}finally{setBusy('');}},[]);
- useEffect(()=>{void run('Cargando biblioteca del taller…',async()=>{const next=await load();const linked=next.autoLink?.changed||0;if(linked)setNotice(`${linked} ${linked===1?'material del modelo se vinculó solo':'materiales del modelo se vincularon solos'} con su ficha. Ctrl+Z en SketchUp lo deshace.`);});},[run,load]);
+ useEffect(()=>{void run('Cargando biblioteca del taller…',async()=>{await load();});},[run,load]);
  useEffect(()=>{onDirtyChange?.(modal||!!busy||photoOpen||(!!ficha&&fichaDirty));return()=>{onDirtyChange?.(false);};},[modal,busy,photoOpen,ficha,fichaDirty,onDirtyChange]);
  useEffect(()=>{if(lastRefresh.current===refreshKey||modal||busy||photoOpen||(ficha&&fichaDirty))return;lastRefresh.current=refreshKey;void run('Actualizando fichas…',async()=>{await load();},true);},[refreshKey,modal,busy,photoOpen,ficha,fichaDirty,run,load]);
  useEffect(()=>{if(preview)previewPanel.current?.focus();},[preview]);
@@ -369,7 +371,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const counts=useMemo(()=>filterCounts(scoped,archived),[scoped,archived]);
  // Materials of the model without a ficha in this library (unbound, or bound to a ficha of another library).
  const nativeOnly=scope==='model'&&['all','other','review'].includes(filter)&&!favorites?nativeMaterials.filter(material=>!(material.binding?.catalogId&&catalogIds.has(material.binding.catalogId))&&searchText(material.name).includes(searchText(query.trim()))):[];
- const ambiguous=library?.ambiguous||[];
+ const ambiguous=library?.ambiguous||[],pendingLinks=library?.autoLink?.proposed||[];
  const items=(library?.catalog.items||[]) as FichaItem[];
  function infoFor(item:CatalogItem):ModelInfo{
   const bound=nativeMaterials.filter(material=>material.binding?.catalogId===item.id);
@@ -525,6 +527,13 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);
   await load();onChanged?.();setNotice('SKM cargado en el modelo. No se pintó ninguna cara; revisá el material en la paleta antes de aplicarlo.');
  }
+ async function linkAll(){
+  const result=await request<{scan?:unknown;changed?:number;noChanges?:boolean}>('material_link_auto',{});
+  if(result.scan)onApplied?.(result.scan);
+  await load();onChanged?.();
+  const linked=result.changed||0;
+  setNotice(linked?`${linked} ${linked===1?'material del modelo quedó vinculado':'materiales del modelo quedaron vinculados'} con su ficha. Ctrl+Z en SketchUp lo deshace.`:'No había nada para vincular.');
+ }
  async function resolve(entry:LinkAmbiguity,catalogId:string){
   if(!library)return;
   const result=await request<{scan?:unknown;stale?:boolean}>('material_link_resolve',{materialId:entry.materialId,catalogId,revision:library.catalog.revision});
@@ -577,10 +586,15 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
     <div className="material-menu"><button ref={importTrigger} type="button" disabled={blocked} aria-expanded={menu==='import'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='import'?'':'import')}><Icon name="import"/>Importar</button>
      {menu==='import'&&<div className="material-menu-list" role="group" aria-label="Importar materiales"><button type="button" onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>SKM: ZIP o archivo .skm…</button><button type="button" onClick={()=>void run('Analizando carpeta de materiales…',()=>openPreview('folder'))}>SKM: carpeta…</button><button type="button" onClick={()=>void run('Analizando paquete de materiales…',openPackage)}>Paquete de biblioteca (.zip)…</button></div>}</div>
     {tools}<div className="material-menu"><button type="button" className="material-icon-button" disabled={blocked} aria-label="Más acciones" aria-expanded={menu==='more'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='more'?'':'more')}><Icon name="more"/></button>
-     {menu==='more'&&<div className="material-menu-list" role="group" aria-label="Más acciones"><button type="button" onClick={()=>{setMenu('');void run('Actualizando biblioteca…',async()=>{const next=await load();const linked=next.autoLink?.changed||0;setNotice(linked?`Biblioteca actualizada. ${linked} ${linked===1?'material se vinculó solo':'materiales se vincularon solos'} con su ficha.`:'Biblioteca actualizada.');});}}>Actualizar biblioteca</button><button type="button" disabled={!library?.catalog.items.length} onClick={()=>{setMenu('');void run('Exportando paquete de materiales…',()=>exportPackage());}}>Exportar paquete .zip…</button>{onClose&&<button type="button" onClick={()=>{setMenu('');onClose();}}>Volver a Inicio</button>}</div>}</div>
+     {menu==='more'&&<div className="material-menu-list" role="group" aria-label="Más acciones"><button type="button" onClick={()=>{setMenu('');void run('Actualizando biblioteca…',async()=>{await load();setNotice('Biblioteca actualizada.');});}}>Actualizar biblioteca</button><button type="button" disabled={!library?.catalog.items.length} onClick={()=>{setMenu('');void run('Exportando paquete de materiales…',()=>exportPackage());}}>Exportar paquete .zip…</button>{onClose&&<button type="button" onClick={()=>{setMenu('');onClose();}}>Volver a Inicio</button>}</div>}</div>
    </div>
   </header>
   {busy&&!library&&<div className="material-library-skeleton" aria-hidden="true">{[0,1,2,3].map(index=><span key={index}/>)}</div>}{busy&&!preview&&!packagePreview&&!ficha&&<p className="material-library-status" role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&!preview&&!packagePreview&&!ficha&&<div className="material-library-error" role="alert"><strong>No se pudo completar la acción.</strong><p>{error}</p><button type="button" disabled={blocked} onClick={()=>void run('Recargando biblioteca…',async()=>{await load();})}>Volver a cargar</button></div>}{notice&&<p className="material-library-notice" role="status">{notice}</p>}
+  {pendingLinks.length>0&&<section className="material-link-choices" aria-labelledby="material-link-pending-title"><h2 id="material-link-pending-title"><Icon name="warning"/>{pendingLinks.length===1?'Un material del modelo puede vincularse con su ficha':`${pendingLinks.length} materiales del modelo pueden vincularse con su ficha`}</h2>
+   <ul className="material-link-pending">{pendingLinks.map(entry=><li key={entry.materialId}>«{entry.name}»: {entry.message}.</li>)}</ul>
+   <p className="hint">Abrir Materiales no cambia el modelo. Vincular es una sola operación: Ctrl+Z en SketchUp la deshace.</p>
+   <div role="group" aria-label="Vincular materiales del modelo"><button type="button" disabled={blocked} onClick={()=>void run('Vinculando materiales…',()=>linkAll())}>{pendingLinks.length===1?'Vincular 1 material':`Vincular ${pendingLinks.length} materiales`}</button></div>
+  </section>}
   {ambiguous.length>0&&<section className="material-link-choices" aria-labelledby="material-link-choices-title"><h2 id="material-link-choices-title"><Icon name="warning"/>Elegí la ficha de {ambiguous.length===1?'este material':'estos materiales'} del modelo</h2>
    {ambiguous.map(entry=><div className="material-link-choice" key={entry.materialId}><p>{entry.message}</p><div role="group" aria-label={`Ficha para ${entry.name}`}>{entry.candidates.map(candidate=><button type="button" key={candidate.catalogId} disabled={blocked} onClick={()=>void run('Vinculando material…',()=>resolve(entry,candidate.catalogId))}>Es «{candidate.name}» · {[kindName(candidate.kind),formatMm(candidate.thicknessMm)].filter(Boolean).join(' ')}</button>)}</div></div>)}
   </section>}

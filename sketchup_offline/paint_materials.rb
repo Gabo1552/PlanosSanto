@@ -54,7 +54,8 @@ module PlanosSanto
       linked = false
       if state['autoLink']
         # 0.8.17: choosing the material is enough; its link resolves itself first.
-        linked = @library.auto_link!['changed'].to_i.positive?
+        # RB-06: solo el vínculo de la ficha elegida, no el de todos los materiales del modelo.
+        linked = @library.auto_link!(catalog_id: catalog_id)['changed'].to_i.positive?
         catalog = @catalog.read
         item = catalog['items'].find { |row| row['id'] == catalog_id } || item
         state = state_for(item, catalog, bound_materials[item['id']] || [], @library.duplicate_uuids, {})
@@ -229,25 +230,28 @@ module PlanosSanto
     end
 
     # Adds/removes catalog ids as ONE named SketchUp operation (Ctrl+Z undoes
-    # it). Added ids must exist in the library; ids that left the library are
-    # dropped on every write. Returns {'projectMaterials'=>..., 'changed'=>n}.
+    # it). Added ids must exist in the library. Returns {'projectMaterials'=>..., 'changed'=>n}.
+    # RB-05 (0.8.46): read-modify-write que conserva lo que no se toca: las fichas que esta biblioteca no tiene (el
+    # SKP viaja entre la PC del taller y la de la oficina) y los campos que esta versión no conoce. Una lista dañada
+    # o de una versión más nueva no se pisa.
     def change(add:, remove:, existing:)
       add = id_list!(add, 'agregar')
       remove = id_list!(remove, 'quitar')
       existing = existing.to_a
       missing = add - existing
       raise ExportError, 'Ese material ya no está en la biblioteca del taller. Actualizá la lista y volvé a elegirlo.' unless missing.empty?
-      current = read(nil)
-      raise ExportError, 'Este SKP guarda los materiales del proyecto con una versión más nueva de Planos Santo. No se modificó la lista.' if current['status'] == 'newer'
-      before = current['ids'] & existing
-      after = (before - remove + add).uniq
+      raw = @model.respond_to?(:get_attribute) ? @model.get_attribute(DICTIONARY, KEY) : nil
+      data = raw.nil? ? { 'schema' => SCHEMA, 'ids' => [] } : parse(raw)
+      raise ExportError, 'Este SKP guarda los materiales del proyecto con una versión más nueva de Planos Santo. No se modificó la lista.' if data == 'newer'
+      raise ExportError, 'La lista de materiales del proyecto guardada en este SKP está dañada. No se sobrescribió; conservá una copia del SKP.' if data.is_a?(String)
+      stored = data['ids']
+      before = stored.select { |id| self.class.id?(id) }.uniq & existing
+      after = (stored.reject { |id| remove.include?(id) } + add).uniq
       raise ExportError, "Un proyecto admite hasta #{MAX_IDS} materiales." if after.length > MAX_IDS
-      changed = (after - before).length + (before - after).length
-      stored_ids = current['ids']
-      if changed.zero? && stored_ids == before
-        return { 'projectMaterials' => payload(existing), 'changed' => 0, 'noChanges' => true }
-      end
-      write(after)
+      visible = after.select { |id| self.class.id?(id) } & existing
+      changed = (visible - before).length + (before - visible).length
+      return { 'projectMaterials' => payload(existing), 'changed' => 0, 'noChanges' => true } if after == stored
+      write(data.merge('ids' => after))
       { 'projectMaterials' => payload(existing), 'changed' => changed }
     end
 
@@ -272,8 +276,8 @@ module PlanosSanto
       value.uniq
     end
 
-    def write(ids)
-      json = JSON.generate({ 'schema' => SCHEMA, 'ids' => ids })
+    def write(data)
+      json = JSON.generate(data)
       raise ExportError, 'La lista de materiales del proyecto es demasiado grande.' if json.bytesize > MAX_BYTES
       started = false
       begin
@@ -286,7 +290,7 @@ module PlanosSanto
         @model.abort_operation if started
         raise
       end
-      ids
+      data['ids']
     end
   end
 end

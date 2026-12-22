@@ -564,11 +564,11 @@ module PlanosSanto
       claimed = {}
       actions = []; ambiguous = []; skipped = []
       add = lambda { |type, material, item, extra = {}| actions << { 'type' => type, 'material' => material, 'item' => item }.merge(extra) }
-      by_candidate = lambda do |material, type|
+      by_candidate = lambda do |material, type, extra = {}|
         item, reason, list = link_candidate(material, by_name, served)
         if item
           served << item['id']
-          add.call(type, material, item)
+          add.call(type, material, item, extra)
         elsif %i[name ocl_type].include?(reason)
           ambiguous << ambiguity(material, reason, list)
         elsif reason
@@ -586,8 +586,9 @@ module PlanosSanto
         else
           binding = observation['binding']
           item = catalog['items'].find { |row| row['id'] == binding['catalogId'] }
-          # Deleted ficha: by name; otherwise left alone (it may live in another PC's library).
-          next by_candidate.call(material, 'relink') unless item
+          # Deleted ficha: by name; otherwise left alone (it may live in another PC's library). RB-06: «foreign» lo
+          # marca para que la ventana diga que el vínculo puede ser de otra PC antes de que el usuario lo pida.
+          next by_candidate.call(material, 'relink', 'foreign' => true) unless item
           rekind = item['kind'] != binding['kind']
           if rekind
             # A ficha that is no longer a sheet or edge cannot be painted: the link waits for it to be reclassified.
@@ -654,12 +655,37 @@ module PlanosSanto
       end
     end
 
+    # RB-06 (0.8.46): lo que haría #auto_link!, sin escribir nada (abrir Materiales solo diagnostica; vincular es el
+    # botón «Vincular»). {'changed'=>0,'pending'=>n,'proposed'=>[{type,materialId,name,catalogId,message}]}.
+    LINK_PREVIEW_MESSAGES = {
+      'bind' => 'se vincula por nombre', 'relink' => 'se vuelve a vincular por nombre', 'rebind' => 'se actualiza su vínculo',
+      'retexture' => 'se reinstala la foto', 'clear' => 'se quita el vínculo dañado'
+    }.freeze
+    def link_preview
+      actions = link_plan['actions']
+      { 'changed' => 0, 'pending' => actions.length,
+        'proposed' => actions.map do |action|
+          message = action['foreign'] ? 'su ficha no está en esta biblioteca (puede ser de otra PC); se vuelve a vincular por nombre' : LINK_PREVIEW_MESSAGES[action['type']]
+          { 'type' => action['type'], 'materialId' => material_id(action['material']), 'name' => display_name(action['material']),
+            'catalogId' => action['item'] && action['item']['id'], 'message' => message }
+        end }
+    end
+
     # One undoable operation, only when something changes.
-    def auto_link!
-      plan = link_plan
+    # RB-06 (0.8.46): `material` o `catalog_id` limitan la vinculación a lo que el usuario eligió (un material de la
+    # bandeja, una ficha de la paleta); sin ellos, todo (botón «Vincular» de Materiales).
+    def auto_link!(material: nil, catalog_id: nil)
+      scope = lambda do |plan|
+        plan['actions'].select! do |action|
+          (material.nil? || material_id(action['material']) == material_id(material)) &&
+            (catalog_id.nil? || (action['item'] && action['item']['id'] == catalog_id))
+        end
+        plan
+      end
+      plan = scope.call(link_plan)
       return link_summary(plan, []) if plan['actions'].empty?
       done = locked('revision' => @catalog.read['revision'], 'confirmed' => true) do |catalog, index|
-        plan = link_plan(catalog)
+        plan = scope.call(link_plan(catalog))
         next [] if plan['actions'].empty?
         mutate(index, AUTO_LINK_OPERATION) do
           changed = false

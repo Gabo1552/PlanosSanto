@@ -226,9 +226,10 @@ class PinturaEnVistaControllerTest < Minitest::Test
   # 0.8.17: un material de la bandeja todavía sin vínculo se vincula solo (como al abrir Materiales) y pasa al pincel.
   def test_an_unbound_tray_material_links_itself_and_becomes_the_brush_material
     paint('sheet');loose=@natives[2]
-    linker=Object.new;linker.define_singleton_method(:auto_link!) { loose.bound={'uuid'=>'uuid-suelto','catalogId'=>'placa','kind'=>'sheet'};{'changed'=>1} }
+    linker=Object.new;scopes=[];linker.define_singleton_method(:auto_link!) { |**scope| scopes << scope;loose.bound={'uuid'=>'uuid-suelto','catalogId'=>'placa','kind'=>'sheet'};{'changed'=>1} }
     options=PlanosSanto::MaterialLibrary.stub(:new,linker) { with_tool { tool.args[:native_material].call(loose) } }
     assert_equal 'sheet',options['mode'];assert_equal 'placa',options['catalogId']
+    assert_equal [{material:loose}],scopes,'RB-06: solo el material elegido en la bandeja'
     assert_equal 0,UI.vista_dialogs
   end
 
