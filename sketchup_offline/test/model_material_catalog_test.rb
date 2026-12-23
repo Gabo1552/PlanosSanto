@@ -34,6 +34,15 @@ class ModelMaterialCatalogTest < Minitest::Test
     assert_equal 5,@material.get_attribute('ladb_opencutlist','type')
     refute PlanosSanto::MaterialPolicy.paintable?(item,directory:@directory)
   end
+  # 0.8.51: the generated SKU keeps its mark, so it follows the name later; a typed one, or a mark that is not its SKU, does not.
+  def test_the_generated_sku_keeps_its_mark_and_nothing_else_of_the_provenance
+    row=lambda { |result| @catalog.read['items'].find { |item| item['id']==result['catalogId'] } }
+    item=row.call(save('kind'=>'sheet','sku'=>'ROB-18','observed'=>{'autoSku'=>'ROB-18','otro'=>'x'}))
+    assert_equal 'ROB-18',item['observed']['autoSku'];refute item['observed'].key?('otro');assert PlanosSanto::CatalogStore.auto_sku?(item)
+    @material=@model.materials.add('Roble dos')
+    item=row.call(save('kind'=>'sheet','sku'=>'PROPIO','observed'=>{'autoSku'=>'ROB-18'}))
+    refute PlanosSanto::CatalogStore.auto_sku?(item);refute item['observed'].key?('autoSku')
+  end
   def test_diagnostic_identity_resolves_the_same_material_without_name_matching
     p=@service.preview("material:#{@material.entityID}")
     assert_equal @material.entityID.to_s,p['materialId']

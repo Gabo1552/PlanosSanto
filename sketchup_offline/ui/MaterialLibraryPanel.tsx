@@ -23,7 +23,7 @@ export type SkmPreviewRow={id:string;sha256:string;hash?:string;name:string;sour
 export type SkmPreview={token:string;revision:number;rows:SkmPreviewRow[]};
 type PreviewResult=SkmPreview|{cancelled:true};
 type ImportResult={catalog:Catalog;imported:number;skipped?:number;duplicates?:number;rows?:SkmLibraryRow[]};
-type Props={initialModelMaterialId?:string;initialCatalogId?:string;navigationRequestKey?:number;refreshKey?:number;onApplied?:(scan:unknown,warning?:string)=>void;onEdit:(catalogId?:string)=>void;onPaint?:(catalogId?:string,autoStart?:boolean)=>void;onManageModel?:()=>void;onClose?:()=>void;onChanged?:(message?:string)=>void;onDirtyChange?:(dirty:boolean)=>void;/** Herramientas secundarias de la cáscara (desplegable del encabezado). */tools?:ReactNode};
+type Props={initialModelMaterialId?:string;initialCatalogId?:string;navigationRequestKey?:number;refreshKey?:number;onApplied?:(scan:unknown,warning?:string)=>void;onEdit:(catalogId?:string)=>void;onPaint?:(catalogId?:string,autoStart?:boolean)=>void;onManageModel?:()=>void;onChanged?:(message?:string)=>void;onDirtyChange?:(dirty:boolean)=>void;/** Herramientas secundarias de la cáscara (desplegable del encabezado). */tools?:ReactNode};
 type Filter=LibraryFilter;
 type ArchiveRow={catalogId:string;name:string;inModel:number;compatibleWith:number;warnings:string[]};
 type OclChange={key:string;from?:unknown;to?:unknown;action:'write'|'update'|'remove'};
@@ -309,7 +309,7 @@ function MaterialProperties(props:PropertiesProps){
 
 // Only reads: nothing is lost by leaving Materiales meanwhile, so they never count as unsaved changes.
 const READING=new Set(['Cargando biblioteca del taller…','Actualizando fichas…','Actualizando biblioteca…']);
-export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,onDirtyChange,onApplied,refreshKey,initialModelMaterialId,initialCatalogId,navigationRequestKey,tools}:Props){
+export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyChange,onApplied,refreshKey,initialModelMaterialId,initialCatalogId,navigationRequestKey,tools}:Props){
  const [library,setLibrary]=useState<VisualLibrary>(),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [scope,setScope]=useState<'workshop'|'model'>('workshop'),[filter,setFilter]=useState<Filter>('all'),[query,setQuery]=useState(''),[favorites,setFavorites]=useState(false),[selectedId,setSelectedId]=useState('');
  const [menu,setMenu]=useState<Menu>(''),[preview,setPreview]=useState<SkmPreview>(),[selectedRows,setSelectedRows]=useState<string[]>([]),[renames,setRenames]=useState<Record<string,string>>({});
@@ -628,7 +628,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   <Heading id={`material-group-${prefix}${group.key}`} className="material-group-title"><span className={`material-group-icon kind-${groupIcon[group.key]}`}><Icon name={groupIcon[group.key]}/></span>{group.label}<span className="material-group-count">{group.items.length}</span></Heading>
   <div className="material-tiles">{group.items.map(item=>card(item as FichaItem))}</div>
  </section>;};
- const moreActions=<><button type="button" disabled={blocked} onClick={()=>{setMenu('');void run('Actualizando biblioteca…',async()=>{await load();setNotice('Biblioteca actualizada.');});}}>Actualizar biblioteca</button><button type="button" disabled={blocked||!library?.catalog.items.length} onClick={()=>{setMenu('');void run('Exportando paquete de materiales…',()=>exportPackage());}}>Exportar paquete .zip…</button>{onClose&&<button type="button" onClick={()=>{setMenu('');onClose();}}>Volver a Inicio</button>}</>;
+ const moreActions=<><button type="button" disabled={blocked} onClick={()=>{setMenu('');void run('Actualizando biblioteca…',async()=>{await load();setNotice('Biblioteca actualizada.');});}}>Actualizar biblioteca</button><button type="button" disabled={blocked||!library?.catalog.items.length} onClick={()=>{setMenu('');void run('Exportando paquete de materiales…',()=>exportPackage());}}>Exportar paquete .zip…</button></>;
  return <section className="visual-material-library" aria-labelledby="materials-library-title" aria-busy={!!busy}>
   <header className="material-library-heading page-header is-quiet">
    <div className="page-header-text"><h2 id="materials-library-title" className="page-header-title">Materiales del taller</h2>
