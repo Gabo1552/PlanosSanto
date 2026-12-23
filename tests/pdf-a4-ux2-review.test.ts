@@ -54,7 +54,7 @@ describe('Revisión UX2 planos A4',()=>{
     expect(withOrder.error).toMatchObject({kind:'legend',furnitureId:f.id});expect(withOrder.error.reason).toMatch(/leyenda de cantos/);
     expect(withOrder.error.action).toMatch(/«Imprimir placa y cantos»/);expect(withOrder.error.detail).toMatch(/^Necesita \d+ mm de 36 mm\.$/);blamed=true;
     break;
-   }else if(!compact&&text(withOrder.bytes!).replace(/\s+/g,' ').includes('Cantos Arr·Aba·Izq·Der por placa: TEST-18 / 18 mm: 1 = EDGE-P, 2 = EDGE-S · OTRA / 18 mm: 1 = EDGE-Q, 2 = EDGE-R · 0 = sin canto.'))compact=true;
+   }else if(!compact&&text(withOrder.bytes!).replace(/\s+/g,' ').includes('Cantos (arriba·abajo·izq·der) por placa: TEST-18 / 18 mm: 1 = EDGE-P, 2 = EDGE-S · OTRA / 18 mm: 1 = EDGE-Q, 2 = EDGE-R · 0 = sin canto.'))compact=true;
   }
   expect(compact).toBe(true);expect(blamed).toBe(true);
  },60000);

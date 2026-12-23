@@ -35,9 +35,9 @@ describe('Guías A4 configurables: representación separada de geometría',()=>{
   const f=guide();f.presentation!.guide!.sharedCamera=false;f.presentation!.cameras={front:{yaw:36,pitch:28},back:{yaw:36,pitch:28}};
   expect(makeScene(f,{view:'back'}).camera.forward.toArray()).toEqual(makeScene(f,{view:'front'}).camera.forward.toArray());
  });
- it('avisa sobre notas ancladas a piezas ocultas y bloquea interiores vacíos',()=>{
+ it('una nota de una pieza oculta se dibuja en la exterior y bloquea solo un interior vacío',()=>{
   const f=guide();f.notes=[{id:crypto.randomUUID(),pieceId:f.pieces[0].id,anchor:[0,0,0],position:[100,100],text:'Fijar aquí'}];f.presentation!.guide!.hiddenPieceIds=f.pieces.map(p=>p.id);
-  expect(makeScene(f,{view:'front'}).notes).toHaveLength(1);const interior=makeScene(f,{view:'back'});expect(interior.notes).toHaveLength(0);expect(interior.warnings.join()).toMatch(/anotaciones ancladas/);expect(interior.warnings.join()).toMatch(/no tiene piezas visibles/);expect(layoutWarnings(f).join()).toMatch(/Interior/);
+  expect(makeScene(f,{view:'front'}).notes).toHaveLength(1);const interior=makeScene(f,{view:'back'});expect(interior.notes).toHaveLength(0);expect(interior.warnings.join()).not.toMatch(/nota/i);expect(interior.warnings.join()).toMatch(/no tiene piezas visibles/);expect(layoutWarnings(f).join()).toMatch(/Interior/);
  });
  it('persiste cámara, visibilidad y observaciones por mueble validando IDs y duplicados',()=>{
   const p=createDemo(),f=p.furniture[0];f.presentation={...guide().presentation,cameras:{front:{yaw:61,pitch:40}}};f.presentation!.guide!.hiddenPieceIds=[f.pieces[0].id];f.presentation!.guide!.observations='Presentar sin pegar.';

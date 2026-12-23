@@ -113,6 +113,6 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     </g>)}
     {/* Text and its opaque backing stay above every note/ID leader. */}
     <DimensionLayer dimensions={visibleScene.dimensions} phase="labels" onHide={print?undefined:onHideDimension} onMove={print?undefined:onMoveDimension}/>
-    {!fitted&&caption&&<text x="12" y={scene.height-16} fontFamily="Arial, sans-serif" fontSize="11" fill="#68746a">{f.presentation?.guide&&layout==='sheet'?sheetCaption(f,view):f.presentation?.guide?`${view==='front'?'EXTERIOR':'INTERIOR'} · ${dimensionCaption(f)}`:scene.sheet&&view==='back'?(f.presentation?.hideIds?'TRASERA · SIN COTAS':'TRASERA · MISMOS CÓDIGOS · SIN COTAS'):dimensionCaption(f)}</text>}
+    {!fitted&&caption&&<text x="12" y={scene.height-16} fontFamily="Arial, sans-serif" fontSize="11" fill="#68746a">{f.presentation?.guide&&layout==='sheet'?sheetCaption(f,view,scene.dimensions):f.presentation?.guide?`${view==='front'?'EXTERIOR':'INTERIOR'} · ${dimensionCaption(f)}`:scene.sheet&&view==='back'?(f.presentation?.hideIds?'TRASERA · SIN COTAS':'TRASERA · MISMOS CÓDIGOS · SIN COTAS'):dimensionCaption(f)}</text>}
   </svg>;
 }

@@ -92,11 +92,12 @@ test('A4 dos vistas: orientación compartida e interior distinto persisten en un
  await send('__names_undo');const undone=await snapshot();unchanged(before,undone);expect(undone.guide).toEqual(before.guide);
 });
 
-test('A4 bloquea una nota anclada a una pieza oculta y permite recuperarla sin perder su texto',async({page},info)=>{
+test('A4 exporta una nota anclada a una pieza oculta, avisa cuál es y no pierde su texto',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('radio',{name:'Interior',exact:true}).click();
  await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P02',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Conservar la indicación de la pieza interior');
  await openVisibility(page);await page.getByLabel('Visible en interior 1/13/12',{exact:true}).uncheck();await page.getByRole('button',{name:'Aplicar visibilidad interior',exact:true}).click();
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.locator('.ux-notices').getByRole('alert')).toContainText(/oculta|visible/i);expect(existsSync(resolve(info.outputDir,'PlanosSanto-A4.pdf'))).toBe(false);
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();const notice=page.locator('.ux-notices').getByRole('status');await expect(notice).toContainText(/PDF guardado: .+ Nota 1 \(P02 .+\) sin flecha: su pieza no se ve en Interior\./);await expect(notice).toHaveAttribute('data-tone','warning');
+ expect(execFileSync('pdftotext',['-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'}).replace(/\s+/g,' ')).toContain('Conservar la indicación de la pieza interior (la pieza no se ve en el dibujo)');
  await openVisibility(page);await page.getByRole('button',{name:'Mostrar todas',exact:true}).click();await page.getByRole('button',{name:'Aplicar visibilidad interior',exact:true}).click();const output=await pdf(page,info.outputDir);expect(output.text).toContain('Conservar la indicación de la pieza interior');
 });
 

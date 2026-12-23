@@ -163,7 +163,7 @@ describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes
   expect(toMm(composed.notesBox.height)).toBeGreaterThan(140);
   const {bytes,pages}=await createOfflinePdfPages(project,regular,mono);expect(pages.map(p=>p.label)).toEqual(['1a','1b','1c']);
   const first=pdftotext(bytes,['-raw','-f','1','-l','1']).replace(/\s+/g,' ');
-  expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b, agrupado por placa.');expect(first).toContain(NOTES_TITLE);
+  expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b.');expect(first).toContain(NOTES_TITLE);
   // Hoja 2 starts under the same low header: its column titles at about 26 mm (0.8.28: 45 mm).
   const detail=words(bytes,2),header=detail.find(w=>w.text==='Corte')!;expect(header.y1).toBeLessThan(A4_LAYOUT.contentTop+5.5);
   const codes=[2,3].flatMap(page=>words(bytes,page)).filter(w=>/^P\d{2}$/.test(w.text));expect(codes).toHaveLength(45);expect(new Set(codes.map(w=>w.text)).size).toBe(45);expect(Math.max(...detail.map(w=>w.y2))).toBeLessThan(202);

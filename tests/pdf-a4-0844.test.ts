@@ -132,9 +132,9 @@ describe('SAL-08 · el listado se compacta antes de pasar a la hoja 2 y solo pas
   for(const {piece} of left)expect(two).toContain(piece.name);
   for(const {piece} of composed.pageRows.slice(1))expect(two).not.toContain(` ${piece.name} `);
  },60000);
- it('un listado mucho más largo que la hoja sigue pasando entero a la hoja 2, agrupado por placa',()=>{
+ it('un listado mucho más largo que la hoja sigue pasando entero a la hoja 2',()=>{
   const f=longer(bajo(),45),composed=composeA4(single(f),f,fonts);
-  expect(composed.detailMode).toBe('full');expect(composed.pageRows).toEqual([]);expect(composed.notice?.join(' ')).toContain('sigue en la hoja 1b, agrupado por placa.');
+  expect(composed.detailMode).toBe('full');expect(composed.pageRows).toEqual([]);expect(composed.notice?.join(' ')).toContain('sigue en la hoja 1b.');
  });
 });
 
