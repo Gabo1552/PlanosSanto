@@ -19,7 +19,7 @@
 .cutlist-empty h2{margin:4px 0 6px;font-size:22px}
 .cutlist-empty p{color:var(--cl-muted)}
 
-/* Encabezado: título y botones a la derecha (Generar en azul marino, como el resto de la app) */
+/* Encabezado: resumen a la izquierda y botones a la derecha (0.8.51: el principal de Piezas es Exportar CSV) */
 .cutlist-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;margin-bottom:8px}
 .cutlist-head h2{margin:0;font-size:var(--fs-2xl);font-weight:700;line-height:1.2}
 .cutlist-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -35,20 +35,18 @@
 .cutlist-options-unit{margin:0 0 8px}
 .cutlist-options-unit span{font-size:12px;font-weight:700;color:var(--cl-muted);margin-right:4px}
 
-/* Pestaña del documento: nombre del modelo y unidad */
-.cutlist-doc-tabs{display:flex;border-bottom:2px solid var(--border-strong)}
-.cutlist-doc-tab{display:inline-flex;align-items:baseline;gap:10px;padding:7px 12px 6px;margin-bottom:-2px;border:1px solid var(--border-strong);border-bottom:2px solid #fff;border-radius:4px 4px 0 0;background:#fff}
-.cutlist-doc-tab strong{font-size:13px}
-.cutlist-doc-tab span{padding-left:10px;border-left:1px solid var(--cl-line);font-size:var(--fs-xs);color:var(--cl-muted)}
-.cutlist-sheet{padding:10px 12px 16px;background:#fff;border:1px solid var(--border);border-top:0}
+.cutlist-sheet{padding:10px 12px 16px;background:#fff;border:1px solid var(--border)}
 
 /* Filtros y totales */
 .cutlist-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;margin-bottom:10px}
-.cutlist-field{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:var(--cl-muted)}
+.cutlist-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--cl-muted)}
+.cutlist-field label{font-weight:700}
 .cutlist-field select,.cutlist-field input{min-height:var(--control-md);min-width:170px;border:1px solid var(--border-strong);border-radius:4px;background:#fff;color:var(--cl-ink);padding:4px 8px;font-size:13px;font-weight:400}
 .cutlist-search input{min-width:200px}
-.cutlist-tool-buttons{display:flex;flex-wrap:wrap;gap:6px}
 .cutlist-totals{margin:0 0 0 auto;align-self:center;color:var(--cl-muted);font-variant-numeric:tabular-nums}
+.cutlist-head .cutlist-totals{flex:1 1 240px;margin:0}
+.cutlist-totals-loose{color:var(--cl-warn-ink);font-weight:600}
+.cutlist-print-model{display:none}
 .cutlist-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border:1px solid var(--danger-line);border-radius:6px;background:var(--danger-bg);color:var(--danger-ink)}
 .cutlist-notice{margin:6px 0;padding:8px 12px;border-left:4px solid var(--success-solid);background:var(--success-bg);color:var(--success-ink)}
 .cutlist-warning{margin:8px 0;padding:8px 12px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
@@ -61,7 +59,8 @@
 
 /* Tablas: filas de unos 32 px, bordes grises finos y encabezados gris claro */
 .cutlist-summary,.cutlist-table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
-.cutlist-summary{margin-bottom:16px;border:1px solid var(--cl-line)}
+.cutlist-summary-wrap{margin-bottom:16px;overflow-x:auto}
+.cutlist-summary{border:1px solid var(--cl-line)}
 .cutlist-summary th,.cutlist-table th{height:30px;padding:4px 8px;background:var(--cl-head);border:1px solid var(--cl-line);color:var(--text-muted);font-size:var(--fs-xs);font-weight:600;text-align:left;white-space:nowrap}
 .cutlist th.num{text-align:right}.cutlist th[colspan]{text-align:center}
 .cutlist-summary td,.cutlist-table td{height:32px;padding:3px 8px;border:1px solid var(--cl-line-soft);vertical-align:middle}
@@ -143,17 +142,26 @@
 .cutlist .cutlist-look-restore{min-height:var(--control-sm);padding:2px 8px;font-size:12px}
 .cutlist-actions .cutlist-look-restore{min-height:var(--control-md);font-size:13px}
 .cutlist-flag{display:inline-flex;align-items:center;margin-left:8px}
+/* En la designación el espacio va del lado del texto: si la marca baja de renglón, queda alineada. */
+.cutlist-pieces .designation .cutlist-flag{margin-left:0}
+.cutlist-pieces .designation .cutlist-detail{margin-right:6px}
+.cutlist-pieces .designation .cutlist-row-button+.cutlist-flag{margin-left:6px}
 /* 0.8.49: la marca del canto lleva el nombre del material; puede ocupar más de un renglón. */
 .cutlist .cutlist-edge-review{max-width:100%;white-space:normal;overflow-wrap:anywhere;border-radius:var(--radius-md)}
 /* 0.8.26 · Veta por pieza: ↕/↔ y auto/manual, el aviso del caso ambiguo y los dos botones de la fila. */
-.cutlist-table th.grain{width:220px}
+.cutlist-table th.grain{width:330px}
+/* 0.8.51: columnas de medidas justas, para que la designación y los botones de la veta entren en un renglón. */
+.cutlist-pieces .cutlist-table th.num{width:100px}
+.cutlist-pieces .cutlist-table .no{width:48px}
+.cutlist-pieces th.qty{text-align:center}
+.cutlist-pieces .cutlist-table th.qty{width:60px}
 .cutlist-table td.grain{cursor:default;font-size:12px}
 .cutlist-grain-cell{display:inline-flex;align-items:baseline;gap:4px;margin-right:6px;font-weight:700}
 .cutlist-grain-symbol{font-size:16px;line-height:1;color:var(--cl-sheet)}
 .cutlist-grain-cell small{font-size:var(--fs-xs);font-weight:400;color:var(--cl-muted)}
 .cutlist-grain-cell.is-manual small{padding:0 6px;border-radius:var(--radius-pill);background:var(--info-bg);color:var(--info-ink)}
-.cutlist-grain-tools{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
-.cutlist .cutlist-grain-tools button{min-height:var(--control-sm);padding:1px 8px;font-size:12px}
+.cutlist-grain-tools{display:inline-flex;gap:4px;vertical-align:middle}
+.cutlist .cutlist-grain-tools button{white-space:nowrap;min-height:var(--control-sm);padding:1px 8px;font-size:12px}
 .cutlist-grain-review,.cutlist-grain-blocked,.cutlist-grain-error,.cutlist-grain-status{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:var(--fs-xs);line-height:1.3;white-space:normal}
 .cutlist-grain-review{color:var(--cl-warn-ink)}
 .cutlist-grain-blocked{color:var(--cl-muted)}
@@ -161,17 +169,55 @@
 .cutlist-grain-status{color:var(--cl-muted)}
 
 .cutlist-group-notice{padding:2px 8px 6px}
-@media(max-width:560px){.cutlist-summary{display:block;overflow-x:auto}}
-@media(max-width:760px){.cutlist{padding:12px}.cutlist-field select,.cutlist-field input{min-width:0;width:100%}.cutlist-totals{margin-left:0}.cutlist-table th.num{width:auto}}
+@media(max-width:760px){.cutlist{padding:12px}.cutlist-field select,.cutlist-field input{min-width:0;width:100%}.cutlist-totals{margin-left:0}.cutlist-table th.num,.cutlist-pieces .cutlist-table th.num{width:auto}}
+/* 0.8.51 · Ventana plegada: cantidades y medidas a la vista; quedan afuera el volumen y el ícono de tipo
+   del resumen, y el espesor de las piezas sin tipo, que ya está en el título de su sección. */
+@media screen and (max-width:560px){
+  .cutlist-pieces .cutlist-sheet{padding:8px 8px 12px}
+  .cutlist-pieces .cutlist-filters .cutlist-field{flex:1 1 100%}
+  .cutlist-pieces :is(.is-volume,.is-thickness,.cutlist-summary .type){display:none}
+  .cutlist-pieces :is(.cutlist-summary,.cutlist-table) :is(th,td){padding-inline:4px}
+  .cutlist-pieces .cutlist-table .no{width:32px}
+  .cutlist-pieces .cutlist-summary-link,.cutlist-pieces .cutlist-material-label{display:inline;text-align:left}
+  .cutlist-pieces .cutlist-material-label strong{white-space:nowrap}
+  .cutlist-pieces .cutlist-summary .cutlist-dot{margin-right:6px;vertical-align:-1px}
+  .cutlist-pieces .cutlist-row-tools{flex-wrap:wrap;margin-left:0}
+  .cutlist-pieces .cutlist-optimize{padding:2px 6px;min-height:var(--control-sm)}
+  .cutlist-pieces :is(.cutlist-summary,.cutlist-table) th.qty{width:44px}
+  .cutlist-pieces .cutlist-warn{white-space:normal;border-radius:var(--radius-md)}
+  .cutlist-pieces .cutlist-summary th{white-space:normal}
+}
 
-/* Imprimir: solo el listado visible, sin botones ni filtros. */
+/* Imprimir: solo el listado visible, sin botones ni filtros. 0.8.51: corta por filas, repite el encabezado de la tabla,
+   no deja un título solo al pie de la hoja y usa todo el ancho. */
 @media print{
   body.cutlist-printing .ux-rail,body.cutlist-printing .ux-topbar,body.cutlist-printing .ux-skip{display:none!important}
   body.cutlist-printing .offline-app:before{content:none!important;display:none!important}
-  body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff}
+  body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff;font-size:12px}
   body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-group-notice,.cutlist-warning>button,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
-  body.cutlist-printing .cutlist-group,body.cutlist-printing .cutlist-summary tr{break-inside:avoid}
   body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.cutlist-flag,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  /* En papel no está la barra de arriba: vuelven el título y el nombre del proyecto. */
+  body.cutlist-printing .cutlist-head.page-header{display:block;margin:0 0 8px}
+  body.cutlist-printing .cutlist-head.page-header .page-header-title{position:static;display:inline;width:auto;height:auto;margin:0 10px 0 0;overflow:visible;clip:auto;font-size:18px}
+  body.cutlist-printing .cutlist-print-model{display:inline;font-size:14px;font-weight:600}
+  body.cutlist-printing .cutlist-head .cutlist-totals{margin:2px 0 0}
+  body.cutlist-printing .cutlist-sheet{padding:0 1px 0 0;border:0}
+  body.cutlist-printing .cutlist :is(.cutlist-summary-wrap,.cutlist-table-wrap){overflow:visible}
+  body.cutlist-printing .cutlist-summary-wrap{margin-bottom:10px}
+  body.cutlist-printing .cutlist-group{margin:0 0 10px}
+  body.cutlist-printing .cutlist :is(.cutlist-summary,.cutlist-table){font-size:12px}
+  body.cutlist-printing .cutlist :is(.cutlist-summary,.cutlist-table) :is(th,td){height:auto;padding:1px 6px;line-height:1.3}
+  /* Las hojas se separan: el encabezado repetido dice de qué material es la tabla. */
+  body.cutlist-printing .cutlist-table th[data-title]:after{content:' · ' attr(data-title)}
+  body.cutlist-printing .cutlist :is(tr,thead,.cutlist-group-bar,.cutlist-warning,.cutlist-summary-wrap){break-inside:avoid}
+  body.cutlist-printing .cutlist thead{display:table-header-group}
+  /* El título reserva el alto del encabezado y dos filas: si no entran, baja con ellas a la hoja siguiente. */
+  body.cutlist-printing .cutlist-group-bar{position:relative;min-height:0;margin-bottom:-90px;padding:3px 6px 93px;border:0;background:none;break-after:avoid}
+  body.cutlist-printing .cutlist-group-bar .cutlist-type{width:18px;height:18px}
+  body.cutlist-printing .cutlist-table.cutlist-table .no{width:36px}
+  body.cutlist-printing .cutlist-table.cutlist-table th.num{width:90px}
+  body.cutlist-printing .cutlist-table th.grain{width:100px}
+  body.cutlist-printing .cutlist .cutlist-row-button,body.cutlist-printing .cutlist .cutlist-summary-link{display:inline;min-height:0;line-height:inherit}
 }
 
 /* Herrajes (0.8.36-0.8.39): piezas compartidas con el módulo Herrajes (hardware.css). */
@@ -187,7 +233,7 @@
 .cutlist .cutlist-menu-text{gap:4px}
 .cutlist .cutlist-options-trigger{width:var(--control-md);padding:0}
 .cutlist-fold-all{align-self:flex-end}
-.cutlist-hardware-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 14px;padding:6px 10px;border:1px solid var(--cl-line);border-left:4px solid var(--kind-hardware);border-radius:4px;background:var(--surface-zebra);color:var(--cl-muted)}
+.cutlist-hardware-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 14px;padding:6px 10px;border:1px solid var(--cl-line);border-radius:4px;background:var(--surface-zebra);color:var(--cl-muted)}
 .cutlist-hardware-link .cutlist-type{width:22px;height:22px}
 .cutlist .cutlist-link-button{margin-left:auto;border-color:transparent;background:transparent;color:var(--color-link);font-weight:600;padding:2px 6px}
 .cutlist .cutlist-link-button:hover:not(:disabled){border-color:transparent;background:transparent;color:var(--color-link);text-decoration:underline}

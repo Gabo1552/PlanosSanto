@@ -2,8 +2,8 @@ import {useCallback,useEffect,useId,useMemo,useRef,useState,type KeyboardEvent a
 import {changePieceGrain,request,type PieceGrainMode,type PieceGrainResult} from './bridge';
 import ActionMenu,{type ActionMenuItem} from './ActionMenu';
 import HelpPopover from './HelpPopover';
-import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,edgeReviews,filterPieces,finalMm,fitsOnlyTurned,focusLabel,formatM2,formatM3,formatMetres,formatMm,grainActions,grainCell,grainNote,grainNotice,hardwareOf,
-  highlightNotice,listTotals,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,wholeFurniture,TURN_TO_FIT,
+import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,edgeReviews,filterPieces,finalMm,fitsOnlyTurned,focusLabel,formatM2,formatMetres,formatMm,grainActions,grainCell,grainNote,grainNotice,hardwareOf,
+  highlightNotice,listTotals,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,volumeText,wholeFurniture,TURN_TO_FIT,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,hardwareTotals,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
@@ -18,7 +18,7 @@ import './cutlist.css';
 
 // Pestaña «Piezas»: listado de partes de los muebles generados. Arriba, un resumen por material (placas,
 // cantos y lo que no tiene tipo); debajo, una sección por material con sus piezas o sus tiras de canto.
-// Solo lectura: Generar vuelve a leer, Exportar escribe un CSV y «Más» imprime o guarda el paquete de obra.
+// Solo lectura: Actualizar vuelve a leer, Exportar escribe un CSV y «Más» imprime o guarda el paquete de obra.
 // 0.8.41: los herrajes se ven y se agregan en su módulo (HardwarePanel); acá solo suman al CSV y al paquete.
 // 0.8.20: clic en una fila del resumen → su sección; clic en una pieza o tira → SketchUp la selecciona y la encuadra
 // (todas las instancias de la fila; otro clic o ← → las recorre de a una) y «Volver a la vista anterior» deshace la vista.
@@ -134,10 +134,12 @@ function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'wi
 
 export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials,onRefresh,target,onTargetShown}:CutlistViewProps){
-  const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>(),[failed,setFailed]=useState(false),[noticeKey,setNoticeKey]=useState('');
+  const [data,setData]=useState<CutlistData>(),[errorAt,setErrorAt]=useState({text:'',key:''}),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>(),[failed,setFailed]=useState(false),[noticeKey,setNoticeKey]=useState('');
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
   const [look,setLook]=useState<Look>(),[canRestore,setCanRestore]=useState(false),[announce,setAnnounce]=useState(''),[flash,setFlash]=useState('');
   const [options,setOptions]=useState<CutlistOptions>(readOptions),[showOptions,setShowOptions]=useState(false),[exporting,setExporting]=useState(false);
+  // 0.8.51: como el aviso, un error de una sección (`key`) sale en esa sección; los demás, arriba.
+  const error=errorAt.text,setError=useCallback((text:string,key='')=>setErrorAt({text,key}),[]);
   // Veta (0.8.26): fila que está cambiando y el aviso de la última que no se pudo cambiar.
   const [grainBusy,setGrainBusy]=useState(''),[grainError,setGrainError]=useState<{key:string;text:string}>();
   const sequence=useRef(0),uid=useId(),optionsTrigger=useRef<HTMLButtonElement>(null),optionsPanel=useRef<HTMLDivElement>(null);
@@ -154,7 +156,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       setFurnitureId(id=>result.furniture.some(f=>f.id===id)?id:rememberedFurniture(result));
     }catch(value){if(current===sequence.current){setError(value instanceof Error?value.message:String(value));setFailed(true);}}
     finally{if(current===sequence.current)setLoading(false);}
-  },[ready,load,onDataLoaded]);
+  },[ready,load,onDataLoaded,setError]);
   useEffect(()=>{void refresh();},[refresh]);
   // 0.8.50: «Actualizar» vuelve a leer el modelo y rehace la guía (como en Muebles); al terminar cambia `load` y se relee solo.
   const [updating,setUpdating]=useState(false);
@@ -315,8 +317,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   async function addToFicha(info:CutlistSection['info']){
     if(!info.catalogId)return;
     showNotice('');setError('');
-    try{await addThickness(info.catalogId,info.thicknessMm);showNotice(`${formatMm(info.thicknessMm)} mm agregado a los espesores de «${info.name}».`);await refresh(true);}
-    catch(value){setError(value instanceof Error?value.message:String(value));}
+    try{await addThickness(info.catalogId,info.thicknessMm);showNotice(`${formatMm(info.thicknessMm)} mm agregado a los espesores de «${info.name}».`,info.key);await refresh(true);}
+    catch(value){setError(value instanceof Error?value.message:String(value),info.key);}
   }
   // 0.8.26: girar la veta 90° o volver a la automática en todas las piezas de la fila; una operación en SketchUp
   // (Ctrl+Z la deshace) y el listado se vuelve a leer con largo y ancho según la veta nueva.
@@ -325,7 +327,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     setGrainBusy(key);setGrainError(undefined);showNotice('');setError('');
     try{
       const result=await changeGrain(piece.ids.length?piece.ids:[piece.id],mode);
-      showNotice(grainNotice(mode,result?.pieces??piece.quantity,result?.warnings));
+      showNotice(grainNotice(mode,result?.pieces??piece.quantity,result?.warnings),piece.sectionKey);
       await refresh(true);
     }catch(value){setGrainError({key,text:value instanceof Error?value.message:String(value)});}
     finally{setGrainBusy('');}
@@ -353,14 +355,15 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   // 0.8.50: el aviso de «Exportar CSV de esta sección» sale en esa sección (`key`), no arriba de todo.
   function showNotice(text:string,key=''){setNotice(text);setNoticeKey(key);}
   function saved(result:ExportReply|undefined,text:string,folderOnly=false,key=''){const file=result&&exportedFile(result,folderOnly);showNotice(text,key);setExported(file?{text,file}:undefined);}
-  const noticeBox=notice&&<><p className="cutlist-notice" role="status">{notice}</p>{exported?.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}</>;
+  const noticeBox=notice&&<><p className="cutlist-notice" role="status">{notice}</p>{exported?.text===notice&&<ExportOpenActions file={exported.file} onError={text=>setError(text,noticeKey)}/>}</>;
+  const errorBox=error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture&&!onRefresh?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button>}</div>;
   async function exportCsv(only?:{key:string;sheets:CutlistSection[];edges:CutlistEdgeSection[]}){
     if(!data||outdated||(!only&&!rolesSettled))return;
     setExporting(true);showNotice('');setError('');
     try{
       const result=await saveCsv(cutlistCsv(only?.sheets||shownSheets,only?.edges||shownEdges,only?[]:csvHardware,only?[]:csvManual),data.modelName);
       if(!result?.cancelled)saved(result,`CSV guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`,false,only?.key);
-    }catch(value){setError(value instanceof Error?value.message:String(value));}
+    }catch(value){setError(value instanceof Error?value.message:String(value),only?.key);}
     finally{setExporting(false);}
   }
 
@@ -380,18 +383,22 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   if(!ready)return <section className="cutlist cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">LISTADO DE PIEZAS</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>El listado se arma con los muebles generados: material, espesor, medidas y cantos de cada pieza.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>}</section>;
 
   const sigmaCell=(row:SummaryRow,column:'length'|'area'|'volume')=>{
-    if(row.kind==='unknown')return <td key={column} className="num is-hatched"><span className="sr-only">Sin dato: material sin tipo</span></td>;
+    if(row.kind==='unknown')return <td key={column} className={`num is-hatched is-${column}`}><span className="sr-only">Sin dato: material sin tipo</span></td>;
     const value=column==='length'?row.lengthM:column==='area'?row.areaM2:row.volumeM3;
-    const text=value==null?'—':column==='length'?formatMetres(value):column==='area'?formatM2(value):formatM3(value);
-    return <td key={column} className="num">{text}{value==null&&<span className="sr-only">Sin espesor en la ficha</span>}</td>;
+    const text=column==='volume'?volumeText(value):value==null?'—':column==='length'?formatMetres(value):formatM2(value);
+    return <td key={column} className={`num is-${column}`}>{text}{text==='—'&&<span className="sr-only">{value==null?'Sin espesor en la ficha':'Menos de 0,001 m³'}</span>}</td>;
   };
 
-  return <section className="cutlist" aria-labelledby={`${uid}-title`} aria-busy={loading||undefined}>
-    <header className="cutlist-head page-header">
+  const inGroup=(key:string)=>!!key&&shown.some(group=>group.row.key===key);
+  return <section className="cutlist cutlist-pieces" aria-labelledby={`${uid}-title`} aria-busy={loading||undefined}>
+    <header className="cutlist-head page-header is-quiet">
       <h2 id={`${uid}-title`} className="page-header-title">Listado de piezas</h2>
+      {/* Solo en papel: en pantalla el proyecto ya está en la barra de arriba. */}
+      {data?.modelName&&<p className="cutlist-print-model">{data.modelName}</p>}
+      <p className="cutlist-totals" role="status">{data?`${plural(totals.pieces,'pieza','piezas')} · ${plural(totals.materials,'material','materiales')} · ${formatM2(totals.areaM2)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}{data&&totals.unassigned>0&&<strong className="cutlist-totals-loose"> · {formatMm(totals.unassigned)} sin material</strong>}</p>
       <div className="cutlist-actions page-header-actions">
-        <button type="button" className="cutlist-generate" disabled={loading||updating} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void update()}><Icon name="refresh"/>Actualizar desde el modelo</button>
-        <button type="button" disabled={!data||outdated||!shown.length||exporting||!rolesSettled} title={data&&!shown.length?'No hay piezas a la vista para exportar':'Guardar un CSV con las piezas que se ven y sus herrajes'} onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
+        <button type="button" className="primary" disabled={!data||outdated||!shown.length||exporting||!rolesSettled} title={data&&!shown.length?'No hay piezas a la vista para exportar':'Guardar un CSV con las piezas que se ven y sus herrajes'} onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
+        <button type="button" disabled={loading||updating} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void update()}><Icon name="refresh"/>Actualizar desde el modelo</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
           {label:'Imprimir',disabled:!data,onSelect:print},
           {label:'Paquete de obra',disabled:!data||outdated||!obraFurniture?.length||exporting||!rolesSettled,onSelect:()=>void exportObra()},
@@ -411,16 +418,14 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
           <p>Más → Paquete de obra: JSON con todos los muebles generados para el visor 3D de App Santo.</p></HelpPopover>
       </div>
     </header>
-    <div className="cutlist-doc-tabs"><span className="cutlist-doc-tab"><strong>{data?.modelName||'Modelo'}</strong><span>Milímetro</span></span></div>
     <div className="cutlist-sheet">
       <div className="cutlist-filters">
         <div className="cutlist-field"><label htmlFor={`${uid}-furniture`}>Mueble</label><select id={`${uid}-furniture`} value={furnitureId} disabled={!data} onChange={event=>chooseFurniture(event.target.value)}><option value="">Todos los muebles</option>{data?.furniture.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></div>
         <div className="cutlist-field cutlist-search"><label htmlFor={`${uid}-search`}>Buscar</label><input id={`${uid}-search`} type="search" value={query} placeholder="Código o nombre" disabled={!data} onChange={event=>setQuery(event.target.value)}/></div>
         {allKeys.length>0&&<button type="button" className="cutlist-fold-all" onClick={()=>setCollapsed(anyOpen?new Set(allKeys):new Set())}><Icon name={anyOpen?'up':'down'}/>{anyOpen?'Plegar todo':'Expandir todo'}</button>}
-        <p className="cutlist-totals" role="status">{data?`${plural(totals.pieces,'pieza','piezas')} · ${plural(totals.materials,'material','materiales')} · ${formatM2(totals.areaM2)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}</p>
       </div>
-      {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture&&!onRefresh?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button>}</div>}
-      {!shown.some(group=>group.row.key===noticeKey)&&noticeBox}
+      {!inGroup(errorAt.key)&&errorBox}
+      {!inGroup(noticeKey)&&noticeBox}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}
       {checks.length>0&&<div className="cutlist-warning cutlist-checks" role="note" aria-labelledby={`${uid}-checks`}>
@@ -432,10 +437,10 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         {onOpenMaterials&&<button type="button" onClick={()=>onOpenMaterials(untypedEdges[0])}>{untypedEdges.length===1?'Abrir Materiales':'Abrir el primero'}</button>}</div>}
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
-      {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">
+      {summary.length>0&&<div className="cutlist-summary-wrap"><table ref={summaryTable} className="cutlist-summary">
         <caption className="sr-only">Resumen por material</caption>
         <thead><tr><th scope="col" rowSpan={sigma.length?2:1} className="type">Tipo</th><th scope="col" rowSpan={sigma.length?2:1}>Espesor / Material</th><th scope="col" rowSpan={sigma.length?2:1} className="qty">Cantidad</th>{sigma.length>0&&<th scope="colgroup" colSpan={sigma.length}>Σ</th>}</tr>
-          {sigma.length>0&&<tr>{sigma.map(column=><th key={column} scope="col" className="num">{column==='length'?'Longitud':column==='area'?'Área':'Volumen'}</th>)}</tr>}</thead>
+          {sigma.length>0&&<tr>{sigma.map(column=><th key={column} scope="col" className={`num is-${column}`}>{column==='length'?'Longitud':column==='area'?'Área':'Volumen'}</th>)}</tr>}</thead>
         <tbody>{groups.map(({row},index)=>{const off=hidden.has(row.key),title=row.kind==='edge'?row.name:sectionTitle(row);
           // Toda la fila lleva a la sección; el nombre es el botón (teclado y lectores de pantalla).
           return <tr key={row.key} className={`is-${row.kind}${off?' is-off':''}`} data-key={row.key} title={`Ir a la sección ${title}`} onClick={event=>{if(!onControl(event))goTo(row.key,index);}}>
@@ -450,11 +455,10 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
             <td className="num qty">{row.count}</td>
             {sigma.map(column=>sigmaCell(row,column))}
           </tr>;})}</tbody>
-      </table>}
+      </table></div>}
       <span id={`${uid}-summary-hint`} className="sr-only">Lleva a la sección con el detalle de este material.</span>
       {/* 0.8.41: los herrajes tienen su módulo; acá, cuántos suman al CSV y el acceso. */}
       {(csvHardware.length>0||csvManual.length>0)&&<p className="cutlist-hardware-link" role="note"><Icon name="hardware"/><span>Herrajes: {hardwareTotals(csvHardware,csvManual).join(' · ')}. Suman al CSV.</span>
-
         {onGoToHardware&&<button type="button" className="cutlist-link-button" onClick={onGoToHardware}>Ver herrajes<Icon name="arrow"/></button>}</p>}
       <span id={`${uid}-row-hint`} className="sr-only">La selecciona y la encuadra en SketchUp. Con varias piezas iguales, otro clic o las flechas izquierda y derecha las recorren de a una.</span>
       {groups.map(({row,kind,section},index)=>{
@@ -480,28 +484,28 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
               <button type="button" className="cutlist-icon-button" aria-expanded={open} aria-controls={bodyId} aria-label={`${open?'Plegar':'Desplegar'} ${title}`} title={open?'Plegar':'Desplegar'} onClick={()=>flip(setCollapsed,row.key)}><Icon name={open?'up':'down'}/></button>
             </span>
           </div>
-          {noticeKey===row.key&&notice&&<div className="cutlist-group-notice">{noticeBox}</div>}
+          {(noticeKey===row.key&&notice||errorAt.key===row.key&&error)&&<div className="cutlist-group-notice">{errorAt.key===row.key&&errorBox}{noticeKey===row.key&&noticeBox}</div>}
           <div id={bodyId} className="cutlist-table-wrap" hidden={!open}>
             {sheet&&<table className="cutlist-table">
               <caption className="sr-only">Piezas de {title}</caption>
-              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="colgroup" colSpan={row.kind==='unknown'?3:2}>Finales</th>{grained&&<th scope="col" rowSpan={2} className="grain">Veta</th>}</tr>
-                <tr><th scope="col" className="num"><abbr title="Longitud">L</abbr></th><th scope="col" className="num"><abbr title="Ancho">A</abbr></th>{row.kind==='unknown'&&<th scope="col" className="num"><abbr title="Espesor">E</abbr></th>}</tr></thead>
+              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2} data-title={title}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="colgroup" colSpan={row.kind==='unknown'?3:2}>Finales</th>{grained&&<th scope="col" rowSpan={2} className="grain">Veta</th>}</tr>
+                <tr><th scope="col" className="num"><abbr title="Longitud">L</abbr></th><th scope="col" className="num"><abbr title="Ancho">A</abbr></th>{row.kind==='unknown'&&<th scope="col" className="num is-thickness"><abbr title="Espesor">E</abbr></th>}</tr></thead>
               <tbody>{sheet.pieces.map((piece,rowIndex)=>{const key=`${row.key}:${piece.id}`,approx=!piece.rectangular;
                 return <tr key={piece.id} className={selected===key?'is-selected':undefined} aria-current={selected===key?'true':undefined} onClick={event=>{if(!onControl(event))activate(piece,key,row.key,piece.name);}} data-piece-id={piece.id}>
                   <td className="no">{rowLetter(rowIndex)}</td>
                   <td className="designation"><button type="button" className="cutlist-row-button" title="Ver en SketchUp" aria-describedby={`${uid}-row-hint`} onClick={()=>activate(piece,key,row.key,piece.name)} onKeyDown={event=>stepKey(event,piece,key,row.key,piece.name)}>{piece.name}</button>
-                    {options.detail&&<small className="cutlist-detail"> ({designationDetail(piece,sheet.info)})</small>}
+                    {options.detail&&<small className="cutlist-detail"> ({designationDetail(piece)})</small>}
                     {piece.grain==='width'&&<span className="cutlist-flag">Fibra a lo ancho</span>}{approx&&<span className="cutlist-flag">No rectangular: medidas de la caja</span>}
                     {edgeReviews(piece).map(text=><span key={text} className="cutlist-flag cutlist-edge-review">{text}</span>)}
                     {lookPanel(piece,key,row.key,piece.name)}</td>
                   <td className="num qty">{piece.quantity}</td>
-                  <td className="num">{finalMm(piece.lengthMm,approx)}</td><td className="num">{finalMm(piece.widthMm,approx)}</td>{row.kind==='unknown'&&<td className="num">{finalMm(piece.thicknessMm,approx)}</td>}
+                  <td className="num">{finalMm(piece.lengthMm,approx)}</td><td className="num">{finalMm(piece.widthMm,approx)}</td>{row.kind==='unknown'&&<td className="num is-thickness">{finalMm(piece.thicknessMm,approx)}</td>}
                   {grained&&grainColumn(piece,key)}
                 </tr>;})}</tbody>
             </table>}
             {edge&&<table className="cutlist-table">
               <caption className="sr-only">Tiras de {title}</caption>
-              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="col" className="num finals">Finales</th></tr>
+              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2} data-title={title}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="col" className="num finals">Finales</th></tr>
                 <tr><th scope="col" className="num"><abbr title="Longitud">L</abbr></th></tr></thead>
               <tbody>{edge.rows.map(({key:rowKey,letter,piece,strip})=>{const key=`${row.key}:${rowKey}`,name=stripDesignation(piece,strip);
                 return <tr key={rowKey} className={selected===key?'is-selected':undefined} aria-current={selected===key?'true':undefined} onClick={event=>{if(!onControl(event))activate(piece,key,row.key,name);}} data-piece-id={piece.id} data-side={strip.side}>
