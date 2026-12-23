@@ -2,8 +2,9 @@ import {useEffect,useId,useRef,useState,type KeyboardEvent} from 'react';
 import type {Furniture,Project} from '../../lib/model';
 import type {View} from '../../lib/scene';
 import type {TextureImages} from '../../lib/textures';
-import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,edgesToReview,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
+import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,edgesToReview,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4Page,type Metrics,type OrderReferences} from './pdf';
 import type {A4HardwareSource} from './a4Hardware';
+import {fixPlace,type FixPlace} from './a4Fix';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
 import logo from '../assets/santo-carpintero.png?inline';
@@ -25,24 +26,18 @@ export function a4ViewerScene(f:Furniture,view:View,references?:OrderReferences,
   metrics??={regular:metricFont(decode64(regularFont)),mono:metricFont(decode64(monoFont))};
   return a4ViewScene(f,view,metrics,references,pending);
 }
-/**
- * Controls of the editor that fix each kind of layout problem, by stable data attributes (no wiring through App).
- * The editor shows only the active furniture: they are looked up only once the furniture that fails is the active one.
- */
-const open=(target:string)=>document.querySelector<HTMLElement>(`[data-fix-target="${target}"]:not(:checked):not(:disabled)`);
-const FIX_TARGETS:Partial<Record<A4FitKind,(action?:string)=>HTMLElement|null|undefined>>={
-  legend:()=>document.querySelector<HTMLElement>('[data-fix-target="legend"]'),
-  scale:()=>document.querySelector<HTMLElement>('[data-fix-target="scale"] [aria-checked="true"]'),
-  // «Agrupar por medidas» when the diagnosis names it, then the list itself (hoja 2 is automatic since 0.8.16).
-  table:action=>(action?.startsWith('Activá «Agrupar por medidas')?open('table'):null)||open('table')||document.querySelector<HTMLElement>('[data-piece-row] input'),
-  names:()=>[...document.querySelectorAll<HTMLInputElement>('input[data-piece-name]')].find(input=>!input.value.trim())||document.querySelector<HTMLElement>('input[data-piece-name]'),
+/** Controls of Planos A4 that fix each problem (a4Fix says which one); those of Muebles are opened by the editor. */
+const PLANOS_CONTROLS:Partial<Record<FixPlace['place'],string>>={
+  observations:'[data-fix-target="legend"]',views:'[data-fix-target="scale"] [aria-checked="true"]',zoom:'[data-fix-target="zoom"]',
+  ids:'.view-adjustments input[aria-label="Mostrar IDs en el dibujo"]',hidden:'.guide-visibility button',
 };
-/** Focus the control that fixes `kind`; returns the notice when it cannot be reached.
- *  `reveal` (0.8.45) shows the editor tab that holds a control rendered but hidden, then looks it up again. */
-function focusFix(kind:A4FitKind,action?:string,reveal?:()=>void):string|undefined{
-  let target=FIX_TARGETS[kind]?.(action);
-  if(target&&reveal&&!target.getClientRects().length){reveal();target=FIX_TARGETS[kind]?.(action);}
+/** Focus the control that fixes the sheet; returns the notice when it cannot be reached.
+ *  `reveal` (0.8.45) shows the editor tab that holds a control rendered but hidden. */
+function focusFix(place:FixPlace['place'],reveal?:()=>void):string|undefined{
+  const target=document.querySelector<HTMLElement>(PLANOS_CONTROLS[place]||'#sin-control');
   if(!target)return 'El control para corregirlo no está en esta pantalla.';
+  if(reveal&&target.closest('[hidden]'))reveal();
+  const folded=target.closest('details');if(folded)folded.open=true;
   target.scrollIntoView?.({block:'center'});target.focus();
   if(document.activeElement===target)return undefined;
   return target.matches(':disabled')||target.closest('[aria-disabled="true"]')?'El control para corregirlo está bloqueado: aplicá o cancelá los cambios de visibilidad interior y volvé a intentar.':'No se pudo llevar el foco al control para corregirlo.';
@@ -70,8 +65,10 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
 /** `hardware` (FUN-07): lo elegido por pieza y las fichas para el bloque «Herrajes»; sin él, salen por el nombre. */
 /** 0.8.45 (UX-13): the controls that fix the sheet live in another tab. `onReveal` shows them (synchronously) before
  *  «Ir a corregir» focuses one; `onProblem` tells the editor the last composed sheet does not fit, to flag that tab. */
-export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate,onReveal,onProblem}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void;onReveal?:()=>void;onProblem?:(problem:boolean)=>void}){
-  const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;kind:A4FitKind;action?:string}>();
+/** 0.8.50: `onFixElsewhere` opens what is not a control of Planos A4 (a note, Muebles); without it that problem has no
+ *  button. `orderFailed`: placa y cantos were asked for and could not be read. `guideCount`: furniture in the exported PDF. */
+export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate,onReveal,onProblem,onFixElsewhere,orderFailed=false,guideCount=project.furniture.length}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void;onReveal?:()=>void;onProblem?:(problem:boolean)=>void;onFixElsewhere?:(place:FixPlace,furnitureId:string)=>void;orderFailed?:boolean;guideCount?:number}){
+  const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;place:FixPlace}>();
   const blockedId=useId(),copyButton=useRef<HTMLButtonElement>(null);
   // A sheet of another project or set of furniture is never shown as "the previous version"; dropping it releases its URL.
   const key=[project.id,...project.furniture.map(f=>f.id)].join('\n');
@@ -103,10 +100,12 @@ export default function A4SheetPreview({project,textures,references,pending,hard
     const back=event.key==='PageUp'||(event.altKey&&event.key==='ArrowLeft'),forward=event.key==='PageDown'||(event.altKey&&event.key==='ArrowRight');
     if(back||forward){event.preventDefault();go(shown+(back?-1:1));}
   }
+  // The editor previews one furniture; the exported PDF has them all.
+  const alone=project.furniture.length===1&&guideCount>1,openLabel=alone?'Abrir solo este mueble':'Abrir PDF',saveLabel=alone?'Descargar solo este mueble':'Descargar vista previa';
   const summary=sheet&&`PDF · ${formatBytes(sheet.bytes)} · ${count(sheet.list.length,'hoja','hojas')}`;
   const coverage=referenceCoverage(project,references,pending||[]),waiting=references?coverage.pending:0,missing=coverage.total-coverage.covered-waiting,doubts=edgesToReview(project,references);
   const furnitureCount=sheet?new Set(sheet.list.map(p=>p.furnitureId)).size:project.furniture.length,split=!!sheet&&sheet.list.length>furnitureCount;
-  const status=disabled?pendingReason||'Aplicá o cancelá los cambios de visibilidad para preparar la hoja completa.':!current?(sheet?'Actualizando…':'Componiendo la hoja con piezas, cotas y anotaciones…'):current.error!==undefined?'La hoja no se actualizó: revisá el aviso.':sheet?`Hoja lista · ${formatBytes(sheet.bytes)}`:'';
+  const status=disabled?pendingReason||'Aplicá o cancelá los cambios de visibilidad para preparar la hoja completa.':!current?(sheet?'Actualizando…':'Componiendo la hoja con piezas, cotas y anotaciones…'):current.error!==undefined?'La hoja no se actualizó: revisá el aviso.':sheet?'Hoja lista':'';
   // One live region: an action's notice is announced in place of the state and gives way when the state changes.
   const setNotice=(text:string)=>setNote({text,live:status}),live=note&&note.live===status?note.text:status;
   async function copy(){
@@ -116,37 +115,40 @@ export default function A4SheetPreview({project,textures,references,pending,hard
   }
   const fit=current?.error instanceof A4FitError?current.error:undefined;
   const failing=fit?project.furniture.findIndex(f=>fit.furnitureId?f.id===fit.furnitureId:!!fit.furniture&&f.name===fit.furniture):-1;
+  const place=fit&&fixPlace(fit,project),reachable=!!place&&(place.place in PLANOS_CONTROLS||!!onFixElsewhere);
+  function goTo(place:FixPlace,id:string){if(place.place in PLANOS_CONTROLS)return focusFix(place.place,onReveal);onFixElsewhere?.(place,id);return undefined;}
   // Open the sheet of the furniture that fails, make it the active one in the editor and only then focus its control.
   function fix(){
-    if(!fit)return;
-    const id=failing>=0?project.furniture[failing].id:undefined,target=id?firstPage(id):-1;
+    if(!place||failing<0)return;
+    const id=project.furniture[failing].id,target=firstPage(id);
     const paged=target>=0&&sheet?.list[shown]?.furnitureId!==id&&pages>1;
     if(paged)go(target);
     const active=activeFurnitureId??(project.furniture.length===1?project.furniture[0].id:undefined);
     const shownText=paged?`Mostrando la hoja ${sheet?.list[target]?.label??failing+1} · ${project.furniture[failing].name}.`:'';
-    if(!id||id===active){const problem=focusFix(fit.kind,fit.action,onReveal);if(problem||paged)setNotice([shownText,problem].filter(Boolean).join(' '));return;}
-    if(onActivate){setPendingFix({id,kind:fit.kind,action:fit.action});onActivate(id);if(paged)setNotice(shownText);return;}
+    if(id===active){const problem=goTo(place,id);if(problem||paged)setNotice([shownText,problem].filter(Boolean).join(' '));return;}
+    if(onActivate){setPendingFix({id,place});onActivate(id);if(paged)setNotice(shownText);return;}
     setNotice(`${shownText} Abrí «${project.furniture[failing].name}» en el editor para corregirlo.`.trim());
   }
   const problem=!disabled&&composed?.error!==undefined;
   useEffect(()=>{onProblem?.(problem);},[problem,onProblem]);
   useEffect(()=>()=>onProblem?.(false),[onProblem]);
+  const goToNow=useRef(goTo);goToNow.current=goTo;
   useEffect(()=>{
     if(!pendingFix||activeFurnitureId!==pendingFix.id)return;
-    const frame=requestAnimationFrame(()=>{setPendingFix(undefined);const problem=focusFix(pendingFix.kind,pendingFix.action,onReveal);if(problem)setNote({text:problem,live:status});});
+    const frame=requestAnimationFrame(()=>{setPendingFix(undefined);const problem=goToNow.current(pendingFix.place,pendingFix.id);if(problem)setNote({text:problem,live:status});});
     return()=>cancelAnimationFrame(frame);
-  },[pendingFix,activeFurnitureId,status,onReveal]);
+  },[pendingFix,activeFurnitureId,status]);
   return <section className="a4-sheet-preview" aria-label="Vista previa del PDF A4" aria-keyshortcuts={pages>1?'PageUp PageDown Alt+ArrowLeft Alt+ArrowRight':undefined} onKeyDown={keys}>
-    <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con el listado completo en hoja 2`:`${project.furniture.length} ${project.furniture.length===1?'mueble · 1 hoja':'muebles · una hoja por mueble'}`}</p></div>
+    <header><div><h2>Hoja A4 para imprimir</h2><p>297 × 210 mm · {split?`${count(furnitureCount,'mueble','muebles')} · ${count(pages,'hoja','hojas')} con el listado completo en hoja 2`:project.furniture.length>1?`${project.furniture.length} muebles · una hoja por mueble`:alone?'solo este mueble':'1 mueble'}</p>{alone&&<p className="a4-sheet-scope">«Exportar PDF A4» junta los {guideCount} muebles.</p>}</div>
       {!disabled&&pages>1&&sheet&&<div className="a4-sheet-pager" role="group" aria-label="Hojas" title="Cambiar de hoja: RePág / AvPág o Alt + ← / →">
         <button type="button" disabled={shown===0} aria-keyshortcuts="PageUp Alt+ArrowLeft" onClick={()=>go(shown-1)}><span aria-hidden="true">‹</span> Anterior</button>
         <select aria-label="Hoja visible" value={shown} onChange={e=>go(Number(e.target.value))}>{sheet.list.map((p,i)=><option key={`${p.furnitureId}#${p.label}`} value={i}>{sheetNumber(p.label,i+1,sheet.list.length)} · {p.name}</option>)}</select>
         <button type="button" disabled={shown>=pages-1} aria-keyshortcuts="PageDown Alt+ArrowRight" onClick={()=>go(shown+1)}>Siguiente <span aria-hidden="true">›</span></button>
       </div>}
-      <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}
+      <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">{openLabel}</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>{saveLabel}</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>{openLabel}</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>{saveLabel}</a></>)}
         <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
       <div className="a4-sheet-meta">
-        <div className="a4-order-state" data-order={references?(missing||waiting||doubts?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?(doubts?'!':'✓'):'○'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}${doubts?` · ${doubts} ${doubts===1?'canto':'cantos'} para revisar`:''}`:'Sin placa ni cantos'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}{doubts>0&&<p className="a4-order-missing">Salen con «?»: sin vincular o sin leer. Miralos en Piezas.</p>}</div>
+        <div className="a4-order-state" data-order={references?(missing||waiting||doubts?'partial':'complete'):orderFailed?'partial':'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?(doubts?'!':'✓'):orderFailed?'!':'○'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}${doubts?` · ${doubts} ${doubts===1?'canto':'cantos'} para revisar`:''}`:orderFailed?'Placa y cantos: sin leer':'Placa y cantos: no se imprimen'}</p>{!references&&!orderFailed&&<p className="a4-order-hint">Se activan en Opciones.</p>}{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}{doubts>0&&<p className="a4-order-missing">Salen con «?»: sin vincular o sin leer. Miralos en Piezas.</p>}</div>
         <p className="a4-live-status" role="status" aria-live="polite">{live}</p>
         {!disabled&&sheet&&!fresh&&<small id={blockedId} className="a4-link-reason">Esperá a que la hoja esté actualizada</small>}
         {!disabled&&sheet&&<small className="a4-sheet-size" data-testid="a4-sheet-size">{summary}</small>}
@@ -155,7 +157,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
       </div>
     </header>
     {!disabled&&<>
-      {current?.error!==undefined&&<FitProblem error={current.error} stale={!!sheet} onRetry={()=>setAttempt(n=>n+1)} onFix={fit&&(FIX_TARGETS[fit.kind]||failing>=0)?fix:undefined}/>}
+      {current?.error!==undefined&&<FitProblem error={current.error} stale={!!sheet} onRetry={()=>setAttempt(n=>n+1)} onFix={reachable?fix:undefined}/>}
       {sheet&&<>
         
         <div className={`a4-sheet-frame${fresh?'':' is-stale'}`}>{!current&&<span className="a4-stale-badge" aria-hidden="true">Actualizando…</span>}<iframe key={`${sheet.url}#${shown}`} title="PDF A4 generado" src={`${sheet.url}#page=${shown+1}&view=FitH&toolbar=0`} data-pdf-bytes={sheet.bytes} data-stale={fresh?undefined:'true'}/></div>

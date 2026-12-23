@@ -104,8 +104,9 @@ export function setDimensionVisible(f:Furniture,ref:DimensionRef,visible:boolean
 export const showAllDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensionDisplay({...f.dimensionDisplay,shownPieces:dimensionChoices(f).map(c=>({pieceId:c.pieceId,role:c.role})),hiddenTotals:[]});
 /** Back to the default: the three totals and no piece cota; moved positions are kept. */
 export const onlyTotalDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensionDisplay({...f.dimensionDisplay,shownPieces:[],hiddenTotals:[]});
-export function dimensionCaption(f:Furniture){
-  const totals=totalChoices(f).filter(c=>c.visible).length,pieces=dimensionChoices(f).filter(c=>c.visible).length;
+/** `drawn`: the cotas of the printed view (0.8.50). Equal measures share one and hidden pieces have none, so the choices alone count more. */
+export function dimensionCaption(f:Furniture,drawn?:readonly Pick<Dimension,'total'>[]){
+  const totals=drawn?drawn.filter(d=>d.total).length:totalChoices(f).filter(c=>c.visible).length,pieces=drawn?drawn.filter(d=>!d.total).length:dimensionChoices(f).filter(c=>c.visible).length;
   if(!totals&&!pieces)return 'COTAS OCULTAS · MEDIDAS EN LA TABLA';
   const total=totals===TOTAL_DIMENSIONS.length?'TOTALES DEL MUEBLE':totals?`${totals} TOTAL${totals===1?'':'ES'}`:'';
   return `COTAS EN mm · ${[total,pieces?`${pieces} DE PIEZA`:'PIEZAS EN LA TABLA'].filter(Boolean).join(' · ')}`;

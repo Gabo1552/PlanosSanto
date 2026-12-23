@@ -154,6 +154,18 @@ export function furnitureEnvelope(f:Furniture):Envelope|undefined{
 export const SHEET_VIEW={width:320,height:450,widthMm:86,topMm:42,xMm:[8,99]} as const;
 /** front/back are stable storage keys: exterior/interior in configurable guides. */
 export function guideViews(f:Furniture):View[]{return f.presentation?.guide?.mode==='exterior'?['front']:f.presentation?.guide?.mode==='interior'?['back']:['front','back'];}
+/** 0.8.50: notes no printed view can point at (only the interior is printed and it hides their piece). Their text still prints. */
+export function notesWithoutArrow(f:Furniture):Note[]{
+  if(!f.presentation?.guide||guideViews(f).includes('front'))return [];
+  const hidden=new Set(interiorHidden(f));return f.notes.filter(n=>hidden.has(n.pieceId));
+}
+/** Names those notes: «Nota 2 (P08 Puerta) sin flecha: …». An advice, never a block. */
+function noteNotice(f:Furniture,codes:ReadonlyMap<string,string>):string|undefined{
+  const notes=notesWithoutArrow(f),max=3;if(!notes.length)return undefined;
+  const names=notes.slice(0,max).map(n=>`${f.notes.indexOf(n)+1} (${codes.get(n.pieceId)||'?'} ${f.pieces.find(p=>p.id===n.pieceId)?.name||''}`.trim()+')').join(', ');
+  return `${notes.length===1?'Nota':'Notas'} ${names}${notes.length>max?` y ${notes.length-max} más`:''} sin flecha: ${notes.length===1?'su pieza no se ve':'sus piezas no se ven'} en Interior. El texto sale igual en la hoja.`;
+}
+export const isNoteNotice=(warning:string)=>/^Notas? \d+ \(.* sin flecha: /.test(warning);
 export function sheetView(f:Furniture){if(!f.presentation?.guide)return {width:460,height:640,widthMm:139,topMm:57,xMm:[10,156]};return guideViews(f).length===1?{width:640,height:450,widthMm:177,topMm:42,xMm:[8,8]}:SHEET_VIEW;}
 
 export type Point = { x: number; y: number };
@@ -336,7 +348,6 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   }
   const faces:Face[]=paintOrder(solids,forward).flatMap(i=>pieceFaces[i]);
   const markerRects:Rect[]=[];
-  const hiddenNotes=f.notes.filter(n=>hidden.has(n.pieceId));
   const notes=options.notes===false?[]:f.notes.flatMap((n,index)=>{
     if(hidden.has(n.pieceId))return []; 
     const target=anchor(n.pieceId,n.anchor);
@@ -392,7 +403,9 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   }
   const warnings: string[] = [];
   if(guide&&visiblePieces.length===0)warnings.push('La vista interior no tiene piezas visibles. Restaurá al menos una pieza.');
-  if(hiddenNotes.length)warnings.push('Hay anotaciones ancladas a piezas ocultas en la vista interior. Restaurá esas piezas, mové sus notas a una pieza visible o elegí solo la vista exterior.');
+  // A door hidden by itself in the interior never blocks the sheet: with the exterior printed its note is drawn there.
+  const noteWarning=view==='back'&&options.notes!==false?noteNotice(f,sheet&&options.groups?sheetCodeMap(f,options.groups):pieceCodeMap(f)):undefined;
+  if(noteWarning)warnings.push(noteWarning);
   if(!labelsFit) warnings.push('No hay espacio legible para todas las etiquetas.');
   if (Number.isFinite(minX)&&(origin.x+(minX-cx)*scale<8||origin.x+(maxX-cx)*scale>width-8||origin.y-(maxY-cy)*scale<8||origin.y-(minY-cy)*scale>height-(sheet?40:8))) warnings.push('La vista queda fuera de la hoja. Reducí el zoom.');
   for(let i=0;i<notes.length;i++) {
