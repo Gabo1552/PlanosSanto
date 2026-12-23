@@ -782,7 +782,7 @@ export default function App(){
       const open=furnitureToOpen('guide',stored,roots);setIds(open);setPinned(previous=>[...new Set([...previous,...open])]);if(!dirty)void generate(open,intent.action==='furniture'?'furniture':'guides',false,paths);
     }}
     setMessage(intent.message||(project?'Revisá el mueble y sus piezas. No se aplicaron nombres ni se exportó ningún archivo.':'Elegí el mueble y pulsá Generar guías para revisar nombres, vistas y notas.'));
-    requestAnimationFrame(()=>{const target=document.querySelector<HTMLElement>(project?(intent.action==='furniture'?'.parts-config':'.assembly-drawing'):'#furniture-chooser');target?.scrollIntoView({block:'start'});if(intent.action==='furniture'&&project)target?.querySelector<HTMLInputElement>('input[aria-label="Nombre del grupo"]')?.focus({preventScroll:true});});
+    requestAnimationFrame(()=>{const target=document.querySelector<HTMLElement>(project?(intent.action==='furniture'?'.parts-config':'.assembly-drawing'):'#furniture-chooser');target?.scrollIntoView({block:'start'});if(intent.action==='furniture'&&project)target?.querySelector<HTMLInputElement>('input[aria-label="Nombre del mueble"]')?.focus({preventScroll:true});});
   };});
   function blockReason(kind:Block,allowLibrary=false):string|undefined{
     if(busy)return `Esperá a que termine «${busy.replace(/…$/,'')}»`;
