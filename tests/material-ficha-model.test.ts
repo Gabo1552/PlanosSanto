@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {CatalogItem} from '../sketchup_offline/ui/WorkshopPanel';
-import {addThickness,addWidth,applyDraft,changeKind,chooseThickness,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,groupItems,groupOf,hexColor,inList,linkName,nameCollision,newDraft,nativeDefaults,parseMeasure,removeThickness,removeWidth,rgbFromHex,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
+import {addThickness,addWidth,applyDraft,changeKind,chooseThickness,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,groupItems,groupOf,hexColor,inList,linkName,materialByName,nameCollision,newDraft,nativeDefaults,notesText,paintedEdgeName,paintedEdgeRef,parseMeasure,removeThickness,removeWidth,rgbFromHex,setThickness,setWidth,standardThicknesses,standardWidths,storedNotes,thicknessSummary,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
 
 // 0.8.17: lógica pura de la grilla agrupada y de «Propiedades del material».
 const item=(patch:Partial<FichaItem>={}):FichaItem=>({id:'a',name:'Roble 18',kind:'sheet',sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'2026-10-22T00:00:00Z',sourceHash:'0'.repeat(64),observed:{},...patch});
@@ -170,4 +170,17 @@ const typed:CatalogItem=item();void typed;
 it('Herraje usa unidades y no hereda medidas de corte al cambiar desde placa',()=>{
  const draft=changeKind({...newDraft('sheet'),name:'Bisagra',lengthMm:'2750',widthMm:'1830'},'hardware');
  expect(draft).toMatchObject({kind:'hardware',thicknesses:[],chosen:null,widths:[],lengthMm:'',widthMm:'',grain:'',price:{unit:'unidad'}});
+});
+
+it('0.8.50: Descripción con Enter se guarda sin caracteres de control y vuelve igual; abrirla no cuenta como cambio',()=>{
+ const stored=storedNotes(' Uno\r\nDos\n\nTres\tfin ');expect([...stored].some(letter=>letter<' ')).toBe(false);expect(notesText(stored)).toBe('Uno\nDos\n\nTres fin');
+ const saved=item({notes:stored});expect(draftChanged(saved,draftFromItem(saved))).toBe(false);expect(applyDraft(saved,draftFromItem(saved)).item!.notes).toBe(stored);
+});
+it('0.8.50: los cantos compatibles se guardan solo en la placa',()=>{
+ const sheet=item({compatibleIds:['a']});expect(applyDraft(sheet,{...draftFromItem(sheet),compatibleIds:['a','b']}).item!.compatibleIds).toEqual(['a','b']);
+ expect(newDraft('sheet').compatibleIds).toEqual([]);expect(sheet.compatibleIds).toEqual(['a']);
+});
+it('0.8.50: el pedido del aviso de cantos encuentra el material por nombre, igual o con corchetes',()=>{
+ expect(paintedEdgeName(paintedEdgeRef('Canto: roble'))).toBe('Canto: roble');expect(paintedEdgeName('901')).toBeNull();
+ const rows=[{id:'1',name:'[Blanco]'},{id:'2',name:'Blanco'}];expect(materialByName(rows,'Blanco')!.id).toBe('2');expect(materialByName([rows[0]],'blanco')!.id).toBe('1');expect(materialByName(rows,'Otro')).toBeUndefined();
 });

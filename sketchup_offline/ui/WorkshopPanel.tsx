@@ -2,7 +2,7 @@ import {useCallback,useEffect,useMemo,useRef,useState,type KeyboardEvent as Reac
 import {request} from './bridge';
 import {mm} from '../../lib/model';
 import {catalogComplete,completeness,cutFields,cutText,parseCut,plural,readCutText,type CutField,type MaderaCut} from './workshopRules';
-import CatalogV2Tools,{ItemV2Tools} from './CatalogV2Tools';
+import CatalogV2Tools,{CompatibleEdges,ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type MaterialOptimization,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,unplacedCount,unplacedText,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
@@ -28,6 +28,9 @@ type TxtResult={cancelled?:boolean;path:string;guideUnsaved?:boolean;openId?:str
 type AllResult={cancelled?:boolean;guideUnsaved?:boolean;directory:string;openId?:string;fileName?:string;files:(TxtFile&{file:string})[];skipped:{key:string;name:string;thicknessMm:number;reason:string}[]};
 const kinds:Record<string,string>={hardware:'Herraje',unknown:'Sin resolver',sheet:'Placa',edge:'Canto',solid_wood:'Madera maciza',dimensional:'Listón / perfil',veneer:'Lámina'};
 const n=(value:string)=>value.trim()===''?null:Number(value);
+/** 0.8.50: «Traer materiales del modelo» suma solo los que no tienen ficha. */
+const broughtText=(imported:number,existing:number)=>imported?`${plural(imported,'material traído','materiales traídos')} del modelo${existing?`; ${plural(existing,'ya estaba','ya estaban')} en la biblioteca`:''}. Completá ${imported===1?'su ficha':'sus fichas'}.`
+ :existing?`No faltaba ninguno: ${existing===1?'el material del modelo ya tiene':`los ${existing} materiales del modelo ya tienen`} ficha.`:'El modelo no tiene materiales.';
 const discardCatalog='Hay cambios de la biblioteca sin guardar. ¿Descartarlos?';
 /** Disco, refilado, sobrante de canto y giro elegidos: se recuerdan en esta computadora (solo una comodidad; sin almacenamiento valen los sugeridos). */
 const CUT_KEY='planos-santo.maderera.corte.v1';
@@ -172,7 +175,7 @@ function CatalogSection({busy,dirty,mark,run,label,notify,initialCatalogId}:Sect
   <div className="material-review-actions">{creating===null?<button ref={newButton} disabled={busy||dirty} onClick={()=>{setCreating('');setCreateError('');}}>Nuevo material</button>:
    <div className="workshop-inline-create" role="group" aria-label="Crear material nuevo"><label>Nombre del material nuevo<input autoFocus value={creating} maxLength={120} readOnly={busy} aria-disabled={busy||undefined} aria-invalid={!!createError} aria-describedby={createError?'workshop-create-error':undefined} onChange={e=>{setCreating(e.target.value);setCreateError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();create();}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelCreate();}}}/></label><button className="workshop-primary" disabled={busy} onClick={create}>{label('catalog_add','Crear')}</button><button disabled={busy} onClick={cancelCreate}>Cancelar</button>{createError&&<p id="workshop-create-error" className="workshop-field-error">{createError}</p>}</div>}
    <button disabled={busy||dirty} onClick={()=>void run(async()=>{const result=await request<Library&{cancelled?:boolean}>('catalog_import',{revision:library.catalog.revision});if(!result.cancelled){setLibrary(result);notify('Candidatos importados. Completá las fichas a las que les falten datos y revisá los nombres repetidos.');}},'Importando candidatos…','catalog_import')}>{label('catalog_import','Importar JSON…')}</button>
-   <button disabled={busy||dirty} onClick={()=>void run(async()=>{setLibrary(await request<Library>('catalog_import_model',{revision:library.catalog.revision}));notify('Materiales del modelo incorporados con las medidas que se pudieron leer.');},'Trayendo materiales del modelo…','catalog_import_model')}>{label('catalog_import_model','Traer materiales del modelo')}</button>
+   <button disabled={busy||dirty} onClick={()=>void run(async()=>{const result=await request<Library&{imported:number;existing:number}>('catalog_import_model',{revision:library.catalog.revision});setLibrary(result);notify(broughtText(result.imported,result.existing));},'Trayendo materiales del modelo…','catalog_import_model')}>{label('catalog_import_model','Traer materiales del modelo')}</button>
    <button disabled={busy||dirty} onClick={()=>void run(async()=>{const result=await request<{cancelled?:boolean}>('catalog_export');notify(result.cancelled?'Exportación cancelada.':'Copia de biblioteca exportada.');},'Exportando copia…','catalog_export')}>{label('catalog_export','Exportar copia…')}</button>
    <button className="workshop-primary" disabled={busy||!dirty} aria-keyshortcuts="Control+S Meta+S" onClick={saveLibrary}>{label('catalog_save','Guardar biblioteca')}<kbd aria-hidden="true">Ctrl+S</kbd></button></div>
   <CatalogV2Tools catalog={library.catalog} busy={busy} disabled={dirty} run={run} onChanged={libraryChanged}/>
@@ -187,6 +190,7 @@ function CatalogSection({busy,dirty,mark,run,label,notify,initialCatalogId}:Sect
     <label>SKU<input aria-label="SKU de biblioteca" value={selected.sku} onChange={e=>updateItem({sku:e.target.value})}/></label><label>Proveedor<input aria-label="Proveedor de biblioteca" value={selected.supplier} onChange={e=>updateItem({supplier:e.target.value})}/></label>
     {(['thicknessMm','widthMm','lengthMm'] as const).map((key,i)=><label key={key}>{['Espesor mm','Ancho mm','Largo mm'][i]}<input aria-label={['Espesor de biblioteca','Ancho de biblioteca','Largo de biblioteca'][i]} type="number" min="0.001" step="any" value={selected[key]??''} onChange={e=>updateItem({[key]:n(e.target.value)})}/></label>)}
     <label>Veta<select aria-label="Veta de biblioteca" value={selected.grain===null?'':String(selected.grain)} onChange={e=>updateItem({grain:e.target.value===''?null:e.target.value==='true'})}><option value="">Sin definir</option><option value="true">Con veta</option><option value="false">Sin veta</option></select></label>
+    {selected.kind==='sheet'&&<div><span id="workshop-compatible-label">Cantos compatibles</span><CompatibleEdges edges={library.catalog.items.filter(item=>item.kind==='edge')} selected={selected.compatibleIds} disabled={busy} labelledBy="workshop-compatible-label" onChange={compatibleIds=>updateItem({compatibleIds})}/></div>}
     <label><input type="checkbox" checked={selected.favorite} onChange={e=>updateItem({favorite:e.target.checked})}/> Favorito</label>
     <ItemV2Tools key={selected.id} item={selected} catalog={library.catalog} busy={busy} disabled={dirty} run={run} onChanged={libraryChanged}/>
     <label><input type="checkbox" checked={!!selected.price} onChange={e=>updateItem({price:e.target.checked?{amount:0,currency:'ARS',unit:selected.kind==='edge'?'metro':'m2',date:new Date().toISOString().slice(0,10),source:''}:null})}/> Cargar precio opcional</label>

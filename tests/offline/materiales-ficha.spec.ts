@@ -115,19 +115,20 @@ test('la ficha se abre desde la tarjeta: espesores disponibles con + y −, sin 
  expect(errors).toEqual([]);
 });
 
-test('Cancelar y Escape descartan sin guardar; el foco queda atrapado en la ficha y vuelve a la tarjeta',async({page},info)=>{
+test('Cancelar y Escape descartan sin guardar, después de confirmarlo si hay cambios (0.8.50); el foco queda atrapado en la ficha y vuelve a la tarjeta',async({page},info)=>{
  const errors=await harness(page,info.outputDir);
  await card(page,'Camellia').getByRole('button',{name:'Editar ficha Camellia',exact:true}).click();
  const dialog=ficha(page);await expect(dialog).toBeVisible();
  await dialog.getByRole('textbox',{name:'SKU',exact:true}).fill('CM18');
- await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await expect(dialog).toHaveCount(0);
+ const discard=dialog.getByRole('button',{name:'Descartar',exact:true});
+ await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await discard.click();await expect(dialog).toHaveCount(0);
  expect(requests('catalog_save')).toHaveLength(0);await expect(card(page,'Camellia').locator('.material-card-select')).toBeFocused();
  await page.keyboard.press('Enter');await expect(dialog).toBeVisible();await expect(dialog.getByRole('textbox',{name:'SKU',exact:true})).toHaveValue('');
  // Tab desde el último control vuelve al primero; Shift+Tab desde el primero va al último.
  const apply=dialog.getByRole('button',{name:'Aplicar',exact:true});await dialog.getByRole('textbox',{name:'SKU',exact:true}).fill('X');
  await apply.focus();await page.keyboard.press('Tab');await expect(dialog.getByRole('button',{name:'Cerrar propiedades',exact:true})).toBeFocused();
  await page.keyboard.press('Shift+Tab');await expect(apply).toBeFocused();
- await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);expect(requests('catalog_save')).toHaveLength(0);
+ await page.keyboard.press('Escape');await discard.click();await expect(dialog).toHaveCount(0);expect(requests('catalog_save')).toHaveLength(0);
  await expect(card(page,'Camellia').locator('.material-card-select')).toBeFocused();
  expect(errors).toEqual([]);
 });
@@ -187,7 +188,7 @@ test('Textura: vista, foto y uso en el modelo; con cambios sin aplicar no se pin
  await dialog.getByRole('tab',{name:'Textura',exact:true}).click();
  await expect(panel.getByRole('button',{name:'Abrir paleta de pintura',exact:true})).toBeDisabled();
  await expect(panel).toContainText('Aplicá o cancelá los cambios de la ficha');
- await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();
+ await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await dialog.getByRole('button',{name:'Descartar',exact:true}).click();
  await card(page,'Caju 18mm').locator('.material-card-select').click();await ficha(page).getByRole('tab',{name:'Textura',exact:true}).click();
  await ficha(page).getByRole('button',{name:'Abrir paleta de pintura',exact:true}).click();await expect(ficha(page)).toHaveCount(0);
  expect(requests('__paint')[0].data).toEqual({value:`${uuid(1)}:false`});

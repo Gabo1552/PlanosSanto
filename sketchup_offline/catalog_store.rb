@@ -205,7 +205,11 @@ module PlanosSanto
         validate_v4_fields(row) if schema>=4
       end
       data['items'].each do |row|
-        raise ExportError,'Canto compatible no existente o tipo incorrecto.' unless row['compatibleIds'].all? { |id| data['items'].any? { |other| other['id']==id && other['kind']=='edge' } }
+        row['compatibleIds'].each do |id|
+          edge=data['items'].find { |other| other['id']==id }
+          raise ExportError,"«#{row['name']}» tiene un canto compatible que no está en la biblioteca." unless edge
+          raise ExportError,"«#{edge['name']}» es canto compatible de «#{row['name']}»: destildalo en la ficha de «#{row['name']}» antes de cambiarle el tipo." unless edge['kind']=='edge'
+        end
         next if schema==1 || row['variantOf'].nil?
         base=data['items'].find { |other| other['id']==row['variantOf'] }
         raise ExportError,'La variante apunta a una ficha base inexistente, de otro tipo o a otra variante.' unless base && base['id']!=row['id'] && base['kind']==row['kind'] && base['variantOf'].nil?
@@ -511,6 +515,29 @@ module PlanosSanto
         end
         current
       end
+    end
+    # El nombre con el que un material del modelo encuentra su ficha (MaterialLibrary#link_plan; linkName en la ventana).
+    def self.link_name(value)
+      value.to_s.unicode_normalize(:nfc).strip.sub(/\A\[(.*)\]\z/,'\1').gsub(/\s+/,' ').downcase
+    rescue ArgumentError,EncodingError
+      value.to_s.strip.downcase
+    end
+    # 0.8.50: materiales del modelo abierto. Entran solo los que no tienen ficha: ni vinculados a una de esta
+    # biblioteca ni con el nombre de una. Las fichas que ya están no se tocan; sin nada nuevo no se escribe.
+    def import_model(review,revision)
+      raise ExportError,'Materiales del modelo inválidos.' unless review.is_a?(Hash) && review['materials'].is_a?(Array) && review['materials'].all? { |row| row.is_a?(Hash) && row['name'].is_a?(String) }
+      current=read
+      raise ExportError,'La biblioteca cambió en otra ventana. Volvé a cargarla.' unless current['revision']==revision
+      ids=current['items'].map { |item| item['id'] };names=current['items'].map { |item| self.class.link_name(item['name']) }
+      missing=review['materials'].reject do |row|
+        binding=row['native_binding']
+        next true if binding.is_a?(Hash) && ids.include?(binding['catalogId'])
+        name=self.class.link_name(row['name'])
+        names.include?(name) || (names << name;false)
+      end
+      catalog=missing.empty? ? current : import(review.merge('materials'=>missing),revision)
+      imported=catalog['items'].length-current['items'].length
+      {'catalog'=>catalog,'imported'=>imported,'existing'=>review['materials'].length-imported}
     end
     def conflicts(data=read)
       data['items'].group_by { |row| row['name'].unicode_normalize(:nfc).downcase }.values.select { |rows| rows.length>1 }.map { |rows| rows.map { |row| row['id'] } }

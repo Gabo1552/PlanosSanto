@@ -6,8 +6,9 @@ import './material-library.css';
 import {SkmBatchKind,SkmRowKind} from './SkmTypedImport';
 import {initialKinds,typedKinds} from './maderaRules';
 import PhotoMaterialPanel,{TextureAdjustPanel,type PhotoMaterialResult,type PhotoMaterialTarget,type TextureApplyResult} from './PhotoMaterialPanel';
-import {addThickness,addWidth,applyDraft,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMm,groupItems,hexColor,kindLabels,nameCollision,nativeDefaults,newDraft,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
+import {addThickness,addWidth,applyDraft,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMm,groupItems,hexColor,kindLabels,materialByName,nameCollision,nativeDefaults,newDraft,paintedEdgeName,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
 import {catalogComplete,catalogMissing} from './workshopRules';
+import {CompatibleEdges} from './CatalogV2Tools';
 
 type Suggestions={kind?:string;thicknessMm?:number|null;verified?:boolean};
 export type SkmLibraryRow={catalogId:string;sha256?:string;assetHash?:string;name?:string;sourceName:string;thumbnail?:string|null;suggestions?:Suggestions;warnings?:string[]};
@@ -96,7 +97,7 @@ function useModal(ref:RefObject<HTMLElement|null>,active:boolean,onEscape:()=>vo
 }
 
 type ModelInfo={bound:NativeMaterial[];installed:boolean;canInstall:boolean;designReady:boolean;photoMissing:boolean;photoAvailable:boolean;thumbnail?:string|null;photo?:PhotoMeta;issues:string[]};
-type PropertiesProps={nativeSource?:ModelFichaPreview;ficha:Ficha;item?:FichaItem;items:FichaItem[];defaults:StandardThicknesses;info?:ModelInfo;archived:boolean;busy:string;error:string;canPaint:boolean;
+type PropertiesProps={nativeSource?:ModelFichaPreview;/** Tipo ya elegido si el material no tiene uno (llega del aviso de cantos). */startKind?:string;edges:FichaItem[];ficha:Ficha;item?:FichaItem;items:FichaItem[];defaults:StandardThicknesses;info?:ModelInfo;archived:boolean;busy:string;error:string;canPaint:boolean;
  onCancel:()=>void;onApply:(item:FichaItem,color?:[number,number,number])=>void;onCreate:(draft:FichaDraft)=>void;onArchive:(value:boolean)=>void;onDuplicate:(name:string)=>void;onExport:()=>void;
  onPaint:(autoStart:boolean)=>void;onInstall:()=>void;onSync:()=>void;onReplacePhoto:()=>void;onAdjustTexture:()=>void;onWorkshop:()=>void;onDirty:(dirty:boolean)=>void;oclResult?:OclPlan;onCloseOcl:()=>void};
 
@@ -105,12 +106,18 @@ function MaterialProperties(props:PropertiesProps){
  const {ficha,item,items,defaults,info,archived,busy,error}=props;
  const creating=ficha.mode==='create';
  const base=useMemo<FichaItem|undefined>(()=>item,[item?.id]);// eslint-disable-line react-hooks/exhaustive-deps
- const [draft,setDraft]=useState<FichaDraft>(()=>item?draftFromItem(item,defaults):newDraft(ficha.mode==='create'?ficha.kind:'sheet',defaults));
+ const [draft,setDraft]=useState<FichaDraft>(()=>{if(!item)return newDraft(ficha.mode==='create'?ficha.kind:'sheet',defaults);const own=draftFromItem(item,defaults);return props.startKind&&item.kind==='unknown'?withAutoSku(own,changeKind(own,props.startKind,defaults)):own;});
+ const [untouched]=useState(draft),[leaving,setLeaving]=useState(false),keepEditing=useRef<HTMLButtonElement>(null),beforeLeaving=useRef<HTMLElement|null>(null);
  const [tab,setTab]=useState<'general'|'texture'>(ficha.mode==='edit'&&ficha.tab==='texture'?'texture':'general'),[sub,setSub]=useState<'formats'|'price'>('formats');
  const [nativeKindError,setNativeKindError]=useState(false);
  const [errors,setErrors]=useState<DraftErrors>({}),[color,setColor]=useState(''),[copy,setCopy]=useState<string>();
  const dialog=useRef<HTMLElement>(null),nameInput=useRef<HTMLInputElement>(null),copyInput=useRef<HTMLInputElement>(null),oclPanel=useRef<HTMLDivElement>(null);
  const dirty=!!props.nativeSource||(base?draftChanged(base,draft,defaults):true)||!!color;
+ // 0.8.50: Escape, Cancelar y × preguntan solo si se cambió algo (una ficha sin crear cuenta como «dirty» aunque esté intacta).
+ const changed=!!color||JSON.stringify(draft)!==JSON.stringify(untouched);
+ function leave(){if(busy)return;if(!changed){props.onCancel();return;}beforeLeaving.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setLeaving(true);}
+ function stay(){setLeaving(false);const target=beforeLeaving.current;requestAnimationFrame(()=>(target?.isConnected?target:dialog.current)?.focus());}
+ useEffect(()=>{if(leaving)keepEditing.current?.focus();},[leaving]);
  const onDirty=props.onDirty;
  useEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
  useEffect(()=>()=>onDirty(false),[onDirty]);
@@ -122,14 +129,14 @@ function MaterialProperties(props:PropertiesProps){
  useEffect(()=>{if(!focusNewRow.current)return;focusNewRow.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list:not(.is-widths) .material-thickness-row .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.thicknesses.length]);
  const focusNewWidth=useRef(false);
  useEffect(()=>{if(!focusNewWidth.current)return;focusNewWidth.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list.is-widths .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.widths.length]);
- useModal(dialog,true,()=>{if(busy)return;if(copy!==undefined){setCopy(undefined);return;}props.onCancel();});
+ useModal(dialog,true,()=>{if(busy)return;if(leaving){stay();return;}if(copy!==undefined){setCopy(undefined);return;}leave();});
  const missing=useMemo(()=>{const preview=applyDraft(base||({id:'',name:'',kind:draft.kind,sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'',sourceHash:'',observed:{}} as FichaItem),draft).item;return preview?catalogMissing(preview):null;},[base,draft]);
  const collision=nameCollision(items,base?.id,draft.name);
  const nativeHex=hexColor(info?.bound.find(material=>material.color)?.color);
  const hasVisual=!!info&&(info.bound.length>0||info.photoAvailable||safeImage(info.thumbnail)||info.canInstall);
  const colorEditable=!creating&&['sheet','edge'].includes(draft.kind)&&!hasVisual&&!readyForDesign(base as CatalogItem);
  const title=props.nativeSource?`Crear ficha desde «${base?.name||''}»`:creating?'Nueva ficha de material':`Propiedades del material «${base?.name||''}»`;
- function update(next:FichaDraft){setDraft(previous=>withAutoSku(previous,next));if(Object.keys(errors).length)setErrors({});}
+ function update(next:FichaDraft){setLeaving(false);setDraft(previous=>withAutoSku(previous,next));if(Object.keys(errors).length)setErrors({});}
  function submit(){
   if(props.nativeSource&&!['sheet','edge','hardware'].includes(draft.kind)){setNativeKindError(true);setTab('general');requestAnimationFrame(()=>document.getElementById('material-field-kind')?.focus());return;}
   const target=base||({id:'',name:'',kind:draft.kind,sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'',sourceHash:'',observed:{}} as FichaItem);
@@ -151,7 +158,7 @@ function MaterialProperties(props:PropertiesProps){
    <header className="material-properties-header">
     <div><h2 id="material-properties-title">{title}</h2>
      <p id="material-properties-status" className={`material-properties-status ${missing&&missing.length?'incomplete':'complete'}`}>{missing===null?'Revisá los datos marcados.':missing.length?<>Ficha incompleta · para Maderera falta: {missing.join(', ')}</>:'Ficha completa: lista para Maderera.'}{archived&&' · Archivada'}</p></div>
-    <button type="button" className="material-icon-button" aria-label="Cerrar propiedades" disabled={disabled} onClick={props.onCancel}><Icon name="close"/></button>
+    <button type="button" className="material-icon-button" aria-label="Cerrar propiedades" disabled={disabled} onClick={leave}><Icon name="close"/></button>
    </header>
    {props.nativeSource&&<div className="material-native-context"><strong>Datos del material ya usado en SketchUp</strong><p>Se conserva su textura y color. Completá los datos que falten; guardar crea la ficha y vincula este material sin repintar piezas.</p>{props.nativeSource.warnings.length>0&&<ul>{props.nativeSource.warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}</div>}
    <div className="material-tabs" role="tablist" aria-label="Secciones de la ficha">
@@ -221,7 +228,8 @@ function MaterialProperties(props:PropertiesProps){
         <div className="material-thickness-tools"><button type="button" className="material-icon-button" disabled={disabled||draft.widths.length>=32} aria-label="Agregar ancho" onClick={()=>{focusNewWidth.current=true;update(addWidth(draft));}}><Icon name="plus"/></button></div>
         <p id="material-widths-help" className="material-field-hint">El canto se refila: el ancho no se compara con el espesor de la pieza mientras alguno la cubra. {errors.widths&&<span className="material-field-error">{errors.widths}</span>}</p>
        </div></>}
-      {!creating&&!props.nativeSource&&base&&['sheet','edge'].includes(draft.kind)&&<><span/><p className="material-field-hint">Cantos compatibles y variantes de espesor con SKU propio: <button type="button" className="material-link-button" disabled={disabled||dirty} onClick={props.onWorkshop}>abrir en Taller</button></p></>}
+      {draft.kind==='sheet'&&<><span className="material-form-label" id="material-compatible-label">Cantos compatibles</span><CompatibleEdges edges={props.edges} selected={draft.compatibleIds} disabled={disabled} labelledBy="material-compatible-label" onChange={compatibleIds=>update({...draft,compatibleIds})}/></>}
+      {!creating&&!props.nativeSource&&base&&['sheet','edge'].includes(draft.kind)&&<><span/><p className="material-field-hint">Variantes de espesor con SKU propio: <button type="button" className="material-link-button" disabled={disabled||dirty} onClick={props.onWorkshop}>abrir en Taller</button></p></>}
      </div>
      <div role="tabpanel" id="material-subpanel-price" aria-labelledby="material-subtab-price" hidden={sub!=='price'} className="material-form">
       <label htmlFor="material-field-price">Precio (opcional)</label>
@@ -266,7 +274,9 @@ function MaterialProperties(props:PropertiesProps){
     </div>
    </div>
    {(busy||error)&&<div className="material-properties-messages">{busy&&<p role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&<p role="alert" className="material-field-error">{error}</p>}</div>}
-   <footer className="material-properties-footer">
+   {leaving?<div className="material-properties-footer material-leave" role="alertdialog" aria-labelledby="material-leave-title"><strong id="material-leave-title">Hay cambios sin guardar. ¿Descartarlos?</strong>
+    <div className="material-footer-main"><button ref={keepEditing} type="button" onClick={stay}>Seguir editando</button><button type="button" className="material-danger" onClick={props.onCancel}>Descartar</button></div>
+   </div>:<footer className="material-properties-footer">
     {!creating&&!props.nativeSource&&base&&(copy===undefined?<div className="material-footer-tools">
      <button type="button" className="material-danger" disabled={disabled||dirty} aria-label={archived?'Restaurar ficha':'Archivar ficha'} title={archived?'Restaurar ficha':'Archivar ficha: la oculta sin borrar nada'} onClick={()=>props.onArchive(!archived)}><Icon name={archived?'restore':'trash'}/></button>
      <button type="button" disabled={disabled||dirty} onClick={()=>setCopy(copyName(base.name,items.map(row=>row.name)))}><Icon name="copy"/>Duplicar…</button>
@@ -276,8 +286,8 @@ function MaterialProperties(props:PropertiesProps){
      <p id="material-duplicate-help">La copia conserva la textura y los datos comerciales.</p>
      <button className="primary" type="submit" disabled={disabled||!copy.trim()}>Crear copia</button><button type="button" disabled={disabled} onClick={()=>setCopy(undefined)}>Cancelar copia</button>
     </form>)}
-    <div className="material-footer-main"><button type="button" disabled={disabled} onClick={props.onCancel}>Cancelar</button><button type="button" className="primary" disabled={disabled||copy!==undefined||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>
-   </footer>
+    <div className="material-footer-main"><button type="button" disabled={disabled} onClick={leave}>Cancelar</button><button type="button" className="primary" disabled={disabled||copy!==undefined||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>
+   </footer>}
   </section>
  </div>;
 }
@@ -292,14 +302,14 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const [photoOpen,setPhotoOpen]=useState(false),[photoTarget,setPhotoTarget]=useState<PhotoMaterialTarget>();
  const [archivedIds,setArchivedIds]=useState<string[]>([]),[statesRevision,setStatesRevision]=useState<number>(),[oclResult,setOclResult]=useState<OclPlan>(),[textureId,setTextureId]=useState('');
  const [packagePreview,setPackagePreview]=useState<PackagePreview>(),[packageRows,setPackageRows]=useState<string[]>([]),[packageRenames,setPackageRenames]=useState<Record<string,string>>({}),[gridFocus,setGridFocus]=useState('');
- const [modelPreview,setModelPreview]=useState<ModelFichaPreview>();
+ const [modelPreview,setModelPreview]=useState<ModelFichaPreview>(),[startKind,setStartKind]=useState<string>();
  // 0.8.31: «Biblioteca del taller» plegada (null = criterio por defecto: plegada si el proyecto ya tiene materiales).
  const [libraryOpen,setLibraryOpen]=useState<boolean|null>(null),[projectRevision,setProjectRevision]=useState(0),appliedProject=useRef(0);
  const nativeRequest=useRef('');
  const nativeButtons=useRef(new Map<string,HTMLButtonElement>());
  const [ficha,setFicha]=useState<Ficha>(),[fichaDirty,setFichaDirty]=useState(false),[fichaKey,setFichaKey]=useState(0);
  const paintAfterClose=useRef<string|undefined>(undefined),onPaintRef=useRef(onPaint);onPaintRef.current=onPaint;
- const lastRefresh=useRef(refreshKey),pendingFocus=useRef<'import'|'search'|'package'|'create'|{card:string}|{native:string}|null>(null),returnToFicha=useRef<string|undefined>(undefined);
+ const lastRefresh=useRef(refreshKey),pendingFocus=useRef<'import'|'search'|'package'|'create'|{card:string}|{native:string}|null>(null),linkNotice=useRef<HTMLElement>(null),returnToFicha=useRef<string|undefined>(undefined);
  const importTrigger=useRef<HTMLButtonElement>(null),createTrigger=useRef<HTMLButtonElement>(null),packagePanel=useRef<HTMLElement>(null),grid=useRef<HTMLDivElement>(null),previewPanel=useRef<HTMLElement>(null),searchInput=useRef<HTMLInputElement>(null);
  const load=useCallback(async()=>{
   const next=await request<VisualLibrary>('skm_library');let archived:string[]=[],states:number|undefined;
@@ -338,7 +348,17 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  // Closing a photo or texture panel opened from a ficha returns to that ficha.
  useEffect(()=>{if(photoOpen||textureId||busy||!returnToFicha.current)return;const id=returnToFicha.current;returnToFicha.current=undefined;if(library?.catalog.items.some(item=>item.id===id)){setFicha({mode:'edit',id,tab:'texture'});setFichaKey(key=>key+1);}},[photoOpen,textureId,busy,library]);
  useEffect(()=>{if(!menu)return;function key(event:KeyboardEvent){if(event.key==='Escape'){event.preventDefault();const trigger=menu==='create'?createTrigger:menu==='import'?importTrigger:null;setMenu('');trigger?.current?.focus();}}document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[menu]);
- async function photoCreated(result:PhotoMaterialResult,{paint}:{paint:boolean}){if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);try{await load();}catch(value){setError(`El material se guardó, pero no se pudo actualizar la biblioteca: ${value instanceof Error?value.message:String(value)}`);}setSelectedId(result.catalogId);setPhotoOpen(false);setPhotoTarget(undefined);onChanged?.();setNotice('Material guardado para diseño. Sus datos para la maderera no cambiaron.');if(paint){returnToFicha.current=undefined;paintAfterClose.current=result.catalogId;}else if(!returnToFicha.current)pendingFocus.current={card:result.catalogId};}
+ // Lo recién creado queda a la vista: sin búsqueda ni filtro que lo tape y con la biblioteca desplegada si no es del proyecto.
+ function reveal(item:CatalogItem|undefined,inModel=false){
+  if(!item)return;
+  if(scope==='model'&&!inModel)setScope('workshop');
+  if(project&&!project.has(item.id)&&!(inModel&&projectIsFallback(library?.projectMaterials)))setLibraryOpen(true);
+  if(!filterItems([item],{filter,query,archived,favorites}).length){setFilter('all');setQuery('');setFavorites(false);}
+ }
+ // Solo avisa afuera lo que hay que mirar; un guardado sin novedades reemplaza el aviso anterior, si había.
+ const warned=useRef(false);
+ function changedLibrary(warning=''){if(warning||warned.current)onChanged?.(warning||undefined);warned.current=!!warning;}
+ async function photoCreated(result:PhotoMaterialResult,{paint}:{paint:boolean}){if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);try{const next=await load();if(result.created)reveal(next.catalog.items.find(item=>item.id===result.catalogId),true);}catch(value){setError(`El material se guardó, pero no se pudo actualizar la biblioteca: ${value instanceof Error?value.message:String(value)}`);}setSelectedId(result.catalogId);setPhotoOpen(false);setPhotoTarget(undefined);changedLibrary();setNotice('Material guardado para diseño. Sus datos para la maderera no cambiaron.');if(paint){returnToFicha.current=undefined;paintAfterClose.current=result.catalogId;}else if(!returnToFicha.current)pendingFocus.current={card:result.catalogId};}
  function openPhoto(target?:PhotoMaterialTarget){setPhotoTarget(target);setPhotoOpen(true);setMenu('');}
  async function cancelPreview(){await request('skm_cancel');pendingFocus.current='import';setPreview(undefined);setSelectedRows([]);setRenames({});setNotice('Importación cancelada. No se cambiaron los materiales del modelo.');}
  useEffect(()=>{
@@ -366,7 +386,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const splitting=!!project&&scope==='workshop'&&filter!=='archived'&&filtered.length>0;
  const projectCount=useMemo(()=>project?(library?.catalog.items||[]).filter(item=>project.has(item.id)&&!archived.has(item.id)).length:0,[project,library,archived]);
  const split=useMemo(()=>splitProject(filtered,splitting?project:null),[filtered,splitting,project]);
- const workshopOpen=foldOpen(projectCount>0,query,libraryOpen);
+ const workshopOpen=foldOpen(split.project.length>0,query,libraryOpen);
  const groups=useMemo(()=>groupItems(splitting?split.others:filtered),[splitting,split,filtered]);
  const projectGroups=useMemo(()=>groupItems(split.project),[split]);
  const ordered=useMemo(()=>[...projectGroups.flatMap(group=>group.items),...(!splitting||workshopOpen?groups.flatMap(group=>group.items):[])],[projectGroups,groups,splitting,workshopOpen]);
@@ -407,10 +427,19 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  const packageUnresolved=packageSelected.filter(row=>row.status==='conflict'&&(!packageRenames[row.id]?.trim()||searchText(packageRenames[row.id].trim())===searchText(row.name)));
  const packageNames=packageSelected.map(row=>searchText((packageRenames[row.id]||row.name).trim()));
  const packageRepeated=packageNames.some((name,index)=>packageNames.indexOf(name)!==index);
- async function openModelFicha(materialId:string){
+ async function openModelFicha(ref:string){
+  const painted=paintedEdgeName(ref);let materialId=ref,current=library;
+  if(painted!==null){
+   let material=materialByName(current?.materials||[],painted);
+   if(!material){current=await load();material=materialByName(current.materials||[],painted);}
+   if(!material)throw new Error(`«${painted}» ya no está en el modelo.`);
+   materialId=material.id;
+   // Ya hay una ficha con su nombre: falta vincularla (el aviso de arriba), no crear otra igual.
+   if([...(current?.autoLink?.proposed||[]),...(current?.ambiguous||[])].some(entry=>entry.materialId===materialId)){requestAnimationFrame(()=>linkNotice.current?.focus());return;}
+  }
   const next=await request<ModelFichaPreview>('material_model_preview',{materialId});
   if(next.existingCatalogId){if(!library?.catalog.items.some(item=>item.id===next.existingCatalogId))await load();openFicha(next.existingCatalogId);return;}
-  setModelPreview(next);setFicha({mode:'edit',id:next.item.id});setFichaKey(key=>key+1);setMenu('');
+  setModelPreview(next);setStartKind(painted!==null?'edge':undefined);setFicha({mode:'edit',id:next.item.id});setFichaKey(key=>key+1);setMenu('');
  }
  useEffect(()=>{
   if(!library||busy)return;const key=`${navigationRequestKey??0}:${initialModelMaterialId||''}:${initialCatalogId||''}`;
@@ -422,11 +451,11 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   const result=await request<{catalogId:string}>('material_model_commit',{token:modelPreview.token,revision:modelPreview.revision,assetRevision:modelPreview.assetRevision,item});
   // Lo que falta va también en el aviso de la ventana: el de la biblioteca queda arriba, fuera de la vista al bajar.
   const missing=catalogMissing(item),lacks=missing.length?` Para Maderera falta: ${missing.join(', ')}.`:'';
-  setModelPreview(undefined);await load();onChanged?.(lacks&&`Ficha «${item.name}» guardada y vinculada.${lacks}`);closeFicha(result.catalogId,false);setSelectedId(result.catalogId);
+  setModelPreview(undefined);const next=await load();reveal(next.catalog.items.find(row=>row.id===result.catalogId),true);changedLibrary(lacks&&`Ficha «${item.name}» guardada y vinculada.${lacks}`);closeFicha(result.catalogId,false);setSelectedId(result.catalogId);
   setNotice(`Ficha «${item.name}» guardada y vinculada al material del modelo.${lacks} Se conservaron la textura y las caras pintadas.`);
  }
- function openFicha(id:string,tab:'general'|'texture'='general'){setModelPreview(undefined);setSelectedId(id);setGridFocus(id);setOclResult(undefined);setFicha({mode:'edit',id,tab});setFichaKey(key=>key+1);setMenu('');}
- function closeFicha(focusId?:string,cancelNative=true){if(modelPreview&&cancelNative){void request('material_model_cancel',{token:modelPreview.token}).catch(()=>{});setModelPreview(undefined);}const id=focusId||(ficha?.mode==='edit'?ficha.id:undefined);setFicha(undefined);setFichaDirty(false);setOclResult(undefined);pendingFocus.current=modelPreview&&cancelNative?{native:modelPreview.materialId}:id?{card:id}:'create';}
+ function openFicha(id:string,tab:'general'|'texture'='general'){setError('');setModelPreview(undefined);setSelectedId(id);setGridFocus(id);setOclResult(undefined);setFicha({mode:'edit',id,tab});setFichaKey(key=>key+1);setMenu('');}
+ function closeFicha(focusId?:string,cancelNative=true){if(modelPreview&&cancelNative){void request('material_model_cancel',{token:modelPreview.token}).catch(()=>{});setModelPreview(undefined);}const id=focusId||(ficha?.mode==='edit'?ficha.id:undefined);setError('');setFicha(undefined);setFichaDirty(false);setOclResult(undefined);pendingFocus.current=modelPreview&&cancelNative?{native:modelPreview.materialId}:id?{card:id}:'create';}
  async function exportPackage(ids?:string[]){
   const result=await request<{cancelled:true}|{fileName:string;items:number;files:number;bytes:number}>('material_package_export',ids?{catalogIds:ids,includeArchived:true}:{includeArchived:false});
   if('cancelled' in result){setNotice('Exportación cancelada. No se creó ningún archivo.');return;}
@@ -442,13 +471,13 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  async function commitPackage(){
   if(!packagePreview)return;
   const result=await request<{imported:number;skipped:number}>('material_package_commit',{token:packagePreview.token,revision:packagePreview.revision,selectedIds:packageRows,renames:Object.fromEntries(Object.entries(packageRenames).filter(([id,name])=>packageRows.includes(id)&&name.trim()).map(([id,name])=>[id,name.trim()])),confirmed:true});
-  pendingFocus.current='package';setPackagePreview(undefined);setPackageRows([]);setPackageRenames({});await load();onChanged?.();
+  pendingFocus.current='package';setPackagePreview(undefined);setPackageRows([]);setPackageRenames({});await load();changedLibrary();
   setNotice(`${result.imported} ${result.imported===1?'ficha importada':'fichas importadas'} del paquete. ${result.skipped} omitidas.`);
  }
  async function duplicate(item:CatalogItem,name:string){
   if(!library)return;
   const result=await request<{catalogId:string;name:string;warnings?:string[]}>('material_duplicate',{catalogId:item.id,revision:library.catalog.revision,name,confirmed:true});
-  await load();onChanged?.();setSelectedId(result.catalogId);setGridFocus(result.catalogId);
+  const next=await load();changedLibrary();setSelectedId(result.catalogId);setGridFocus(result.catalogId);reveal(next.catalog.items.find(row=>row.id===result.catalogId));
   setFicha({mode:'edit',id:result.catalogId});setFichaKey(key=>key+1);setFichaDirty(false);
   setNotice([`Copia creada: «${result.name}». Conserva la textura y los datos comerciales.`,...(result.warnings||[])].join(' '));
  }
@@ -457,7 +486,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(!library)return;
   const id=item.id,name=item.name;
   const result=await request<{archivedIds?:string[];rows?:ArchiveRow[]}>('material_archive',{catalogIds:[id],archived:value,revision:library.catalog.revision,statesRevision,confirmed:true});
-  if(Array.isArray(result.archivedIds))setArchivedIds(result.archivedIds);await load();onChanged?.();
+  if(Array.isArray(result.archivedIds))setArchivedIds(result.archivedIds);await load();changedLibrary();
   if(!value&&filter==='archived')setFilter('all');
   closeFicha(value?undefined:id);if(value)pendingFocus.current='search';
   const row=result.rows?.find(entry=>entry.catalogId===id),inModel=row?.inModel?` Sigue vinculada a ${row.inModel} ${row.inModel===1?'material':'materiales'} de este modelo, que se ven y pintan igual.`:'';
@@ -467,7 +496,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  async function syncOcl(item:CatalogItem){
   const id=item.id,name=item.name;
   const result={...await request<OclPlan>('material_ocl_sync',{catalogId:id,dryRun:false}),catalogId:id};
-  if(result.changed){await load();onChanged?.();}
+  if(result.changed){await load();changedLibrary();}
   const kept=result.materials.reduce((sum,row)=>sum+row.kept.length,0),conflict=result.materials.some(row=>row.status==='conflict');
   setNotice(result.changed?`OpenCutList sincronizado: ${result.changed} ${result.changed===1?'cambio':'cambios'} en una sola operación (Ctrl+Z la deshace).${kept?` Se conservaron ${kept} ${kept===1?'valor cargado':'valores cargados'} por el usuario.`:''}`:`OpenCutList ya estaba sincronizado para «${name}».${kept?' Se conservan valores que cargó el usuario.':''}`);
   if(result.changed||kept||conflict)setOclResult(result);
@@ -475,7 +504,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  async function textureApplied(result:TextureApplyResult){
   setTextureId('');if(result.scan)onApplied?.(result.scan);
   if(result.noChanges){setNotice('La textura ya tenía esa escala y ese giro. No se cambió nada.');return;}
-  await load();onChanged?.();
+  await load();changedLibrary();
   setNotice(`Textura ajustada y verificada en ${result.verification?.checked??result.applied?.length??0} ${(result.verification?.checked??result.applied?.length??0)===1?'material':'materiales'} del modelo. ${result.warnings?.join(' ')||''}`.trim());
  }
  async function openPreview(source:'zip'|'folder'){
@@ -487,13 +516,13 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  async function favorite(item:CatalogItem){
   if(!library)return;
   await request('catalog_save',{revision:library.catalog.revision,items:library.catalog.items.map(row=>row.id===item.id?{...row,favorite:!row.favorite}:row)});
-  await load();onChanged?.();
+  await load();changedLibrary();
  }
  // 0.8.31: «Usar en este proyecto». One named operation in this SKP (Ctrl+Z undoes it); the library does not change.
  async function toggleProject(item:CatalogItem){
   const adding=!project?.has(item.id),fallback=projectIsFallback(library?.projectMaterials);
   // Keep «Biblioteca del taller» as the user sees it while marking several in a row.
-  setLibraryOpen(previous=>previous??foldOpen(projectCount>0,'',null));
+  setLibraryOpen(previous=>previous??foldOpen(split.project.length>0,'',null));
   // 0.8.33: nothing chosen yet, the project is what the model already uses. Removing one of those keeps the
   // rest as the chosen list; adding starts the list with this one only (painting then shows just the chosen).
   const change=adding?{add:[item.id]}:fallback?{add:[...(project||[])].filter(id=>id!==item.id)}:{remove:[item.id]};
@@ -508,7 +537,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   const saved=await request<{catalog:Catalog}>('catalog_save',{revision:library.catalog.revision,items:library.catalog.items.map(row=>row.id===updated.id?{...updated,updatedAt:new Date().toISOString()}:row)});
   let colorNote='';
   if(color){try{await request('smart_assign_color',{catalogId:updated.id,rgb:color,confirmed:true});colorNote=' Su color quedó cargado en este modelo y en la biblioteca.';}catch(value){colorNote=` No se pudo cargar el color: ${value instanceof Error?value.message:String(value)}`;}}
-  await load();onChanged?.();
+  await load();changedLibrary();
   const stored=(saved.catalog.items.find(row=>row.id===updated.id)||updated) as CatalogItem,missing=catalogMissing(stored);
   closeFicha(updated.id);
   setNotice(`Ficha «${stored.name}» guardada.${missing.length?` Para Maderera falta: ${missing.join(', ')}.`:' Ficha completa.'}${colorNote}`);
@@ -520,7 +549,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(!item)throw new Error('La ficha se creó, pero no se encontró en la biblioteca. Volvé a cargarla.');
   const result=applyDraft(item,draft);
   if(result.item)await request('catalog_save',{revision:added.catalog.revision,items:added.catalog.items.map(row=>row.id===item.id?result.item:row)});
-  await load();onChanged?.();setSelectedId(item.id);
+  await load();changedLibrary();setSelectedId(item.id);reveal(result.item||item);
   closeFicha(item.id);
   const missing=result.item?catalogMissing(result.item):[];
   setNotice(`Ficha «${item.name}» creada.${missing.length?` Para Maderera falta: ${missing.join(', ')}.`:''}`);
@@ -529,12 +558,12 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(!library||!info.canInstall)return;
   const result=await request<{scan?:unknown;refreshWarning?:string}>(readyForDesign(item)&&info.designReady?'material_photo_install':'skm_install',{catalogId:item.id,revision:library.catalog.revision,assetRevision:library.assetRevision,confirmed:true,replaceVisual:false});
   if(result.scan)onApplied?.(result.scan,result.refreshWarning);else if(result.refreshWarning)onApplied?.(undefined,result.refreshWarning);
-  await load();onChanged?.();setNotice('SKM cargado en el modelo. No se pintó ninguna cara; revisá el material en la paleta antes de aplicarlo.');
+  await load();changedLibrary();setNotice('SKM cargado en el modelo. No se pintó ninguna cara; revisá el material en la paleta antes de aplicarlo.');
  }
  async function linkAll(){
   const result=await request<{scan?:unknown;changed?:number;noChanges?:boolean}>('material_link_auto',{});
   if(result.scan)onApplied?.(result.scan);
-  await load();onChanged?.();
+  await load();changedLibrary();
   const linked=result.changed||0;
   setNotice(linked?`${linked} ${linked===1?'material del modelo quedó vinculado':'materiales del modelo quedaron vinculados'} con su ficha. Ctrl+Z en SketchUp lo deshace.`:'No había nada para vincular.');
  }
@@ -542,14 +571,14 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   if(!library)return;
   const result=await request<{scan?:unknown;stale?:boolean}>('material_link_resolve',{materialId:entry.materialId,catalogId,revision:library.catalog.revision});
   if(result.scan)onApplied?.(result.scan);
-  await load();onChanged?.();
+  await load();changedLibrary();
   const chosen=entry.candidates.find(candidate=>candidate.catalogId===catalogId);
   setNotice(`«${entry.name}» del modelo quedó vinculado a «${chosen?.name||'la ficha elegida'}». Ctrl+Z en SketchUp lo deshace.`);
  }
  async function commit(){
   if(!preview)return;
   const result=await request<ImportResult>('skm_commit_typed',{token:preview.token,revision:preview.revision,selectedIds:selectedRows,renames,confirmed:true,kinds:typedKinds(selectedRows,kinds),applySuggestions});
-  pendingFocus.current='search';setPreview(undefined);setSelectedRows([]);setRenames({});await load();onChanged?.();
+  pendingFocus.current='search';setPreview(undefined);setSelectedRows([]);setRenames({});await load();changedLibrary();
   setNotice(`${result.imported} materiales importados. ${result.skipped??result.duplicates??0} duplicados u omitidos. Completá las fichas a las que les falten datos para usarlas en Maderera.`);
  }
  const blocked=!!busy||!!preview||!!packagePreview;
@@ -586,7 +615,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
    <div className="material-library-main-actions page-header-actions">
     
     <div className="material-menu"><button ref={createTrigger} type="button" className="primary material-create" disabled={blocked} aria-expanded={menu==='create'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='create'?'':'create')}><Icon name="plus"/>Crear</button>
-     {menu==='create'&&<div className="material-menu-list" role="group" aria-label="Crear material"><button type="button" onClick={()=>{setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Ficha nueva…</button><button type="button" onClick={()=>openPhoto()}>Material desde una foto…</button></div>}</div>
+     {menu==='create'&&<div className="material-menu-list" role="group" aria-label="Crear material"><button type="button" onClick={()=>{setError('');setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Ficha nueva…</button><button type="button" onClick={()=>openPhoto()}>Material desde una foto…</button></div>}</div>
     <div className="material-menu"><button ref={importTrigger} type="button" disabled={blocked} aria-expanded={menu==='import'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='import'?'':'import')}><Icon name="import"/>Importar</button>
      {menu==='import'&&<div className="material-menu-list" role="group" aria-label="Importar materiales"><button type="button" onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>SKM: ZIP o archivo .skm…</button><button type="button" onClick={()=>void run('Analizando carpeta de materiales…',()=>openPreview('folder'))}>SKM: carpeta…</button><button type="button" onClick={()=>void run('Analizando paquete de materiales…',openPackage)}>Paquete de biblioteca (.zip)…</button></div>}</div>
     {tools}<div className="material-menu"><button type="button" className="material-icon-button" disabled={blocked} aria-label="Más acciones" aria-expanded={menu==='more'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='more'?'':'more')}><Icon name="more"/></button>
@@ -594,12 +623,12 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
    </div>
   </header>
   {busy&&!library&&<div className="material-library-skeleton" aria-hidden="true">{[0,1,2,3].map(index=><span key={index}/>)}</div>}{busy&&!preview&&!packagePreview&&!ficha&&<p className="material-library-status" role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&!preview&&!packagePreview&&!ficha&&<div className="material-library-error" role="alert"><strong>No se pudo completar la acción.</strong><p>{error}</p><button type="button" disabled={blocked} onClick={()=>void run('Recargando biblioteca…',async()=>{await load();})}>Volver a cargar</button></div>}{notice&&<p className="material-library-notice" role="status">{notice}</p>}
-  {pendingLinks.length>0&&<section className="material-link-choices" aria-labelledby="material-link-pending-title"><h2 id="material-link-pending-title"><Icon name="warning"/>{pendingLinks.length===1?'Un material del modelo puede vincularse con su ficha':`${pendingLinks.length} materiales del modelo pueden vincularse con su ficha`}</h2>
+  {pendingLinks.length>0&&<section ref={linkNotice} tabIndex={-1} className="material-link-choices" aria-labelledby="material-link-pending-title"><h2 id="material-link-pending-title"><Icon name="warning"/>{pendingLinks.length===1?'Un material del modelo puede vincularse con su ficha':`${pendingLinks.length} materiales del modelo pueden vincularse con su ficha`}</h2>
    <ul className="material-link-pending">{pendingLinks.map(entry=><li key={entry.materialId}>«{entry.name}»: {entry.message}.</li>)}</ul>
    <p className="hint">Abrir Materiales no cambia el modelo. Vincular es una sola operación: Ctrl+Z en SketchUp la deshace.</p>
    <div role="group" aria-label="Vincular materiales del modelo"><button type="button" disabled={blocked} onClick={()=>void run('Vinculando materiales…',()=>linkAll())}>{pendingLinks.length===1?'Vincular 1 material':`Vincular ${pendingLinks.length} materiales`}</button></div>
   </section>}
-  {ambiguous.length>0&&<section className="material-link-choices" aria-labelledby="material-link-choices-title"><h2 id="material-link-choices-title"><Icon name="warning"/>Elegí la ficha de {ambiguous.length===1?'este material':'estos materiales'} del modelo</h2>
+  {ambiguous.length>0&&<section ref={pendingLinks.length?undefined:linkNotice} tabIndex={-1} className="material-link-choices" aria-labelledby="material-link-choices-title"><h2 id="material-link-choices-title"><Icon name="warning"/>Elegí la ficha de {ambiguous.length===1?'este material':'estos materiales'} del modelo</h2>
    {ambiguous.map(entry=><div className="material-link-choice" key={entry.materialId}><p>{entry.message}</p><div role="group" aria-label={`Ficha para ${entry.name}`}>{entry.candidates.map(candidate=><button type="button" key={candidate.catalogId} disabled={blocked} onClick={()=>void run('Vinculando material…',()=>resolve(entry,candidate.catalogId))}>Es «{candidate.name}» · {[kindName(candidate.kind),formatMm(candidate.thicknessMm)].filter(Boolean).join(' ')}</button>)}</div></div>)}
   </section>}
   {scope==='workshop'&&nativeMaterials.some(material=>!material.binding?.catalogId||!catalogIds.has(material.binding.catalogId))&&<div className="material-native-entry"><p><strong>Materiales del modelo sin ficha.</strong> Creá su ficha desde el material existente.</p><button type="button" disabled={blocked} onClick={()=>{setScope('model');setFilter('all');setFavorites(false);setQuery('');}}>Revisar materiales del modelo</button></div>}
@@ -608,7 +637,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
    <div className="material-library-scopes" role="group" aria-label="Origen de materiales"><button type="button" aria-pressed={scope==='workshop'} onClick={()=>setScope('workshop')}>Todo el taller</button><button type="button" aria-pressed={scope==='model'} onClick={()=>setScope('model')}>En este modelo</button></div>
    <label className="material-favorites-filter"><input type="checkbox" checked={favorites} onChange={event=>setFavorites(event.target.checked)}/> Solo favoritos</label>
   </div>
-  <nav className="material-library-filters" aria-label="Filtrar biblioteca">{filterLabels.map(([value,label])=><button type="button" key={value} aria-describedby={library?`material-filter-count-${value}`:undefined} aria-pressed={filter===value} title={`${label}: ${counts[value]}`} onClick={()=>setFilter(value)}>{label}{library&&<span aria-hidden="true">{counts[value]}</span>}</button>)}{library&&filterLabels.map(([value])=><span key={value} id={`material-filter-count-${value}`} className="sr-only">{counts[value]} {counts[value]===1?'material':'materiales'}</span>)}<span className="material-library-count" role="status">{filtered.length+nativeOnly.length} materiales</span></nav>
+  <nav className="material-library-filters" aria-label="Filtrar biblioteca">{filterLabels.map(([value,label])=><button type="button" key={value} aria-describedby={library?`material-filter-count-${value}`:undefined} aria-pressed={filter===value} title={`${label}: ${counts[value]}`} onClick={()=>setFilter(value)}>{label}{library&&<span aria-hidden="true">{counts[value]}</span>}</button>)}{library&&filterLabels.map(([value])=><span key={value} id={`material-filter-count-${value}`} className="sr-only">{counts[value]} {counts[value]===1?'material':'materiales'}</span>)}<span className="material-library-count" role="status">{filtered.length+nativeOnly.length} {filtered.length+nativeOnly.length===1?'material':'materiales'}</span></nav>
   {filter==='archived'&&<p className="material-library-context">Fichas archivadas: no aparecen en la biblioteca activa ni en los paquetes exportados. Sus archivos y vínculos se conservan.</p>}{scope==='model'&&<p className="material-library-context">Materiales ya cargados en el modelo abierto. Importar a la biblioteca del taller no los carga ni los pinta aquí.</p>}
   <div ref={grid} className="material-library-grid" role="group" aria-label="Materiales visuales del taller" onKeyDown={gridKey}>
    {splitting&&<section className="material-project-block" aria-labelledby="material-project-title">
@@ -630,9 +659,9 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
     </article>;})}</div>
    </section>}
   </div>
-  {library&&!busy&&!filtered.length&&!nativeOnly.length&&<div className="material-library-empty" role="status"><strong>{!library.catalog.items.length?'Tu biblioteca empieza acá':query.trim()&&filter!=='archived'?`Ningún material coincide con «${query.trim()}»`:emptyCopy[filter][0]}</strong><p>{library.catalog.items.length?query.trim()&&filter!=='archived'?'Probá otro nombre, SKU o espesor, o quitá los filtros.':emptyCopy[filter][1]:'Creá una ficha, importá materiales SKM o un paquete .zip de otra biblioteca.'}</p>{!library.catalog.items.length?<div className="material-empty-actions"><button type="button" className="primary" disabled={blocked} onClick={()=>{setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Crear ficha</button><button type="button" disabled={blocked} onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>Importar SKM</button></div>:(query||filter!=='all'||favorites||scope!=='workshop')&&<button type="button" onClick={()=>{setQuery('');setFilter('all');setFavorites(false);setScope('workshop');}}>Mostrar todos</button>}</div>}
+  {library&&!busy&&!filtered.length&&!nativeOnly.length&&<div className="material-library-empty" role="status"><strong>{!library.catalog.items.length?'Tu biblioteca empieza acá':query.trim()&&filter!=='archived'?`Ningún material coincide con «${query.trim()}»`:emptyCopy[filter][0]}</strong><p>{library.catalog.items.length?query.trim()&&filter!=='archived'?'Probá otro nombre, SKU o espesor, o quitá los filtros.':emptyCopy[filter][1]:'Creá una ficha, importá materiales SKM o un paquete .zip de otra biblioteca.'}</p>{!library.catalog.items.length?<div className="material-empty-actions"><button type="button" className="primary" disabled={blocked} onClick={()=>{setError('');setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Crear ficha</button><button type="button" disabled={blocked} onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>Importar SKM</button></div>:(query||filter!=='all'||favorites||scope!=='workshop')&&<button type="button" onClick={()=>{setQuery('');setFilter('all');setFavorites(false);setScope('workshop');}}>Mostrar todos</button>}</div>}
   
-  {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?nativeDefaults(defaults):defaults} nativeSource={modelPreview} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
+  {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?nativeDefaults(defaults):defaults} nativeSource={modelPreview} startKind={modelPreview?startKind:undefined} edges={items.filter(row=>row.kind==='edge'&&(!archived.has(row.id)||!!fichaItem?.compatibleIds.includes(row.id))).sort((a,b)=>a.name.localeCompare(b.name,'es'))} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
    onDirty={setFichaDirty} oclResult={oclResult} onCloseOcl={()=>setOclResult(undefined)}
    onCancel={()=>closeFicha()}
    onApply={(updated,color)=>void run('Guardando ficha…',()=>modelPreview?saveModelFicha(updated):applyFicha(updated,color))}

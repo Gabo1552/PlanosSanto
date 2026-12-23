@@ -57,7 +57,7 @@ export type CutlistViewProps={
   /** 0.8.41: abre el módulo Herrajes. */
   onGoToHardware?:()=>void;
   /** 0.8.49: abre Materiales desde el aviso de cantos pintados con un material que no es de tipo canto. */
-  onOpenMaterials?:()=>void;
+  onOpenMaterials?:(materialName:string)=>void;
 };
 
 export type CutlistLoadOptions={fresh?:boolean};
@@ -390,7 +390,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         {onGoToFurniture&&<button type="button" onClick={()=>onGoToFurniture(checks[0].furnitureIds[0])}>{naming?'Ir a nombrar':'Ir a Muebles'}</button>}
       </div>}
       {untypedEdges.length>0&&<div className="cutlist-warning cutlist-untyped" role="note"><span>{untypedEdges.length===1?<>«{untypedEdges[0]}» está pintado en cantos, pero no es un material de tipo canto.</>:<>{untypedEdges.length} materiales pintados en cantos no son de tipo canto: {untypedEdges.slice(0,3).join(', ')}{untypedEdges.length>3?'…':''}.</>} Creá la ficha como canto en Materiales; no hace falta repintar.</span>
-        {onOpenMaterials&&<button type="button" onClick={onOpenMaterials}>Abrir Materiales</button>}</div>}
+        {onOpenMaterials&&<button type="button" onClick={()=>onOpenMaterials(untypedEdges[0])}>{untypedEdges.length===1?'Abrir Materiales':'Abrir el primero'}</button>}</div>}
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">

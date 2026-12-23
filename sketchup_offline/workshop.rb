@@ -25,6 +25,8 @@ module PlanosSanto
     end
     def save_catalog(items,revision);data=@catalog.save(items,revision);{'catalog'=>data,'conflicts'=>@catalog.conflicts(data)};end
     def import_catalog(data,revision);data=@catalog.import(data,revision);{'catalog'=>data,'conflicts'=>@catalog.conflicts(data)};end
+    # 0.8.50: «Traer materiales del modelo» suma solo los que no tienen ficha y dice cuántos ya estaban.
+    def import_model_catalog(review,revision);result=@catalog.import_model(review,revision);result.merge('conflicts'=>@catalog.conflicts(result['catalog']));end
     def add_item(data,revision)
       current=@catalog.read
       raise ExportError,'La biblioteca cambió en otra ventana: volvé a abrirla y repetí el alta del material.' unless current['revision']==revision

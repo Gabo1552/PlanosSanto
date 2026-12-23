@@ -40,12 +40,11 @@ async function boot(page:Page,folder:string){
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
 const notice=(page:Page)=>page.locator('.piece-edges-notice');
 const red=(page:Page)=>page.locator('.piece-edges line[data-state=edge]');
-/** Desde el aviso de Muebles hasta la ficha abierta, con tipo Canto elegido. */
+/** El aviso de Muebles abre directo la ficha del material, con tipo Canto ya elegido (0.8.50). */
 async function openEdgeFicha(page:Page){
  await notice(page).getByRole('button',{name:'Abrir Materiales'}).click();
- await page.getByRole('button',{name:'Revisar materiales del modelo'}).click();await page.getByRole('button',{name:'Crear ficha desde material'}).click();
  const dialog=page.getByRole('dialog',{name:'Crear ficha desde «Blanco pintado a mano»'});
- await dialog.getByLabel('Tipo',{exact:true}).selectOption('edge');return dialog;
+ await expect(dialog.getByLabel('Tipo',{exact:true})).toHaveValue('edge');return dialog;
 }
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 

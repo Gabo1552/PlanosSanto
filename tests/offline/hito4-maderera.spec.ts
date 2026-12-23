@@ -35,7 +35,7 @@ test('biblioteca v4: alta desde valor sugerido y variante de espesor; la ficha d
  await boot(page,info.outputDir);
  await openMaterialTool(page,'Compatibilidades y variantes');const panel=page.getByRole('dialog',{name:'Biblioteca del taller'});
  await panel.getByRole('button',{name:'Alta rápida desde valores sugeridos',exact:true}).click();
- const quick=panel.getByRole('group',{name:'Alta rápida desde valores sugeridos'});await expect(quick).toContainText('Con medidas sugeridas; completá el SKU.');
+ const quick=panel.getByRole('group',{name:'Alta rápida desde valores sugeridos'});await expect(quick).toContainText('Con medidas sugeridas; revisá los datos que falten.');
  await quick.getByLabel('Valor sugerido').selectOption('melamina-2750');await quick.getByLabel('Nombre (opcional)').fill('Melamina blanca');
  await quick.getByRole('button',{name:'Crear sugerido',exact:true}).click();
  await expect(panel.getByRole('status')).toContainText('Material «Melamina blanca» creado con valores sugeridos y SKU MELAMINA-BLANCA.');

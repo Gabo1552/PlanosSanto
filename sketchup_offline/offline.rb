@@ -1107,7 +1107,7 @@ module PlanosSanto
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
         when 'catalog_add' then workshop.add_item(data.fetch('item'),data.fetch('revision'))
-        when 'catalog_import_model' then workshop.import_catalog(read_materials,data.fetch('revision'))
+        when 'catalog_import_model' then workshop.import_model_catalog(read_materials,data.fetch('revision'))
         when 'catalog_import'
           path= with_user_dialog { UI.openpanel('Importar biblioteca o candidatos JSON',nil,'JSON|*.json||') }
           return {'cancelled'=>true} unless path
