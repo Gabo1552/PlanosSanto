@@ -159,7 +159,10 @@ module Sketchup
       nil
     end
   end
-  class Edge < Entity;end
+  class Edge < Entity
+    attr_reader :line
+    def initialize(model,point,vector);super(model);@line=[point,vector];end
+  end
   class Entities
     include Enumerable
     attr_accessor :items
@@ -186,6 +189,8 @@ module Sketchup
     def group?;@group;end
     def instances;@model.all_instances.select { |instance| instance.definition.equal?(self) && instance.valid? };end
     def entityID;object_id;end
+    # Como SketchUp: apariciones en el modelo contando la jerarquía completa.
+    def count_used_instances;@model.count_paths(self,@model.entities);end
   end
   class ComponentInstance < Entity
     attr_accessor :name,:transformation,:material,:layer,:hidden
@@ -246,23 +251,23 @@ module Sketchup
   Axes=Struct.new(:origin,:xaxis,:yaxis,:zaxis)
 
   # Scripted pick: what SketchUp's inference engine would answer at (x, y).
-  Pick=Struct.new(:position,:face,:transformation,:degrees_of_freedom,:tooltip)
+  Pick=Struct.new(:position,:face,:transformation,:degrees_of_freedom,:tooltip,:edge)
   class InputPoint
-    attr_reader :position,:face,:transformation,:degrees_of_freedom,:tooltip
+    attr_reader :position,:face,:edge,:transformation,:degrees_of_freedom,:tooltip
     def initialize;clear;end
     def pick(view,x,y,reference=nil)
       view.pick_calls << [x,y,reference&.position]
       result=view.pick_at(x,y)
       return clear && false unless result
       # raw_transformation: como algunas inferencias reales, sin transformación (nil).
-      @position=result.position;@face=result.face;@transformation=view.raw_transformation ? result.transformation : (result.transformation || Geom::Transformation.new)
+      @position=result.position;@face=result.face;@edge=result.edge;@transformation=view.raw_transformation ? result.transformation : (result.transformation || Geom::Transformation.new)
       @degrees_of_freedom=result.degrees_of_freedom || 2;@tooltip=result.tooltip.to_s;@valid=true
     end
     def valid?;@valid;end
     def display?;@valid;end
-    def clear;@valid=false;@position=nil;@face=nil;@transformation=Geom::Transformation.new;@degrees_of_freedom=3;@tooltip='';true;end
+    def clear;@valid=false;@position=nil;@face=nil;@edge=nil;@transformation=Geom::Transformation.new;@degrees_of_freedom=3;@tooltip='';true;end
     def copy!(other)
-      %i[position face transformation degrees_of_freedom tooltip].each { |key| instance_variable_set("@#{key}",other.public_send(key)) }
+      %i[position face edge transformation degrees_of_freedom tooltip].each { |key| instance_variable_set("@#{key}",other.public_send(key)) }
       @valid=other.valid?;self
     end
     def draw(view);view.input_draws+=1;end
@@ -304,6 +309,14 @@ module Sketchup
     def fail!(step);raise RuntimeError,"fallo sintético en #{step}" if @fail_at==step;end
     def parent_of(entity);@collections.find { |collection| collection.items.include?(entity) };end
     def active_entities;active_path && !active_path.empty? ? active_path.last.definition.entities : @entities;end
+    def count_paths(definition,collection)
+      collection.grep(ComponentInstance).sum { |instance| (instance.definition.equal?(definition) ? 1 : 0)+count_paths(definition,instance.definition.entities) }
+    end
+    # Observadores: el aviso llega dentro de commit_operation y undo!.
+    def observers;@observers||=[];end
+    def add_observer(observer);observers << observer;true;end
+    def remove_observer(observer);!observers.delete(observer).nil?;end
+    def notify(event);observers.dup.each { |observer| observer.public_send(event,self) if observer.respond_to?(event) };end
     def select_tool(tool);@selected_tools.last&.deactivate(@active_view);@selected_tools << tool;tool&.activate;end
     def all_instances;@objects.grep(ComponentInstance);end
     def get_attribute(_dictionary,_key,default=nil);default;end
@@ -331,10 +344,10 @@ module Sketchup
       return false unless @commit_result
       transparent=@operations.reverse.find { |op| op[0]==:start }[4]
       @undo_stack << @open unless transparent && !@undo_stack.empty?
-      @open=nil;@operations << [:commit];true
+      @open=nil;@operations << [:commit];notify(:onTransactionCommit);true
     end
     def abort_operation;restore(@open) if @open;@open=nil;@operations << [:abort];true;end
-    def undo!;restore(@undo_stack.pop);end
+    def undo!;restore(@undo_stack.pop);notify(:onTransactionUndo);end
     # Structural state: everything a tool could have touched, deeply.
     def state
       walk=lambda do |collection|
