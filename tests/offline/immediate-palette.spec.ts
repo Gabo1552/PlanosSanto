@@ -78,3 +78,22 @@ test('inmediato: SKM nativo listo para diseño permite pintar sin aprobar madere
 test('inmediato: rechazo nativo conserva material activo real y muestra una sola advertencia',async({page},info)=>{
  await boot(page,info.outputDir,{rejectPhoto:true},true);await choose(page,'Roble foto QA');await expect(page.getByRole('alert')).toContainText('El UUID cambió');await expect(page.getByRole('alert')).toHaveCount(1);await expect(page.getByRole('region',{name:'Material activo en la paleta'})).toContainText('Placa QA');await expect(page.getByRole('region',{name:'Material activo en la paleta'})).not.toContainText('Roble foto QA');await expect(page.getByText('● Pintando',{exact:true})).toBeVisible();expect(tool.options?.catalogId).toBe('sheet');expect(requests('smart_tool_stop')).toHaveLength(0);
 });
+
+test('inmediato 0.8.49: elegir no reordena la lista y un doble clic deja elegido ese material, visible y marcado',async({page},info)=>{
+ await boot(page,info.outputDir,{initialCatalogId:'sheet'},true);
+ const list=page.getByRole('region',{name:'Materiales disponibles para pintar'}),names=()=>list.getByRole('button').evaluateAll(all=>all.map(button=>button.getAttribute('title')));
+ // Al abrir, el elegido viene primero.
+ await expect.poll(names).toEqual(['Placa QA','Roble foto QA','SKM diseño QA']);
+ const card=list.getByRole('button',{name:'SKM diseño QA',exact:true}),box=(await card.boundingBox())!,x=box.x+box.width/2,y=box.y+30;
+ await page.mouse.click(x,y);await expect(card).toHaveAttribute('aria-pressed','true');await expect(card).toBeEnabled();
+ await page.mouse.down({clickCount:2});await page.mouse.up({clickCount:2});await page.waitForTimeout(200);
+ expect(await names()).toEqual(['Placa QA','Roble foto QA','SKM diseño QA']);
+ await expect(list.locator('[aria-pressed="true"]')).toHaveCount(1);await expect(card).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('region',{name:'Material activo en la paleta'})).toContainText('SKM diseño QA');
+ expect(requests('smart_quick_start').map(call=>call.data.catalogId)).toEqual(['skm']);
+ // Elegido desde «Recientes» en una ventana angosta: la lista se corre hasta mostrarlo.
+ await page.setViewportSize({width:200,height:420});await list.evaluate(element=>{element.scrollLeft=0;});
+ await list.getByRole('button',{name:'Placa QA',exact:true}).click();
+ await page.getByRole('region',{name:'Materiales usados recientemente'}).getByRole('button',{name:'SKM diseño QA',exact:true}).click();
+ await expect(card).toHaveAttribute('aria-pressed','true');await expect(card).toBeInViewport({ratio:.9});
+});
