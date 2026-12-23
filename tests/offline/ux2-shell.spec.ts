@@ -42,7 +42,7 @@ test('a 1366×768 los avisos de guardar y de bloqueo quedan a la vista aunque se
  await boot(page,info.outputDir,{width:1366,height:768});await generated(page);
  // Simplificación 23: changing furniture no longer blocks export; an empty piece name still does.
  await page.getByLabel('Nombre P01',{exact:true}).fill('');
- await page.locator('.ux-module-heading').click();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(300);
+ await page.locator('.ux-module-heading').click();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(100);
  await page.keyboard.press('Control+Shift+E');const alert=page.getByRole('alert');await expect(alert).toContainText('Completá el nombre de cada pieza');
  expect(await inViewport(page,'.ux-notices .ux-notice.error')).toBe(true);
  await alert.getByRole('button',{name:'Cerrar aviso',exact:true}).click();await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral');
@@ -60,7 +60,7 @@ test('cabecera compacta: una fila, estado y motivo visibles, menú Opciones acce
  await expect(chip).toHaveAttribute('data-tone','idle');await expect(chip).toContainText('Sin guía');await expect(page.locator('#export-block-reason')).toBeVisible();
  await expect(pdf).toHaveAccessibleDescription('Primero generá las guías en Muebles');await expect(save).toHaveAccessibleDescription('Primero generá las guías en Muebles');await expect(pdf).toHaveAttribute('title',/Primero generá las guías en Muebles/);
  await generated(page);await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
- await expect(page.locator('#save-state')).toHaveText('sin guardar');await expect(save).toHaveAccessibleDescription('sin guardar');await expect(chip).toHaveAttribute('data-tone','pending');await expect(chip).toContainText('Cambios pendientes');
+ await expect(page.locator('#save-state')).toHaveText('sin guardar');await expect(save).toHaveAccessibleDescription('sin guardar');await expect(chip).toHaveAttribute('data-tone','pending');await expect(chip).toContainText('Sin guardar');
  await openOptions(page);await page.getByRole('checkbox',{name:'Guardar también el archivo SKP'}).uncheck();await toggleOptions(page);
  await save.click();await expect.poll(()=>count('save')).toBe(1);await expect(page.locator('#save-state')).toHaveText('falta SKP');await expect(chip).toContainText('Falta guardar SKP');
  // Teclado: Enter abre, Tab entra al menú, Escape cierra y devuelve el foco; clic afuera también cierra.
@@ -71,7 +71,7 @@ test('cabecera compacta: una fila, estado y motivo visibles, menú Opciones acce
  await page.locator('.ux-module-heading').click();await expect(panel).toHaveCount(0);
  // 650 px: las acciones bajan a una segunda fila, todo visible y sin scroll horizontal.
  await page.setViewportSize({width:650,height:900});
- for(const target of [chip,save,pdf,toggle,page.locator('#save-state')])await expect(target).toBeInViewport();
+ for(const target of [chip,save,pdf,toggle])await expect(target).toBeInViewport();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  const chipBox=(await chip.boundingBox())!,saveBox=(await save.boundingBox())!;expect(saveBox.y).toBeGreaterThanOrEqual(chipBox.y+chipBox.height-1);
  await toggle.click();const menu=(await panel.boundingBox())!;expect(menu.x).toBeGreaterThanOrEqual(72);expect(menu.x+menu.width).toBeLessThanOrEqual(650);

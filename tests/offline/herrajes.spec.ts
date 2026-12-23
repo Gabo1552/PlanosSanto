@@ -396,7 +396,7 @@ test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guarda
  // Renombrar una pieza en Muebles (sin guardar): la guía queda sin guardar, pero no hay herrajes sin guardar.
  await rail(page,'Muebles').click();
  await page.getByLabel('Nombre P01',{exact:true}).fill('Puerta');
- await expect(rail(page,'Muebles').locator('.ux-rail-badge')).toHaveCount(1);
+ await expect(page.locator('.ux-project-chip')).toContainText('Sin guardar');
  await expect(badge).toHaveCount(0);
  replies.delete('cutlist');
  ({view,card}=await openHardware(page));

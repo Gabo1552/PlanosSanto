@@ -2,11 +2,10 @@
    Only layout: colors and type sizes come from the tokens of ux-shell.css / style.css. Loaded after them (App.tsx).
    Chromium 88 (SketchUp 2022): no :has(), no container queries; flex gap is fine. */
 
-/* DIS-13: the stage fills the window. The footer sits at the bottom and «Elegí los muebles» reaches it. */
+/* DIS-13: the stage fills the window. «Elegí los muebles» reaches the bottom. */
 .ux-shell .ux-stage{display:flex;flex-direction:column;min-height:100vh}
 .ux-shell .ux-stage>.offline-app{flex:1 0 auto;display:flex;flex-direction:column;min-width:0}
 .ux-shell .offline-app>main.editor-main{flex:1 0 auto;min-height:0;align-items:stretch}
-.ux-shell .offline-app>footer{margin-top:auto}
 /* DIS-13: the rail fits a 820 px tall window without cutting «LOCAL SIN NUBE». */
 @media (max-height:860px){
   .ux-shell .ux-rail{gap:2px;padding-top:10px;padding-bottom:10px}
