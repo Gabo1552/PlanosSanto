@@ -28,6 +28,7 @@ Origen: la segunda parte de la revisión de las ocho secciones (lo que traba o c
 11. Cada error de la hoja lleva al control que hay que corregir, si existe. Los consejos salen solo si alcanzan.
 12. Una nota sobre una pieza que no se ve ya no frena el PDF: sale con la aclaración y se avisa cuál es.
 13. Queda claro qué exporta todos los muebles y qué solo el que está a la vista.
+    La hoja espera a leer los herrajes: antes podía mostrar una versión previa sin ese cuadro.
 
 ## Pintar y Dibujar pieza
 

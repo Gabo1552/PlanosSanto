@@ -76,5 +76,6 @@ test('A4 UX: bloqueo de notas conserva la causa exacta y no muestra una hoja rec
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview.getByRole('alert')).toContainText('Las notas y observaciones no caben legiblemente');
  await expect(preview.getByRole('alert')).toContainText('No se recortó información ni se agregaron hojas');
+ // 0.8.50: tampoco una hoja previa sin el cuadro de herrajes, compuesta antes de terminar de leerlos.
  await expect(preview.getByRole('link',{name:'Descargar vista previa',exact:true})).toHaveCount(0);await expect(preview.locator('iframe')).toHaveCount(0);expect(await snapshot()).toEqual(before);
 });

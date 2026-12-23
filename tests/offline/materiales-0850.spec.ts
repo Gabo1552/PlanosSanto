@@ -144,7 +144,7 @@ test('M1 en la ventana: el aviso de Piezas y el de Muebles abren ese material',a
  await boot(page,info.outputDir,['Canto de prueba','Canto secundario de prueba']);
  await rail(page,'Piezas').click();await page.locator('.cutlist-untyped').getByRole('button',{name:'Abrir el primero',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Crear ficha desde «Canto de prueba»'});await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');await expect(dialog).toBeVisible();
- await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Cancelar',exact:true})).toBeEnabled();await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
  await rail(page,'Muebles').click();await page.getByRole('button',{name:/^Generar guías/}).click();
  await page.locator('.piece-edges-notice').getByRole('button',{name:'Abrir el primero',exact:true}).click();await expect(dialog).toBeVisible();
  await dialog.getByRole('button',{name:'Guardar ficha y vincular'}).click();
