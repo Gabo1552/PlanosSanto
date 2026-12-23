@@ -1,10 +1,10 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {request} from './bridge';
 import {mm} from '../../lib/model';
-import {catalogComplete,completeness,cutFields,parseCut,plural,type CutField,type MaderaCut} from './workshopRules';
+import {catalogComplete,completeness,cutFields,cutText,parseCut,plural,readCutText,type CutField,type MaderaCut} from './workshopRules';
 import CatalogV2Tools,{ItemV2Tools} from './CatalogV2Tools';
-import {optimizeBoards,type OptimizationMethod} from './sheetOptimizer';
-import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
+import {optimizeBoards,type MaterialOptimization,type OptimizationMethod} from './sheetOptimizer';
+import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,unplacedCount,unplacedText,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportedFile} from './exportOpen';
@@ -43,7 +43,7 @@ const portalHint=(file:Pick<TxtFile,'name'|'thicknessMm'|'edges'>)=>`En el porta
  * piezas igual que el PDF; si falta o tiene un nombre incompleto, Ruby usa la última guía guardada y lo avisa. */
 type WindowGuide=()=>GuideFurniture[]|undefined;
 const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
-export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
+export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const boards=initialTab==='order';
  const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
@@ -68,7 +68,7 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
    {!busy&&exported&&exported.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}
-   {boards?<BoardsSection windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file)=>{setNotice(text);setExported(file?{text,file}:undefined);}} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {boards?<BoardsSection onOpenMaterial={onOpenMaterial} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file)=>{setNotice(text);setExported(file?{text,file}:undefined);}} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
@@ -76,35 +76,44 @@ type Run=(operation:()=>Promise<void>,label?:string,action?:string)=>Promise<voi
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile)=>void};
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
-function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide}){
+function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
  const rotation=useRef(signature),loadSequence=useRef(0);
- const [texts,setTexts]=useState<Record<CutField,string>>(()=>({kerfMm:String(cut.kerfMm),trimMm:String(cut.trimMm),edgeExtraMm:String(cut.edgeExtraMm)}));
+ // 0.8.49: lo escrito a medias vive acá y no toca el cálculo; se aplica al salir del campo o con Enter.
+ const [texts,setTexts]=useState<Partial<Record<CutField,string>>>({}),[cutError,setCutError]=useState<{field:CutField;text:string}>();
  const load=useCallback(async()=>{const sequence=++loadSequence.current,rotate=effectiveCut.allowRotate;setValidatedRotation(undefined);const result=await request<BoardsResult>('maderera_boards',{rotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});if(sequence===loadSequence.current&&rotation.current===signature){setData(result);setValidatedRotation(signature);}},[effectiveCut.allowRotate,method,signature,windowGuide]);
  useEffect(()=>{void run(load,'Leyendo las piezas de los muebles analizados…','refresh');},[run,load]);
  const choose=(next:MaderaCut)=>{rotation.current=`${method}:${method==='experto'?true:next.allowRotate}`;setCut(next);storeCut(next);};
  const chooseMethod=(next:OptimizationMethod)=>{rotation.current=`${next}:${next==='experto'?true:cut.allowRotate}`;setMethod(next);try{window.localStorage.setItem(METHOD_KEY,next);}catch{/* selección solo de sesión */}};
- const edit=(field:CutField,value:string)=>{setTexts(current=>({...current,[field]:value}));const number=Number(value),[min,max]=cutFields[field].range;if(value.trim()!==''&&Number.isFinite(number)&&number>=min&&number<=max)choose({...cut,[field]:number});};
- const invalid=(field:CutField)=>{const value=texts[field],number=Number(value),[min,max]=cutFields[field].range;return value.trim()===''||!Number.isFinite(number)||number<min||number>max;};
- const reset=()=>{const next=parseCut(null);choose(next);setTexts({kerfMm:String(next.kerfMm),trimMm:String(next.trimMm),edgeExtraMm:String(next.edgeExtraMm)});notify(`Valores sugeridos: disco de ${mm(next.kerfMm)} mm, refilado de ${mm(next.trimMm)} mm por lado, sobrante de canto de ${mm(next.edgeExtraMm)} mm por tira y sin girar.`);};
+ const edit=(field:CutField,value:string)=>{setTexts(current=>({...current,[field]:value}));setCutError(undefined);};
+ // Lo inválido no se guarda: el campo vuelve al último valor válido y el mensaje dice el rango.
+ const applyCut=(field:CutField)=>{const text=texts[field];if(text===undefined)return;const value=readCutText(field,text),{short,range:[min,max]}=cutFields[field];
+  setTexts(current=>({...current,[field]:undefined}));
+  if(value===null)setCutError({field,text:`${short}: entre ${min} y ${max} mm. Sigue en ${cutText(cut[field])} mm.`});else if(value!==cut[field])choose({...cut,[field]:value});};
+ const reset=()=>{const next=parseCut(null);choose(next);setTexts({});setCutError(undefined);notify(`Valores sugeridos: disco de ${mm(next.kerfMm)} mm, refilado de ${mm(next.trimMm)} mm por lado, sobrante de canto de ${mm(next.edgeExtraMm)} mm por tira y sin girar.`);};
  const optimization=useMemo(()=>data?optimizeBoards(data.plan,data.catalog,data.boards,effectiveCut):undefined,[data,effectiveCut]);
  const validating=validatedRotation!==signature;
  const ready=validating?[]:data?.boards.filter(boardReady)||[];
  // Si el modelo cambió entre la lista y la exportación, Ruby frena: la lista se vuelve a leer para mostrar lo vigente.
  const refreshAfter=async(operation:()=>Promise<void>)=>{try{await operation();}catch(e){try{await load();}catch{/* el error original es el que se muestra */}throw e;}};
+ // Lo que el cálculo no pudo ubicar va igual en el TXT: el aviso se repite al terminar, para no comprar de menos.
+ const unplacedOf=(key:string)=>{const m=optimization?.materials.find(item=>item.key===key);return m?unplacedCount(m):0;};
+ const unplacedNote=(m:MaterialOptimization|undefined)=>{const count=m?unplacedCount(m):0;if(!m||!count)return '';const details=m.oversize.map(piece=>piece.detail.trim()||'Sin detalle');
+  return ` Atención: ${unplacedText(count)}${details.length?` (${details.slice(0,3).join(', ')}${count>3?'…':''})`:''}. Confirmá con la maderera cuántas placas comprar.`;};
  const exportBoard=(board:ProjectBoard)=>{keepFocus();void run(()=>refreshAfter(async()=>{
   const result=await request<TxtResult>('maderera_txt',{key:board.key,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   // UX-09: el nombre del archivo, no la ruta; «líneas» solo si no coinciden con las piezas. «Abrir carpeta» va al lado.
   if(result.cancelled){notify('Exportación cancelada.');return;}
   const rows=result.textRows!==result.pieces?` en ${plural(result.textRows,'línea','líneas')}`:'';
-  notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}). ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
+  notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}).${unplacedNote(optimization?.materials.find(m=>m.key===board.key))} ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
  }),`Exportando el TXT de ${boardLabel(board)}…`,board.key);};
  const exportAll=()=>void run(()=>refreshAfter(async()=>{
   const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   if(result.cancelled){notify('Exportación cancelada.');return;}
-  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}: ${result.files.map(file=>file.file).join(', ')}.${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
+  const short=result.files.filter(file=>unplacedOf(file.key)>0);
+  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}: ${result.files.map(file=>file.file).join(', ')}.${short.length?` Atención, sin ubicar en placas: ${short.map(file=>`${boardLabel(file)} (${plural(unplacedOf(file.key),'pieza','piezas')})`).join(', ')}. Confirmá con la maderera cuántas placas comprar.`:''}${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true));
  }),'Exportando un TXT por placa…','all');
  const unsavedNote=' La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.';
  const highlight=(id:string)=>{keepFocus();void run(async()=>{await request('piece_highlight',{pieceId:id});notify('Pieza resaltada en SketchUp. Volvé a esta ventana para seguir.');},'Resaltando en SketchUp…','highlight');};
@@ -118,15 +127,15 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
   {settingsOpen&&<div id="workshop-cut-settings" className="workshop-settings">
    <div className="workshop-method"><label>Método de optimización <select aria-label="Método de optimización" value={method} disabled={busy} onChange={e=>chooseMethod(e.target.value as OptimizationMethod)}><option value="general">General</option><option value="experto">Experto</option></select></label>
     <HelpPopover title="Métodos de optimización"><p>General: implementación independiente por cortes de guillotina, basada en criterios de OpenCutList; los resultados pueden diferir. Girar solo afecta placas sin veta y piezas con cantos simétricos; con veta nunca se gira.</p><p>Experto: disco 4,4 mm, refilado total de 10 mm por eje, lado mínimo 50 mm y giro automático sin veta. Conserva las medidas nominales y los lados con canto. Estimación según la referencia suministrada; pendiente de contrastar con cortes reales de la maderera.</p><p>Sobrante de canto (General): lo que la canteadora deja en cada tira, sumado a los metros de canto a comprar. Sugerido: 30 mm por tira. Experto suma 15 %.</p><p>Las medidas de placa salen de su ficha en Materiales. Disco, refilado, sobrante y giro se recuerdan en esta computadora.</p></HelpPopover></div>
-   {method==='experto'?<p className="workshop-hint">Experto: disco 4,4 mm · refilado total 10 mm por eje · lado mínimo 50 mm · giro automático sin veta.</p>:<fieldset className="workshop-cut"><legend>Corte de la seccionadora</legend>
-    {(Object.keys(cutFields) as CutField[]).map(field=><label key={field}>{cutFields[field].label}<input type="number" inputMode="decimal" min={cutFields[field].range[0]} max={cutFields[field].range[1]} step="any" value={texts[field]} aria-invalid={invalid(field)||undefined} aria-describedby={invalid(field)?`workshop-cut-${field}`:undefined} onChange={e=>edit(field,e.target.value)}/>{invalid(field)&&<small id={`workshop-cut-${field}`} className="workshop-field-error">Entre {cutFields[field].range[0]} y {cutFields[field].range[1]} mm. Se sigue usando {mm(cut[field])} mm.</small>}</label>)}
+   {method==='experto'?<p className="workshop-hint">Experto: disco 4,4 mm · refilado total 10 mm por eje · lado mínimo 50 mm · giro automático sin veta.</p>:<fieldset className="workshop-cut"><legend>Corte de la seccionadora</legend><p id="workshop-cut-error" role="alert" className="workshop-field-error workshop-cut-error">{cutError?.text}</p>
+    {(Object.keys(cutFields) as CutField[]).map(field=><label key={field}>{cutFields[field].label}<input type="text" inputMode="decimal" autoComplete="off" maxLength={8} value={texts[field]??cutText(cut[field])} aria-describedby={cutError?.field===field?'workshop-cut-error':undefined} onChange={e=>edit(field,e.target.value)} onBlur={()=>applyCut(field)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyCut(field);}}}/></label>)}
     <label className="workshop-cut-rotate"><input type="checkbox" checked={cut.allowRotate} disabled={busy} onChange={e=>choose({...cut,allowRotate:e.target.checked})}/> Girar piezas en placas sin veta (rota 1)</label>
     <button type="button" disabled={busy} onClick={reset}>Valores sugeridos</button>
    </fieldset>}
   </div>}
   {data?.guideUnsaved&&<p className="workshop-hint workshop-note" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; el TXT usa los nombres de la última guía guardada.</p>}
-  {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} exporting={current} onExport={exportBoard} onHighlight={highlight}>
-   <EdgeTotalsView plan={data.plan} catalog={data.catalog} unlinked={data.unlinkedEdges} allowance={method==='experto'?{kind:'percent',factor:1.15}:{kind:'strip',mm:cut.edgeExtraMm}}/>
+  {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} exporting={current} onExport={exportBoard} onHighlight={highlight} onOpenMaterial={onOpenMaterial}>
+   <EdgeTotalsView plan={data.plan} catalog={data.catalog} boards={data.boards} busy={busy||validating} onOpenMaterial={onOpenMaterial} unlinked={data.unlinkedEdges} allowance={method==='experto'?{kind:'percent',factor:1.15}:{kind:'strip',mm:cut.edgeExtraMm}}/>
    <OutsideView items={data.outside}/>
   </SheetOptimizationView>:<Loading busy={busy} text="Leyendo las piezas de los muebles analizados…" retry={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}/>}
  </>;

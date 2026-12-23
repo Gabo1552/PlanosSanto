@@ -181,7 +181,7 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
   await expect(region.getByRole('region',{name:'Placas del proyecto'}).getByRole('img',{name:/^Placa 1 de 1/})).toBeVisible();
   await audit(page,'maderera-placas',region);
   // Con un valor fuera de rango, el aviso del campo también se audita.
-  await region.getByLabel('Refilado por lado mm').fill('99');await expect(region.getByText('Entre 0 y 50 mm.',{exact:false})).toBeVisible();
+  await region.getByLabel('Refilado por lado mm').fill('99');await page.keyboard.press('Enter');await expect(region.getByText('Refilado: entre 0 y 50 mm.',{exact:false})).toBeVisible();
   await audit(page,'maderera-placas-aviso',region);
  });
 

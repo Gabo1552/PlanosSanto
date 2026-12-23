@@ -51,24 +51,41 @@ export function rotationBlock(row:Pick<OrderRow,'edgeMap'>,board:CatalogItem|und
  if(new Set(row.edgeMap).size>1)return 'Los cantos son asimétricos: mantené la orientación (rota 0).';
  return null;
 }
-export type EdgeTotal={id:string;label:string;sku:string;metres:number;sides:number;pieces:number};
-/** Metros de canto por producto en todo el proyecto, con la misma regla que Ruby: lados 0-1 suman la base y 2-3 la altura de la pieza. */
-export function edgeTotals(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Catalog){
- const lines=new Map<string,EdgeTotal>(),pieceIds=new Map<string,Set<string>>();let missing=0,unassigned=0;
+/** Ancho de rollo que se usa en una placa: el estándar más angosto que cubre el espesor; si ninguno cubre, el mayor (como SupplierOrder#board_edges). */
+export function edgeWidthFor(item:Pick<CatalogItem,'widthMm'>&Lists,thicknessMm:number|undefined):number|null{
+ const widths=widthsOf(item);return widths.find(width=>thicknessMm===undefined||width+0.1>=thicknessMm)??widths[widths.length-1]??null;
+}
+export type EdgeTotal={id:string;label:string;sku:string;widthMm:number|null;metres:number;sides:number;pieces:number};
+/**
+ * Metros de canto del proyecto, con la misma regla que Ruby: lados 0-1 suman la base y 2-3 la altura de la pieza.
+ * 0.8.49: una fila por canto y ancho de rollo (22 mm para 18, 45 mm para 25: son rollos distintos). Con `boards`, el
+ * espesor es el de la placa y solo suman las piezas que van a una placa, así el total es la suma de los detalles; los
+ * cantos de las piezas que quedaron fuera vuelven aparte en `outside`.
+ */
+export function edgeTotals(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Catalog,boards?:{thicknessMm:number;rowIds:string[]}[]){
+ const lines=new Map<string,EdgeTotal>(),pieceIds=new Map<string,Set<string>>(),products:string[]=[];let missing=0,unassigned=0,outside:{pieces:number;metres:number}|undefined;
+ const thickness=boards&&new Map(boards.flatMap(board=>board.rowIds.map(id=>[id,board.thicknessMm] as const)));
  for(const row of plan.rows){
   if(!row.include||!row.edgeMap.some(v=>v>0))continue;
   const geometry=plan.geometry[row.id],size=geometry&&rowDimensions(row,geometry);
   if(!size){missing++;continue;}
-  let lacking=false;
+  const depth=thickness?thickness.get(row.id):row.axes?geometry.lengths[3-row.axes[0]-row.axes[1]]:undefined,out=!!thickness&&depth===undefined;
+  let lacking=false,left=0;
   row.edgeMap.forEach((role,index)=>{
    if(role<1)return;const id=role===1?row.principalId:row.secondaryId,item=id?catalog.items.find(i=>i.id===id):undefined;
    if(!id||!item){lacking=true;return;}
-   const line=lines.get(id)??{id,label:materialLabel(item),sku:item.sku.trim()||'Sin SKU',metres:0,sides:0,pieces:0},ids=pieceIds.get(id)??new Set<string>();
-   line.metres+=(index<2?size[0]:size[1])/1000;line.sides++;ids.add(row.id);line.pieces=ids.size;pieceIds.set(id,ids);lines.set(id,line);
+   const metres=(index<2?size[0]:size[1])/1000;if(out){left+=metres;return;}
+   const widthMm=edgeWidthFor(item,depth),key=`${id}|${widthMm}`,ids=pieceIds.get(key)??new Set<string>();
+   const line=lines.get(key)??{id,label:`${item.name.trim()||'Sin nombre'} · ${widthMm===null?'ancho sin cargar':`ancho ${mm(widthMm)} mm`}`,sku:item.sku.trim()||'Sin SKU',widthMm,metres:0,sides:0,pieces:0};
+   if(!products.includes(id))products.push(id);
+   line.metres+=metres;line.sides++;ids.add(row.id);line.pieces=ids.size;pieceIds.set(key,ids);lines.set(key,line);
   });
   if(lacking)unassigned++;
+  if(left)outside={pieces:(outside?.pieces??0)+1,metres:(outside?.metres??0)+left};
  }
- return {lines:[...lines.values()],missing,unassigned};
+ // Los anchos de un mismo canto van juntos, del más angosto al más ancho.
+ const sorted=[...lines.values()].sort((a,b)=>products.indexOf(a.id)-products.indexOf(b.id)||(a.widthMm??0)-(b.widthMm??0));
+ return {lines:sorted,missing,unassigned,...(outside?{outside}:{})};
 }
 /** Metros enteros de canto a comprar (la unidad en que se vende), sin margen de desperdicio. */
 export const edgeToBuy=(metres:number)=>metres>0?Math.ceil(metres-1e-9):0;
@@ -82,8 +99,15 @@ export const edgeWithAllowance=(line:Pick<EdgeTotal,'metres'|'sides'>,allowance:
 export const allowanceText=(allowance:EdgeAllowance)=>allowance.kind==='strip'?`+${mm(allowance.mm)} mm por tira`:`+${Math.round((allowance.factor-1)*100)} %`;
 // --- Corte de la seccionadora (0.8.20) -------------------------------------------------------------------------
 /** Campos simples que reemplazan al perfil de maderera, con los mismos rangos que aceptaba el perfil. */
-export const cutFields={kerfMm:{label:'Disco (kerf) mm',range:[0,10]},trimMm:{label:'Refilado por lado mm',range:[0,50]},edgeExtraMm:{label:'Sobrante de canto por tira mm',range:[0,200]}} as const;
+export const cutFields={kerfMm:{label:'Disco (kerf) mm',short:'Disco',range:[0,10]},trimMm:{label:'Refilado por lado mm',short:'Refilado',range:[0,50]},edgeExtraMm:{label:'Sobrante de canto por tira mm',short:'Sobrante de canto',range:[0,200]}} as const;
 export type CutField=keyof typeof cutFields;
+/** 0.8.49: cómo se escribe un ajuste en su campo (4,4). */
+export const cutText=(value:number)=>String(value).replace('.',',');
+/** Lo escrito en un ajuste, con coma o punto decimal; null si está vacío, a medias o fuera de rango. */
+export function readCutText(field:CutField,text:string):number|null{
+ const clean=text.trim(),[min,max]=cutFields[field].range;if(!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(clean))return null;
+ const value=Number(clean.replace(',','.'));return value>=min&&value<=max?value:null;
+}
 /**
  * Sugeridos para una seccionadora de maderera argentina: disco de 4 mm (sierra principal con incisor: de 3,2 a 4,4 mm;
  * 4 es lo habitual en los optimizadores y no subestima placas) y 10 mm de refilado por lado (el borde de fábrica de la

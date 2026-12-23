@@ -362,11 +362,22 @@ module PlanosSanto
          # Biblioteca v4: un espesor fuera de la lista de la ficha no frena el TXT; solo se marca (como en Piezas).
          'thicknessInList'=>CatalogStore.in_list?(CatalogStore.thicknesses_of(board),group['thicknessMm']),
          'grain'=>[true,false].include?(board['grain']) ? board['grain'] : nil,'rowIds'=>rows.map { |row| row['id'] },
-         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'problems'=>problems,'blocker'=>blocker,'edgeNotes'=>notes,
-         'unlinkedSides'=>unlinked['sides']}
+         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'extraEdges'=>edges.drop(2),'problems'=>problems,'blocker'=>blocker,'edgeNotes'=>notes,
+         'unlinkedSides'=>unlinked['sides'],'edgeReview'=>edge_review(draft,rows)}
       end
       {'boards'=>list.sort_by { |b| [b['name'].downcase,b['thicknessMm'],b['key']] },'outside'=>outside,
        'unlinkedEdges'=>unlinked_edges(draft,draft['rows'].select { |row| row['include'] })}
+    end
+    # 0.8.49: por material pintado, los lados que van con 0 en el TXT y sus piezas (OrderProposal.edge_review). Solo informa.
+    def edge_review(draft,rows)
+      groups={}
+      rows.each do |row|
+        OrderProposal.edge_review(draft,row).each do |e|
+          group=groups[e.values_at('reason','materialId','name')] ||= {'reason'=>e['reason'],'materialId'=>e['materialId'],'name'=>e['name'].to_s,'sides'=>0,'pieces'=>[]}
+          group['sides']+=1;group['pieces'] |= [{'id'=>row['id'],'detail'=>row['detail']}]
+        end
+      end
+      groups.values
     end
     # 0.8.44 (FUN-08): lados con canto pintado sin vincular a un canto de la biblioteca (van con 0 en el TXT), con la
     # regla de los cantos: arriba/abajo suman la base y izquierda/derecha la altura. Una pieza sin medidas cuenta sus
