@@ -109,3 +109,28 @@
 .ux-shell .ux-stale-actions{display:flex;flex:none;flex-wrap:wrap;gap:8px}
 .ux-shell .ux-confirm.ux-confirm-keep{border-color:var(--info-line);border-left-color:var(--navy);background:var(--info-bg);color:var(--info-ink)}
 .ux-shell .ux-confirm .ux-confirm-discard{color:var(--danger-ink);border-color:var(--danger-line)}
+
+/* 0.8.50: lo que va arriba de la tabla de Muebles ocupa la mitad: un renglón por cosa y la tabla empieza en pantalla. */
+.ux-shell .parts-config .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.ux-shell .parts-config .table-heading{padding:8px 12px;gap:6px}
+.ux-shell .parts-config .table-heading h2{white-space:nowrap}
+.ux-shell .parts-config .group-configuration{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:4px 10px;padding:8px 12px;align-items:end}
+.ux-shell .parts-config .group-configuration label{margin:0;max-width:none}
+.ux-shell .parts-config .group-configuration input{width:100%;min-width:0;min-height:var(--control-sm);margin-top:3px;padding:4px 8px}
+.ux-shell .parts-config .module-configuration{display:contents}
+.ux-shell .parts-config .module-configuration p{grid-column:1;grid-row:2;margin:0;line-height:1.4}
+.ux-shell .parts-config .front-status{grid-column:1/-1;justify-self:start;margin:0}
+.ux-shell .parts-config .selected-piece-summary{padding:5px 12px;gap:8px}
+.ux-shell .parts-config .selected-piece-summary>div:nth-child(2){display:flex;align-items:baseline;gap:8px;min-width:0}
+.ux-shell .parts-config .selected-piece-summary>div:nth-child(2)>strong{order:1;margin:0;flex:none;font-weight:400}
+.ux-shell .parts-config .selected-piece-summary>div:nth-child(2)>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.ux-shell .parts-config .selected-code{padding:5px 7px}
+.ux-shell.destination-furniture .parts-config .parts-search{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 12px}
+.ux-shell .parts-config .parts-search>label{flex:1 1 170px;min-width:0}
+.ux-shell .parts-config .search-field{margin-top:0}
+.ux-shell .parts-config .search-field input{padding:6px 9px}
+.ux-shell.destination-furniture .parts-config .parts-filter{flex-direction:row;margin:0}
+.ux-shell .parts-config .piece-grouping{padding:4px 12px}
+.ux-shell .parts-config .piece-grouping small{display:inline;margin:0 0 0 6px}
+.ux-shell .parts-config .piece-grouping>span[role=status]{font-size:var(--fs-xs);color:var(--text-muted);white-space:nowrap}
+.ux-shell .parts-config .module-invalid{grid-column:1/-1;margin:0}

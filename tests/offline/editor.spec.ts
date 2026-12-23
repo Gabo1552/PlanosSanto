@@ -217,9 +217,9 @@ test('jerarquía compactada: elegidos arriba, el resto plegado y la selección d
  await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
  // «Usar selección de SketchUp» with an empty selection: a hint on top and the whole model in «Resto del modelo», folded.
  await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
- await expect(top).toContainText('Seleccioná muebles en SketchUp y tocá «Usar selección de SketchUp», o abrí el resto del modelo.');
- const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2)');
- await rest.locator(':scope > summary').click();await contract.check();await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2) · 1 elegido');
+ // 0.8.50: it says so and what was chosen stays chosen (it used to leave nothing).
+ await expect(page.getByText('No hay grupos o componentes seleccionados en SketchUp.',{exact:false})).toContainText('Quedaron elegidos los mismos de antes.');
+ const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (1)');
  await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
  await expect(page.locator('.tree-rest .tree-node details[open]')).toHaveCount(0);
 });

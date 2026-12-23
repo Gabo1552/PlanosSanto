@@ -43,7 +43,7 @@ const portalHint=(file:Pick<TxtFile,'name'|'thicknessMm'|'edges'>)=>`En el porta
  * piezas igual que el PDF; si falta o tiene un nombre incompleto, Ruby usa la última guía guardada y lo avisa. */
 type WindowGuide=()=>GuideFurniture[]|undefined;
 const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
-export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial}:{onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
+export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial,onRefresh}:{onRefresh?:()=>Promise<boolean>;onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const boards=initialTab==='order';
  const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
@@ -68,7 +68,7 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
    {!busy&&exported&&exported.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}
-   {boards?<BoardsSection onOpenMaterial={onOpenMaterial} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file)=>{setNotice(text);setExported(file?{text,file}:undefined);}} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {boards?<BoardsSection onRefresh={onRefresh} onOpenMaterial={onOpenMaterial} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file)=>{setNotice(text);setExported(file?{text,file}:undefined);}} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
@@ -76,7 +76,7 @@ type Run=(operation:()=>Promise<void>,label?:string,action?:string)=>Promise<voi
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile)=>void};
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
-function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial}:SectionProps&{keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
+function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onRefresh}:SectionProps&{onRefresh?:()=>Promise<boolean>;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
@@ -85,6 +85,8 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  const [texts,setTexts]=useState<Partial<Record<CutField,string>>>({}),[cutError,setCutError]=useState<{field:CutField;text:string}>();
  const load=useCallback(async()=>{const sequence=++loadSequence.current,rotate=effectiveCut.allowRotate;setValidatedRotation(undefined);const result=await request<BoardsResult>('maderera_boards',{rotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});if(sequence===loadSequence.current&&rotation.current===signature){setData(result);setValidatedRotation(signature);}},[effectiveCut.allowRotate,method,signature,windowGuide]);
  useEffect(()=>{void run(load,'Leyendo las piezas de los muebles analizados…','refresh');},[run,load]);
+ // 0.8.50: vuelve a leer el modelo y rehace la guía, como en Muebles; App cambia la lectura y las placas se piden de nuevo.
+ const update=async()=>{if(onRefresh){keepFocus();await onRefresh();}else await run(load,'Leyendo las piezas de los muebles analizados…','refresh');};
  const choose=(next:MaderaCut)=>{rotation.current=`${method}:${method==='experto'?true:next.allowRotate}`;setCut(next);storeCut(next);};
  const chooseMethod=(next:OptimizationMethod)=>{rotation.current=`${next}:${next==='experto'?true:cut.allowRotate}`;setMethod(next);try{window.localStorage.setItem(METHOD_KEY,next);}catch{/* selección solo de sesión */}};
  const edit=(field:CutField,value:string)=>{setTexts(current=>({...current,[field]:value}));setCutError(undefined);};
@@ -122,7 +124,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  return <>
   <div className="workshop-toolbar">
    <button type="button" className="workshop-settings-toggle" aria-expanded={settingsOpen} aria-controls="workshop-cut-settings" onClick={toggleSettings}><span className="workshop-settings-name">Ajustes de corte</span><span className="workshop-settings-summary">{cutSummary}</span><span className="workshop-chevron" aria-hidden="true">{settingsOpen?'▴':'▾'}</span></button>
-   <div role="group" aria-label="Acciones de la maderera" className="workshop-toolbar-actions"><button disabled={busy} onClick={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}>{label('refresh','Actualizar desde el modelo')}</button><button className="workshop-primary" disabled={busy||!ready.length} aria-busy={current==='all'||undefined} onClick={exportAll}>{label('all','Exportar todos los TXT…')}</button></div>
+   <div role="group" aria-label="Acciones de la maderera" className="workshop-toolbar-actions"><button disabled={busy} onClick={()=>void update()}>{label('refresh','Actualizar desde el modelo')}</button><button className="workshop-primary" disabled={busy||!ready.length} aria-busy={current==='all'||undefined} onClick={exportAll}>{label('all','Exportar todos los TXT…')}</button></div>
   </div>
   {settingsOpen&&<div id="workshop-cut-settings" className="workshop-settings">
    <div className="workshop-method"><label>Método de optimización <select aria-label="Método de optimización" value={method} disabled={busy} onChange={e=>chooseMethod(e.target.value as OptimizationMethod)}><option value="general">General</option><option value="experto">Experto</option></select></label>

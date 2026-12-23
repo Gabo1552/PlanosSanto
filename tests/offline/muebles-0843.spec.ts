@@ -90,7 +90,7 @@ test('0.8.48: volver a generar el mismo mueble sin cambios no pierde los cantos'
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true}),marks=page.locator('.parts-config .piece-edges');
  await generate.click();await expect(marks.first()).toBeVisible();const rows=await page.locator('tr[data-piece-row]').count();await expect(marks).toHaveCount(rows);
  // Sin cambios en el modelo ni en la guía: antes, la segunda vez la tabla quedaba sin ningún canto.
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(generate).toBeVisible();await expect(marks).toHaveCount(0);
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.getByText('Actualizado desde el modelo.',{exact:true})).toBeVisible();await expect(marks).toHaveCount(rows);
  await generate.click();
  await expect(marks).toHaveCount(rows);await expect(page.locator('.piece-edges line[data-state=edge]')).not.toHaveCount(0);
 });

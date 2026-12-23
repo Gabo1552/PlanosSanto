@@ -28,6 +28,8 @@ export type CutlistViewProps={
   /** Fuente de datos; por defecto la acción Ruby `cutlist`. 0.8.46 (FUN-10): Ruby reusa la última lectura si el modelo
    * no cambió; `fresh` («Actualizar desde el modelo», «Reintentar») la vuelve a leer siempre. */
   load?:(options?:CutlistLoadOptions)=>Promise<CutlistData>;
+  /** 0.8.50: vuelve a leer el modelo y rehace la guía conservando lo editado; al terminar cambia `load`. */
+  onRefresh?:()=>Promise<boolean>;
   /** Guardado del CSV; por defecto la acción Ruby `cutlist_csv` (diálogo nativo para elegir el archivo). */
   saveCsv?:(csv:string,modelName:string)=>Promise<ExportReply>;
   /** Clic en una pieza o tira: todas las instancias de la fila (o una, con `focus`). Por defecto la acción Ruby
@@ -125,7 +127,7 @@ function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'wi
 }
 
 export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
-  hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials}:CutlistViewProps){
+  hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials,onRefresh}:CutlistViewProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
   const [look,setLook]=useState<Look>(),[canRestore,setCanRestore]=useState(false),[announce,setAnnounce]=useState(''),[flash,setFlash]=useState('');
@@ -148,6 +150,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     finally{if(current===sequence.current)setLoading(false);}
   },[ready,load,onDataLoaded]);
   useEffect(()=>{void refresh();},[refresh]);
+  // 0.8.50: «Actualizar» vuelve a leer el modelo y rehace la guía (como en Muebles); al terminar cambia `load` y se relee solo.
+  const [updating,setUpdating]=useState(false);
+  const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);try{await onRefresh();}finally{setUpdating(false);}};
   // Herrajes (0.8.36 a 0.8.41): lo elegido por pieza y las fichas, para sumarlos al CSV y al paquete de obra.
   const manualWithFicha=!!obraFurniture?.some(f=>f.hardware?.some(row=>row.catalogId));
   const {catalog,roles,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:manualWithFicha});
@@ -351,7 +356,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     <header className="cutlist-head page-header">
       <h2 id={`${uid}-title`} className="page-header-title">Listado de piezas</h2>
       <div className="cutlist-actions page-header-actions">
-        <button type="button" className="cutlist-generate" disabled={loading} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void refresh(true)}><Icon name="refresh"/>Actualizar desde el modelo</button>
+        <button type="button" className="cutlist-generate" disabled={loading||updating} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void update()}><Icon name="refresh"/>Actualizar desde el modelo</button>
         <button type="button" disabled={!data||exporting||!rolesSettled} title="Guardar un CSV con las piezas que se ven y sus herrajes" onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
           {label:'Imprimir',disabled:!data,onSelect:print},
@@ -380,7 +385,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         {allKeys.length>0&&<button type="button" className="cutlist-fold-all" onClick={()=>setCollapsed(anyOpen?new Set(allKeys):new Set())}><Icon name={anyOpen?'up':'down'}/>{anyOpen?'Plegar todo':'Expandir todo'}</button>}
         <p className="cutlist-totals" role="status">{data?`${plural(pieceCount,'pieza','piezas')} · ${plural(shownSheets.length,'material','materiales')} · ${formatM2(area)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}</p>
       </div>
-      {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" onClick={()=>void refresh(true)}>Reintentar</button>}</div>}
+      {error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture&&!onRefresh?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button>}</div>}
       {notice&&<p className="cutlist-notice" role="status">{notice}</p>}{notice&&exported?.text===notice&&<ExportOpenActions file={exported.file} onError={setError}/>}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}

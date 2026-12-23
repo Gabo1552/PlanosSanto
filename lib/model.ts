@@ -13,7 +13,7 @@ export const MAX_FURNITURE=500;
 const materialSchema = z.object({id:z.string().max(200),name:z.string().max(200),color:vec3,opacity:number.min(0).max(1),textured:z.boolean()});
 const metadataSchema = z.object({
   persistentId:z.string().max(100),instancePath:z.array(z.string().max(100)).max(25),
-  originalName:z.string().max(1000),nameBase:z.string().max(80).optional(),definitionName:z.string().max(1000),
+  originalName:z.string().max(1000),nameBase:z.string().max(80).optional(),appliedName:z.string().max(80).optional(),definitionName:z.string().max(1000),
   hidden:z.boolean(),effectiveVisible:z.boolean(),tag:z.string().max(200),
   material:materialSchema.nullable(),worldTransform:matrix,
   // 0.8.26: veta de corte (Grain en Ruby): eje local, automática o elegida en Piezas, sentido en el mueble y aviso si es ambigua.

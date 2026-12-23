@@ -47,6 +47,17 @@ class AdjustmentsTest < Minitest::Test
     assert @session.generate(['1'])['document']
     assert @session.validate_export(@edits)
   end
+  # 0.8.50: el nombre que escribió Planos Santo viaja solo cuando alguien lo cambió después en SketchUp.
+  def test_a_piece_renamed_in_sketchup_after_saving_reports_the_name_that_was_applied
+    save
+    meta=lambda { @session.generate(['1'])['document']['furniture'][0]['children'][0]['metadata'] }
+    assert_nil meta.call['appliedName']
+    piece=@model.entities[0].entities[0]
+    piece.name='Lateral con perforación'; @session.scan
+    assert_equal 'VF M01 Lateral',meta.call['appliedName']; assert_nil meta.call['nameBase']
+    piece.name=''; @session.scan
+    assert_nil meta.call['appliedName']
+  end
   def test_replacement_does_not_accumulate_prefixes_and_preserves_foreign_base
     save
     @edits[0]['naming']['moduleCode']='M03'

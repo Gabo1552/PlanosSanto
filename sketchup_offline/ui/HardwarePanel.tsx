@@ -29,6 +29,8 @@ export type HardwarePanelProps={
   /** Hay herrajes agregados a mano sin guardar (0.8.42: lo lleva App, así el aviso sigue al volver al módulo). */
   unsaved?:boolean;
   onGoToFurniture?:()=>void;
+  /** 0.8.50: vuelve a leer el modelo y rehace la guía conservando lo editado; al terminar cambia `load`. */
+  onRefresh?:()=>Promise<boolean>;
   onEditMaterial?:(catalogId:string)=>void;
   loadCatalog?:()=>Promise<HardwareCatalogItem[]>;
   hardwareStatus?:()=>Promise<HardwareStatusReply>;
@@ -59,7 +61,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
     onChange={event=>{setText(event.target.value);const next=manualQuantity(event.target.value);if(next!=null&&next!==value)onCommit(next);}} onBlur={()=>setText(String(value))}/>;
 }
 
-export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,unsaved=false,onGoToFurniture,onEditMaterial,loadCatalog=defaultLoadCatalog,
+export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,unsaved=false,onGoToFurniture,onRefresh,onEditMaterial,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [furnitureId,setFurnitureId]=useState('');
@@ -79,6 +81,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     finally{if(current===sequence.current)setLoading(false);}
   },[ready,load]);
   useEffect(()=>{void refresh();},[refresh]);
+  const [updating,setUpdating]=useState(false);
+  const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);try{await onRefresh();}finally{setUpdating(false);}};
   const {catalog,placed,setPlaced,sides,setSides,roles,setRoles,rolesState,hasRole}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:true});
   const fichas=useMemo(()=>hardwareFichas(catalog),[catalog]);
   const generated=useMemo(()=>new Map((furniture||[]).map(f=>[f.id,f])),[furniture]);
@@ -158,7 +162,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       <h2 id={`${uid}-title`} className="page-header-title">Herrajes</h2>
       <div className="cutlist-actions page-header-actions">
         <button type="button" className="cutlist-generate" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar en el modelo':'Colocar en el modelo'}</button>
-        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh(true)}]}/>
+        <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading||updating,onSelect:()=>void update()}]}/>
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente de cajón» (o «Fte») lleva un par de correderas y tirador; una «Puerta corrediza», solo tirador. La × junto a una pieza la deja sin herrajes; se vuelve atrás en «Elegidos por pieza». Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
           <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
@@ -171,7 +175,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
         <p className="cutlist-totals" role="status">{data?[plural(calculatedCount,'calculado','calculados'),plural(manualCount,'agregado a mano','agregados a mano'),
           placedHere.length?`en el modelo: ${plural(placedHere.reduce((sum,row)=>sum+row.hinges,0),'bisagra','bisagras')} y ${plural(placedHere.reduce((sum,row)=>sum+row.runners,0),'corredera','correderas')}`:''].filter(Boolean).join(' · '):loading?'Leyendo piezas del modelo…':''}</p>
       </div>
-      {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
+      {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button></div>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice}</p>
         {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>}

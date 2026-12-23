@@ -270,6 +270,7 @@ function outlineLoop(triangles:readonly (readonly number[])[]):number[]|undefine
   return at===start&&loop.length===next.size?loop:undefined;
 }
 
+export type Scene = ReturnType<typeof makeScene>;
 export function makeScene(f: Furniture,options:SceneOptions={}) {
   // Codes and groups are only needed for the ID labels: a viewer frame without labels skips them.
   const view=options.view||'front',sheet=options.layout==='sheet',printed=sheet&&!!f.presentation?.guide?options.groups:undefined;

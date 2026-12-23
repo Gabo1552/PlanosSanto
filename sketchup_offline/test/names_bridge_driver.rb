@@ -94,6 +94,10 @@ STDIN.each_line do |line|
     controller.reply(msg['id'],result:result)
   when '__names_external'
     model.entities[0].name=msg.fetch('data',{}).fetch('name','Alacena externa');controller.reply(msg['id'],result:true)
+  when '__names_rename'
+    # 0.8.50: alguien cambia en SketchUp el nombre de una pieza que la guía ya nombró.
+    data=msg.fetch('data')
+    model.all_instances.find { |e| e.persistent_id.to_s==data.fetch('persistentId').to_s }.name=data.fetch('name');controller.reply(msg['id'],result:true)
   when '__names_undo'
     model.undo;controller.reply(msg['id'],result:true)
   when '__names_lock'

@@ -127,7 +127,7 @@ describe('Cantos de la pieza en la tabla',()=>{
   it('0.8.48: pintado con un material que no es de tipo canto: se marca para revisar, con su nombre',()=>{
     const outline=edgeOutline([700,450,18],cut([{...edge('arr','unknown'),reason:'untyped',paintedNames:['Blanco Nature']},edge('aba','none'),edge('izq','catalog','Roble'),edge('der','none')]));
     expect(outline.sides).toEqual({top:'review',bottom:'none',left:'edge',right:'none'});expect(outline.untyped).toEqual(['Blanco Nature']);
-    expect(outline.text).toBe('Roble · Revisar: Blanco Nature');
+    expect(outline.text).toBe('Revisar: Blanco Nature · Roble');
     expect(outline.label).toBe('Canto en: ancho izquierdo. Roble. Revisar: largo superior, pintado con Blanco Nature (el material no es de tipo canto)');
   });
   it('0.8.48: el canto pintado de una pieza con calados se muestra; en una rectangular que Maderera no pudo tomar, se revisa',()=>{
