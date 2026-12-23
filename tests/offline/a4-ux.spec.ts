@@ -78,6 +78,6 @@ test('A4 UX: bloqueo de notas conserva la causa exacta y no muestra una hoja rec
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview.getByRole('alert')).toContainText('Las notas y observaciones no caben legiblemente');
  await expect(preview.getByRole('alert')).toContainText('No se recortó información ni se agregaron hojas');
- // Queda a la vista esa misma hoja, dicho en el aviso: nunca una nueva con las notas recortadas.
- await expect(preview.getByRole('alert')).toContainText('Se muestra la última versión que entraba.');await expect(link).toHaveAttribute('href',last!);expect(await snapshot()).toEqual(before);
+ // Queda a la vista esa misma hoja, dicho en el aviso y sin descarga: nunca una nueva con las notas recortadas.
+ await expect(preview.getByRole('alert')).toContainText('Se muestra la última versión que entraba.');await expect(preview.locator('iframe')).toHaveAttribute('src',new RegExp(`^${last}`));await expect(link).not.toHaveAttribute('href',/./);expect(await snapshot()).toEqual(before);
 });
