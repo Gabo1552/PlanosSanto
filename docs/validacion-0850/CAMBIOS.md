@@ -19,7 +19,7 @@ Origen: la segunda parte de la revisión de las ocho secciones (lo que traba o c
 
 6. El aviso de un material pintado en cantos abre directamente su ficha, o la crea ya como Canto.
 7. Traer los materiales del modelo a la biblioteca no duplica fichas.
-8. Los cantos compatibles se eligen en la ficha de la placa. La ficha desde foto lleva SKU automático y conserva los datos al cambiar la foto.
+8. Los cantos compatibles se eligen en la ficha de la placa. La ficha desde foto lleva SKU automático y solo el espesor escrito (sin escribirlo, la lista estándar), y conserva los datos al cambiar la foto.
 9. Cerrar una ficha con cambios pregunta antes de descartar. La descripción acepta varios renglones.
 
 ## Planos A4

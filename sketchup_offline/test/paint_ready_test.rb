@@ -315,8 +315,8 @@ class PaintReadyTest < Minitest::Test
     created=create_photo
     material_a=@first.materials.last
     assert_equal 2,material_a.get_attribute('ladb_opencutlist','type')
-    # Biblioteca v4: OCL recibe todos los espesores de la placa, como su lista «std_thicknesses».
-    assert_equal '3mm;5mm;12mm;15mm;18mm;25mm',material_a.get_attribute('ladb_opencutlist','std_thicknesses')
+    # OCL recibe los espesores de la ficha como su lista «std_thicknesses»; desde foto, solo el escrito (0.8.50).
+    assert_equal '18mm',material_a.get_attribute('ladb_opencutlist','std_thicknesses')
     assert_nil material_a.get_attribute('ladb_opencutlist','thickness'),'en placas OCL usa std_thicknesses, no thickness'
     service.prepare(created['catalogId'],'sheet')
     assert_equal 2,@model.materials.last.get_attribute('ladb_opencutlist','type')

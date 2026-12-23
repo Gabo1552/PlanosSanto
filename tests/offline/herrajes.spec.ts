@@ -176,9 +176,12 @@ test('Herrajes: una pieza elegida como puerta suma herrajes y la elección se pu
  const piece=(replies.get('cutlist')!.result as {pieces:{ids:string[];name:string;furnitureId:string}[]}).pieces[0];
  await expect(view.locator('tr.is-calculated')).toHaveCount(0);
  // Deshacer en SketchUp devolvió una elección: la pieza pasa a contar como puerta.
- await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
  const owner=view.locator(`section.hardware-card[data-furniture="${piece.furnitureId}"]`);
- await expect(owner.locator('tr.is-calculated').first()).toContainText('Bisagra cazoleta 35 mm');
+ // El aviso real llega siempre después de la lectura inicial; acá se repite hasta que la ventana la haya recibido.
+ await expect(async()=>{
+  await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
+  await expect(owner.locator('tr.is-calculated').first()).toContainText('Bisagra cazoleta 35 mm',{timeout:500});
+ }).toPass({timeout:10000});
  const chosen=owner.getByRole('group',{name:'Elegidos por pieza'});
  await expect(chosen).toContainText(`${piece.name}`);
  await expect(chosen).toContainText('puerta');
