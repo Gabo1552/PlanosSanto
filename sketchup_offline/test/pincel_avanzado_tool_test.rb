@@ -8,6 +8,7 @@ require_relative 'names_double'
 require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../smart_paint'
 require_relative '../smart_paint_tool'
+require_relative '../catalog_store'
 
 class PavMaterial < Sketchup::Material
   attr_accessor :binding
@@ -92,8 +93,10 @@ module UI
 end
 
 module PavFixture
-  SHEET={'id'=>'11111111-1111-1111-1111-111111111111','kind'=>'sheet','approved'=>true,'name'=>'Melamina Blanca','sku'=>'P','supplier'=>'QA','thicknessMm'=>19.05,'widthMm'=>1000,'lengthMm'=>2000,'grain'=>false,'compatibleIds'=>[]}
-  EDGE=SHEET.merge('id'=>'22222222-2222-2222-2222-222222222222','kind'=>'edge','name'=>'Canto Blanco','thicknessMm'=>1,'widthMm'=>22)
+  # 0.8.49: como las guarda la biblioteca (v4): la placa tiene sus espesores en `thicknessesMm` y el canto sus anchos
+  # en `widthsMm`; `thicknessMm` de la placa y `widthMm` del canto quedan en nil (CatalogStore.normalize_row).
+  SHEET={'id'=>'11111111-1111-1111-1111-111111111111','kind'=>'sheet','approved'=>true,'name'=>'Melamina Blanca','sku'=>'P','supplier'=>'QA','thicknessMm'=>nil,'thicknessesMm'=>[19.05],'widthMm'=>1000,'widthsMm'=>[],'lengthMm'=>2000,'grain'=>false,'compatibleIds'=>[]}
+  EDGE=SHEET.merge('id'=>'22222222-2222-2222-2222-222222222222','kind'=>'edge','name'=>'Canto Blanco','thicknessMm'=>1,'thicknessesMm'=>[1],'widthMm'=>nil,'widthsMm'=>[22])
   def build_fixture(doors:4)
     @board=Fixture.board_definition;@board.entities[0].material=nil
     @board.entities.each_with_index { |face,index| face.define_singleton_method(:persistent_id) { 100+index } }
@@ -1231,7 +1234,7 @@ end
 # and then what the click applies. Doubles only: nothing here is SketchUp.
 class PavHoverMaterialTest < Minitest::Test
   include PavFixture
-  ROBLE=SHEET.merge('id'=>'55555555-5555-5555-5555-555555555555','name'=>'Roble Santana','sku'=>'ROB-18','thicknessMm'=>18)
+  ROBLE=SHEET.merge('id'=>'55555555-5555-5555-5555-555555555555','name'=>'Roble Santana','sku'=>'ROB-18','thicknessesMm'=>[18])
   def setup
     build_fixture
     @roble=material(993,ROBLE,Sketchup::Color.new(168,118,72));@model.materials=[@sheet,@edge,@roble]
@@ -1239,7 +1242,7 @@ class PavHoverMaterialTest < Minitest::Test
   end
   def fichas
     @fichas_calls+=1
-    {SHEET['id']=>SHEET.merge('sku'=>'MEL-18','thicknessMm'=>18),EDGE['id']=>EDGE.merge('sku'=>'CB-22','thicknessMm'=>0.45),ROBLE['id']=>ROBLE}
+    {SHEET['id']=>SHEET.merge('sku'=>'MEL-18','thicknessesMm'=>[18]),EDGE['id']=>EDGE.merge('sku'=>'CB-22','thicknessMm'=>0.45,'thicknessesMm'=>[0.45,2]),ROBLE['id']=>ROBLE}
   end
   def roble_options(**patch);tool_options('sheet','catalogId'=>ROBLE['id'],'materialUuid'=>binding_of(@roble)['uuid'],**patch);end
   def brush(options,view: PavPlainView,with_fichas: true)
@@ -1375,7 +1378,10 @@ class PavHoverMaterialTest < Minitest::Test
     tool=brush(roble_options)
     assert_equal '18',tool.mm_number(18);assert_equal '19,05',tool.mm_number(19.05);assert_equal '0,45',tool.mm_number(0.45)
     assert_nil tool.mm_number('x');assert_nil tool.mm_number(0)
-    assert_equal '22 × 0,45 mm · CB-22',tool.ficha_detail('kind'=>'edge','widthMm'=>22,'thicknessMm'=>0.45,'sku'=>' CB-22 ')
+    assert_equal '22 × 0,45 mm · CB-22',tool.ficha_detail('kind'=>'edge','widthMm'=>nil,'widthsMm'=>[22],'thicknessMm'=>0.45,'thicknessesMm'=>[0.45,2],'sku'=>' CB-22 ')
+    assert_equal '0,45 mm',tool.ficha_detail('kind'=>'edge','widthMm'=>nil,'widthsMm'=>[22,45],'thicknessMm'=>0.45),'varios anchos: no se elige uno'
+    assert_equal '18 mm',tool.ficha_detail('kind'=>'sheet','thicknessMm'=>nil,'thicknessesMm'=>[18])
+    assert_nil tool.ficha_detail('kind'=>'sheet','thicknessMm'=>nil,'thicknessesMm'=>[15,18]),'varios espesores: no se elige uno'
     assert_nil tool.ficha_detail('kind'=>'sheet')
   end
 end
@@ -1557,11 +1563,11 @@ end
 # 0.8.43 «Pincel en vista» (HER-01/02/03/08/09/13/14/15), con dobles de la API.
 class PavPincelEnVista0843Test < Minitest::Test
   include PavFixture
-  ROBLE=SHEET.merge('id'=>'55555555-5555-5555-5555-555555555555','name'=>'Roble Santana','sku'=>'ROB-18','thicknessMm'=>18)
+  ROBLE=SHEET.merge('id'=>'55555555-5555-5555-5555-555555555555','name'=>'Roble Santana','sku'=>'ROB-18','thicknessesMm'=>[18])
   CTRL=PlanosSanto::SmartPaintTool::CTRL_MASK
   def setup
     fixture!
-    @fichas={SHEET['id']=>SHEET.merge('sku'=>'MEL-18','thicknessMm'=>19),EDGE['id']=>EDGE.merge('sku'=>'CB-22','thicknessMm'=>0.45),ROBLE['id']=>ROBLE}
+    @fichas={SHEET['id']=>SHEET.merge('sku'=>'MEL-18','thicknessesMm'=>[19]),EDGE['id']=>EDGE.merge('sku'=>'CB-22','thicknessMm'=>0.45,'thicknessesMm'=>[0.45,2]),ROBLE['id']=>ROBLE}
     Sketchup.pav_status_texts=[]
   end
   # Roble is in the model and in the library (the catalog the service reads); every apply is recorded.
@@ -1673,10 +1679,35 @@ class PavPincelEnVista0843Test < Minitest::Test
   end
 
   # ---- HER-13: aviso de espesor, sin bloquear, solo al pintar placas.
+  # 0.8.49: la ficha guarda una lista de espesores; se compara con todos.
+  def test_thickness_warning_uses_the_list_of_the_library_and_never_appears_in_a_matching_or_unknown_sheet
+    warning=lambda do |list,single=nil|
+      @fichas[ROBLE['id']]=ROBLE.merge('thicknessesMm'=>list,'thicknessMm'=>single)
+      brush(roble_options);hover_on(@doors[0]);assert_equal true,hover['verdict']['ok']
+      lines.find { |line| line.start_with?('La pieza mide') }
+    end
+    assert_equal 'La pieza mide 19,05 mm, la placa viene de 3, 5, 12, 15, 18 y 25 mm',warning.call([3,5,12,15,18,25])
+    assert_equal [3.0,5.0,12.0,15.0,18.0,25.0],hover['thickness']['sheetsMm']
+    assert_equal 'La pieza mide 19,05 mm, la placa viene de 15 y 18 mm',warning.call([18,15])
+    assert_equal 'La pieza mide 19,05 mm y la placa no viene en ese espesor',warning.call([3,5,6,9,12,15,18])
+    click_on(@doors[0]);assert_nil @events.last['error'];assert @events.last['changed'],'nunca bloquea'
+    fixture!
+    # Uno de la lista alcanza, con la tolerancia de 0,5 mm; una ficha vieja con un solo espesor también compara.
+    assert_nil warning.call([3,18,19]);assert_nil warning.call([18.55]);assert_nil warning.call([18],19)
+    assert_equal 'La pieza mide 19,05 mm, la placa es de 18 mm',warning.call([],18)
+    # Sin espesores (o dañados) no hay con qué comparar.
+    assert_nil warning.call([]);assert_nil warning.call(nil);assert_nil warning.call(['x',0,nil]);refute hover.key?('thickness')
+  end
+  def test_the_fichas_of_these_tests_have_the_shape_the_library_saves
+    [SHEET,EDGE,ROBLE,*@fichas.values].each do |row|
+      saved=PlanosSanto::CatalogStore.normalize_row(row)
+      assert_equal saved.slice('thicknessMm','thicknessesMm','widthMm','widthsMm'),row.slice('thicknessMm','thicknessesMm','widthMm','widthsMm'),row['name']
+    end
+  end
   def test_thickness_warning_compares_the_piece_with_the_sheet_and_is_cached_with_the_verdict
     brush(roble_options);hover_on(@doors[0])
     assert_equal 'La pieza mide 19,05 mm, la placa es de 18 mm',lines.last
-    assert_equal({'pieceMm'=>19.05,'sheetMm'=>18.0},hover['thickness']);assert_equal true,hover['verdict']['ok']
+    assert_equal({'pieceMm'=>19.05,'sheetsMm'=>[18.0]},hover['thickness']);assert_equal true,hover['verdict']['ok']
     hover_on(@doors[1]);assert_equal 1,@tool.verdicts.calls,'misma definición: el veredicto (y el espesor) ya está'
     brush(tool_options('sheet'));hover_on(@doors[0]) # Melamina 19 mm: 0,05 mm of difference
     refute hover.key?('thickness');refute(lines.any? { |line| line.start_with?('La pieza mide') })

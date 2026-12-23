@@ -171,8 +171,8 @@ module PlanosSanto
     # usable for the mode (ready or installable); pick_material.(catalog_id,mode)
     # -> options, installing when needed (an explicit choice); native_material.(material)
     # -> options for a material chosen in SketchUp's Materials tray (ExportError if unusable).
-    # fichas.() -> {catalogId=>{'name','kind','sku','thicknessMm','widthMm'}}: the
-    # workshop library, read with the recents (never on hover) to name what a
+    # fichas.() -> {catalogId=>{'name','kind','sku','thicknessMm','thicknessesMm',
+    # 'widthMm','widthsMm'}}: the workshop library, read with the recents (never on hover) to name what a
     # face is painted with («Roble Santana · 18 mm»). nil -> SketchUp names.
     def initialize(model, service:, options:, on_event:, guard:, remember:nil, switch_mode:nil, clock:nil, timing:nil, select_material:nil, recents:nil, eyedropper_key:nil, swatches:nil, pick_material:nil, native_material:nil, fichas:nil)
       @model=model;@service=service;@on_event=on_event;@guard=guard;@remember=remember;@switch_mode=switch_mode;@timing=timing
@@ -535,7 +535,7 @@ module PlanosSanto
     # colocar el cursor arriba»). The library is read with the recents (activate,
     # options, mode or material changes), never on hover; a failure leaves the
     # SketchUp names.
-    FICHA_KEYS=%w[name kind sku thicknessMm widthMm].freeze
+    FICHA_KEYS=%w[name kind sku thicknessMm thicknessesMm widthMm widthsMm].freeze
     def refresh_fichas!
       return unless @fichas_source
       list=@fichas_source.call
@@ -566,11 +566,20 @@ module PlanosSanto
     rescue ArgumentError,TypeError
       nil
     end
-    # Plate «18 mm», edge «22 × 0,45 mm», then the SKU when there is one.
+    # 0.8.49: the library keeps the thicknesses of a sheet and the widths of an
+    # edge as lists (the single value is nil); an old row has only the single one.
+    def measures(list,single)
+      ((list.is_a?(Array) ? list : [])+[single]).select { |value| value.is_a?(Numeric) && value.to_f.finite? && value>0 }.map(&:to_f).uniq.sort
+    end
+    def sheet_thicknesses(ficha);measures(ficha['thicknessesMm'],ficha['thicknessMm']);end
+    # Plate «18 mm», edge «22 × 0,45 mm», then the SKU when there is one. With
+    # several thicknesses (or widths) none is chosen here.
     def ficha_detail(ficha,sku=true)
       return nil unless ficha.is_a?(Hash)
-      thick=mm_number(ficha['thicknessMm']);wide=mm_number(ficha['widthMm'])
-      size=if ficha['kind']=='edge' && thick && wide then "#{wide} × #{thick} mm"
+      edge=ficha['kind']=='edge'
+      thicks=edge ? [ficha['thicknessMm']] : sheet_thicknesses(ficha);wides=edge ? measures(ficha['widthsMm'],ficha['widthMm']) : []
+      thick=thicks.length==1 ? mm_number(thicks.first) : nil;wide=wides.length==1 ? mm_number(wides.first) : nil
+      size=if thick && wide then "#{wide} × #{thick} mm"
            elsif thick then "#{thick} mm"
            end
       sku=sku ? ficha['sku'].to_s.strip[0,24] : ''
@@ -818,21 +827,24 @@ module PlanosSanto
       text+=" · #{copies_key_label}+clic pinta #{truncated ? 'todas' : "las #{count}"}" if copies_gesture?
       text
     end
-    # HER-13 (0.8.43): the piece's physical thickness against the chosen
-    # sheet's (ficha thicknessMm), only when painting sheets; never blocks.
+    # HER-13 (0.8.43): the piece's physical thickness against those of the chosen
+    # sheet (0.8.49: every one in its ficha), only when painting sheets; never
+    # blocks. A ficha without thicknesses says nothing.
     THICKNESS_TOLERANCE=0.5
+    THICKNESS_LISTED=6
     def thickness_check(verdict)
       return nil unless @options['mode']=='sheet' && verdict && verdict['ok'] && verdict['thicknessMm']
       ficha=@fichas[@options['catalogId'].to_s]
-      sheet=ficha.is_a?(Hash) ? Float(ficha['thicknessMm']) : nil
-      return nil unless sheet && sheet.finite? && sheet>0 && (verdict['thicknessMm']-sheet).abs>THICKNESS_TOLERANCE
-      {'pieceMm'=>verdict['thicknessMm'],'sheetMm'=>sheet}
-    rescue ArgumentError,TypeError
-      nil
+      sheets=ficha.is_a?(Hash) ? sheet_thicknesses(ficha) : []
+      return nil if sheets.empty? || sheets.any? { |sheet| (verdict['thicknessMm']-sheet).abs<=THICKNESS_TOLERANCE }
+      {'pieceMm'=>verdict['thicknessMm'],'sheetsMm'=>sheets}
     end
     def thickness_warning
-      row=@hover['thickness']
-      row && "La pieza mide #{mm_number(row['pieceMm'])} mm, la placa es de #{mm_number(row['sheetMm'])} mm"
+      row=@hover['thickness'];return nil unless row
+      piece="La pieza mide #{mm_number(row['pieceMm'])} mm";sheets=row['sheetsMm'].map { |value| mm_number(value) }
+      return "#{piece}, la placa es de #{sheets.first} mm" if sheets.length==1
+      return "#{piece} y la placa no viene en ese espesor" if sheets.length>THICKNESS_LISTED
+      "#{piece}, la placa viene de #{sheets[0...-1].join(', ')} y #{sheets.last} mm"
     end
     def tip_accent(lines)
       roles=lines.map { |_,_,extra| extra.is_a?(Hash) ? extra[:role] : nil }

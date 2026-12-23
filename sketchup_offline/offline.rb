@@ -973,7 +973,36 @@ module PlanosSanto
       model=action=='scan' || !@model ? (Sketchup.respond_to?(:active_model) ? Sketchup.active_model : nil) : @model
       path=model.respond_to?(:active_path) ? model.active_path : nil
       path=path.respond_to?(:to_a) ? path.to_a : []
-      raise ExportError,OPEN_CONTEXT_MESSAGE unless path.empty?
+      return if path.empty?
+      raise ExportError,OPEN_CONTEXT_MESSAGE unless close_shown_context!(model,path)
+    end
+
+    # 0.8.49: «ver en SketchUp» opens the group of the piece to select it. That group is closed here by itself; one that
+    # the operator opened, or where the model changed after showing the piece, is still theirs to close.
+    def remember_shown_context(context)
+      path=@model.respond_to?(:active_path) ? @model.active_path : nil
+      path=path.respond_to?(:to_a) ? path.to_a : []
+      # «kept»: the next piece of the same group; it stays ours only if we had opened it.
+      return (@shown_context=nil unless shown_context?(path)) unless context=='opened'
+      # With a group open SketchUp gives its contents in world coordinates, so the analysis fingerprint does not match
+      # even when nobody touched anything: this one, taken with the group open, tells an edit from the mere opening.
+      @shown_context=path.empty? ? nil : {model:@model,path:path,fingerprint:@analysis_session ? safe_fingerprint : nil}
+    end
+
+    def shown_context?(path)
+      shown=@shown_context
+      !!shown && shown[:model].equal?(@model) && !path.empty? && shown[:path].length==path.length && shown[:path].zip(path).all? { |a,b| a.equal?(b) }
+    end
+
+    def close_shown_context!(model,path)
+      return false unless model.equal?(@model) && shown_context?(path)
+      @shown_context=nil
+      model.active_path=nil
+      left=model.active_path
+      !left.respond_to?(:to_a) || left.to_a.empty?
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo cerrar el grupo de la pieza mostrada: #{error.class}")
+      false
     end
 
     def dispatch_action(action, data)
@@ -1342,12 +1371,13 @@ module PlanosSanto
           @highlight_view=nil unless @highlight_view && @highlight_view[:model].equal?(@model)
           @highlight_view ||= PieceHighlightTool.snapshot(@model)
           result['highlight']=@smart_tool.show!.merge('canRestore'=>true)
+          remember_shown_context(result['highlight']['context'])
           result['toolState']=smart_state
         end
         result
       when 'piece_highlight_restore'
         raise ExportError,'Cambió el modelo activo. Actualizá desde el modelo.' unless @model && Sketchup.active_model.equal?(@model)
-        snap=@highlight_view;@highlight_view=nil
+        snap=@highlight_view;@highlight_view=nil;@shown_context=nil
         stop_smart_tool(refresh:false) if @smart_tool.is_a?(PieceHighlightTool)
         restored=snap && snap[:model].equal?(@model) ? {'restored'=>true}.merge(PieceHighlightTool.restore(@model,snap)) : {'restored'=>false}
         restored.merge('toolState'=>smart_state)
@@ -1860,7 +1890,7 @@ module PlanosSanto
       directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
       (CatalogStore.new(directory:directory).read['items'] || []).each_with_object({}) do |item,all|
         next unless item.is_a?(Hash) && item['id'].is_a?(String) && %w[sheet edge].include?(item['kind'])
-        all[item['id']]=item.slice('name','kind','sku','thicknessMm','widthMm')
+        all[item['id']]=item.slice('name','kind','sku','thicknessMm','thicknessesMm','widthMm','widthsMm')
       end
     rescue StandardError => error
       warn("Planos Santo: no se pudieron leer las fichas para el pincel: #{error.class}")
@@ -2014,7 +2044,7 @@ module PlanosSanto
         active!
         model_material_catalog.preview(data['materialId'])
       when 'material_model_commit'
-        active!;clean_for_paint!
+        active!;clean_for_link!
         raise ExportError,'Volvé a abrir la ficha del material.' unless @model_material_catalog
         refresh_after_material_change(@model_material_catalog.commit(data))
       when 'material_model_cancel'
@@ -2057,11 +2087,11 @@ module PlanosSanto
         result['changed'].to_i>0 ? refresh_after_material_change(result) : result
       when 'material_link_resolve'
         # 0.8.17: the one click left for a real ambiguity (two fichas with the same name).
-        active!;clean_for_paint!
+        active!;clean_for_link!
         refresh_after_material_change(management_library.resolve_link(data))
       when 'material_link_auto'
         # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
-        active!;clean_for_paint!
+        active!;clean_for_link!
         refresh_after_material_change(management_library.auto_link!)
       when 'material_texture_preview'
         active!
@@ -2080,6 +2110,13 @@ module PlanosSanto
 
     def clean_for_paint!
       raise ExportError,'Guardá los cambios de la guía antes de pintar o vincular materiales.' if @dirty
+      clean_for_link!
+    end
+
+    # 0.8.49: crear la ficha de un material del modelo y vincularlo no esperan a que se guarde la guía. Solo escriben el
+    # vínculo en el material (una operación de Deshacer): ni caras ni guía. @dirty no se toca, y el análisis vencido
+    # (refresh_after_material_change) hace que la ventana relea el modelo conservando lo editado. Pintar sigue frenando.
+    def clean_for_link!
       raise ExportError,'Guardá los cambios de la biblioteca antes de pintar o vincular materiales.' if @workshop_dirty
     end
 
@@ -2104,6 +2141,7 @@ module PlanosSanto
 
     # Only an editor that analyzed this model shows the banner.
     def mark_stale(reason)
+      @shown_context=nil if reason=='model'
       return unless @analysis_session
       @analysis_stale=true;@analysis_reason=reason
       publish_analysis_state
@@ -2127,6 +2165,11 @@ module PlanosSanto
     # undo: the change includes a Deshacer/Rehacer (or the model may have changed while it was not observed).
     def check_analysis(undo: true)
       return unless @analysis_session && @dialog
+      path=@model.respond_to?(:active_path) ? @model.active_path : nil
+      if @shown_context && shown_context?(path.respond_to?(:to_a) ? path.to_a : [])
+        return if @shown_context[:fingerprint] && safe_fingerprint==@shown_context[:fingerprint]
+        return mark_stale('model')
+      end
       # No baseline (fingerprint failed at scan): be conservative on any change.
       return mark_stale('model') unless @analysis_fingerprint || @analysis_stale
       # 0.8.47: every early exit while already stale still tells the window that the model changed again. After

@@ -101,15 +101,22 @@ export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbere
 export type ReadNames=Record<string,Record<string,string>>;
 export const readNames=(project?:Project):ReadNames=>Object.fromEntries((project?.furniture||[]).map(f=>[f.id,Object.fromEntries(f.pieces.map(p=>[p.id,f.naming?.bases.find(b=>b.id===p.id)?.base??p.name]))]));
 export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean};
+type Typed={name?:string;module?:string};
+/** The furniture name typed in the window and its module. A module typed by hand (0.8.49) wins over the one mergeGuide
+ * reads in the SketchUp name; one that comes from that name (or was numbered by itself) keeps following it. */
+function typedNaming(f:Furniture):Typed{
+  const named=moduleFromName(f.groupName??f.name),code=f.naming?.moduleCode||'';
+  return {name:f.groupName,module:f.groupName!==undefined?code||named:named&&code!==named?code:undefined};
+}
 export function keepWindowEdits(result:Generated,chosen:readonly string[],source:Project|undefined,sourceOrphans:Record<string,Note[]>,workCode:string,renumbered?:ReadonlySet<string>,baseline?:ReadNames):KeptGuide{
-  const finish=(guide:LocalGuide,groups?:Map<string,string>)=>autoModules(guide.project.furniture.map(f=>{const groupName=groups?.get(f.id);return withGuide(groupName===undefined?withNaming(f,workCode):withNaming({...f,name:groupName,groupName},workCode,moduleFromName(groupName)||f.naming?.moduleCode||''));}),workCode);
+  const finish=(guide:LocalGuide,typed?:Map<string,Typed>)=>autoModules(guide.project.furniture.map(f=>{const own=typed?.get(f.id);return withGuide(!own?withNaming(f,workCode):withNaming(own.name===undefined?f:{...f,name:own.name,groupName:own.name},workCode,own.module??f.naming?.moduleCode));}),workCode);
   // What the model and the saved guide say now, without the window. A name nobody typed in the window (it is still the
   // one that was read, `baseline`) follows them: a piece renamed in SketchUp is not turned back to its old name.
   const read=mergeGuide(result.document,result.guide);read.project.furniture=finish(read);
   const names=readNames(read.project);
   const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)).map(f=>followRenamed(f,baseline?.[f.id],names[f.id])):[];
   const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]});
-  const pending=new Map(source?.furniture.filter(f=>f.groupName!==undefined).map(f=>[f.id,f.groupName!])||[]);
+  const pending=new Map(source?.furniture.map(f=>[f.id,typedNaming(f)])||[]);
   merged.project.furniture=finish(merged,pending);
   let dropped=0;const orphans:Record<string,Note[]>={};
   for(const [id,notes] of Object.entries(merged.orphans)){const saved=result.guide.furniture.find(f=>f.id===id)?.notes||[];orphans[id]=notes.filter(note=>{const ok=saved.some(old=>old.id===note.id&&old.pieceId===note.pieceId&&JSON.stringify(old.anchor)===JSON.stringify(note.anchor));if(!ok)dropped++;return ok;});}

@@ -5,7 +5,7 @@ import HelpPopover from './HelpPopover';
 import {formatMm,type CutlistData,type CutlistPiece} from './cutlistModel';
 import type {CutlistLoadOptions} from './CutlistView';
 import {HARDWARE_RULES,addManual,computeHardware,hardwareFichas,manualLines,manualName,manualQuantity,shapeSuggestions,sourceText,
-  type HardwareCatalogItem,type HardwareChoice,type HardwareLine,type HardwareRoles} from './hardwareModel';
+  type HardwareCatalogItem,type HardwareChoice,type HardwareLine,type HardwareRoles,type HardwareSource} from './hardwareModel';
 import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
@@ -66,7 +66,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const sequence=useRef(0),uid=useId(),root=useRef<HTMLElement>(null);
   // UX-17: al quitar uno agregado a mano, el foco va a la fila siguiente (o la anterior, o a Agregar) y el aviso ofrece Deshacer.
   const [undo,setUndo]=useState<{furnitureId:string;rows:ManualHardware[];manualId:string;label:string}|null>(null);
-  const focusAfter=useRef<{furnitureId:string;manualId:string|null}|null>(null);
+  const focusAfter=useRef<{furnitureId:string;manualId:string|null;chosen?:string}|null>(null);
   const refresh=useCallback(async(fresh=false)=>{
     if(!ready)return;
     const current=++sequence.current;setLoading(true);setError('');
@@ -107,7 +107,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     const target=focusAfter.current,card=target&&root.current?.querySelector(`section.hardware-card[data-furniture="${CSS.escape(target.furnitureId)}"]`);
     if(!target||!card)return;
     focusAfter.current=null;
-    const row=target.manualId?card.querySelector<HTMLElement>(`tr[data-manual="${CSS.escape(target.manualId)}"] button[aria-label^="Quitar "]`):null;
+    const row=target.chosen?card.querySelector<HTMLElement>(`li[data-chosen="${CSS.escape(target.chosen)}"] button`):target.manualId?card.querySelector<HTMLElement>(`tr[data-manual="${CSS.escape(target.manualId)}"] button[aria-label^="Quitar "]`):null;
     (row||card.querySelector<HTMLElement>('.hardware-add-toggle button:not(:disabled), .hardware-add select, .hardware-add input'))?.focus();
   },[cards]);
 
@@ -118,6 +118,12 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   }
   // 0.8.39: elegir para una pieza (o quitar la elección con null). Se guarda en el modelo; Ctrl+Z lo deshace.
   const choose=(ids:string[],role:HardwareChoice|null,label:string)=>run(async()=>{const result=await chooseHardware(ids,role);setRoles(result.roles);return label;});
+  // 0.8.49: sacar lo calculado de una pieza. Queda en «Elegidos por pieza» (ahí va el foco), donde se vuelve atrás.
+  const without=(cardId:string,source:HardwareSource)=>run(async()=>{
+    const result=await chooseHardware(source.ids,'none');
+    focusAfter.current={furnitureId:cardId,manualId:null,chosen:`${source.piece.id}:none`};setRoles(result.roles);
+    return `${pieceLabel(source.piece,source.ids)}: no lleva herrajes. Para volver atrás, quitá la elección en «Elegidos por pieza».`;
+  });
   // Colocar reemplaza lo que había en esos muebles (un mueble sin herrajes que colocar se limpia).
   const placeInModel=()=>run(async()=>{
     const placedIds=new Set(placed.map(row=>row.furnitureId));
@@ -153,7 +159,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       <div className="cutlist-actions page-header-actions">
         <button type="button" className="cutlist-generate" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar en el modelo':'Colocar en el modelo'}</button>
         <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh(true)}]}/>
-        <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente cajón» (o «Fte») lleva un par de correderas y tirador. Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
+        <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente de cajón» (o «Fte») lleva un par de correderas y tirador; una «Puerta corrediza», solo tirador. La × junto a una pieza la deja sin herrajes; se vuelve atrás en «Elegidos por pieza». Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
           <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
           <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p></HelpPopover>
@@ -177,6 +183,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {cards.map(card=>{
         const titleId=`${uid}-${card.id}-title`,doors=card.plan?.doors||[],notes=[...card.computed.notes,...(card.plan?.notes||[])];
         const empty=!card.computed.lines.length&&!card.manual.length;
+        // Un solo botón por pieza: en la primera fila donde aparece (saca todos sus herrajes).
+        const offered=new Set<string>();
         return <section key={card.id} className="hardware-card" aria-labelledby={titleId} data-furniture={card.id}>
           <div className="hardware-card-head">
             <h3 id={titleId}>{card.name}</h3>
@@ -191,7 +199,9 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
                 <td><span className="hardware-name">{line.ficha?.name||line.name}</span>{line.ficha&&line.ficha.name!==line.name&&<small className="cutlist-detail"> ({line.name})</small>}
                   {line.warning&&<span className="cutlist-warn"><Warn/>{line.warning}</span>}</td>
                 <td className="num qty">{quantityText(line)}</td>
-                <td><span className="hardware-tag is-calculated">Calculado</span><span className="hardware-sources">{line.sources.map(sourceText).join(' · ')}</span></td>
+                <td><span className="hardware-tag is-calculated">Calculado</span><span className="hardware-sources">{line.sources.map((source,index)=>{
+                  const first=!source.ids.every(id=>offered.has(id)),label=pieceLabel(source.piece,source.ids);source.ids.forEach(id=>offered.add(id));
+                  return <span key={source.ids[0]} className="hardware-source">{index>0&&' · '}{sourceText(source)}{first&&<button type="button" className="cutlist-icon-button hardware-without" disabled={busy||!rolesState.ready} aria-label={`${label}: no lleva herrajes`} title="No lleva herrajes" onClick={()=>void without(card.id,source)}><Cross/></button>}</span>;})}</span></td>
                 <td className="hardware-tools">{line.ficha&&onEditMaterial&&<button type="button" className="cutlist-icon-button" aria-label={`Editar la ficha de ${line.ficha.name} en Materiales`} title="Editar la ficha en Materiales" onClick={()=>onEditMaterial(line.ficha!.id)}><Pencil/></button>}</td>
               </tr>)}
               {card.manual.map(line=><tr key={line.id} className="is-manual" data-manual={line.id}>
@@ -219,7 +229,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           </div>}
           {card.chosen.length>0&&<div className="hardware-block" role="group" aria-labelledby={`${titleId}-chosen`}>
             <h4 id={`${titleId}-chosen`}>Elegidos por pieza</h4>
-            <ul className="hardware-chips">{card.chosen.map(entry=>{const label=pieceLabel(entry.piece,entry.ids);return <li key={entry.key}><span>{label}: {roleName(entry.role)}</span>
+            <ul className="hardware-chips">{card.chosen.map(entry=>{const label=pieceLabel(entry.piece,entry.ids);return <li key={entry.key} data-chosen={entry.key}><span>{label}: {roleName(entry.role)}</span>
               <button type="button" className="cutlist-icon-button" disabled={busy} aria-label={`Quitar la elección de ${label}`} title="Quitar la elección" onClick={()=>void choose(entry.ids,null,`${label}: vuelve a decidir el nombre. Ctrl+Z en SketchUp lo deshace.`)}><Cross/></button></li>;})}</ul>
           </div>}
           {doors.length>0&&<fieldset className="cutlist-hinge-sides"><legend>Lado de las bisagras</legend>

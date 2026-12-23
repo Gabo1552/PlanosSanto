@@ -111,16 +111,24 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  expect(cells.reduce((sum,c)=>sum+Number(c[0]),0)).toBe(3);expect(new Set(cells.map(c=>`${c[1]}×${c[2]}`))).toEqual(new Set(['609.6×406.4']));
 
  // Disco, refilado y giro se recuerdan en esta computadora: al volver a la sección siguen los elegidos.
- await cut.getByLabel('Disco (kerf) mm').fill('3.2');await cut.getByLabel('Refilado por lado mm').fill('15');
- await cut.getByLabel('Refilado por lado mm').fill('99');await expect(cut.getByText('Entre 0 y 50 mm. Se sigue usando 15 mm.')).toBeVisible();await cut.getByLabel('Refilado por lado mm').fill('15');
+ // 0.8.49: coma o punto; se aplica al salir del campo o con Enter, nunca a medio escribir.
+ const kerf=cut.getByLabel('Disco (kerf) mm'),trim=cut.getByLabel('Refilado por lado mm'),stored=async()=>JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.maderera.corte.v1'))||'{}');
+ await kerf.fill('4,4');await expect(settings).toContainText('disco 4 mm');expect(await stored()).toEqual({});
+ await kerf.press('Enter');await expect(settings).toContainText('disco 4,4 mm');expect((await stored()).kerfMm).toBe(4.4);
+ await kerf.fill('3.2');await trim.fill('15');await expect(kerf).toHaveValue('3,2');
+ // Lo inválido vuelve al último valor válido con un mensaje corto y sin mover los campos.
+ await trim.press('Enter');const box=await trim.boundingBox();await trim.fill('99');await trim.press('Tab');
+ await expect(cut.getByRole('alert')).toHaveText('Refilado: entre 0 y 50 mm. Sigue en 15 mm.');await expect(trim).toHaveValue('15');expect(await trim.boundingBox()).toEqual(box);expect((await stored()).trimMm).toBe(15);
+ await kerf.fill('');await kerf.press('Enter');await expect(cut.getByRole('alert')).toHaveText('Disco: entre 0 y 10 mm. Sigue en 3,2 mm.');await expect(kerf).toHaveValue('3,2');
+ await kerf.fill('3,20');await expect(cut.getByRole('alert')).toHaveText('');await kerf.press('Enter');await expect(kerf).toHaveValue('3,2');
  await cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'}).check();
- await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');
+ await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3,2');
  expect(JSON.parse(await page.evaluate(()=>localStorage.getItem('planos-santo.maderera.corte.v1'))||'{}')).toEqual({kerfMm:3.2,trimMm:15,edgeExtraMm:30,allowRotate:true});
  await expect(settings).toContainText('General · disco 3,2 mm · refilado 15 mm · gira sin veta');
  // Al volver a la sección, los ajustes siguen abiertos (se recuerda en esta computadora) con los valores elegidos.
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();
  await expect(page.getByRole('region',{name:'Optimización de placas'}).getByRole('button',{name:/^Ajustes de corte/})).toHaveAttribute('aria-expanded','true');
- await expect(page.getByRole('region',{name:'Optimización de placas'}).getByLabel('Disco (kerf) mm')).toHaveValue('3.2');
+ await expect(page.getByRole('region',{name:'Optimización de placas'}).getByLabel('Disco (kerf) mm')).toHaveValue('3,2');
  await expect(page.getByRole('region',{name:'Optimización de placas'}).getByLabel('Refilado por lado mm')).toHaveValue('15');
 
  // «Exportar todos»: un TXT por placa en una carpeta nueva. Placa con veta: aunque se pida girar, rota 0.
@@ -148,7 +156,13 @@ test('maderera: una pieza que no entra en la medida útil avisa, una que no entr
  const board=optim.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
  // 620 × 420 con 10 mm de refilado deja 600 × 400: la pieza de 609,6 × 406,4 entra en la placa pero no en la medida útil.
  await expect(board.getByRole('list',{name:'Avisos de Melamina Jade · 19,05 mm'})).toContainText('2 piezas no entran en la medida útil de 600 × 400 mm (después del refilado)');
- await expect(board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true})).toBeEnabled();
+ // 0.8.49: la cifra dice que faltan piezas (nunca un 0 solo), el neto es de lo ubicado y el aviso se repite al exportar.
+ await expect(board.locator('.workshop-board-figures dd').first()).toContainText('0 + 2 piezas sin ubicar');await expect(board.locator('.workshop-board-figures dd').nth(1)).toContainText('0,000 m² netos');
+ await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true}).click();
+ await expect(region.getByRole('status').first()).toContainText(/2 piezas\)\. Atención: 2 piezas sin ubicar \(.+\)\. Confirmá con la maderera cuántas placas comprar\./);
+ await optim.getByRole('button',{name:'Volver a materiales'}).click();
+ await expect(optim.locator('.workshop-project-totals dd').first()).toContainText('0 + 2 piezas sin ubicar');await expect(optim.getByRole('button',{name:/^Melamina Jade/})).toContainText('+ 2 piezas sin ubicar');
+ await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  // Con una placa más chica que la pieza, Ruby frena ese TXT y dice por qué; se puede ver la pieza en el modelo.
  const lib=await send('catalog_load') as Library,items=lib.catalog.items.map(item=>item.id===sheet.id?{...item,lengthMm:600,widthMm:400}:item);
  await send('catalog_save',{revision:lib.catalog.revision,items});
@@ -160,9 +174,21 @@ test('maderera: una pieza que no entra en la medida útil avisa, una que no entr
  await expect(board.getByText('No se puede exportar: resolvé los problemas de abajo.')).toBeVisible();
  await problems.getByRole('button',{name:/^Ver en el modelo/}).first().click();await expect(region.getByRole('status').first()).toHaveText('Pieza resaltada en SketchUp. Volvé a esta ventana para seguir.');
  expect(await axe(page)).toEqual([]);
- expect(actions.filter(a=>a==='maderera_txt')).toEqual([]);
+ expect(actions.filter(a=>a==='maderera_txt')).toHaveLength(1);
 });
 
+
+test('0.8.49: el canto pintado sin vincular se nombra con sus piezas y su botón abre la ficha en Materiales',async({page},info)=>{
+ await boot(page,info.outputDir);await library({});const region=await openMaderera(page);
+ const card=region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});await expect(card).toContainText('«Canto secundario de prueba» en 3 piezas: van sin canto en el TXT.');
+ await expect(region.getByText('en Piezas')).toHaveCount(0);
+ await expect(region.getByRole('region',{name:'Total de cantos del proyecto'}).getByRole('button',{name:'Abrir en Materiales Canto secundario de prueba'})).toBeVisible();
+ await card.click();const notes=region.getByRole('list',{name:'Avisos de Melamina Jade · 19,05 mm'});
+ await expect(notes).toContainText(/«Canto secundario de prueba» no está vinculado a un canto de Materiales: 3 piezas \(.+\)\. Esos lados van sin canto en el TXT\./);
+ expect(await axe(page)).toEqual([]);
+ await notes.getByRole('button',{name:'Abrir en Materiales Canto secundario de prueba'}).click();
+ await expect(page.getByRole('dialog').getByLabel('Nombre',{exact:false}).first()).toHaveValue('Canto secundario de prueba');
+});
 
 test('girar una placa sin veta revalida los botones y el TXT; volver a bloquear giro impide exportar',async({page},info)=>{
  await boot(page,info.outputDir);await library({lengthMm:500,widthMm:700,grain:false});
@@ -205,8 +231,8 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  plan.rows.forEach(row=>Object.assign(row,{include:included.has(String(row.id)),excludeReason:included.has(String(row.id))?'':'Fuera del ensayo',principalId:edge.id,secondaryId:null,edgeMap:[1,0,0,0]}));await send('order_save',{plan});await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
  const edges=region.getByRole('region',{name:'Total de cantos del proyecto'});await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  // Sobrante por tira configurable: 100 mm × 3 tiras lleva la compra a 3 metros; se vuelve al sugerido.
- await cut.getByLabel('Sobrante de canto por tira mm').fill('100');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('+100 mm por tira');
- await cut.getByLabel('Sobrante de canto por tira mm').fill('30');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
+ await cut.getByLabel('Sobrante de canto por tira mm').fill('100');await page.keyboard.press('Enter');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('+100 mm por tira');
+ await cut.getByLabel('Sobrante de canto por tira mm').fill('30');await page.keyboard.press('Enter');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  await method.selectOption('experto');await expect(cut).toHaveCount(0);await expect(region.getByText(/Experto: disco 4,4 mm/)).toBeVisible();
  await expect(region.getByRole('button',{name:/^Ajustes de corte/})).toContainText('Experto · disco 4,4 mm · refilado 10 mm total');
  await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('Con sobrante: +15 %');
@@ -220,7 +246,7 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  expect(rows.every(row=>row.slice(5).filter(value=>value==='1').length===1)).toBe(true);
  expect(await axe(page)).toEqual([]);await page.screenshot({path:info.outputPath('experto-detalle-SINTETICO.png'),fullPage:true});
  await rail(page,'Inicio').click();await rail(page,'Maderera').click();await expect(method).toHaveValue('experto');await expect(cut).toHaveCount(0);
- await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3.2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
+ await method.selectOption('general');await expect(cut.getByLabel('Disco (kerf) mm')).toHaveValue('3,2');await expect(cut.getByLabel('Refilado por lado mm')).toHaveValue('15');await expect(cut.getByRole('checkbox',{name:'Girar piezas en placas sin veta (rota 1)'})).not.toBeChecked();await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();await board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm'}).click();await expect(region.getByRole('status').first()).toContainText('TXT guardado: Modelo sintético de nombres-Melamina Jade-19,05mm.txt (');const general=(await readFile(join(info.outputDir,file),'utf8')).trim().split('\r\n').map(row=>row.split('\t'));expect(general.every(row=>row[4]==='0')).toBe(true);
 });
 

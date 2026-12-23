@@ -3,7 +3,7 @@ import {parseObra} from '../lib/obra';
 import {buildObra} from '../sketchup_offline/ui/obra';
 import {cutlistCsv} from '../sketchup_offline/ui/cutlistModel';
 import {data,project} from './fixtures/hardwareFixture';
-import {activeCatalog,computeHardware,hardwareRole,hingeCount,matchFicha,runnerLength,sourceText,type HardwareCatalogItem} from '../sketchup_offline/ui/hardwareModel';
+import {activeCatalog,computeHardware,hardwareRole,hingeCount,matchFicha,runnerLength,slidingDoor,sourceText,type HardwareCatalogItem} from '../sketchup_offline/ui/hardwareModel';
 
 // Herrajes calculados por nombre (0.8.36). Muebles SINTÉTICOS en tests/fixtures/hardwareFixture.ts.
 const item=(id:string,name:string,extra:Partial<HardwareCatalogItem>={}):HardwareCatalogItem=>({id,name,kind:'hardware',sku:id.toUpperCase(),...extra});
@@ -13,6 +13,18 @@ describe('Herrajes: reglas',()=>{
     for(const name of ['Puerta','AB M01 Puerta','Puertas','Puerta izq'])expect(hardwareRole(name)).toBe('door');
     for(const name of ['Fte','AB M01 Fte','Frente cajón','Frente cajon','Del Caj'])expect(hardwareRole(name)).toBe('drawer');
     for(const name of ['Lateral cajón','Fondo cajón','Lateral','Puertita','Fteado','Frente'])expect(hardwareRole(name)).toBeNull();
+  });
+  it('0.8.49: reconoce las formas de escribir el frente de cajón, con o sin acento, obra y módulo delante',()=>{
+    for(const name of ['Frente de cajón','Frente de cajon','Frentes de cajones','Frentes de cajón','Frente de cajones','Frente del cajón','FRENTE DE CAJÓN','Frente cajón 2','Frente cajón2','Frente-cajón','Frente caj','SP M13 Frente de cajón','VF M1 Frentes de cajones','Frente de cajo\u0301n','AB M01 Fte. cajón'])expect([name,hardwareRole(name)]).toEqual([name,'drawer']);
+    for(const name of ['Contrafrente','Contrafrente cajón','Contra frente de cajón','Contra-frente cajón','Trasera cajón','Fondo de cajón','Laterales de cajones','Frente cajonera','Frente','Refuerzo frente de cajón','Falso frente de cajón'])expect([name,hardwareRole(name)]).toEqual([name,null]);
+  });
+  it('0.8.49: una pieza que solo menciona la puerta no es una puerta; los nombres de puerta del taller siguen',()=>{
+    for(const name of ['Puerta izq','Puerta izq.','VF M1 Puerta','Puerta 1','Puerta alacena','Puerta vidrio','HS M2 Puerta lisa','Puertas','Bajo mesada Puerta','Placard fondo M1 Puerta','Puerta con marco','Frente puerta','Puerta corrediza'])expect([name,hardwareRole(name)]).toEqual([name,'door']);
+    for(const name of ['Refuerzo puerta','Marco puerta','Tapa puerta','Refuerzo de puerta','Marco de la puerta','Refuerzo superior puerta','VF M1 Refuerzo puerta','Travesaño puertas','Lat puerta','Zócalo puerta','Zo\u0301calo puerta','Riel puerta corrediza','Divisor entre puertas','Lateral sin puerta'])expect([name,hardwareRole(name)]).toEqual([name,null]);
+  });
+  it('0.8.49: distingue la puerta corrediza por el nombre',()=>{
+    for(const name of ['Puerta corrediza','SP M4 Puerta corrediza izq','Puertas corredizas','Puerta corredera','Puerta deslizante'])expect([name,slidingDoor(name)]).toEqual([name,true]);
+    for(const name of ['Puerta','Puerta izq','Puerta corrida'])expect([name,slidingDoor(name)]).toEqual([name,false]);
   });
   it('cuenta bisagras por el alto de la puerta según la tabla del taller',()=>{
     expect([400,900,900.4,901,1500,1501,2000,2001,2600].map(hingeCount)).toEqual([2,2,2,3,3,4,4,5,5]);
@@ -34,6 +46,18 @@ describe('Herrajes: cálculo sobre el listado',()=>{
     expect(result.lines.map(l=>[l.name,l.quantity,l.unit,l.lengthMm])).toEqual([['Par de correderas 500 mm',2,'par',500],['Tirador',2,'u',null]]);
     expect(result.lines[0].sources.map(sourceText)).toEqual(['AB M01 Fte ×2']);
     expect(result.notes).toEqual([]);
+  });
+  it('0.8.49: la puerta corrediza lleva tirador y ninguna bisagra, con un aviso por mueble; «Refuerzo puerta» no suma nada',()=>{
+    const pieces=data().pieces.filter(p=>p.furnitureId==='202').map(p=>p.id==='202/2'?{...p,name:'Puerta corrediza izq'}:p.id==='202/3'?{...p,name:'Puerta corrediza der'}:{...p,name:'Refuerzo puerta'});
+    const result=computeHardware({pieces},project());
+    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Tirador',2]]);
+    expect(result.notes).toEqual(['Placard: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.']);
+    // Elegida como puerta en Piezas sigue siendo corrediza por su nombre.
+    expect(computeHardware({pieces},project(),[],{'202/2':'door','202/3':'none'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Tirador',1]]);
+  });
+  it('0.8.49: «Frentes de cajones» cuenta como «Fte»: la «Del Caj» del mueble no suma aparte',()=>{
+    const pieces=data().pieces.filter(p=>p.furnitureId==='101').map(p=>p.id==='101/3'?{...p,name:'Frentes de cajones'}:p);
+    expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',2],['Tirador',2]]);
   });
   it('sin «Fte», la «Del Caj» es el frente del cajón',()=>{
     const pieces=data().pieces.filter(p=>p.id==='101/5');

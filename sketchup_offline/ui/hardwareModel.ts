@@ -33,15 +33,29 @@ export type HardwareResult={lines:HardwareLine[];notes:string[]};
 
 const word=(text:string)=>new RegExp(`(?<![\\p{L}\\p{N}])(?:${text})(?![\\p{L}\\p{N}])`,'iu');
 const DOOR=word('Puertas?');
-const FRONT=word('Frente\\s+caj[oó]n|Fte');
+// 0.8.49: «Frente cajón», «Frente de cajón», «Frentes de cajones», «Frente caj», «Fte». «Contra frente» es la trasera.
+const FRONT=new RegExp('(?<![\\p{L}\\p{N}])(?<!(?<![\\p{L}\\p{N}])contra[\\s_-]*)(?:Frentes?[\\s_-]+(?:de\\s+los\\s+|del?\\s+)?caj(?:[oó]n(?:es)?)?\\d*|Ftes?)(?![\\p{L}\\p{N}])','iu');
 const INNER=word('Del\\s+Caj');
+// 0.8.49: otra parte nombrada antes de «puerta» o «frente» («Refuerzo puerta», «Marco de la puerta»): la pieza solo los
+// menciona. Un código con números en el medio corta («Placard fondo M1 Puerta» es una puerta).
+const PARTS='refuerzos?|(?:contra)?marcos?|bastidor(?:es)?|travesa[ñn]os?|largueros?|parantes?|montantes?|list(?:[oó]n(?:es)?)?|laterales|lateral|lat|divisor(?:es)?|estantes?|est|pisos?|fondos?|traseras?|techos?|z[oó]calos?|vidrios?|espejos?|cantos?|tirador(?:es)?|manijas?|bisagras?|riel(?:es)?|gu[ií]as?|topes?|molduras?|cenefas?|jambas?|soportes?|suplementos?|tapajuntas?|fals[oa]s?|sin|entre';
+const mention=(parts:string,target:string)=>word(`(?:${parts})(?:[\\s._-]+\\p{L}+)*[\\s._-]+(?:${target})`);
+const DOOR_MENTION=mention(`${PARTS}|tapas?`,'Puertas?'),FRONT_MENTION=mention(PARTS,'Frentes?|Ftes?');
+const SLIDING=word('corrediz[oa]s?|correderas?|deslizantes?');
+const BACK=word('contra[\\s_-]*frentes?|traser[oa]s?|fondos?|respaldos?');
+// SketchUp en Mac puede dar los acentos separados de la letra.
+const plain=(name:string)=>name.normalize('NFC');
+const isFront=(name:string)=>FRONT.test(plain(name))&&!FRONT_MENTION.test(plain(name));
+const isInner=(name:string)=>INNER.test(plain(name));
 
 /** Puerta o frente de cajón según el nombre de la pieza (con o sin obra y módulo delante). */
 export function hardwareRole(name:string):HardwareRole|null{
-  if(DOOR.test(name))return 'door';
-  if(FRONT.test(name)||INNER.test(name))return 'drawer';
+  if(DOOR.test(plain(name))&&!DOOR_MENTION.test(plain(name)))return 'door';
+  if(isFront(name)||isInner(name))return 'drawer';
   return null;
 }
+/** Puerta corrediza por su nombre: lleva tirador pero no bisagras. */
+export const slidingDoor=(name:string)=>SLIDING.test(plain(name));
 export const hingeCount=(heightMm:number)=>HARDWARE_RULES.hinges.find(rule=>Math.round(heightMm)<=rule.upTo)!.count;
 /** Largo de corredera para esa profundidad; null si no entra ni la más corta. */
 export function runnerLength(depthMm:number):number|null{
@@ -50,17 +64,26 @@ export function runnerLength(depthMm:number):number|null{
   return fits.length?fits[fits.length-1]:null;
 }
 
-/** Alto y ancho de una pieza en el mueble armado (ejes de las cotas totales). */
-function pieceExtent(f:Furniture,id:string):{alto:number;ancho:number}|null{
+type Ranges=Record<'alto'|'ancho'|'profundidad',number[]>;
+/** Desde y hasta dónde va una pieza a lo alto, a lo ancho y en profundidad (crece hacia el frente) del mueble armado. */
+function pieceRanges(f:Furniture,id:string):Ranges|null{
   const envelope=furnitureEnvelope(f),piece=f.pieces.find(p=>p.id===id);
   if(!envelope||!piece)return null;
-  const box=bounds(piece.mesh),matrix=new Matrix4().fromArray(piece.transform),range={alto:[Infinity,-Infinity],ancho:[Infinity,-Infinity]};
+  const box=bounds(piece.mesh),matrix=new Matrix4().fromArray(piece.transform),range:Ranges={alto:[Infinity,-Infinity],ancho:[Infinity,-Infinity],profundidad:[Infinity,-Infinity]};
   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
     const point=new Vector3(x,y,z).applyMatrix4(matrix);
-    for(const axis of ['alto','ancho'] as const){const d=point.dot(envelope.axes[axis]);range[axis][0]=Math.min(range[axis][0],d);range[axis][1]=Math.max(range[axis][1],d);}
+    for(const axis of ['alto','ancho','profundidad'] as const){const d=point.dot(envelope.axes[axis]);range[axis][0]=Math.min(range[axis][0],d);range[axis][1]=Math.max(range[axis][1],d);}
   }
-  return {alto:range.alto[1]-range.alto[0],ancho:range.ancho[1]-range.ancho[0]};
+  return range;
 }
+/** Alto y ancho de una pieza en el mueble armado. */
+function pieceExtent(f:Furniture,id:string):{alto:number;ancho:number}|null{
+  const range=pieceRanges(f,id);
+  return range&&{alto:range.alto[1]-range.alto[0],ancho:range.ancho[1]-range.ancho[0]};
+}
+/** `front` tapa buena parte de `piece` mirando el mueble de frente, y `piece` está detrás. Una puerta por delante de un
+ * cajón interior no es parte de ese cajón. */
+const covers=(front:Ranges,piece:Ranges)=>piece.profundidad[1]<=front.profundidad[0]+1&&(['alto','ancho'] as const).every(axis=>Math.min(front[axis][1],piece[axis][1])-Math.max(front[axis][0],piece[axis][0])>(piece[axis][1]-piece[axis][0])*.25);
 
 const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const NAMES:Record<HardwareKind,(length:number|null)=>string>={
@@ -94,7 +117,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
   // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza que no es una «Del Caj»
   // elegida como frente de cajón (en Piezas o por la forma, FUN-03), la «Del Caj» es la delantera de la caja. Una
   // «Del Caj» elegida a mano como cajón no es un frente aparte: no deja sin contar a las otras «Del Caj».
-  const withFront=new Set(data.pieces.filter(piece=>FRONT.test(piece.name)||(!INNER.test(piece.name)&&piece.ids.some(id=>roles[id]==='drawer'))).map(piece=>piece.furnitureId));
+  const withFront=new Set(data.pieces.filter(piece=>isFront(piece.name)||(!isInner(piece.name)&&piece.ids.some(id=>roles[id]==='drawer'))).map(piece=>piece.furnitureId));
   const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[])=>{
     const key=`${kind}:${lengthMm??''}`;
     let line=lines.get(key);
@@ -109,11 +132,13 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     for(const id of piece.ids){
       const chosen=roles[id];
       let role:HardwareRole|null=chosen==='none'?null:chosen||hardwareRole(piece.name);
-      if(!chosen&&role==='drawer'&&!FRONT.test(piece.name)&&withFront.has(piece.furnitureId))role=null;
+      if(!chosen&&role==='drawer'&&!isFront(piece.name)&&withFront.has(piece.furnitureId))role=null;
       if(role==='door')doors.push(id);else if(role==='drawer')drawers.push(id);
     }
     const f=byId.get(piece.furnitureId);
-    if(doors.length){
+    const sliding=slidingDoor(piece.name);
+    if(doors.length&&sliding)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
+    if(doors.length&&!sliding){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.
       const counts=new Map<number,string[]>();
       for(const id of doors){
@@ -123,8 +148,8 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const [count,ids] of counts)add('hinge',null,piece,count,ids);
-      add('handle',null,piece,1,doors);
     }
+    if(doors.length)add('handle',null,piece,1,doors);
     if(drawers.length){
       const depth=f?furnitureEnvelope(f)?.size.profundidad:undefined,length=depth==null?null:runnerLength(depth);
       if(depth==null)notes.push(`${piece.name} (${piece.furnitureName}): sin la profundidad del mueble no se elige el largo de la corredera.`);
@@ -145,7 +170,7 @@ export function sourceText(source:HardwareSource):string{
 
 /** Piezas que por su forma y posición parecen puerta o frente de cajón (la misma clasificación de Sugerencias de
  * nombres, con el frente confirmado) pero su nombre no lo dice y no se eligió nada para ellas en Piezas. Una por fila
- * del listado y función. `unconfirmed`: muebles sin frente confirmado, donde no se puede sugerir. */
+ * del listado y función. 0.8.49: ni la trasera («Contrafrente», «Fondo») ni otra pieza de un cajón que ya tiene frente. `unconfirmed`: muebles sin frente confirmado, donde no se puede sugerir. */
 export type ShapeSuggestion={key:string;piece:CutlistPiece;ids:string[];role:HardwareRole;reason:string};
 export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles:HardwareRoles={}):{suggestions:ShapeSuggestion[];unconfirmed:string[]}{
   const rowOf=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row] as const))),found=new Map<string,ShapeSuggestion>(),unconfirmed:string[]=[];
@@ -153,12 +178,15 @@ export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles
     if(!rows.some(row=>row.furnitureId===f.id))continue;
     const orientation=f.naming?.reference;
     if(!orientation?.confirmed){unconfirmed.push(rows.find(row=>row.furnitureId===f.id)!.furnitureName);continue;}
+    const fronts=f.pieces.flatMap(({id})=>{const row=rowOf.get(id),own=row&&(roles[id]||hardwareRole(row.name))==='drawer';const range=own?pieceRanges(f,id):null;return range?[{range,group:id.slice(0,id.lastIndexOf('/')+1)}]:[];});
+    // Del mismo cajón: dentro del grupo donde está el frente (o del mueble, si el frente está suelto).
+    const solved=(id:string)=>{const range=fronts.length?pieceRanges(f,id):null;return !!range&&fronts.some(front=>id.startsWith(front.group)&&covers(front.range,range));};
     for(const proposal of nameSuggestions(f,orientation,true)){
       const role=hardwareRole(proposal.base);
       if(!role)continue;
       for(const id of proposal.ids){
         const row=rowOf.get(id);
-        if(!row||roles[id]||hardwareRole(row.name))continue;
+        if(!row||roles[id]||hardwareRole(row.name)||BACK.test(plain(row.name))||solved(id))continue;
         const key=`${row.id}:${role}`,entry=found.get(key);
         // Solo la primera frase: el resto del motivo habla de nombres, no de herrajes.
         if(entry)entry.ids.push(id);else found.set(key,{key,piece:row,ids:[id],role,reason:proposal.reason.split(/(?<=\.)\s/)[0]});

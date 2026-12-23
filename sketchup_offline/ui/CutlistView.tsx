@@ -2,8 +2,8 @@ import {useCallback,useEffect,useId,useMemo,useRef,useState,type KeyboardEvent a
 import {changePieceGrain,request,type PieceGrainMode,type PieceGrainResult} from './bridge';
 import ActionMenu,{type ActionMenuItem} from './ActionMenu';
 import HelpPopover from './HelpPopover';
-import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,formatMm,grainCell,grainNote,grainNotice,
-  highlightNotice,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,
+import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,edgeReviews,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,formatMm,grainCell,grainNote,grainNotice,
+  highlightNotice,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
@@ -56,6 +56,8 @@ export type CutlistViewProps={
   hardwareStatus?:()=>Promise<HardwareStatusReply>;
   /** 0.8.41: abre el módulo Herrajes. */
   onGoToHardware?:()=>void;
+  /** 0.8.49: abre Materiales desde el aviso de cantos pintados con un material que no es de tipo canto. */
+  onOpenMaterials?:()=>void;
 };
 
 export type CutlistLoadOptions={fresh?:boolean};
@@ -123,7 +125,7 @@ function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'wi
 }
 
 export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
-  hardwareStatus=defaultHardwareStatus,onGoToHardware}:CutlistViewProps){
+  hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials}:CutlistViewProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>();
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
   const [look,setLook]=useState<Look>(),[canRestore,setCanRestore]=useState(false),[announce,setAnnounce]=useState(''),[flash,setFlash]=useState('');
@@ -164,6 +166,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const filter=useMemo(()=>({furnitureId:furnitureId||undefined,query}),[furnitureId,query]);
   const sections=useMemo(()=>data?buildSections(data,filter):[],[data,filter]);
   const edgeSections=useMemo(()=>data?buildEdgeSections(data,filter):[],[data,filter]);
+  // 0.8.49: el mismo aviso que Muebles; sale de las piezas que se ven con el filtro.
+  const untypedEdges=useMemo(()=>data?untypedEdgeNames(filterPieces(data.pieces,filter)):[],[data,filter]);
   const nativeMaterialId=(key:string)=>{
     const section=sections.find(value=>value.info.key===key);
     const ids=section?section.pieces.flatMap(piece=>piece.material?.observedId?[piece.material.observedId]:piece.material?.observedIds||[]):edgeSections.find(value=>value.info.key===key)?.info.observedIds||[];
@@ -385,6 +389,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         <ul>{checks.map(check=><li key={`${check.kind}:${check.furnitureIds.join(',')}`}>{check.text}</li>)}</ul>
         {onGoToFurniture&&<button type="button" onClick={()=>onGoToFurniture(checks[0].furnitureIds[0])}>{naming?'Ir a nombrar':'Ir a Muebles'}</button>}
       </div>}
+      {untypedEdges.length>0&&<div className="cutlist-warning cutlist-untyped" role="note"><span>{untypedEdges.length===1?<>«{untypedEdges[0]}» está pintado en cantos, pero no es un material de tipo canto.</>:<>{untypedEdges.length} materiales pintados en cantos no son de tipo canto: {untypedEdges.slice(0,3).join(', ')}{untypedEdges.length>3?'…':''}.</>} Creá la ficha como canto en Materiales; no hace falta repintar.</span>
+        {onOpenMaterials&&<button type="button" onClick={onOpenMaterials}>Abrir Materiales</button>}</div>}
       {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {summary.length>0&&<table ref={summaryTable} className="cutlist-summary">
@@ -445,6 +451,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
                   <td className="designation"><button type="button" className="cutlist-row-button" title="Ver en SketchUp" aria-describedby={`${uid}-row-hint`} onClick={()=>activate(piece,key,row.key,piece.name)} onKeyDown={event=>stepKey(event,piece,key,row.key,piece.name)}>{piece.name}</button>
                     {options.detail&&<small className="cutlist-detail"> ({designationDetail(piece,sheet.info)})</small>}
                     {piece.grain==='width'&&<span className="cutlist-flag">Fibra a lo ancho</span>}{approx&&<span className="cutlist-flag">No rectangular: medidas de la caja</span>}
+                    {edgeReviews(piece).map(text=><span key={text} className="cutlist-flag cutlist-edge-review">{text}</span>)}
                     {lookPanel(piece,key,row.key,piece.name)}</td>
                   <td className="num qty">{piece.quantity}</td>
                   <td className="num">{finalMm(piece.lengthMm,approx)}</td><td className="num">{finalMm(piece.widthMm,approx)}</td>{row.kind==='unknown'&&<td className="num">{finalMm(piece.thicknessMm,approx)}</td>}

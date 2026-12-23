@@ -5,14 +5,16 @@ import {resolve,join} from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 
 // Synthetic component harness: no real model, commercial material or SketchUp claim.
-async function mount(page:Page,folder:string,busy=false,blocked=false,outsideCount=0,multiple=false){
+async function mount(page:Page,folder:string,busy=false,blocked=false,outsideCount=0,multiple=false,review=false){
  await mkdir(folder,{recursive:true});const entry=join(folder,'entry.tsx');
  await writeFile(entry,`import React from ${JSON.stringify(resolve('node_modules/react'))};import{createRoot}from ${JSON.stringify(resolve('node_modules/react-dom/client'))};import View from ${JSON.stringify(resolve('sketchup_offline/ui/SheetOptimizationView.tsx'))};
  const materials=['Roble de ensayo','Blanco de ensayo'].map((name,i)=>({key:'mat-'+i,materialId:'m'+i,name,sku:'QA-'+i,thicknessMm:18,grain:!!i,lengthMm:2750,widthMm:1830,trimMm:10,kerfMm:4,status:'ok',pieces:1,unsized:0,rotatable:0,sheets:[{placements:[{id:'piece-'+i,x:10,y:10,w:900,h:500,rotated:false}],usedMm2:450000}],layouts:[{sheetNumbers:[1],layout:{placements:[{id:'piece-'+i,x:10,y:10,w:900,h:500,rotated:false}],usedMm2:450000}}],legend:[{key:'A',base:900,height:500,count:1,details:['Lateral ensayo']}],keys:{['piece-'+i]:'A'},oversize:[],netM2:.45,boughtM2:5.0325,utilization:.0894}));
  if(${multiple}){const m=materials[0],layout={placements:[{id:'second',x:10,y:10,w:500,h:900,rotated:true}],usedMm2:450000};m.sheets.push(layout);m.layouts.push({sheetNumbers:[2],layout});m.keys.second='A';m.pieces=2;m.legend[0].count=2;m.netM2=.9;m.boughtM2*=2;}
  if(${blocked})Object.assign(materials[0],{status:'blocked',errors:['El motor no pudo ubicar esta placa'],sheets:[],layouts:[]});
+ if(${review})Object.assign(materials[0],{pieces:2,oversize:[{id:'big',detail:'Larga',base:2745,height:500}]});
  const boards=materials.map((m,i)=>({...m,rowIds:['piece-'+i],edges:[],problems:i?[{id:'piece-'+i,detail:'Lateral ensayo',reasons:['Falta confirmar orientación']}]:[],blocker:null,edgeNotes:0,fileName:'QA-'+i+'.txt'}));
- createRoot(document.getElementById('root')).render(<View result={{materials,trimMm:10,kerfMm:4,allowRotate:false}} boards={boards} busy={${busy}} exporting="" outsideCount={${outsideCount}} methodLabel="Experto" renderSettings={key=><p>Configuración de {key}</p>} onExport={board=>window.lastExport=board.key} onHighlight={id=>window.lastHighlight=id}/>);`);
+ if(${review})Object.assign(boards[0],{thicknessInList:false,edgeNotes:2,edgeReview:[{reason:'untyped',materialId:'106',name:'Pintura blanca',sides:2,pieces:[{id:'x',detail:'Lateral'},{id:'y',detail:'Lateral'}]}]});
+ createRoot(document.getElementById('root')).render(<View result={{materials,trimMm:10,kerfMm:4,allowRotate:false}} boards={boards} busy={${busy}} exporting="" outsideCount={${outsideCount}} methodLabel="Experto" renderSettings={key=><p>Configuración de {key}</p>} onExport={board=>window.lastExport=board.key} onHighlight={id=>window.lastHighlight=id} onOpenMaterial={id=>window.lastMaterial=id}/>);`);
  const bundle=await build({entryPoints:[entry],bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',target:'chrome109',define:{'process.env.NODE_ENV':'"production"'}});
  await page.setContent('<html lang="es"><head><title>Planos Santo · Ensayo sintético</title></head><body><main id="root" class="workshop-panel"></main></body></html>');
  await page.addStyleTag({content:'body{font-family:Arial,sans-serif;color:#242437;background:#f6f5f2;margin:24px}button{font:inherit}'+await readFile('sketchup_offline/ui/workshop.css','utf8')});
@@ -48,9 +50,20 @@ test('materiales: compacto sin desborde, validación pendiente impide exportar',
 });
 
 test('materiales: motor bloqueado conserva diagnóstico y marca total parcial',async({page},info)=>{
- await mount(page,info.outputDir,false,true);await expect(page.getByText('Total parcial · hay piezas sin ubicar')).toBeVisible();const card=page.getByRole('button',{name:/^Roble de ensayo · 18 mm/});await expect(card).toContainText('Revisar optimización');await expect(card).toContainText('El motor no pudo ubicar esta placa');await card.click();await expect(page.getByRole('list',{name:'Avisos de Roble de ensayo · 18 mm'})).toContainText('El motor no pudo ubicar esta placa');await expect(page.getByRole('img')).toHaveCount(0);
+ await mount(page,info.outputDir,false,true);await expect(page.locator('.workshop-project-totals dd').first()).toContainText(/1 \+ 1 pieza sin ubicar\s*Total parcial/);const card=page.getByRole('button',{name:/^Roble de ensayo · 18 mm/});await expect(card).toContainText('Revisar optimización');await expect(card).toContainText('El motor no pudo ubicar esta placa');await card.click();await expect(page.getByRole('list',{name:'Avisos de Roble de ensayo · 18 mm'})).toContainText('El motor no pudo ubicar esta placa');await expect(page.getByRole('img')).toHaveCount(0);
 });
 
+test('0.8.49: piezas sin ubicar, espesor fuera de la ficha y material pintado que no es canto, en tarjeta y detalle',async({page},info)=>{
+ await mount(page,info.outputDir,false,false,0,false,true);
+ await expect(page.locator('.workshop-project-totals dd').first()).toContainText('2 + 1 pieza sin ubicar');
+ const card=page.getByRole('button',{name:/^Roble de ensayo · 18 mm/});await expect(card).toContainText('+ 1 pieza sin ubicar');await expect(card).toContainText('Espesor fuera de la ficha');await expect(page.getByRole('button',{name:/^Blanco de ensayo/})).not.toContainText('Espesor fuera');
+ await card.click();const board=page.getByRole('region',{name:'Roble de ensayo · 18 mm',exact:true});
+ await expect(board.locator('.workshop-board-figures dd').first()).toContainText('1 + 1 pieza sin ubicar');await expect(board.locator('.workshop-board-figures dd').nth(1)).toContainText('0,450 m² netos');
+ await expect(board.getByRole('note')).toHaveText('Espesor fuera de la ficha');await expect(board.getByRole('button',{name:/^Exportar TXT/})).toBeEnabled();
+ const notes=board.getByRole('list',{name:'Avisos de Roble de ensayo · 18 mm'});await expect(notes).toContainText('«Pintura blanca» está pintado en un canto, pero no es de tipo canto: 2 piezas (Lateral ×2).');
+ await notes.getByRole('button',{name:'Abrir en Materiales Pintura blanca'}).click();expect(await page.evaluate(()=>(window as unknown as {lastMaterial:string}).lastMaterial)).toBe('106');
+ const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(violations).toEqual([]);
+});
 test('materiales: piezas ajenas a las placas no quedan disimuladas en el total',async({page},info)=>{
  await mount(page,info.outputDir,false,false,3);await expect(page.getByText('Total parcial · hay piezas sin ubicar')).toBeVisible();await expect(page.getByText('3 piezas fuera del cálculo.',{exact:false})).toBeVisible();
 });

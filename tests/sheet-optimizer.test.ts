@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {canRotate,legendKey,optimizeBoards,packSheets,usable,type BoardGroup,type CutSettings,type SheetLayout,type SheetPiece,type SheetSpec} from '../sketchup_offline/ui/sheetOptimizer';
-import {DEFAULT_CUT,cutFields,edgeToBuy,edgeTotals,parseCut} from '../sketchup_offline/ui/workshopRules';
+import {DEFAULT_CUT,cutFields,cutText,edgeToBuy,edgeTotals,parseCut,readCutText} from '../sketchup_offline/ui/workshopRules';
 import type {Catalog,CatalogItem,Geometry,OrderPlan,OrderRow} from '../sketchup_offline/ui/WorkshopPanel';
 
 // Datos sintéticos: placas y SKU inventados para la prueba.
@@ -137,7 +137,28 @@ describe('Total de cantos del proyecto',()=>{
  });
 });
 
+describe('0.8.49 · una fila por canto y ancho de rollo',()=>{
+ const edges:Catalog={...catalog,items:catalog.items.map(i=>i.kind==='edge'?{...i,name:'Canto Blanco',sku:'CB',widthMm:22,widthsMm:[22,45]}:i)};
+ it('la pieza de 25 mm usa el rollo de 45 y las de 18 el de 22: dos filas que suman lo mismo que cada placa',()=>{
+  const p=plan([row('a',{edgeMap:[1,1,0,0]}),row('b',{edgeMap:[1,0,1,1]}),row('c',{edgeMap:[0,0,1,0]})],{a:geom(1000,400),b:geom(800,500,25),c:geom(700,300)});
+  const groups=[board('mel',18,['a','c']),board('mel',25,['b'])],{lines,outside}=edgeTotals(p,edges,groups);
+  expect(outside).toBeUndefined();expect(lines.map(l=>[l.label,l.sku,l.widthMm,l.sides,l.pieces])).toEqual([['Canto Blanco · ancho 22 mm','CB',22,3,2],['Canto Blanco · ancho 45 mm','CB',45,3,1]]);
+  expect(lines[0].metres).toBeCloseTo(2.3,9);expect(lines[1].metres).toBeCloseTo(1.8,9);
+  // Sin las placas de Ruby, el espesor sale de la pieza y da lo mismo.
+  expect(edgeTotals(p,edges).lines).toEqual(lines);
+ });
+ it('si ningún ancho cubre el espesor vale el mayor, y los cantos de piezas fuera de las placas se cuentan aparte',()=>{
+  const p=plan([row('a',{edgeMap:[1,0,0,0]}),row('z',{edgeMap:[1,1,0,0]})],{a:geom(1000,400,50),z:geom(600,300)}),{lines,outside}=edgeTotals(p,edges,[board('mel',50,['a'])]);
+  expect(lines.map(l=>[l.widthMm,l.metres])).toEqual([[45,1]]);expect(outside!.pieces).toBe(1);expect(outside!.metres).toBeCloseTo(1.2,9);
+ });
+});
+
 describe('Corte de la seccionadora',()=>{
+ it('0.8.49: acepta coma o punto, y rechaza lo vacío, a medias o fuera de rango',()=>{
+  expect(['4,4','4.4',' 3,2 ','0','10'].map(t=>readCutText('kerfMm',t))).toEqual([4.4,4.4,3.2,0,10]);
+  expect(['','4,,4','-1','11','abc','4 4','1e1',','].map(t=>readCutText('kerfMm',t))).toEqual(Array(8).fill(null));
+  expect([cutText(4.4),cutText(10)]).toEqual(['4,4','10']);
+ });
  it('sugeridos: disco de 4 mm, 10 mm de refilado y sin girar; lo guardado vale campo por campo',()=>{
   expect(DEFAULT_CUT).toEqual({kerfMm:4,trimMm:10,edgeExtraMm:30,allowRotate:false});
   expect(parseCut(null)).toEqual(DEFAULT_CUT);expect(parseCut('{roto')).toEqual(DEFAULT_CUT);expect(parseCut('[1,2]')).toEqual(DEFAULT_CUT);

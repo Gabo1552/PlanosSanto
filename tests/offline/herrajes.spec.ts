@@ -118,7 +118,8 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  // (la geometría se prueba en hardware_model_test.rb). Se verifica lo que la UI manda a SketchUp.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const {view,card}=await openHardware(page);
- expect(calls.filter(call=>call.action==='hardware_status').length).toBeGreaterThan(0);
+ // El estado se pide después de mostrar el listado: se espera el pedido, si no la prueba corre una carrera con la ventana.
+ await expect.poll(()=>calls.some(call=>call.action==='hardware_status')).toBe(true);
  await expect(view.locator('.cutlist-totals')).not.toContainText('en el modelo');
  const door=card('Otro mueble').getByRole('radiogroup',{name:/^Bisagras de Puerta/});
  await expect(door.getByRole('radio',{name:/Izquierda/})).toBeChecked();
@@ -189,6 +190,29 @@ test('Herrajes: una pieza elegida como puerta suma herrajes y la elección se pu
  expect(sent).toEqual({pieceIds:[piece.ids[0]],role:null});
  await expect(view.locator('tr.is-calculated')).toHaveCount(0);
  await expect(chosen).toHaveCount(0);
+});
+
+test('Herrajes 0.8.49: una pieza calculada se saca con «No lleva herrajes» y se vuelve atrás',async({page},info)=>{
+ // Con el controlador Ruby real: la elección queda guardada en el modelo.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page),otro=card('Otro mueble'),rows=otro.locator('tr.is-calculated');
+ await expect(rows).toHaveCount(2);
+ // Un solo botón por pieza, en su primera fila, aunque también lleve tirador.
+ const without=otro.getByRole('button',{name:/^Puerta.*: no lleva herrajes$/});
+ await expect(without).toHaveCount(1);await expect(rows.nth(0).getByRole('button',{name:/no lleva herrajes$/})).toHaveCount(1);
+ expect(await axe(page,'botón de sacar herrajes')).toEqual([]);
+ await page.setViewportSize({width:1100,height:700});await page.screenshot({path:info.outputPath('herrajes-sacar-SINTETICA.png')});
+ await without.click();
+ await expect(rows).toHaveCount(0);await expect(otro).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(view.locator('.cutlist-notice')).toContainText('no lleva herrajes');
+ const sent=calls.filter(call=>call.action==='hardware_role');expect(sent).toHaveLength(1);expect(sent[0].data).toMatchObject({role:'none'});
+ expect(Object.values((await send('hardware_status') as {roles:Record<string,string>}).roles)).toEqual(['none']);
+ const chosen=otro.getByRole('group',{name:'Elegidos por pieza'}),back=chosen.getByRole('button',{name:/^Quitar la elección de Puerta/});
+ await expect(chosen).toContainText('sin herrajes');await expect(back).toBeFocused();
+ expect(await axe(page,'pieza sin herrajes')).toEqual([]);
+ await page.keyboard.press('Enter');
+ await expect(rows).toHaveCount(2);await expect(chosen).toHaveCount(0);
+ expect((await send('hardware_status') as {roles:object}).roles).toEqual({});
 });
 
 test('Herrajes: hasta leer lo elegido no se coloca, y el aviso de confirmar el frente se ve sin herrajes',async({page},info)=>{

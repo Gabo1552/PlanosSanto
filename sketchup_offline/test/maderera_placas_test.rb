@@ -139,6 +139,32 @@ class MadereraPlacasTest < Minitest::Test
     assert_equal 2,@service.boards(draft)['unlinkedEdges']['sides'],'Asignado a mano: ese lado ya no cuenta'
   end
 
+  # 0.8.49: qué canto pintado quedó sin leer o sin vincular, en qué piezas y con qué material, para nombrarlo en Maderera.
+  # Solo informa: el TXT es byte por byte el mismo que sin esos datos.
+  def test_edge_review_names_painted_material_and_pieces_without_changing_the_txt
+    piece('1/1',[700,450,18],{'+y'=>'edge-a','-y'=>'edge-loose'},name:'Lateral')
+    piece('1/2',[500,300,18],{'+x'=>'paint','-x'=>'paint'},name:'Estante')
+    piece('1/3',[400,300,18],{'+y'=>'paint'},name:'Estante')
+    # Caras que no cubren todo el lado (un calado, por ejemplo): sin canto pintado y con canto pintado.
+    piece('1/4',[350,300,18],name:'Fondo');@pieces.last['faces'].find { |f| f['id'].end_with?('+y') }['area_mm2_local']/=2
+    piece('1/5',[340,300,18],{'+y'=>'edge-a'},name:'Calada');@pieces.last['faces'].find { |f| f['id'].end_with?('+y') }['area_mm2_local']/=2
+    piece('2/1',[600,300,18],name:'Tapa',base:'oak')
+    draft=plan;result=@service.boards(draft);board,oak=result['boards']
+    assert_equal [{'reason'=>'unlinked','materialId'=>'edge-loose','name'=>'Canto suelto','sides'=>1,'pieces'=>[{'id'=>'1/1','detail'=>'Lateral'}]},
+      {'reason'=>'untyped','materialId'=>'paint','name'=>'Pintura genérica','sides'=>3,'pieces'=>[{'id'=>'1/2','detail'=>'Estante'},{'id'=>'1/3','detail'=>'Estante'}]},
+      {'reason'=>'unread','materialId'=>nil,'name'=>'','sides'=>1,'pieces'=>[{'id'=>'1/4','detail'=>'Fondo'}]},
+      {'reason'=>'partial','materialId'=>'edge-a','name'=>'Material edge-a','sides'=>1,'pieces'=>[{'id'=>'1/5','detail'=>'Calada'}]}],board['edgeReview']
+    assert_empty oak['edgeReview'];assert_equal 5,board['edgeNotes']
+    before=Marshal.dump(draft);bytes=@service.board_txt(draft,board['key'])['content']
+    assert_equal "1\t700\t450\tLateral\t0\t1\t0\t0\t0\r\n1\t500\t300\tEstante\t0\t0\t0\t0\t0\r\n1\t400\t300\tEstante\t0\t0\t0\t0\t0\r\n1\t350\t300\tFondo\t0\t0\t0\t0\t0\r\n1\t340\t300\tCalada\t0\t0\t0\t0\t0\r\n".b,bytes
+    assert_equal before,Marshal.dump(draft)
+    bare=Marshal.load(before);bare['proposed'].each_value { |entry| entry.delete('edgeReview') }
+    assert_equal bytes,@service.board_txt(bare,board['key'])['content'],'El TXT no depende de los datos del aviso'
+    # Asignado a mano: el aviso de esa pieza ya no corresponde.
+    draft['rows'].find { |row| row['id']=='1/3' }.merge!('principalId'=>@a['id'],'edgeMap'=>[1,0,0,0])
+    assert_equal ['1/2'],@service.boards(draft)['boards'][0]['edgeReview'][1]['pieces'].map { |p| p['id'] }
+  end
+
   def test_printed_references_share_board_edge_codes_with_txt_even_when_each_piece_has_its_own_principal
     piece('1/1',[700,450,18],{'+y'=>'edge-a','-y'=>'edge-a'},name:'Lateral')
     piece('1/2',[300,250,18],{'+y'=>'edge-b'},name:'Zócalo')
@@ -158,6 +184,32 @@ class MadereraPlacasTest < Minitest::Test
     assert_equal [2,0,0,0],references['references']['1/2']['edgeMap']
     assert_includes references['references']['1/2']['text'],'Arr:PVC-B'
     assert_equal before,Marshal.dump(draft),'referencias y TXT no cambian el borrador'
+  end
+
+  # 0.8.49: «0» impreso quiere decir sin canto. Un lado pintado que no se pudo pasar al TXT (sin vincular, de un material
+  # que no es de tipo canto o canto en una parte) va aparte en la referencia; el TXT no cambia.
+  def test_printed_references_tell_a_side_without_edge_from_one_that_is_not_known
+    piece('1/1',[700,450,18],{'+y'=>'edge-a','-y'=>'edge-loose','-x'=>'paint'},name:'Lateral')
+    piece('1/2',[500,300,18],{'+y'=>'board'},name:'Estante')
+    piece('1/3',[400,300,18],{'+y'=>nil},name:'Lado sin pintar',base:'board')
+    split=piece('1/4',[620,300,18],{'+x'=>'edge-a'},name:'Canto partido').last['faces'].find { |face| face['id']=='1/4-+x' }
+    split['area_mm2_local']/=2
+    @pieces.last['faces'] << split.merge('id'=>'1/4-+x2','front_material_id'=>'board')
+    draft=plan;service=@service;workshop=Object.new;workshop.define_singleton_method(:current_board_plan) { [service,draft] }
+    references=PlanosSanto::OrderReferences.partial(nil,workshop)['references']
+    assert_equal [[1,0,0,0],[1,2]],references['1/1'].values_at('edgeMap','reviewSides')
+    assert_includes references['1/1']['text'],'Aba:revisar Izq:revisar Der:sin'
+    refute references['1/2'].key?('reviewSides'),'Del mismo material que la placa: sin canto'
+    refute references['1/3'].key?('reviewSides'),'Sin pintar: sin canto'
+    assert_equal [3],references['1/4']['reviewSides'],'Canto en una parte del lado'
+    board=service.boards(draft)['boards'].first
+    assert_equal %w[1 0 0 0],lines(service.board_txt(draft,board['key'])).find { |cells| cells[3]=='Lateral' }[5,4],'El TXT sigue con 0'
+    # Asignado a mano, o con la vista girada: la marca se va o sigue a su cara.
+    row=draft['rows'].find { |entry| entry['id']=='1/1' }
+    row['edgeMap']=[1,1,0,0]
+    refute PlanosSanto::OrderReferences.partial(nil,workshop)['references']['1/1'].key?('reviewSides'),'Los cantos elegidos a mano no se discuten'
+    row.merge!('edgeMap'=>[0,1,0,0],'flipY'=>true)
+    assert_equal [0,2],PlanosSanto::OrderReferences.partial(nil,workshop)['references']['1/1']['reviewSides'],'Vista dada vuelta: la marca queda en la misma cara'
   end
 
   def test_references_leave_a_board_with_three_edge_products_pending
@@ -195,6 +247,8 @@ class MadereraPlacasTest < Minitest::Test
     draft=plan;oak,white=@service.boards(draft)['boards'].partition { |b| b['materialId']==@oak['id'] }.map(&:first)
     assert_equal %w[1 700 450 Tapa 0 0 0 0 0],lines(@service.board_txt(draft,oak['key'],rotate:true)).first
     assert_match(/lleva 3 cantos distintos \(ABS-A, PVC-B, ABS-C\)/,white['blocker'])
+    # 0.8.49: el tercero no tiene código, pero sus metros se ven para que el detalle sume lo mismo que el total.
+    assert_equal [[1,2],['ABS-C'],[0.5]],[white['edges'].map { |e| e['code'] },white['extraEdges'].map { |e| e['sku'] },white['extraEdges'].map { |e| e['metres'] }];assert_empty oak['extraEdges']
     assert_raises(PlanosSanto::ExportError) { @service.board_txt(draft,white['key']) }
     assert_raises(PlanosSanto::ExportError) { @service.board_txt(draft,'otra|180') }
   end

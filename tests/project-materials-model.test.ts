@@ -65,6 +65,12 @@ describe('Paleta de pintura: qué materiales lista',()=>{
   expect(sections.folded).toEqual([]);
   expect(sections.marked.has('blanco')).toBe(true);expect(sections.marked.has('roble')).toBe(false);
  });
+ it('0.8.49: al elegir otro durante la búsqueda pasa al proyecto sin cambiar de lugar en la lista',()=>{
+  const visible=rows('blanco','gris','roble'),before=new Set(['roble']);
+  const sections=paletteSections(visible,all,new Set(['roble','gris']),'o',before);
+  expect(ids(sections.main)).toEqual(['roble','blanco','gris']);
+  expect([...sections.marked]).toEqual(['blanco']);
+ });
  it('sin materiales del proyecto de este tipo: biblioteca desplegada e invitación',()=>{
   const sections=paletteSections(all,all,new Set(['canto-del-proyecto']),'');
   expect(ids(sections.main)).toEqual(ids(all));

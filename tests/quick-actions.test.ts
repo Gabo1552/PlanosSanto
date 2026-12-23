@@ -12,17 +12,17 @@ describe('Atajos globales del shell',()=>{
  it('no confunde combinaciones parecidas',()=>{
   for(const event of [{key:'s'},{key:'s',ctrlKey:true,shiftKey:true},{key:'s',ctrlKey:true,altKey:true},{key:'e',ctrlKey:true},{key:'8',code:'Digit8',altKey:true},{key:'1',code:'Digit1',altKey:true,ctrlKey:true},{key:'1',code:'Digit1'}])expect(shortcutFor({...base,...event})).toBeUndefined();
  });
- it('respeta eventos ya atendidos, repeticiones, textareas, selects, listas y diálogos abiertos',()=>{
+ it('respeta eventos ya atendidos, repeticiones y diálogos abiertos; guarda desde cualquier campo',()=>{
   const save={...base,key:'s',ctrlKey:true};
   expect(shortcutFor({...save,defaultPrevented:true})).toBeUndefined();expect(shortcutFor({...save,repeat:true})).toBeUndefined();expect(shortcutFor(save,true)).toBeUndefined();
-  for(const target of [{tagName:'TEXTAREA'},{tagName:'select'},{tagName:'DIV',isContentEditable:true},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'listbox':null}])expect(shortcutFor({...save,target})).toBeUndefined();
+  for(const target of [{tagName:'TEXTAREA'},{tagName:'select'},{tagName:'DIV',isContentEditable:true},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'listbox':null}])expect(shortcutFor({...save,target})).toBe('save');
   expect(shortcutFor({...save,target:{tagName:'INPUT',getAttribute:()=>null}})).toBe('save');
  });
- it('en un campo de una línea actúan Ctrl+S, Ctrl+Shift+E y Alt+1…7; en notas, listas y menús ninguno (contrato de la ayuda)',()=>{
+ it('en un campo de una línea actúan Ctrl+S, Ctrl+Shift+E y Alt+1…7; en notas, listas y menús solo guardar y exportar (contrato de la ayuda)',()=>{
   const events=[{...base,key:'s',ctrlKey:true},{...base,key:'E',ctrlKey:true,shiftKey:true},{...base,key:'6',code:'Digit6',altKey:true}];
   const input={tagName:'INPUT',type:'text',getAttribute:()=>null};
   expect(events.map(event=>shortcutFor({...event,target:input}))).toEqual(['save','export','order']);
-  for(const target of [{tagName:'TEXTAREA'},{tagName:'SELECT'},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'menu':null}])expect(events.map(event=>shortcutFor({...event,target}))).toEqual([undefined,undefined,undefined]);
+  for(const target of [{tagName:'TEXTAREA'},{tagName:'SELECT'},{tagName:'DIV',getAttribute:(name:string)=>name==='role'?'menu':null}])expect(events.map(event=>shortcutFor({...event,target}))).toEqual(['save','export',undefined]);
  });
 });
 describe('Ayuda de atajos y recuperación de errores',()=>{

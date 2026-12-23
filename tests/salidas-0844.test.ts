@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {optimizeBoards,type BoardGroup,type MaterialOptimization} from '../sketchup_offline/ui/sheetOptimizer';
-import {lastSheetNotice,trimText,txtBadge,usableRect} from '../sketchup_offline/ui/SheetOptimizationView';
+import {edgeReviewText,lastSheetNotice,placedM2,toMaterials,trimText,txtBadge,unplacedCount,usableRect} from '../sketchup_offline/ui/SheetOptimizationView';
 import {allowanceText,edgeToBuy,edgeWithAllowance} from '../sketchup_offline/ui/workshopRules';
 import type {Catalog,CatalogItem,Geometry,OrderPlan,OrderRow} from '../sketchup_offline/ui/WorkshopPanel';
 
@@ -48,6 +48,22 @@ describe('FUN-08 · distintivo del TXT con cantos sin vincular',()=>{
   expect(txtBadge(true,false,{edgeNotes:1,unlinkedSides:1})).toEqual({text:'TXT listo · 1 canto sin vincular',warning:true});
   expect(txtBadge(true,false,{edgeNotes:1})).toEqual({text:'TXT listo · revisar cantos',warning:true});
   expect(txtBadge(false,false,{edgeNotes:0,unlinkedSides:2}).text).toBe('TXT bloqueado');expect(txtBadge(true,true,{edgeNotes:0,unlinkedSides:2}).text).toBe('Revisar optimización');
+ });
+});
+
+describe('0.8.49 · cantos por resolver y piezas sin ubicar',()=>{
+ const pieces=(...names:string[])=>names.map((detail,i)=>({id:`p${i}`,detail}));
+ it('nombra el material pintado y las piezas; a Materiales se va solo si sirve',()=>{
+  const untyped={reason:'untyped' as const,materialId:'106',name:'Blanco pintado a mano',sides:4,pieces:pieces('SB M7 Lat','SB M7 Lat','SB M7 PT','SB M7 PT')};
+  expect(edgeReviewText(untyped)).toBe('«Blanco pintado a mano» está pintado en un canto, pero no es de tipo canto: 4 piezas (SB M7 Lat ×2, SB M7 PT ×2). Esos lados van sin canto en el TXT.');expect(toMaterials(untyped)).toBe(true);
+  const loose={reason:'unlinked' as const,materialId:'108',name:'Canto suelto',sides:1,pieces:pieces('Tapa')};
+  expect(edgeReviewText(loose)).toBe('«Canto suelto» no está vinculado a un canto de Materiales: 1 pieza (Tapa). Ese lado va sin canto en el TXT.');
+  const unread={reason:'unread' as const,materialId:null,name:'',sides:2,pieces:pieces('A','B','C','D','E','')};
+  expect(edgeReviewText(unread)).toBe('Lados que no se pudieron leer: 6 piezas (A, B, C, D y 2 más). Esos lados van sin canto en el TXT.');expect(toMaterials(unread)).toBe(false);
+ });
+ it('cuenta lo que no entra y lo que no tiene medidas, y el neto es solo de lo ubicado',()=>{
+  const m=optimizeBoards(plan(['a','b','c'].map(row),{a:geom(1000,500),b:geom(2745,500)}),catalog,[board(['a','b','c'])],{method:'general',kerfMm:4,trimMm:10,allowRotate:false}).materials[0];
+  expect(m.sheets).toHaveLength(1);expect(unplacedCount(m)).toBe(2);expect(placedM2(m)).toBeCloseTo(.5,9);expect(m.utilization).toBeCloseTo(placedM2(m)/m.boughtM2,9);
  });
 });
 
