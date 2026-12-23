@@ -100,4 +100,18 @@ describe('Actualizar y conservar cambios (UX-04)',()=>{
     expect(modulo.pieces.find(p=>p.id==='m-estante-nuevo')!.name).toBe('VF M04 Estante nuevo');
     expect(kept.project.furniture.find(f=>f.id==='mesa')!.naming?.moduleCode).toMatch(/^M\d{2}$/);
   });
+
+  // 0.8.49: antes ganaba siempre el módulo del nombre de SketchUp y lo escrito en «Módulo» se perdía al actualizar.
+  it('el módulo escrito en la ventana le gana al del nombre de SketchUp; sin tocarlo, sigue al nombre',()=>{
+    const named=(name:string)=>{const document=structuredClone(demoDocument);document.furniture.find(f=>f.id==='modulo')!.name=name;return document;};
+    const guide:Guide={version:1,revision:0,selection:[],furniture:[]},open=keepWindowEdits(generated(named('SB M7'),guide),['modulo','mesa'],undefined,{},'').project;
+    const edit=(change:(f:Project['furniture'][number])=>Project['furniture'][number])=>({...open,furniture:open.furniture.map(f=>f.id==='modulo'?change(f):f)});
+    const code=(document:RawDocument,source:Project)=>keepWindowEdits(generated(document,guide),['modulo','mesa'],source,{},'').project.furniture.find(f=>f.id==='modulo')!.naming!.moduleCode;
+    expect(code(named('SB M7'),edit(f=>withNaming(f,'','M09')))).toBe('M09');
+    expect(code(named('SB M7'),edit(f=>withNaming({...f,name:'Sobre bajo mesada',groupName:'Sobre bajo mesada'},'','M09')))).toBe('M09');
+    expect(code(named('SB M7'),edit(f=>withNaming({...f,name:'SB M12',groupName:'SB M12'},'','M12')))).toBe('M12');
+    // Nombre editado que trae un código y, después, otro módulo escrito a mano: vale el último.
+    expect(code(named('SB M7'),edit(f=>withNaming({...f,name:'SB M12',groupName:'SB M12'},'','M09')))).toBe('M09');
+    expect(code(named('SB M8'),open)).toBe('M8');
+  });
 });

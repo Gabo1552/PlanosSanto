@@ -70,6 +70,8 @@ const round3=(value:number)=>Math.round(value*1000)/1000;
 const validMeasure=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=100000;
 export function defaultThicknesses(kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES){return kind==='sheet'||kind==='edge'?[...defaults[kind]]:[];}
 export function defaultWidths(kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES){return kind==='edge'?[...(defaults.edgeWidths||DEFAULT_WIDTHS)]:[];}
+/** 0.8.49: ficha creada desde un material del modelo. Un canto trae los valores estándar al elegir el tipo (sin ancho, Maderera lo frena); una placa sigue sin espesores inventados. */
+export const nativeDefaults=(defaults:StandardThicknesses):StandardThicknesses=>({...defaults,sheet:[]});
 const merged=(list:number[],single:unknown)=>[...new Set([...list,...(validMeasure(single)?[single]:[])].map(round3))].sort((a,b)=>a-b);
 /** The ficha's standard thicknesses; a v2 record (older backend) shows the defaults of its kind plus its own thickness. */
 export function standardThicknesses(item:FichaItem,defaults:StandardThicknesses=DEFAULT_THICKNESSES):number[]{
@@ -98,6 +100,16 @@ export function parseMeasure(text:string):number|null{
 }
 export const formatMeasure=(value:number|null|undefined)=>value===null||value===undefined?'':new Intl.NumberFormat('es-AR',{maximumFractionDigits:3,useGrouping:false}).format(value);
 export const formatMm=(value:number|null|undefined)=>value===null||value===undefined?'':`${formatMeasure(value)} mm`;
+/**
+ * Importe escrito a mano: «1500», «1500,50», «1500.50» o «1.500,50». El punto separa miles solo en grupos de tres
+ * («1.500» es mil quinientos). null si no se entiende o puede ser dos números («1,500», «1500.500»): nunca se adivina.
+ */
+export function parsePrice(text:string):number|null{
+ const value=text.trim();
+ if(/^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?$/.test(value))return Number(value.replace(/\./g,'').replace(',','.'));
+ if(/^-?(?:\d+(?:[.,]\d{1,2})?|0[.,]\d+)$/.test(value))return Number(value.replace(',','.'));
+ return null;
+}
 type Price=NonNullable<CatalogItem['price']>;
 export type PriceDraft={amount:string;currency:string;unit:string;date:string;source:string};
 /** `chosen`: only an edge (and the other kinds) has one thickness; a sheet never does. `widths`: an edge's standard widths. */
@@ -195,8 +207,11 @@ export function applyDraft(item:FichaItem,draft:FichaDraft):{item?:FichaItem;err
  const lengthMm=sheet?measureField(draft.lengthMm,'Largo',errors,'lengthMm'):item.lengthMm;
  let price:Price|null=null;
  if(draft.price.amount.trim()){
-  const amount=Number(draft.price.amount.trim().replace(/\./g,'').replace(',','.'));
-  if(!(Number.isFinite(amount)&&amount>0&&amount<=1e9))errors.price='Precio: escribí un importe mayor que 0.';
+  // Sin tocar, queda el importe guardado (el campo lo muestra con tres decimales como máximo).
+  const amount=item.price&&draft.price.amount===formatMeasure(item.price.amount)?item.price.amount:parsePrice(draft.price.amount);
+  if(amount===null)errors.price='Precio: escribí un importe como 1500,50 o 1.500,50.';
+  else if(!(amount>0))errors.price='Precio: escribí un importe mayor que 0.';
+  else if(amount>1e9)errors.price='Precio: el importe es demasiado grande.';
   else if(![draft.price.currency,draft.price.unit,draft.price.source].every(value=>value.trim()))errors.price='Precio: completá moneda, unidad y fuente.';
   else if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.price.date)||Number.isNaN(Date.parse(`${draft.price.date}T00:00:00Z`)))errors.price='Precio: elegí una fecha válida.';
   else price={amount,currency:draft.price.currency.trim(),unit:draft.price.unit.trim(),date:draft.price.date,source:draft.price.source.trim()};
