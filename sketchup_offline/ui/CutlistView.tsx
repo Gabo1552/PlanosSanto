@@ -5,7 +5,7 @@ import HelpPopover from './HelpPopover';
 import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,designationDetail,edgeReviews,filterPieces,finalMm,fitsOnlyTurned,focusLabel,formatM2,formatM3,formatMetres,formatMm,grainActions,grainCell,grainNote,grainNotice,hardwareOf,
   highlightNotice,listTotals,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,wholeFurniture,TURN_TO_FIT,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
-import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
+import {computeHardware,hardwareTotals,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
 import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
 import {buildObra} from './obra';
 import {checksSummary,exportChecks} from './exportChecks';
@@ -187,7 +187,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const summary=useMemo(()=>summaryRows(sections,edgeSections),[sections,edgeSections]);
   // Herrajes del mueble elegido (la búsqueda no los filtra: se calculan por mueble) y los agregados a mano en Herrajes.
   const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles]);
-  const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,furnitureName:entry.name,furnitureId:entry.id,sku:line.ficha?.sku||null}))),[data,furnitureId,obraFurniture,catalog]);
+  const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,unit:line.unit,furnitureName:entry.name,furnitureId:entry.id,sku:line.ficha?.sku||null}))),[data,furnitureId,obraFurniture,catalog]);
   // 0.8.44 (SAL-02, SAL-17): nombres repetidos o de SketchUp y muebles de tamaño imposible, antes de exportar. No frena.
   const checks=useMemo(()=>data?exportChecks(data.furniture,obraFurniture):[],[data,obraFurniture]);
   const naming=checks.some(check=>check.kind==='repeated'||check.kind==='generic');
@@ -453,7 +453,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       </table>}
       <span id={`${uid}-summary-hint`} className="sr-only">Lleva a la sección con el detalle de este material.</span>
       {/* 0.8.41: los herrajes tienen su módulo; acá, cuántos suman al CSV y el acceso. */}
-      {(csvHardware.length>0||csvManual.length>0)&&<p className="cutlist-hardware-link" role="note"><Icon name="hardware"/><span>Herrajes: {[csvHardware.length&&plural(csvHardware.length,'calculado','calculados'),csvManual.length&&plural(csvManual.length,'agregado a mano','agregados a mano')].filter(Boolean).join(' · ')}. Suman al CSV.</span>
+      {(csvHardware.length>0||csvManual.length>0)&&<p className="cutlist-hardware-link" role="note"><Icon name="hardware"/><span>Herrajes: {hardwareTotals(csvHardware,csvManual).join(' · ')}. Suman al CSV.</span>
+
         {onGoToHardware&&<button type="button" className="cutlist-link-button" onClick={onGoToHardware}>Ver herrajes<Icon name="arrow"/></button>}</p>}
       <span id={`${uid}-row-hint`} className="sr-only">La selecciona y la encuadra en SketchUp. Con varias piezas iguales, otro clic o las flechas izquierda y derecha las recorren de a una.</span>
       {groups.map(({row,kind,section},index)=>{

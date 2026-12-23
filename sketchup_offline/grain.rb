@@ -85,8 +85,14 @@ module PlanosSanto
     def self.metadata(bounds,matrix,entity,root)
       sizes=scales(matrix)
       lengths=3.times.map { |i| (bounds['max'][i]-bounds['min'][i])*sizes[i] }
-      found=info(lengths,matrix,override:override(entity),root:root,name:piece_name(entity))
+      found=info(lengths,matrix,override:override(entity),root:loose?(entity,matrix,root) ? nil : root,name:piece_name(entity))
       found ? {'grainAxis'=>found['axis'],'grainSource'=>found['source'],'grainReview'=>found['review'],'grainDirection'=>found['direction']} : {}
+    end
+    # 0.8.50 (H6): una pieza suelta es su propio contenedor de primer nivel; su eje z suele ser el espesor, así que
+    # dibujada de pie no es un mueble acostado (TILTED). Lo mide su propia veta.
+    def self.loose?(entity,matrix,root)
+      return false unless root && entity.respond_to?(:transformation) && entity.transformation.to_a==root
+      matrix.zip(root).all? { |a,b| (a-b).abs<1e-6 }
     end
     # Geometría del pedido: la metadata del escaneo manda; un documento sin ella (anterior a 0.8.26) usa el
     # mismo criterio automático (name: el nombre de la pieza en el documento).

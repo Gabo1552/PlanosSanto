@@ -84,6 +84,7 @@
 @media(max-width:1100px){.ux-shell .ux-topbar{gap:10px;padding:8px 16px}.ux-shell .ux-corporate-logo{width:72px;height:38px}.ux-shell .ux-breadcrumb{display:none}.ux-project-chip{max-width:none}}
 @media(max-width:820px){.ux-shell .ux-topbar{flex-wrap:wrap;row-gap:8px}.ux-shell .ux-document-actions{flex-basis:100%;justify-content:flex-start}.ux-shell .ux-document-actions .ux-options{margin-left:auto}}
 @media(max-width:700px){.ux-shell .ux-topbar{padding:8px 12px}.ux-shell .ux-corporate-logo{width:56px;height:32px}.ux-shell .ux-module-heading{font-size:18px}.ux-shell .ux-document-actions button{padding:6px 10px}.ux-options-panel{width:min(340px,calc(100vw - 96px))}}
+@media(max-width:480px){.ux-shell .ux-document-actions{flex-wrap:wrap}}
 
 /* 0.8.41 limpieza: menos texto y tarjetas compactas. Inicio: pasos en una grilla de filas cortas (ícono + título + una línea). */
 .ux-home-lead{font-size:14px;margin:0}

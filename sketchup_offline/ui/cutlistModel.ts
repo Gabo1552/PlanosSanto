@@ -229,8 +229,9 @@ export const CSV_EXTRA=['ID mueble','SKU','Unidad','Veta','Canto largo sup','Can
 export const CSV_HEADER=[...CSV_BASE_HEADER,...CSV_EXTRA];
 /** Herraje calculado (hardwareModel.ts), sin depender de ese módulo: lo que necesita el CSV. `unit`: las correderas van por par. */
 export type CsvHardwareLine={name:string;lengthMm:number|null;unit?:'u'|'par';ficha:{name:string;sku?:string|null}|null;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
-/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha. */
-export type CsvManualLine={name:string;quantity:number;furnitureName:string;furnitureId?:string;sku?:string|null};
+/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha.
+ * 0.8.50: unidad (las correderas, por par). */
+export type CsvManualLine={name:string;quantity:number;unit?:'u'|'par';furnitureName:string;furnitureId?:string;sku?:string|null};
 /** Veta de la fila para el CSV: el eje de la pieza que sigue la fibra; vacío si la ficha no dice si la placa tiene veta. */
 export function grainText(piece:CutlistPiece):string{
   return piece.grain==='length'?'A lo largo (L)':piece.grain==='width'?'A lo ancho (A)':piece.grain==='none'?'Sin veta':'';
@@ -280,7 +281,7 @@ export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],
   // Como los calculados: las letras cuentan dentro de cada herraje (el mismo nombre en varios muebles: A, B…).
   const letters=new Map<string,number>();
   manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);
-    lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','',line.furnitureId||'',line.sku||'','u','',...none]);});
+    lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','',line.furnitureId||'',line.sku||'',line.unit||'u','',...none]);});
   return lines.map(line=>line.map(csvCell).join(';')).join('\r\n')+'\r\n';
 }
 

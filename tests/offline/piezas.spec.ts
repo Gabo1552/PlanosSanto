@@ -409,7 +409,7 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  // La tabla de herrajes ya no está en Piezas: queda un renglón con el total y el enlace al módulo.
  await expect(view.getByRole('table',{name:'Herrajes calculados'})).toHaveCount(0);
  const link=view.locator('.cutlist-hardware-link');
- await expect(link).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await expect(link).toHaveText('Herrajes: 2 bisagras · 1 tirador. Suman al CSV.Ver herrajes');
  expect(await axe(page,'herrajes en Piezas')).toEqual([]);
  // Elegir el otro mueble deja el renglón afuera.
  await view.getByLabel('Mueble').selectOption({label:'Bajo Mesada'});
@@ -470,7 +470,7 @@ test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el no
  fake.hardware_status=()=>({__error:'falla sintética'});
  await page.keyboard.press('Control+s');
  await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
- await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 bisagras · 1 tirador. Suman al CSV.Ver herrajes');
  await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
