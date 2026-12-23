@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 type Grain={axis:number|null;definition:string;positioned:number;materials:(string|null)[]};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){const reply=await native(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];

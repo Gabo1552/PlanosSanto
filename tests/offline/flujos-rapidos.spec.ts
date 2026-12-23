@@ -17,7 +17,7 @@ type Dialog={file:string;width:number;height:number;visible:boolean};
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 const baseline=process.env.PLANOS_FLUJOS_BASELINE==='1';
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(value:Reply)=>void;reject:(error:Error)=>void}>,errors:string[],calls:{action:string;data:Record<string,unknown>}[],stderr='',loaded=false;
-function native(action:string,data:Record<string,unknown>={}):Promise<Reply>{return new Promise((resolve,reject)=>{const id=`flujos-${Date.now()}-${Math.random()}`;pending.set(id,{resolve,reject});child.stdin.write(JSON.stringify({version:1,id,action,data})+'\n');});}
+function native(action:string,data:Record<string,unknown>={}):Promise<Reply>{return new Promise((resolve,reject)=>{const id=`flujos-${Date.now()}-${Math.random()}`;pending.set(id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(JSON.stringify({version:1,id,action,data})+'\n');});}
 async function boot(page:Page,folder:string,remember=true,action='sheet'){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];calls=[];stderr='';loaded=false;
  const installation=baseline?'/tmp/planos-flujos-baseline-085':resolve('sketchup_offline/build');
@@ -28,7 +28,7 @@ async function boot(page:Page,folder:string,remember=true,action='sheet'){
  createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line);if(reply.script){if(loaded&&reply.dialogFile===uiFile)void page.evaluate(reply.script).catch(()=>{});return;}const entry=pending.get(reply.id);if(entry){pending.delete(reply.id);entry.resolve(reply);}});
  child.on('exit',()=>{for(const entry of pending.values())entry.reject(new Error(stderr));pending.clear();});
  const entering=await native('__flujos_enter',{action,remember,selection:!painting});expect(entering.error).toBeNull();
- await page.exposeFunction('flujosNative',(raw:string)=>new Promise<Reply>((resolve,reject)=>{const message=JSON.parse(raw);calls.push({action:message.action,data:message.data});pending.set(message.id,{resolve,reject});child.stdin.write(raw+'\n');}));
+ await page.exposeFunction('flujosNative',(raw:string)=>new Promise<Reply>((resolve,reject)=>{const message=JSON.parse(raw);calls.push({action:message.action,data:message.data});pending.set(message.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');}));
  await page.addInitScript({content:'window.sketchup={request:function(raw){window.flujosNative(raw).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://flujos.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!/^(index|palette)\.html$|^(app|palette)\.(js|css)$/.test(name))throw Error('Unexpected resource');await route.fulfill({body:await readFile(resolve(installation,'planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});

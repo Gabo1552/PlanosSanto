@@ -14,7 +14,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={id:string;result:unknown;error:string|null};
 type Snapshot={geometryHash:string;visibility:Record<string,boolean>;definitions:string[];definitionGuids:string[];guide:{furniture:{pieces:{id:string}[];presentation?:{guide?:{mode:string;hiddenPieceIds:string[];sharedCamera:boolean;observations:string};cameras?:{front?:{yaw:number;pitch:number;zoom?:number};back?:{yaw:number;pitch:number;zoom?:number}}};notes:unknown[]}[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){return raw(JSON.stringify({version:1,id:randomUUID(),action,data}));}
 async function snapshot(){const reply=await send('__names_inspect');expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string){

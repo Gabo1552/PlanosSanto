@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:string[],errors:string[];
 let respond:((action:string,reply:Reply)=>Reply)|undefined;
-function native(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];respond=undefined;
  child=spawn(ruby,['sketchup_offline/test/a4_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});

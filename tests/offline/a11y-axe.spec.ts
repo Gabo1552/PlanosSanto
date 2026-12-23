@@ -21,7 +21,7 @@ let child:ChildProcessWithoutNullStreams,pending:Map<string,(r:Reply)=>void>,err
 // Excepciones explícitas: pantalla + regla + motivo. Vacía = toda violación es regresión.
 const ALLOWLIST:{screen:string;rule:string;reason:string}[]=[];
 
-function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;}
 async function boot(page:Page,folder:string,mode='safe'){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];

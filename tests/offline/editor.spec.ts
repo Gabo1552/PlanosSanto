@@ -26,7 +26,7 @@ async function boot(page:Page,folder:string,legacy=false){
   createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line),wait=pending.get(reply.id);if(wait){pending.delete(reply.id);wait.resolve(reply);}});
   child.on('exit',()=>{for(const wait of pending.values())wait.reject(new Error('El driver Ruby terminó antes de responder.'));pending.clear();});
   await page.exposeFunction('nativeRequest',(raw:string)=>new Promise((resolve,reject)=>{
-    const msg=JSON.parse(raw);calls.push(msg.action);pending.set(msg.id,{resolve,reject});child.stdin.write(raw+'\n');
+    const msg=JSON.parse(raw);calls.push(msg.action);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');
   }));
   await page.addInitScript(()=>{
     const w=window as unknown as {nativeRequest:(raw:string)=>Promise<unknown>;sketchup:unknown;PlanosSantoBridge:{receive:(reply:unknown)=>void}};

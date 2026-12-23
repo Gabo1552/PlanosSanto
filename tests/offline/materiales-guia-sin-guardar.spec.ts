@@ -15,7 +15,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 type Call={action:string;data:Record<string,unknown>;error?:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:Call[],errors:string[];
 function raw(message:string):Promise<Reply>{
- return new Promise(done=>{const msg=JSON.parse(message),call:Call={action:msg.action,data:msg.data};calls.push(call);pending.set(msg.id,reply=>{call.error=reply.error;done(reply);});child.stdin.write(message+'\n');});
+ return new Promise(done=>{const msg=JSON.parse(message),call:Call={action:msg.action,data:msg.data};calls.push(call);pending.set(msg.id,reply=>{call.error=reply.error;done(reply);});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});
 }
 async function send<T>(action:string,data:unknown={}):Promise<T>{const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error,action).toBeNull();return reply.result as T;}
 type Item={id:string;name:string;kind:string;price:{amount:number}|null;thicknessesMm:number[];widthsMm:number[]};

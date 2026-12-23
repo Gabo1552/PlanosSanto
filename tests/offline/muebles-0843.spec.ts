@@ -17,7 +17,7 @@ let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>
 let selection:string[]|undefined;
 // The test can also change a reply (a failed reading, other paint).
 let respond:((action:string,reply:Reply)=>Reply)|undefined;
-function native(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string,selected?:string[]){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];selection=selected;respond=undefined;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'materials-cutlist'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
