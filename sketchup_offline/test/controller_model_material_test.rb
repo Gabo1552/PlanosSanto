@@ -46,13 +46,40 @@ class ControllerModelMaterialTest < Minitest::Test
     assert_equal result['catalogId'],preview['existingCatalogId']
   end
 
-  def test_unsaved_guide_or_catalog_blocks_commit_but_allows_readonly_preview
-    %i[@dirty @workshop_dirty].each do |flag|
-      @controller.instance_variable_set(flag,true);p=preview
-      assert p['token'];assert_raises(PlanosSanto::ExportError) { dispatch('material_model_commit',commit_data(p)) }
-      @controller.instance_variable_set(flag,false)
-    end
+  def test_unsaved_library_blocks_commit_but_allows_readonly_preview
+    @controller.instance_variable_set(:@workshop_dirty,true);p=preview
+    assert p['token'];error=assert_raises(PlanosSanto::ExportError) { dispatch('material_model_commit',commit_data(p)) }
+    assert_match(/biblioteca/,error.message)
     assert_empty @catalog.read['items'];assert_empty @model.operations
+  end
+
+  # 0.8.49: crear la ficha y vincular no lee ni escribe la guía: con cambios sin guardar se permite, la guía sigue
+  # marcada sin guardar y el análisis queda vencido, así la ventana relee el modelo conservando lo editado.
+  def test_unsaved_guide_allows_commit_and_stays_unsaved
+    ids=['1'];generated=dispatch('generate',{'ids'=>ids})
+    stored=PlanosSanto::GuideStore.new(@model).read
+    @controller.instance_variable_set(:@dirty,true)
+    p=preview;p['item']['kind']='edge'
+    price={'amount'=>1500.5,'currency'=>'ARS','unit'=>'metro','date'=>'2026-12-23','source'=>'Carga manual'};p['item']['price']=price
+    result=dispatch('material_model_commit',commit_data(p))
+    assert result['created'];assert result['stale'];refute result.key?('scan'),'Un análisis en la respuesta reemplazaría la guía abierta'
+    assert_equal true,@controller.instance_variable_get(:@dirty)
+    assert_equal true,@controller.send(:analysis_state)['stale']
+    assert_equal stored,PlanosSanto::GuideStore.new(@model).read
+    assert_equal 1,@model.operations.count { |row| row.to_s.include?('guardar material del modelo') }
+    assert_equal price,@catalog.read['items'].first['price'],'El precio cargado en la ficha se guarda'
+    # Lo mismo que hace la ventana al volver: relee, regenera y guarda los nombres editados.
+    dispatch('scan');fresh=dispatch('generate',{'ids'=>ids})
+    assert_equal generated['fingerprint'],fresh['fingerprint'],'Vincular no cambia los muebles de la guía'
+  end
+
+  def test_unsaved_guide_still_blocks_painting_and_installing
+    @controller.instance_variable_set(:@dirty,true)
+    {'catalog_bind'=>{},'paint_apply'=>{},'smart_tool_start'=>{'options'=>{}},'smart_quick_start'=>{},'material_photo_create'=>{},'skm_install'=>{},'material_texture_apply'=>{}}.each do |action,data|
+      error=assert_raises(PlanosSanto::ExportError,action) { dispatch(action,data) }
+      assert_match(/Guardá los cambios de la guía/,error.message,action)
+    end
+    assert_empty @model.operations
   end
 
   def test_active_model_change_blocks_pending_commit_and_cancel_releases_token

@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {CatalogItem} from '../sketchup_offline/ui/WorkshopPanel';
-import {addThickness,addWidth,applyDraft,changeKind,chooseThickness,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,groupItems,groupOf,hexColor,inList,linkName,nameCollision,newDraft,parseMeasure,removeThickness,removeWidth,rgbFromHex,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
+import {addThickness,addWidth,applyDraft,changeKind,chooseThickness,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,groupItems,groupOf,hexColor,inList,linkName,nameCollision,newDraft,nativeDefaults,parseMeasure,removeThickness,removeWidth,rgbFromHex,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
 
 // 0.8.17: lógica pura de la grilla agrupada y de «Propiedades del material».
 const item=(patch:Partial<FichaItem>={}):FichaItem=>({id:'a',name:'Roble 18',kind:'sheet',sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'2026-10-22T00:00:00Z',sourceHash:'0'.repeat(64),observed:{},...patch});
@@ -61,6 +61,16 @@ describe('Espesores estándar',()=>{
   expect(inList([15,18],17.95)).toBe(true);expect(inList([15,18],16)).toBe(false);
   expect([[18],[15,18],[12,15,18],[3,5,12,15,18,25],[]].map(thicknessSummary)).toEqual(['18 mm','15 y 18 mm','12, 15 y 18 mm','3 a 25 mm','']);
  });
+ it('desde un material del modelo, Canto trae los valores estándar y respeta los que trae el material',()=>{
+  // Placa y los demás tipos siguen sin medidas inventadas.
+  const native=nativeDefaults({...DEFAULT_THICKNESSES,edgeWidths:[22,45]}),empty=item({kind:'unknown',thicknessesMm:[],widthsMm:[]});
+  const untyped=draftFromItem(empty,native);expect(untyped.thicknesses).toEqual([]);
+  expect(changeKind(untyped,'edge',native)).toMatchObject({thicknesses:['0,45','2'],widths:['22','45'],chosen:null});
+  expect(changeKind(untyped,'sheet',native)).toMatchObject({thicknesses:[],widths:[]});
+  expect(changeKind(changeKind(untyped,'edge',native),'sheet',native)).toMatchObject({thicknesses:[],widths:[]});
+  const own=draftFromItem(item({kind:'unknown',thicknessMm:0.8,thicknessesMm:[0.8],widthsMm:[]}),native);
+  expect(changeKind(own,'edge',native)).toMatchObject({thicknesses:['0,8'],chosen:0,widths:['22','45']});
+ });
  it('cambiar el tipo trae la lista del nuevo tipo solo si la anterior no se tocó',()=>{
   const draft=newDraft('unknown');
   expect(changeKind(draft,'edge').thicknesses).toEqual(['0,45','2']);
@@ -112,6 +122,17 @@ describe('Aplicar la ficha',()=>{
   const edge=item({kind:'edge',thicknessMm:2});
   const chosenEmpty=applyDraft(edge,setThickness(draftFromItem(edge),draftFromItem(edge).chosen!,''));
   expect(Object.values(chosenEmpty.errors.rows!)).toContain('Escribí el espesor elegido.');
+ });
+ it('el precio acepta punto o coma decimal y puntos de miles; lo dudoso es error, nunca otro número',()=>{
+  const base=item(),price=(amount:string)=>{const result=applyDraft(base,{...draftFromItem(base),price:{...draftFromItem(base).price,amount}});return result.item?result.item.price?.amount:result.errors.price;};
+  for(const [text,amount] of [['1500.50',1500.5],['1500,50',1500.5],['1.500,50',1500.5],['1.500',1500],['1500',1500],['10.5',10.5],['10,5',10.5],['95.000',95000],['1.234.567,8',1234567.8],['0.5',0.5],['0,125',0.125],['0.125',0.125],[' 1500 ',1500]] as const)expect(price(text),text).toBe(amount);
+  for(const text of ['1,500','1,500.50','1500.500','1.50.00','1.500.50','15.00.000','1.500,500','1.500.','.5',',5','1..5','1 500','$ 100','1e3','abc'])expect(price(text),text).toBe('Precio: escribí un importe como 1500,50 o 1.500,50.');
+  for(const text of ['0','0,00','-5'])expect(price(text),text).toBe('Precio: escribí un importe mayor que 0.');
+  expect(price('')).toBeUndefined();expect(price('9999999999')).toMatch(/demasiado grande/);
+ });
+ it('un precio guardado que no se tocó queda igual, aunque tenga tres decimales',()=>{
+  const saved=item({price:{amount:1.2345,currency:'ARS',unit:'metro',date:'2026-10-01',source:'Lista'}});
+  expect(applyDraft(saved,{...draftFromItem(saved),notes:'x'}).item!.price!.amount).toBe(1.2345);
  });
  it('arma la ficha completa de una placa y de un canto',()=>{
   const sheet=applyDraft(item(),{...draftFromItem(item()),sku:' MB18 ',skuAuto:false,supplier:'Maderera',notes:'Lista oct.',lengthMm:'2750',widthMm:'1830',grain:'false',price:{amount:'95000',currency:'ARS',unit:'placa',date:'2026-10-01',source:'Lista'}}).item!;

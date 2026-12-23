@@ -2014,7 +2014,7 @@ module PlanosSanto
         active!
         model_material_catalog.preview(data['materialId'])
       when 'material_model_commit'
-        active!;clean_for_paint!
+        active!;clean_for_link!
         raise ExportError,'Volvé a abrir la ficha del material.' unless @model_material_catalog
         refresh_after_material_change(@model_material_catalog.commit(data))
       when 'material_model_cancel'
@@ -2057,11 +2057,11 @@ module PlanosSanto
         result['changed'].to_i>0 ? refresh_after_material_change(result) : result
       when 'material_link_resolve'
         # 0.8.17: the one click left for a real ambiguity (two fichas with the same name).
-        active!;clean_for_paint!
+        active!;clean_for_link!
         refresh_after_material_change(management_library.resolve_link(data))
       when 'material_link_auto'
         # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
-        active!;clean_for_paint!
+        active!;clean_for_link!
         refresh_after_material_change(management_library.auto_link!)
       when 'material_texture_preview'
         active!
@@ -2080,6 +2080,13 @@ module PlanosSanto
 
     def clean_for_paint!
       raise ExportError,'Guardá los cambios de la guía antes de pintar o vincular materiales.' if @dirty
+      clean_for_link!
+    end
+
+    # 0.8.49: crear la ficha de un material del modelo y vincularlo no esperan a que se guarde la guía. Solo escriben el
+    # vínculo en el material (una operación de Deshacer): ni caras ni guía. @dirty no se toca, y el análisis vencido
+    # (refresh_after_material_change) hace que la ventana relea el modelo conservando lo editado. Pintar sigue frenando.
+    def clean_for_link!
       raise ExportError,'Guardá los cambios de la biblioteca antes de pintar o vincular materiales.' if @workshop_dirty
     end
 

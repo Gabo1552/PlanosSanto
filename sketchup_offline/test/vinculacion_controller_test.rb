@@ -59,11 +59,22 @@ class VinculacionControllerTest < Minitest::Test
     assert dispatch('material_link_auto')['noChanges'];assert_equal ['material_link_auto'],@notices,'Sin cambios no se avisa ni se crea otra operación'
   end
 
-  def test_unsaved_guide_blocks_the_explicit_link
+  # 0.8.49: vincular no toca la guía; con cambios sin guardar se permite y la guía sigue marcada sin guardar.
+  def test_unsaved_guide_allows_the_explicit_link_and_stays_unsaved
     @controller.instance_variable_set(:@dirty,true)
-    assert_equal 1,dispatch('skm_library')['autoLink']['pending']
-    assert_raises(PlanosSanto::ExportError) { dispatch('material_link_auto') }
+    linked=dispatch('material_link_auto')
+    assert_equal 1,linked['changed'];assert linked['stale'];refute linked.key?('scan')
+    assert_equal @item['id'],binding['catalogId'];assert_equal true,@controller.instance_variable_get(:@dirty)
+  end
+
+  def test_unsaved_guide_allows_choosing_the_ficha_and_unsaved_library_blocks_both
+    data={'materialId'=>'901','catalogId'=>@item['id'],'revision'=>1}
+    @controller.instance_variable_set(:@workshop_dirty,true)
+    [['material_link_auto',{}],['material_link_resolve',data]].each { |action,value| assert_match(/biblioteca/,assert_raises(PlanosSanto::ExportError) { dispatch(action,value) }.message) }
     assert_nil @roble.get_attribute('PlanosSantoMaterial','binding_v1');assert_empty @notices
+    @controller.instance_variable_set(:@workshop_dirty,false);@controller.instance_variable_set(:@dirty,true)
+    assert dispatch('material_link_resolve',data)['stale'];assert_equal @item['id'],binding['catalogId']
+    assert_equal true,@controller.instance_variable_get(:@dirty)
   end
 
   # Un material vinculado a una ficha que esta biblioteca no tiene (elegido en otra PC) no se toca al abrir; la

@@ -6,7 +6,7 @@ import './material-library.css';
 import {SkmBatchKind,SkmRowKind} from './SkmTypedImport';
 import {initialKinds,typedKinds} from './maderaRules';
 import PhotoMaterialPanel,{TextureAdjustPanel,type PhotoMaterialResult,type PhotoMaterialTarget,type TextureApplyResult} from './PhotoMaterialPanel';
-import {addThickness,addWidth,applyDraft,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMm,groupItems,hexColor,kindLabels,nameCollision,newDraft,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
+import {addThickness,addWidth,applyDraft,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMm,groupItems,hexColor,kindLabels,nameCollision,nativeDefaults,newDraft,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
 import {catalogComplete,catalogMissing} from './workshopRules';
 
 type Suggestions={kind?:string;thicknessMm?:number|null;verified?:boolean};
@@ -21,7 +21,7 @@ export type SkmPreviewRow={id:string;sha256:string;hash?:string;name:string;sour
 export type SkmPreview={token:string;revision:number;rows:SkmPreviewRow[]};
 type PreviewResult=SkmPreview|{cancelled:true};
 type ImportResult={catalog:Catalog;imported:number;skipped?:number;duplicates?:number;rows?:SkmLibraryRow[]};
-type Props={initialModelMaterialId?:string;initialCatalogId?:string;navigationRequestKey?:number;refreshKey?:number;onApplied?:(scan:unknown,warning?:string)=>void;onEdit:(catalogId?:string)=>void;onPaint?:(catalogId?:string,autoStart?:boolean)=>void;onManageModel?:()=>void;onClose?:()=>void;onChanged?:()=>void;onDirtyChange?:(dirty:boolean)=>void;/** Herramientas secundarias de la cáscara (desplegable del encabezado). */tools?:ReactNode};
+type Props={initialModelMaterialId?:string;initialCatalogId?:string;navigationRequestKey?:number;refreshKey?:number;onApplied?:(scan:unknown,warning?:string)=>void;onEdit:(catalogId?:string)=>void;onPaint?:(catalogId?:string,autoStart?:boolean)=>void;onManageModel?:()=>void;onClose?:()=>void;onChanged?:(message?:string)=>void;onDirtyChange?:(dirty:boolean)=>void;/** Herramientas secundarias de la cáscara (desplegable del encabezado). */tools?:ReactNode};
 type Filter=LibraryFilter;
 type ArchiveRow={catalogId:string;name:string;inModel:number;compatibleWith:number;warnings:string[]};
 type OclChange={key:string;from?:unknown;to?:unknown;action:'write'|'update'|'remove'};
@@ -420,8 +420,10 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
  async function saveModelFicha(item:FichaItem){
   if(!modelPreview)return;
   const result=await request<{catalogId:string}>('material_model_commit',{token:modelPreview.token,revision:modelPreview.revision,assetRevision:modelPreview.assetRevision,item});
-  setModelPreview(undefined);await load();onChanged?.();closeFicha(result.catalogId,false);setSelectedId(result.catalogId);
-  setNotice(`Ficha «${item.name}» guardada y vinculada al material del modelo. Se conservaron la textura y las caras pintadas.`);
+  // Lo que falta va también en el aviso de la ventana: el de la biblioteca queda arriba, fuera de la vista al bajar.
+  const missing=catalogMissing(item),lacks=missing.length?` Para Maderera falta: ${missing.join(', ')}.`:'';
+  setModelPreview(undefined);await load();onChanged?.(lacks&&`Ficha «${item.name}» guardada y vinculada.${lacks}`);closeFicha(result.catalogId,false);setSelectedId(result.catalogId);
+  setNotice(`Ficha «${item.name}» guardada y vinculada al material del modelo.${lacks} Se conservaron la textura y las caras pintadas.`);
  }
  function openFicha(id:string,tab:'general'|'texture'='general'){setModelPreview(undefined);setSelectedId(id);setGridFocus(id);setOclResult(undefined);setFicha({mode:'edit',id,tab});setFichaKey(key=>key+1);setMenu('');}
  function closeFicha(focusId?:string,cancelNative=true){if(modelPreview&&cancelNative){void request('material_model_cancel',{token:modelPreview.token}).catch(()=>{});setModelPreview(undefined);}const id=focusId||(ficha?.mode==='edit'?ficha.id:undefined);setFicha(undefined);setFichaDirty(false);setOclResult(undefined);pendingFocus.current=modelPreview&&cancelNative?{native:modelPreview.materialId}:id?{card:id}:'create';}
@@ -630,7 +632,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onClose,onChanged,o
   </div>
   {library&&!busy&&!filtered.length&&!nativeOnly.length&&<div className="material-library-empty" role="status"><strong>{!library.catalog.items.length?'Tu biblioteca empieza acá':query.trim()&&filter!=='archived'?`Ningún material coincide con «${query.trim()}»`:emptyCopy[filter][0]}</strong><p>{library.catalog.items.length?query.trim()&&filter!=='archived'?'Probá otro nombre, SKU o espesor, o quitá los filtros.':emptyCopy[filter][1]:'Creá una ficha, importá materiales SKM o un paquete .zip de otra biblioteca.'}</p>{!library.catalog.items.length?<div className="material-empty-actions"><button type="button" className="primary" disabled={blocked} onClick={()=>{setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Crear ficha</button><button type="button" disabled={blocked} onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>Importar SKM</button></div>:(query||filter!=='all'||favorites||scope!=='workshop')&&<button type="button" onClick={()=>{setQuery('');setFilter('all');setFavorites(false);setScope('workshop');}}>Mostrar todos</button>}</div>}
   
-  {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?{sheet:[],edge:[],edgeWidths:[]}:defaults} nativeSource={modelPreview} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
+  {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?nativeDefaults(defaults):defaults} nativeSource={modelPreview} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
    onDirty={setFichaDirty} oclResult={oclResult} onCloseOcl={()=>setOclResult(undefined)}
    onCancel={()=>closeFicha()}
    onApply={(updated,color)=>void run('Guardando ficha…',()=>modelPreview?saveModelFicha(updated):applyFicha(updated,color))}
