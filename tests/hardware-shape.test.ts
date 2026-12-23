@@ -75,6 +75,29 @@ describe('Sugerencias por la forma',()=>{
     // Con otro nombre la pieza de atrás tampoco se sugiere si el frente ya está.
     expect(drawers({'7/3/1':'Fte','7/4/1':'Frente cajón'})()).toEqual([['7/5','drawer']]);
   });
+  // Módulo SINTÉTICO con cajones interiores en grupos propios (frente y trasera) detrás de un panel exterior.
+  const inner=(outer:string,first:string,firstHeight=300)=>{
+    const at=(x:number,y:number,z:number)=>new Matrix4().makeTranslation(x,y,z);
+    const names:Record<string,string>={'8/3':outer,'8/4/1':first};
+    const node=(id:string,size:[number,number,number],p:[number,number,number]):RawNode=>({id,name:names[id]||'Tablero',kind:'component',definition:id,transform:at(...p).toArray(),mesh:box(...size),children:[]});
+    const drawer=(id:string,y:number,z:number,height:number):RawNode=>({id,name:'Grupo',kind:'group',transform:at(0,y,z).toArray(),children:[node(`${id}/1`,[550,18,height],[25,30,0]),node(`${id}/2`,[510,18,150],[45,470,25])]});
+    const doc:RawDocument={version:1,units:'mm',name:'Módulo SINTÉTICO',furniture:[{id:'8',name:'Módulo',kind:'group',transform:at(0,0,0).toArray(),children:[
+      node('8/1',[18,500,720],[0,0,0]),node('8/2',[18,500,720],[582,0,0]),node('8/3',[596,18,700],[2,-18,10]),drawer('8/4',0,30,firstHeight),drawer('8/5',30,360,300)]}]};
+    const furniture=importDocument(doc,'sketchup-ruby').furniture.map(f=>({...f,naming:{moduleCode:'',bases:[],reference:{upAxis:2 as const,frontAxis:1 as const,frontSign:-1 as const,confirmed:true}}}));
+    const rows=furniture[0].pieces.map(p=>cutPiece([p.id],{name:names[p.id]||'Tablero',furnitureId:'8',furnitureName:'Módulo'}));
+    return shapeSuggestions(furniture,rows).suggestions.flatMap(s=>s.ids.map(id=>`${id} ${s.role}`));
+  };
+  it('0.8.49: una puerta sin nombre se sigue sugiriendo aunque detrás haya un cajón interior con su frente',()=>{
+    const found=inner('Tablero','Frente de cajón');
+    expect(found).toContain('8/3 door');
+    expect(found.some(entry=>entry.startsWith('8/4/'))).toBe(false);
+  });
+  it('0.8.49: el frente de un cajón no resuelve las piezas de otro cajón en su propio grupo',()=>{
+    // El frente del primer cajón, de 640 de alto, queda por delante del segundo.
+    const [both,solved]=['Tablero','Frente de cajón'].map(name=>inner('Tablero',name,640).filter(entry=>entry.startsWith('8/5/')));
+    expect(both.length).toBeGreaterThan(0);
+    expect(solved).toEqual(both);
+  });
   it('0.8.49: una trasera con nombre no se sugiere aunque el cajón no tenga frente reconocido',()=>{
     for(const name of ['Contrafrente','Contra frente cajón','Trasera','Fondo'])
       expect(drawers({'7/3/2':name})()).toEqual([['7/3/1','drawer'],['7/4/1','drawer'],['7/4/2','drawer'],['7/5','drawer']]);

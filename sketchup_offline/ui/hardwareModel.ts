@@ -64,15 +64,15 @@ export function runnerLength(depthMm:number):number|null{
   return fits.length?fits[fits.length-1]:null;
 }
 
-type Ranges=Record<'alto'|'ancho',number[]>;
-/** Desde y hasta dónde va una pieza, a lo alto y a lo ancho del mueble armado (ejes de las cotas totales). */
+type Ranges=Record<'alto'|'ancho'|'profundidad',number[]>;
+/** Desde y hasta dónde va una pieza a lo alto, a lo ancho y en profundidad (crece hacia el frente) del mueble armado. */
 function pieceRanges(f:Furniture,id:string):Ranges|null{
   const envelope=furnitureEnvelope(f),piece=f.pieces.find(p=>p.id===id);
   if(!envelope||!piece)return null;
-  const box=bounds(piece.mesh),matrix=new Matrix4().fromArray(piece.transform),range={alto:[Infinity,-Infinity],ancho:[Infinity,-Infinity]};
+  const box=bounds(piece.mesh),matrix=new Matrix4().fromArray(piece.transform),range:Ranges={alto:[Infinity,-Infinity],ancho:[Infinity,-Infinity],profundidad:[Infinity,-Infinity]};
   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
     const point=new Vector3(x,y,z).applyMatrix4(matrix);
-    for(const axis of ['alto','ancho'] as const){const d=point.dot(envelope.axes[axis]);range[axis][0]=Math.min(range[axis][0],d);range[axis][1]=Math.max(range[axis][1],d);}
+    for(const axis of ['alto','ancho','profundidad'] as const){const d=point.dot(envelope.axes[axis]);range[axis][0]=Math.min(range[axis][0],d);range[axis][1]=Math.max(range[axis][1],d);}
   }
   return range;
 }
@@ -81,8 +81,9 @@ function pieceExtent(f:Furniture,id:string):{alto:number;ancho:number}|null{
   const range=pieceRanges(f,id);
   return range&&{alto:range.alto[1]-range.alto[0],ancho:range.ancho[1]-range.ancho[0]};
 }
-/** `front` tapa buena parte de `piece` mirando el mueble de frente: son del mismo cajón. */
-const covers=(front:Ranges,piece:Ranges)=>(['alto','ancho'] as const).every(axis=>Math.min(front[axis][1],piece[axis][1])-Math.max(front[axis][0],piece[axis][0])>(piece[axis][1]-piece[axis][0])*.25);
+/** `front` tapa buena parte de `piece` mirando el mueble de frente, y `piece` está detrás. Una puerta por delante de un
+ * cajón interior no es parte de ese cajón. */
+const covers=(front:Ranges,piece:Ranges)=>piece.profundidad[1]<=front.profundidad[0]+1&&(['alto','ancho'] as const).every(axis=>Math.min(front[axis][1],piece[axis][1])-Math.max(front[axis][0],piece[axis][0])>(piece[axis][1]-piece[axis][0])*.25);
 
 const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const NAMES:Record<HardwareKind,(length:number|null)=>string>={
@@ -177,8 +178,9 @@ export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles
     if(!rows.some(row=>row.furnitureId===f.id))continue;
     const orientation=f.naming?.reference;
     if(!orientation?.confirmed){unconfirmed.push(rows.find(row=>row.furnitureId===f.id)!.furnitureName);continue;}
-    const fronts=f.pieces.flatMap(({id})=>{const row=rowOf.get(id),own=row&&(roles[id]||hardwareRole(row.name))==='drawer';return own?[pieceRanges(f,id)]:[];}).filter((range):range is Ranges=>!!range);
-    const solved=(id:string)=>{const range=fronts.length?pieceRanges(f,id):null;return !!range&&fronts.some(front=>covers(front,range));};
+    const fronts=f.pieces.flatMap(({id})=>{const row=rowOf.get(id),own=row&&(roles[id]||hardwareRole(row.name))==='drawer';const range=own?pieceRanges(f,id):null;return range?[{range,group:id.slice(0,id.lastIndexOf('/')+1)}]:[];});
+    // Del mismo cajón: dentro del grupo donde está el frente (o del mueble, si el frente está suelto).
+    const solved=(id:string)=>{const range=fronts.length?pieceRanges(f,id):null;return !!range&&fronts.some(front=>id.startsWith(front.group)&&covers(front.range,range));};
     for(const proposal of nameSuggestions(f,orientation,true)){
       const role=hardwareRole(proposal.base);
       if(!role)continue;

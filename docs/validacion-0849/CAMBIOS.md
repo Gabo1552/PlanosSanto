@@ -35,7 +35,7 @@ Origen: una revisión de las ocho secciones con la interfaz real sobre un Sketch
 
 16. Se reconocen «Frente de cajón», «Frentes de cajones» y variantes.
 17. «Refuerzo puerta», «Marco puerta» y similares ya no suman bisagras. La corrediza lleva tirador sin bisagras, con un aviso. Cada pieza tiene «No lleva herrajes», que se puede deshacer.
-18. No se sugiere un contrafrente como frente, ni una pieza detrás de un frente ya reconocido.
+18. No se sugiere un contrafrente como frente, ni una pieza detrás del frente ya reconocido de su cajón. Una puerta con un cajón interior detrás se sigue sugiriendo.
 19. **Pintar:** el doble clic elegía otro material porque la lista se reordenaba. El aviso de espesor nunca aparecía: ahora compara con todos los espesores de la ficha.
 
 ## Pruebas
