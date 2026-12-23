@@ -65,7 +65,7 @@ test('2 · si no se puede guardar, no exporta',async({page},info)=>{
 
 test('4 y 6 · el cartel dice que la opción está apagada y queda claro qué PDF es de un mueble',async({page},info)=>{
  await boot(page,info.outputDir);const preview=sheet(page);
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Placa y cantos: no se imprimen');await expect(preview).toContainText('Se activan en Opciones.');
+ await expect(preview.locator('.a4-order-state')).toHaveText('Placa y cantos: no se imprimen. Se activan en Opciones.');
  await expect(preview.getByRole('link',{name:'Abrir solo este mueble',exact:true})).toBeVisible();
  await expect(preview).toContainText('«Exportar PDF A4» junta los 2 muebles.');await expect(page.locator('.piece-count')).toHaveText(/ · mueble 1 de 2$/);
  await expect(preview.getByRole('status')).toHaveText('Hoja lista');

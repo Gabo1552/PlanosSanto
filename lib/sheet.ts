@@ -6,7 +6,7 @@ import {notesWithoutArrow} from './scene';
 /** Footer under each printed view; the editor viewer shows the same line. */
 /** An interior printed alone carries the cotas (0.8.47: it is the default view), so its footer says so. */
 /** `drawn`: the cotas of that view, so the footer counts what is on the paper (0.8.50). */
-export const sheetCaption=(f:Furniture,view:'front'|'back',drawn?:readonly Pick<Dimension,'total'>[])=>view==='front'?dimensionCaption(f,drawn):f.presentation?.guide?.mode==='interior'?`INTERIOR · ${dimensionCaption(f,drawn)}`:'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
+export const sheetCaption=(f:Furniture,view:'front'|'back',drawn?:readonly Pick<Dimension,'total'|'fronts'>[])=>view==='front'?dimensionCaption(f,drawn):f.presentation?.guide?.mode==='interior'?`INTERIOR · ${dimensionCaption(f,drawn)}`:'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
 
 /**
  * One legend shared by both projections; numbers refer to the same local anchors.

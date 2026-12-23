@@ -1,19 +1,37 @@
-.a4-sheet-preview{margin:16px 0;border:1px solid var(--border);border-radius:10px;background:#fff;overflow:hidden;color:var(--text)}.a4-sheet-preview>header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border-bottom:1px solid var(--border);flex-wrap:wrap}.a4-sheet-preview h2{font-size:17px;margin:0}.a4-sheet-preview p{font-size:13px;line-height:1.55;margin:8px 0}.a4-sheet-preview>p,.a4-preview-blocked{padding:12px 16px}.a4-sheet-preview header p{color:var(--text-muted);margin-bottom:0}.a4-sheet-preview nav{display:flex;gap:8px;flex-wrap:wrap}.a4-sheet-preview a{display:inline-flex;align-items:center;min-height:36px;padding:8px 12px;border:1px solid var(--color-primary);border-radius:6px;color:var(--color-primary);background:#fff;font-size:13px;text-decoration:none}.a4-sheet-preview a:hover{background:var(--surface-hover)}.a4-sheet-preview a:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:3px}.a4-sheet-preview iframe{display:block;border:0;width:100%;height:min(68vh,720px);min-height:300px;background:#F6F5F0}.a4-preview-blocked{background:#fff3dd;color:#795015}.a4-preview-blocked strong{font-size:14px}.a4-preview-fidelity{color:var(--text-muted)}
-.a4-sheet-preview nav{align-items:center}.a4-link-disabled{font-family:inherit;display:inline-flex;align-items:center;min-height:36px;padding:8px 12px;border:1px dashed var(--border-input);border-radius:6px;color:var(--text-muted);background:#F6F5F0;font-size:13px;cursor:not-allowed}.a4-sheet-size{flex-basis:100%;font-size:12px;color:var(--text-muted);text-align:right}
-.a4-sheet-pager{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.a4-sheet-pager button,.a4-preview-blocked button{min-height:36px;padding:7px 12px;border:1px solid var(--color-primary);border-radius:6px;background:#fff;color:var(--color-primary);font-size:13px;cursor:pointer}.a4-sheet-pager button:disabled{opacity:.45;cursor:not-allowed}.a4-sheet-pager select{min-height:36px;max-width:260px;padding:6px 8px;border:1px solid var(--border-input);border-radius:6px;font-size:13px;background:#fff;color:var(--text)}.a4-sheet-pager button:hover:not(:disabled),.a4-preview-blocked button:hover{background:var(--surface-hover)}.a4-sheet-pager button:focus-visible,.a4-sheet-pager select:focus-visible,.a4-preview-blocked button:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}
-.a4-preview-blocked{border-left:4px solid #C98A1B}.a4-preview-blocked strong{display:block}.a4-preview-blocked p{margin:6px 0}.a4-fit-reason{color:#4A3410}.a4-fit-action{font-weight:600}.a4-fit-action span{font-weight:400}.a4-sheet-preview .a4-fit-note{font-size:12px;color:#795015}
-.a4-sheet-frame{position:relative}.a4-sheet-frame.is-stale iframe{opacity:.55;transition:opacity .15s}.a4-stale-badge{position:absolute;top:10px;right:10px;z-index:1;padding:5px 10px;border-radius:999px;background:var(--color-primary);color:#fff;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+/* 0.8.51: una franja baja (estado a la izquierda, acciones a la derecha) y el resto es la hoja. */
+.a4-sheet-preview{margin:16px 0;border:1px solid var(--border);border-radius:10px;background:#fff;overflow:hidden;color:var(--text)}
+.a4-sheet-preview>header{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.a4-sheet-preview p{margin:0;font-size:13px;line-height:1.5}
+.a4-sheet-meta{flex:1 1 300px;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.a4-sheet-meta p,.a4-sheet-meta small{font-size:12px;color:var(--text-muted)}
+.a4-sheet-preview .a4-live-status{font-size:13px;font-weight:600;color:var(--text)}.a4-sheet-preview .a4-live-status[data-note]{font-weight:400}
+.a4-order-state{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0}
+/* Con muchos datos la pastilla ocupa dos renglones antes que cortarse. */
+.a4-sheet-preview .a4-order-state .a4-order-pill{white-space:normal;max-width:100%}
+.a4-sheet-preview .a4-order-missing{color:#6B4510}
+.a4-sheet-preview .a4-sheet-notice{flex-basis:100%;font-size:12px;line-height:1.5;color:#795015}
+
+/* Acciones: todas secundarias; el botón oscuro de la pantalla es «Exportar PDF A4». */
+.a4-sheet-preview nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.a4-sheet-preview header a,.a4-sheet-preview header button,.a4-sheet-preview .a4-preview-blocked button{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:4px 12px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--color-primary);font-family:inherit;font-size:13px;font-weight:500;line-height:1.4;white-space:nowrap;text-decoration:none;cursor:pointer}
+.a4-sheet-preview header a:hover,.a4-sheet-preview header button:hover:not(:disabled),.a4-sheet-preview .a4-preview-blocked button:hover{background:var(--surface-hover)}
+.a4-sheet-preview header a:focus-visible,.a4-sheet-preview header button:focus-visible,.a4-sheet-pager select:focus-visible,.a4-sheet-preview .a4-preview-blocked button:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}
+.a4-sheet-preview header button:disabled{background:var(--surface-2);color:var(--text-disabled);cursor:not-allowed}
+.a4-sheet-preview header a.a4-link-disabled,.a4-sheet-preview header a.a4-link-disabled:hover{border-style:dashed;border-color:var(--border-input);color:var(--text-muted);background:#F6F5F0;cursor:not-allowed}
+.a4-sheet-pager{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.a4-sheet-preview .a4-sheet-pager select{flex:0 1 auto;min-width:0;min-height:32px;max-width:260px;padding:4px 8px;border:1px solid var(--border-input);border-radius:6px;font-size:13px;background:#fff;color:var(--text)}
+@media (max-width:520px){.a4-sheet-preview .a4-sheet-pager button{padding:4px 8px}}
+
+/* La hoja entera, con su proporción (más el margen del visor de PDF), hasta lo que entra en la ventana. */
+.a4-sheet-frame{position:relative}
+.a4-sheet-preview iframe{display:block;border:0;width:100%;height:auto;aspect-ratio:297/214;max-height:calc(100vh - 190px);min-height:240px;background:#F6F5F0}
+.a4-sheet-frame.is-stale iframe{opacity:.55;transition:opacity .15s}
 @media (prefers-reduced-motion:reduce){.a4-sheet-frame.is-stale iframe{transition:none}}
-.a4-sheet-preview a.a4-link-disabled{border:1px dashed var(--border-input);color:var(--text-muted);background:#F6F5F0;cursor:not-allowed}.a4-sheet-preview a.a4-link-disabled:hover{background:#F6F5F0}.a4-link-reason{font-size:12px;color:var(--text-muted)}
-.a4-copy-table{min-height:36px;padding:7px 12px;border:1px solid var(--color-primary);border-radius:6px;background:#fff;color:var(--color-primary);font-size:13px;cursor:pointer}.a4-copy-table:hover:not(:disabled){background:var(--surface-hover)}.a4-copy-table:focus-visible,.a4-sheet-preview a.a4-link-disabled:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}.a4-copy-table:disabled{opacity:.5;cursor:not-allowed}
-.a4-order-state{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.a4-sheet-preview .a4-order-pill{display:inline-flex;align-items:center;gap:6px;margin:0;padding:3px 10px;border-radius:999px;border:1px solid var(--success-solid);background:var(--success-bg);color:var(--success-ink);font-size:12px}.a4-order-state[data-order=none] .a4-order-pill{border-color:var(--border-input);background:#F6F5F0;color:var(--text-muted)}.a4-order-state[data-order=partial] .a4-order-pill{border-color:#C98A1B;background:#fff3dd;color:#6B4510}.a4-sheet-preview .a4-order-missing{margin:0;font-size:12px;color:#6B4510}
-.a4-sheet-preview .a4-live-status{margin:0;padding:6px 16px 0;font-size:12px;color:var(--text-muted)}.a4-sheet-preview .a4-fit-detail{font-size:12px;color:#4A3410}.a4-fit-buttons{display:flex;gap:8px;flex-wrap:wrap}.a4-preview-blocked .a4-fit-fix{background:var(--color-primary);color:#fff}.a4-preview-blocked .a4-fit-fix:hover{background:var(--color-primary-hover)}
-.a4-sheet-meta{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:-6px}.a4-sheet-meta .a4-order-state{flex-basis:auto}.a4-sheet-preview .a4-sheet-meta .a4-live-status{padding:0;margin:0;font-size:12px;color:var(--text-muted)}.a4-sheet-meta .a4-sheet-size{flex-basis:auto;margin-left:auto}
-.a4-sheet-preview .a4-sheet-notice{flex-basis:100%;font-size:12px;color:#795015}
-/* 0.8.41 limpieza: «Abrir PDF» es la acción principal; descargar y copiar quedan como enlaces secundarios. */
-.a4-sheet-preview nav>a:first-child:not(.a4-link-disabled){background:var(--color-primary);color:#fff}
-.a4-sheet-preview nav>a:first-child:not(.a4-link-disabled):hover{background:var(--color-primary-hover)}
-.a4-sheet-preview nav>a+a,.a4-sheet-preview nav>.a4-copy-table{border-color:transparent;background:transparent;text-decoration:underline;text-underline-offset:3px}
-.a4-sheet-preview nav>a+a:hover,.a4-sheet-preview nav>.a4-copy-table:hover:not(:disabled){background:var(--surface-hover)}
-/* 0.8.50: qué PDF trae un mueble y cuál todos; dónde se prenden placa y cantos. */
-.a4-sheet-preview header .a4-sheet-scope{margin-top:2px;font-size:12px}.a4-sheet-preview .a4-order-hint{margin:0;font-size:12px;color:var(--text-muted)}
+.a4-stale-badge{position:absolute;top:10px;right:10px;z-index:1;padding:5px 10px;border-radius:999px;background:var(--color-primary);color:#fff;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+
+/* El único aviso de la hoja que no entra. */
+.a4-preview-blocked{padding:10px 12px;border-left:4px solid #C98A1B;background:#fff3dd;color:#795015}
+.a4-preview-blocked strong{display:block;font-size:14px}.a4-sheet-preview .a4-preview-blocked p{margin:4px 0}
+.a4-fit-reason{color:#4A3410}.a4-fit-action{font-weight:600}.a4-fit-action span{font-weight:400}
+.a4-sheet-preview .a4-fit-detail{font-size:12px;color:#4A3410}.a4-sheet-preview .a4-fit-note{font-size:12px;color:#795015}
+.a4-fit-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
