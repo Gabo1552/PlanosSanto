@@ -137,6 +137,30 @@ class CutlistTest < Minitest::Test
     assert_equal 'Sin material',result['sections'].last['name']
   end
 
+  # 0.8.48: un lado «unknown» dice por qué y qué tiene pintado; el estado y las tiras no cambian.
+  def test_unread_sides_explain_what_is_painted
+    piece('1/1',[700,450,18],{'+y'=>'paint','-y'=>nil},name:'Genérico en un canto')
+    piece('1/2',[500,400,18],name:'Pintada genérica',base:'paint')
+    bare=piece('1/3',[500,400,18],name:'Sin pintar',base:nil)
+    bare.last['base']=nil
+    piece('1/4',[640,300,18],{'+y'=>'edge-a','-x'=>'edge-b'},name:'Con calado')
+    double=piece('1/5',[620,300,18],{'+y'=>'edge-a'},name:'Dorso raro')
+    double.last['faces'].find { |face| face['id']=='1/5-+y' }['back_material_id']='paint'
+    original=method(:node)
+    define_singleton_method(:node) { |p| value=original.call(p);value['metadata']['rectangular']=false if p['id']=='1/4';value }
+    result=build
+    generic=find(result,'Genérico en un canto')
+    assert_equal ['unknown','untyped',['Pintura genérica']],side(generic,'arr').values_at('status','reason','paintedNames')
+    assert_equal %w[same],find(result,'Pintada genérica')['edges'].map { |e| e['reason'] }.uniq
+    assert_equal %w[unpainted],find(result,'Sin pintar')['edges'].map { |e| e['reason'] }.uniq
+    notched=find(result,'Con calado')
+    refute notched['rectangular'];assert_empty notched['strips'],'Una pieza no rectangular sigue sin tiras de canto'
+    assert_equal ['unknown','painted',['Material edge-a']],side(notched,'arr').values_at('status','reason','paintedNames')
+    assert_equal ['painted',['Canto sin vínculo']],side(notched,'izq').values_at('reason','paintedNames')
+    assert_equal ['unknown','same'],side(notched,'der').values_at('status','reason')
+    assert_equal ['unknown','painted',['Material edge-a']],side(find(result,'Dorso raro'),'arr').values_at('status','reason','paintedNames'),'El dorso con otro material no esconde el canto'
+  end
+
   # 0.8.26 (cambio a propósito): la veta sale de la pieza (Grain, eje local en la metadata del escaneo), no del
   # «grainAxis» u/v de un pedido guardado antes de 0.8.16. El largo es la medida a lo largo de la veta.
   def test_grain_follows_the_piece_and_ignores_the_old_saved_u_v_axis

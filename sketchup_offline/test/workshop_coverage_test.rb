@@ -188,7 +188,7 @@ class WorkshopCoverageTest < Minitest::Test
   end
   def test_opening_the_order_and_exporting_each_read_the_model_once
     catalog=approved_catalog;captures=0;fake={'complete'=>true,'pieces'=>[],'materials'=>[]}
-    PlanosSanto::OclReader.stub(:capture,->(_model) { captures+=1;fake }) do
+    PlanosSanto::OclReader.stub(:capture,->(_model,**_scope) { captures+=1;fake }) do
       @workshop.plan;assert_equal 1,captures,'La propuesta automática captura el modelo una sola vez'
       draft=ready_draft(catalog);captures=0
       @workshop.export_order(draft,@dir);assert_equal 1,captures,'Exportar relee el modelo una vez para no mandar un pedido viejo'

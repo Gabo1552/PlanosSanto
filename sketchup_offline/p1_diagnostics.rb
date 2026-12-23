@@ -43,8 +43,15 @@ module PlanosSanto
     end
 
     class Scanner
-      def initialize(model, limits: {})
+      # roots (0.8.48): persistent-id paths («12/34») of the furniture to read. Only those branches (and the material
+      # their containers pass down) are walked, so heavy objects elsewhere in the model never use up the limits.
+      def initialize(model, limits: {}, roots: nil)
         @model = model
+        @roots = roots && roots.to_h { |id| [id.to_s, true] }
+        @branches = (@roots || {}).keys.each_with_object({}) do |id, out|
+          parts = id.split('/')
+          (1...parts.length).each { |length| out[parts.first(length).join('/')] = true }
+        end
         @limits = LIMITS.merge(limits)
         @counts = Hash.new(0)
         @issues = []
@@ -57,8 +64,8 @@ module PlanosSanto
       def scan
         begin
           # Root geometry is retained, even when it is outside any component.
-          @root_geometry = geometry(@model.entities)
-          walk(@model.entities, Geom::Transformation.new, [], [], nil, true, 0)
+          @root_geometry = geometry(@roots ? [] : @model.entities)
+          walk(@model.entities, Geom::Transformation.new, [], [], nil, true, 0, @roots.nil?)
         rescue LimitError => error
           issue('limit', error.message)
         end
@@ -67,7 +74,7 @@ module PlanosSanto
           'sketchup_version' => Sketchup.version.to_s, 'ruby_version' => RUBY_VERSION,
           'units' => { 'positions' => 'mm', 'matrix_translation' => 'mm', 'matrix_basis' => 'dimensionless',
                        'area' => 'mm2_local_unscaled', 'matrix_order' => 'column_major' },
-          'model_guid' => @model.guid.to_s, 'scope' => 'whole_model_including_hidden',
+          'model_guid' => @model.guid.to_s, 'scope' => @roots ? 'selected_furniture_including_hidden' : 'whole_model_including_hidden',
           'selection_paths' => selection_paths, 'complete' => @complete, 'counts' => @counts.transform_keys(&:to_s),
           'opencutlist' => ocl_status, 'issues' => @issues,
           'instances' => @instances, 'definitions' => @definitions.values, 'root_geometry' => @root_geometry,
@@ -106,12 +113,14 @@ module PlanosSanto
         selected.select { |e| instance?(e) }.map { |e| (ancestors + [e]).map { |a| identity(a) } }
       end
 
-      def walk(entities, parent_transform, path, stack, inherited_material, parent_visible, depth)
+      def walk(entities, parent_transform, path, stack, inherited_material, parent_visible, depth, inside = true)
         raise LimitError, "depth: máximo #{@limits[:depth]}" if depth > @limits[:depth]
         entities.each do |entity|
           next unless instance?(entity)
-          consume(:instances)
           route = path + [identity(entity)]
+          within = inside || @roots.key?(route.join('/'))
+          next unless within || @branches.key?(route.join('/'))
+          consume(:instances)
           definition = entity.definition
           key = "definition:#{definition.object_id}"
           # Keys are local to this report. A GUID can change when a definition is edited.
@@ -141,7 +150,7 @@ module PlanosSanto
           if stack.include?(definition.object_id)
             issue('recursive_definition', route.join('/'))
           else
-            walk(definition.entities, world_transform, route, stack + [definition.object_id], effective, visible, depth + 1) if children
+            walk(definition.entities, world_transform, route, stack + [definition.object_id], effective, visible, depth + 1, within) if children
           end
         end
       end

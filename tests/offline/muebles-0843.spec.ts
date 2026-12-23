@@ -15,15 +15,17 @@ type Scan={selected:string[];tree:{roots:unknown[]}};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
 // The test can change what the scan says is selected in SketchUp (the double has no selection).
 let selection:string[]|undefined;
+// The test can also change a reply (a failed reading, other paint).
+let respond:((action:string,reply:Reply)=>Reply)|undefined;
 function native(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string,selected?:string[]){
- await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];selection=selected;
+ await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];selection=selected;respond=undefined;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'materials-cutlist'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
  child.stderr.on('data',()=>{});createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line);pending.get(reply.id)?.(reply);pending.delete(reply.id);});
  await page.exposeFunction('mueblesRequest',async(raw:string)=>{const msg=JSON.parse(raw);calls.push({action:msg.action,data:msg.data});
   const reply=await native(raw);
   if(msg.action==='scan'&&selection&&reply.result)(reply.result as Scan).selected=selection;
-  return reply;});
+  return respond?respond(msg.action,reply):reply;});
  await page.addInitScript({content:'window.sketchup={request(raw){window.mueblesRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
@@ -81,4 +83,39 @@ test('cantos en «Grupos y piezas»: rectángulo con los lados con canto y el no
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).include('.parts-config').analyze();
  expect(violations.map(v=>`${v.impact} ${v.id}`)).toEqual([]);
  await page.screenshot({path:info.outputPath('cantos-tabla-0843.png'),fullPage:true});
+});
+
+test('0.8.48: volver a generar el mismo mueble sin cambios no pierde los cantos',async({page},info)=>{
+ await boot(page,info.outputDir);
+ const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true}),marks=page.locator('.parts-config .piece-edges');
+ await generate.click();await expect(marks.first()).toBeVisible();const rows=await page.locator('tr[data-piece-row]').count();await expect(marks).toHaveCount(rows);
+ // Sin cambios en el modelo ni en la guía: antes, la segunda vez la tabla quedaba sin ningún canto.
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(generate).toBeVisible();await expect(marks).toHaveCount(0);
+ await generate.click();
+ await expect(marks).toHaveCount(rows);await expect(page.locator('.piece-edges line[data-state=edge]')).not.toHaveCount(0);
+});
+
+test('0.8.48: si la lectura de cantos falla se dice por qué y se puede reintentar',async({page},info)=>{
+ await boot(page,info.outputDir);let fail=true;
+ respond=(action,reply)=>action==='cutlist'&&fail?{...reply,result:null,error:'La biblioteca supera 5000 materiales.'}:reply;
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const notice=page.locator('.piece-edges-notice');await expect(notice).toContainText('No se pudieron leer los cantos: La biblioteca supera 5000 materiales.');
+ await expect(page.locator('.piece-edges')).toHaveCount(0);fail=false;
+ await notice.getByRole('button',{name:'Leer cantos',exact:true}).click();
+ await expect(page.locator('.piece-edges').first()).toBeVisible();await expect(notice).toHaveCount(0);
+});
+
+test('0.8.48: canto pintado con un material que no es de tipo canto: se marca y lleva a Materiales; al volver se relee',async({page},info)=>{
+ await boot(page,info.outputDir);
+ respond=(action,reply)=>{if(action==='cutlist'){const pieces=(reply.result as {pieces:{edges:Record<string,unknown>[]}[]}).pieces;for(const piece of pieces)piece.edges=piece.edges.map(edge=>edge.side==='arr'?{side:'arr',status:'unknown',lengthMm:1,reason:'untyped',paintedNames:['Blanco Nature']}:{side:edge.side,status:'unknown',lengthMm:1,reason:'unpainted'});}return reply;};
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ const notice=page.locator('.piece-edges-notice'),row=page.locator('tr[data-piece-row]').first();
+ await expect(notice).toContainText('«Blanco Nature» está pintado en cantos, pero no es un material de tipo canto.');
+ await expect(row.locator('.piece-edge-names')).toHaveText('Revisar: Blanco Nature');await expect(row.locator('line[data-state=review]')).toHaveCount(1);
+ const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).include('.parts-config').analyze();
+ expect(violations.map(v=>`${v.impact} ${v.id}`)).toEqual([]);
+ await page.locator('.parts-config').screenshot({path:info.outputPath('cantos-revisar-0848.png')});
+ const reads=()=>calls.filter(call=>call.action==='cutlist').length;expect(reads()).toBe(1);
+ await notice.getByRole('button',{name:'Abrir Materiales',exact:true}).click();await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');
+ await rail(page,'Muebles').click();await expect(notice).toBeVisible();await expect.poll(reads).toBe(2);
 });

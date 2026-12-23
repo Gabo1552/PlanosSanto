@@ -57,6 +57,10 @@
 .piece-edges svg{flex:none;overflow:visible}
 .piece-edges-board{fill:#f6f3ec;stroke:var(--border-input);stroke-width:1}
 .piece-edges-edge{stroke:#c62828;stroke-width:4;stroke-linecap:square}
+.piece-edges-review{stroke:#b07a1a;stroke-width:4;stroke-dasharray:5 3}
 .piece-edges-unknown{stroke:var(--border-input);stroke-width:1.5;stroke-dasharray:3 2}
 .piece-edge-names{font-size:12px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-.piece-edges[data-edges=none] .piece-edge-names{color:var(--muted)}
+.piece-edges[data-edges=none]:not([data-review]) .piece-edge-names{color:var(--muted)}
+.piece-edges[data-review] .piece-edge-names{color:#6a4511}
+.piece-edges-notice{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#f5ecd9;color:#6a4511;font-size:12px;line-height:1.45}
+.piece-edges-notice span{flex:1 1 220px;overflow-wrap:anywhere}

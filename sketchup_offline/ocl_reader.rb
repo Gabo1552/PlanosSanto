@@ -13,8 +13,10 @@ module PlanosSanto
     EXTRA_KEYS = %w[thickness length_increase width_increase thickness_increase std_sections raw_estimated].freeze
     MAX_MATERIALS = 5000
 
-    def self.capture(model)
-      scanner = P1Diagnostics::Scanner.new(model)
+    # roots (0.8.48): ids of the generated furniture. Cutlist and the order only need those pieces; without it, the
+    # whole model is read (material review and diagnostics).
+    def self.capture(model, roots: nil)
+      scanner = P1Diagnostics::Scanner.new(model, roots: roots)
       diagnostic = scanner.scan
       # Enumerate the actual library as well as applied materials; never purge it.
       library = model.respond_to?(:materials) ? model.materials.to_a : []
