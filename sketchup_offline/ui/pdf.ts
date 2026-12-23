@@ -57,8 +57,8 @@ function ensureGlyphs(font:MetricFont,text:string){
   for(const char of text)if(!'\n\t\r'.includes(char)&&!available.has(char.codePointAt(0)!))throw new A4FitError(undefined,{reason:`El PDF no puede representar el carácter «${char}».`,kind:'glyph',character:char});
 }
 /** One row of the reviewed supplier order. A plain string is the legacy text-only contract. */
-/** `code` is the module·piece code of the saved guide (OrderProposal.codes, the TXT detail code). `lot` is the 1-based supplier TXT lot (board, thickness and edge roles); `grain` the board grain (true: runs along `base`). */
-export type OrderReference={text:string;board?:string;edgeMap?:number[];principal?:string|null;secondary?:string|null;base?:number;height?:number;lot?:number;grain?:boolean|null;code?:string};
+/** `code` is the module·piece code of the saved guide (OrderProposal.codes, the TXT detail code). `lot` is the 1-based supplier TXT lot (board, thickness and edge roles); `grain` the board grain (true: runs along `base`). `reviewSides` (0.8.49): sides (0..3, Arr·Aba·Izq·Der) that go as 0 in the TXT but are painted without a linked edge or could not be read. */
+export type OrderReference={text:string;board?:string;edgeMap?:number[];principal?:string|null;secondary?:string|null;base?:number;height?:number;lot?:number;grain?:boolean|null;code?:string;reviewSides?:number[]};
 export type OrderReferences=Record<string,string|OrderReference>;
 /** F-DESP-B (`order_references_partial`): rows that validate, included rows still under review and excluded rows. */
 export type PartialReferences={references:Record<string,OrderReference>;pending:string[];excluded:string[]};
@@ -70,12 +70,16 @@ export function orderReference(value:string|OrderReference|undefined|null):Order
 export function hasEdgeMap(reference?:OrderReference):reference is OrderReference&{edgeMap:number[]}{
   return !!reference&&Array.isArray(reference.edgeMap)&&reference.edgeMap.length===4&&reference.edgeMap.every(v=>v===0||v===1||v===2);
 }
-export const edgeCode=(reference?:OrderReference)=>hasEdgeMap(reference)?reference.edgeMap.join('·'):'';
+/** 0.8.49: on paper «0» means «sin canto»; a side that is not known prints «?» (the TXT keeps its 0). */
+export const EDGE_REVIEW_MARK='?';
+const sideUnknown=(reference:OrderReference,side:number)=>reference.edgeMap?.[side]===0&&!!reference.reviewSides?.includes(side);
+const hasReview=(reference?:OrderReference)=>hasEdgeMap(reference)&&reference.edgeMap.some((_role,side)=>sideUnknown(reference,side));
+export const edgeCode=(reference?:OrderReference)=>hasEdgeMap(reference)?reference.edgeMap.map((role,side)=>sideUnknown(reference,side)?EDGE_REVIEW_MARK:role).join('·'):'';
 export function boardLine(reference:OrderReference){
   const board=reference.board||reference.text;
   return typeof reference.base==='number'&&typeof reference.height==='number'?`${board} · corte ${plainMm(reference.base)} × ${plainMm(reference.height)}`:board;
 }
-const referenceKey=(reference?:OrderReference)=>reference?JSON.stringify([reference.board??reference.text,reference.edgeMap??null,reference.principal??null,reference.secondary??null,reference.base??null,reference.height??null]):'';
+const referenceKey=(reference?:OrderReference)=>reference?JSON.stringify([reference.board??reference.text,reference.edgeMap??null,reference.principal??null,reference.secondary??null,reference.base??null,reference.height??null,...(hasReview(reference)?[edgeCode(reference)]:[])]):'';
 const normalName=(name:string)=>name.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es');
 /** `pending`: no order assignment yet, but the row is included in the order and still under review (F-DESP-B). */
 export type ListRow={piece:PieceRow;reference?:OrderReference;also:string[];pending?:boolean};
@@ -174,6 +178,10 @@ export function referenceCoverage(project:Project,references?:OrderReferences,pe
   const covered=references?ids.filter(id=>orderReference(references[id])).length:0;
   if(!pending)return {covered,total:ids.length};
   return {covered,pending:ids.filter(id=>waiting.has(id)&&!orderReference(references?.[id])).length,total:ids.length};
+}
+/** 0.8.49: how many sides of the printed pieces show «?» (edge painted but not linked, or not readable). */
+export function edgesToReview(project:Project,references?:OrderReferences):number{
+  return project.furniture.flatMap(f=>f.pieces).reduce((total,p)=>{const reference=orderReference(references?.[p.id]);return total+(hasEdgeMap(reference)?reference.edgeMap.filter((_role,side)=>sideUnknown(reference,side)).length:0);},0);
 }
 /** Workshop-friendly download name: '<obra>-<mueble si es uno solo>-A4-AAAA-MM-DD.pdf'. */
 export function previewFileName(project:Pick<Project,'name'|'furniture'>,date=new Date()):string{
@@ -341,7 +349,7 @@ function tableRows(rows:ListRow[],fonts:Metrics):TableRow[]{
     return {piece,lines,extra,reference,detail,orderLines:(detail?detail.lines.length:legacy.length)+pending.length,height:Math.max(5.6*MM,content+6),pending:pending.length,cells};
   });
 }
-/** Own edge glyph: the order's base × height rectangle; thick solid = 1, dashed = 2, hairline = no edge. */
+/** Own edge glyph: the order's base × height rectangle; thick solid = 1, dashed = 2, hairline = no edge, amber dots = «?» (0.8.49). */
 function edgeGlyph(page:PDFPage,reference:OrderReference&{edgeMap:number[]},right:number,top:number){
   const maxW=8*MM,limit=maxW/GLYPH_H,base=reference.base,height=reference.height;
   const ratio=typeof base==='number'&&typeof height==='number'&&base>0&&height>0?base/height:limit;
@@ -350,12 +358,14 @@ function edgeGlyph(page:PDFPage,reference:OrderReference&{edgeMap:number[]},righ
   page.drawRectangle({x:x0,y:PAGE_H-y0-h,width:w,height:h,color:WHITE});
   const sides:[number,number,number,number][]=[[x0,y0,x0+w,y0],[x0,y0+h,x0+w,y0+h],[x0,y0,x0,y0+h],[x0+w,y0,x0+w,y0+h]];
   sides.forEach(([x1,y1,x2,y2],i)=>{const role=reference.edgeMap[i];
+    if(sideUnknown(reference,i)){page.drawLine({start:{x:x1,y:PAGE_H-y1},end:{x:x2,y:PAGE_H-y2},color:AMBER,thickness:1.4,dashArray:[1.2,1.2]});return;}
     page.drawLine({start:{x:x1,y:PAGE_H-y1},end:{x:x2,y:PAGE_H-y2},color:role?INK:GRAY,thickness:role===1?1.6:role===2?1.1:0.5,...(role===2?{dashArray:[1.6,1.1]}:{})});});
 }
 /** Full legend of the edge code and a compact one with the same SKUs, used only when the full one does not fit. */
 function edgeLegend(rows:TableRow[]):{full:string;compact:string}|undefined{
   const structured=rows.map(r=>r.reference).filter(hasEdgeMap);
   if(!structured.length)return undefined;
+  const review=structured.some(hasReview),zero=review?`0 = sin canto · ${EDGE_REVIEW_MARK} = canto sin vincular o sin leer, revisar`:'0 = sin canto',zeroCompact=review?`0 = sin canto · ${EDGE_REVIEW_MARK} = revisar`:'0 = sin canto';
   const skus=(group:typeof structured,role:1|2)=>[...new Set(group.filter(r=>r.edgeMap.includes(role)).map(r=>(role===1?r.principal:r.secondary)||'sin asignar'))];
   // Codes belong to each supplier board. Different boards can legitimately use code 1 for different SKUs;
   // keep that mapping explicit instead of printing a global «1 = ABS / PVC» with no board association.
@@ -363,12 +373,12 @@ function edgeLegend(rows:TableRow[]):{full:string;compact:string}|undefined{
     const groups=new Map<string,typeof structured>();
     for(const reference of structured){const board=reference.board||'Placa sin identificación';groups.set(board,[...(groups.get(board)||[]),reference]);}
     const assignments=[...groups].map(([board,group])=>`${board}: ${([1,2] as const).flatMap(role=>{const values=skus(group,role);return values.length?[`${role} = ${values.join(' / ')}`]:[];}).join(', ')}`).join(' · ');
-    return {full:`Cantos por placa: ${assignments} · 0 = sin canto · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
-      compact:`Cantos Arr·Aba·Izq·Der por placa: ${assignments} · 0 = sin canto.`};
+    return {full:`Cantos por placa: ${assignments} · ${zero} · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
+      compact:`Cantos Arr·Aba·Izq·Der por placa: ${assignments} · ${zeroCompact}.`};
   }
   const principal=skus(structured,1).join(' / '),secondary=skus(structured,2).join(' / ');
-  return {full:`Cantos: ${[principal&&`1 = ${principal} (principal)`,secondary&&`2 = ${secondary} (secundario)`,'0 = sin canto'].filter(Boolean).join(' · ')} · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
-    compact:`Cantos Arr·Aba·Izq·Der: ${[principal&&`1 = ${principal}`,secondary&&`2 = ${secondary}`,'0 = sin canto'].filter(Boolean).join(' · ')}.`};
+  return {full:`Cantos: ${[principal&&`1 = ${principal} (principal)`,secondary&&`2 = ${secondary} (secundario)`,zero].filter(Boolean).join(' · ')} · orden Arr·Aba·Izq·Der sobre base × altura del TXT.`,
+    compact:`Cantos Arr·Aba·Izq·Der: ${[principal&&`1 = ${principal}`,secondary&&`2 = ${secondary}`,zeroCompact].filter(Boolean).join(' · ')}.`};
 }
 function rowCount(f:Furniture,references:OrderReferences|undefined,pending:readonly string[]|undefined,fold:boolean){try{return listRows(f,references,fold,pending).length;}catch{return Infinity;}}
 /** Numbers and the lever that matches the cause, for a list that does not fit on page 1. Since 0.8.16 it is advice: the list continues on hoja 2. */
