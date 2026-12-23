@@ -3,6 +3,7 @@ import {mm} from '../../lib/model';
 import {allowanceText,edgeToBuy,edgeTotals,edgeWithAllowance,formatMetres,plural,type EdgeAllowance} from './workshopRules';
 import {usable,type BoardGroup,type LayoutGroup,type LegendEntry,type MaterialOptimization,type OrderOptimization} from './sheetOptimizer';
 import type {Catalog,OrderPlan} from './WorkshopPanel';
+import {searchText} from './materialLibraryModel';
 import HelpPopover from './HelpPopover';
 
 // 0.8.20 «Maderera»: lo único que queda es lo que necesita la maderera, placa por placa (material + espesor real de la
@@ -87,13 +88,11 @@ export function pieceProblems(board:Pick<ProjectBoard,'problems'|'fichas'>):Boar
  const known=new Set((board.fichas||[]).map(ficha=>ficha.reason));
  return board.problems.map(problem=>({...problem,reasons:problem.reasons.filter(reason=>!known.has(reason))})).filter(problem=>problem.reasons.length);
 }
-/** Texto para buscar: sin tildes ni mayúsculas. */
-const fold=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 /** 0.8.50: el buscador ignora tildes y encuentra «3 mm», «19,05» o «19.05». Cada palabra tiene que estar; un número con
  * «mm» busca ese espesor y no otro que lo contenga («3 mm» no trae 13 ni 18,3). */
 export function matchesMaterial(m:{name:string;sku:string;thicknessMm:number},query:string):boolean{
- const text=` ${fold(`${m.name} ${m.sku}`)} `,thickness=mm(m.thicknessMm);
- let rest=fold(query);const sizes:string[]=[];
+ const text=` ${searchText(`${m.name} ${m.sku}`)} `,thickness=mm(m.thicknessMm);
+ let rest=searchText(query);const sizes:string[]=[];
  rest=rest.replace(/(\d+(?:[.,]\d+)?)\s*mm\b/g,(_all,value:string)=>{sizes.push(value.replace('.',','));return ' ';});
  return sizes.every(value=>value===thickness||text.includes(` ${value} `)||text.includes(` ${value}mm`)||text.includes(` ${value} mm`))
   &&rest.split(/\s+/).filter(Boolean).every(word=>text.includes(word)||thickness.includes(word.replace('.',',')));
@@ -194,8 +193,8 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
   <div className="workshop-board-head"><div><h3 id={`${id}-title`}>{label}</h3>{board.thicknessInList===false&&<span className="workshop-badge is-warning workshop-off-list" role="note">{OFF_LIST}</span>}<p className="workshop-hint">{board.sku||'Sin SKU'} · {m.lengthMm&&m.widthMm?`placa de ${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'sin formato'} · {m.grain?'con veta a lo largo':m.grain===false?'sin veta':'veta sin cargar'}</p></div>
    <div className="workshop-board-export"><button className="workshop-primary" disabled={busy||!ready} aria-label={`Exportar TXT de ${label}`} aria-describedby={`${id}-file`} aria-busy={exporting||undefined} onClick={()=>onExport(board)}>{exporting?'Exportando TXT…':'Exportar TXT…'}</button><small id={`${id}-file`}>{ready?`Archivo: ${board.fileName}`:'No se puede exportar: resolvé los problemas de abajo.'}</small></div></div>
   <dl className="workshop-figures workshop-board-figures">
-   <div><dt>Placas a comprar</dt><dd>{m.status==='ok'?m.sheets.length:'—'}{m.status==='ok'&&<Unplaced count={unplaced}/>}<small>{m.lengthMm&&m.widthMm?`de ${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Sin formato'}</small></dd></div>
-   <div><dt>Aprovechamiento</dt><dd>{m.utilization===null?'—':percent.format(m.utilization)}<Meter value={m.utilization}/><small>{area.format(placedM2(m))} m² netos de {area.format(m.boughtM2)} m²</small></dd></div>
+   <div><dt>Placas a comprar</dt><dd>{m.status==='ok'?m.sheets.length:'—'}{m.status==='ok'&&<Unplaced count={unplaced}/>}</dd></div>
+   <div><dt>Aprovechamiento</dt><dd>{m.utilization===null?'—':percent.format(m.utilization)}<small>{area.format(placedM2(m))} m² netos de {area.format(m.boughtM2)} m²</small></dd></div>
    <div><dt>Piezas</dt><dd>{m.pieces+m.unsized}<small>{m.rotatable?`${plural(m.rotatable,'se puede girar','se pueden girar')} (rota 1)`:'Todas con rota 0'}</small></dd></div>
    {m.status==='ok'&&m.method==='experto'&&m.sawMetres!==undefined&&<div><dt>Recorrido de sierra estimado</dt><dd>{formatMetres(m.sawMetres)} m<small>{m.estimatedSawSteps!==undefined?`${m.estimatedSawSteps} pasos estimados`:''} · confirmar con la maderera</small></dd></div>}
   </dl>
@@ -220,7 +219,7 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
     <div className="workshop-legend"><h4 id={`${id}-legend`}>Piezas <HelpPopover inline title="Leyenda de piezas"><p>Piezas con la misma medida comparten letra y color. Tocá una letra (o la pieza en el diagrama) para resaltarla; «Ver en el modelo» la marca en SketchUp.</p><p>{m.grain?`Veta a lo largo de la placa (${mm(m.lengthMm!)} mm): las piezas mantienen su base en ese sentido.`:'Las piezas giradas llevan ↻ en el diagrama.'} El TXT lleva las medidas de las piezas, no las del diagrama.</p></HelpPopover></h4>
      <ul className="workshop-legend-list" aria-labelledby={`${id}-legend`}>{legendRows.map(entry=>{const here=onSheet.get(entry.key)||0;return <li key={entry.key} className={`${active===entry.key?'is-active':''}${here?'':' is-absent'}`} onMouseEnter={()=>setHover(entry.key)} onMouseLeave={()=>setHover(null)}>
       <button className="workshop-legend-key" aria-pressed={picked===entry.key} aria-label={`Resaltar pieza ${entry.key}`} onClick={()=>pick(entry.key)}><span className="workshop-swatch" style={{background:pieceColor(m.legend,entry.key)}} aria-hidden="true"/>{entry.key}</button>
-      <span className="workshop-legend-text"><span className="workshop-legend-line"><strong>{mm(entry.base)} × {mm(entry.height)} mm</strong><span className="workshop-legend-count">{here?`${here} en esta · `:''}{placed.get(entry.key)} en total</span></span><small>{names(entry.details)}</small>
+      <span className="workshop-legend-text"><span className="workshop-legend-line"><strong>{mm(entry.base)} × {mm(entry.height)} mm</strong><span className="workshop-legend-count">{here&&m.sheets.length>1?`${here} en esta · `:''}{placed.get(entry.key)} en total</span></span><small>{names(entry.details)}</small>
        <button className="workshop-piece-link" onClick={()=>{const piece=firstPiece(entry.key);if(piece)onHighlight(piece);}} disabled={busy} aria-label={`Ver en el modelo: pieza ${entry.key}`}>Ver en el modelo</button></span>
      </li>;})}</ul>
     </div>
@@ -230,9 +229,9 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
  </section>;
 }
 
-type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;/** Se abrió el detalle de esta placa. */onOpen?:(key:string)=>void;/** Hay una lectura en curso; sin este dato vale `busy`. */refreshing?:boolean;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number};children?:ReactNode};
+type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;/** Se abrió el detalle de esta placa. */onOpen?:(key:string)=>void;/** Hay un material abierto (o se volvió a la lista). */onDetail?:(open:boolean)=>void;/** Hay una lectura en curso; sin este dato vale `busy`. */refreshing?:boolean;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number};children?:ReactNode};
 /** Resumen por material y espesor; solo se abre el despiece elegido. `children` (cantos y piezas fuera) va solo en la lista. */
-export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,onOpenMaterial,onEditMaterial,onShowPiece,onOpen,refreshing,renderSettings,methodLabel='General',outsideCount=0,target,children}:Props){
+export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,onOpenMaterial,onEditMaterial,onShowPiece,onOpen,onDetail,refreshing,renderSettings,methodLabel='General',outsideCount=0,target,children}:Props){
  const [query,setQuery]=useState(''),[targetNotice,setTargetNotice]=useState('');
  const handledTarget=useRef<number|undefined>(undefined);
  const [selected,setSelected]=useState<string|null>(null),back=useRef<HTMLButtonElement>(null),cards=useRef(new Map<string,HTMLButtonElement>());
@@ -241,6 +240,7 @@ export default function SheetOptimizationView({result,boards,busy,exporting,onEx
  const current=materials.find(m=>m.key===selected),sheets=ok.reduce((sum,m)=>sum+m.sheets.length,0),net=ok.reduce((sum,m)=>sum+placedM2(m),0),bought=ok.reduce((sum,m)=>sum+m.boughtM2,0);
  const unplaced=materials.reduce((sum,m)=>sum+unplacedCount(m),0),partial=outsideCount>0||unplaced>0||materials.some(m=>m.status!=='ok');
  const notifyOpen=useRef(onOpen);notifyOpen.current=onOpen;
+ const inDetail=!!current;useEffect(()=>{onDetail?.(inDetail);},[inDetail,onDetail]);
  useEffect(()=>{
   if(!target||busy||handledTarget.current===target.sequence)return;
   const match=result.materials.find(m=>m.materialId===target.catalogId&&Math.abs(m.thicknessMm-target.thicknessMm)<0.01);
@@ -254,17 +254,17 @@ export default function SheetOptimizationView({result,boards,busy,exporting,onEx
  useEffect(()=>{if(!gone)return;setSelected(null);setTargetNotice(`${openLabel.current||'El material abierto'} ya no tiene piezas en el proyecto.`);},[gone]);
  function open(key:string){setTargetNotice('');onOpen?.(key);setSelected(key);requestAnimationFrame(()=>back.current?.focus());}
  function close(){const key=selected;setSelected(null);requestAnimationFrame(()=>key&&cards.current.get(key)?.focus());}
+ const help=<HelpPopover title="Cómo leer esta estimación"><p><strong>Optimización estimada · {methodLabel}.</strong> El cálculo respeta la veta y la configuración del material. La maderera puede optimizar distinto: confirmá con ella la cantidad de placas.</p><p>El TXT lleva las medidas de las piezas, no las del diagrama. Cada material y espesor se optimiza por separado, juntando todos los muebles; el formato de la placa sale de su ficha en Materiales.</p></HelpPopover>;
  return <><section className="workshop-optim" aria-labelledby="workshop-optim-title" aria-busy={busy}>
-  <div className="workshop-optim-heading"><h3 id="workshop-optim-title">Placas del proyecto</h3><span className="workshop-badge">{methodLabel}</span>
-   <HelpPopover title="Cómo leer esta estimación"><p><strong>Optimización estimada · {methodLabel}.</strong> El cálculo respeta la veta y la configuración del material. La maderera puede optimizar distinto: confirmá con ella la cantidad de placas.</p><p>El TXT lleva las medidas de las piezas, no las del diagrama. Cada material y espesor se optimiza por separado, juntando todos los muebles; el formato de la placa sale de su ficha en Materiales.</p></HelpPopover></div>
+  <h3 id="workshop-optim-title" className="workshop-sr-only">Placas del proyecto</h3>
   {targetNotice&&<p role="status">{targetNotice}</p>}
   {(refreshing??busy)&&<p className="workshop-loading" role="status">Actualizando medidas y validaciones…</p>}
-  {current?<><button ref={back} className="workshop-back" onClick={close}><span aria-hidden="true">←</span> Volver a materiales</button>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece}/></>:<>
-   {!!materials.length&&<dl className="workshop-figures workshop-project-totals" aria-label="Totales del proyecto">
-    <div><dt>Placas a comprar</dt><dd>{sheets}<Unplaced count={unplaced}/><small>{partial?`Total parcial${unplaced?'':' · hay piezas sin ubicar'}`:`${plural(materials.length,'material y espesor','materiales y espesores')}`}</small></dd></div>
+  {current?<><div className="workshop-summary"><button ref={back} className="workshop-back" onClick={close}><span aria-hidden="true">←</span> Volver a materiales</button>{help}</div>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece}/></>:<>
+   {!!materials.length&&<div className="workshop-summary"><dl className="workshop-figures workshop-project-totals" aria-label="Totales del proyecto">
+    <div><dt>Placas a comprar</dt><dd>{sheets}<Unplaced count={unplaced}/>{partial&&<small>{`Total parcial${unplaced?'':' · hay piezas sin ubicar'}`}</small>}</dd></div>
     <div><dt>Superficie</dt><dd>{area.format(net)} m²<small>netos de {area.format(bought)} m² comprados</small></dd></div>
-    <div><dt>Aprovechamiento total</dt><dd>{bought?percent.format(net/bought):'—'}<Meter value={bought?net/bought:0}/></dd></div>
-   </dl>}
+    <div><dt>Aprovechamiento total</dt><dd>{bought?percent.format(net/bought):'—'}</dd></div>
+   </dl>{help}</div>}
    {outsideCount>0&&<p className="workshop-hint">{plural(outsideCount,'pieza fuera del cálculo','piezas fuera del cálculo')}. Mirá los motivos abajo.</p>}
    {materials.length>1&&<label className="workshop-material-search">Buscar material o SKU<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nombre, código o espesor"/></label>}
    {!!materials.length&&!visibleMaterials.length&&<p role="status">No hay materiales con esa búsqueda. <button onClick={()=>setQuery('')}>Limpiar búsqueda</button></p>}
@@ -288,9 +288,11 @@ export function EdgeTotalsView({plan,catalog,allowance={kind:'percent',factor:1}
  const toLink=onOpenMaterial?[...new Map((boards||[]).flatMap(board=>board.edgeReview||[]).filter(review=>review.reason!=='untyped'&&toMaterials(review)).map(review=>[review.materialId!,review.name] as const))]:[];
  const none=allowance.kind==='percent'&&allowance.factor<=1,rule=none?'Sin sobrante':`Con sobrante: ${allowanceText(allowance)}`;
  return <section className="workshop-edges" aria-labelledby="workshop-edges-title"><h3 id="workshop-edges-title">Total de cantos del proyecto</h3>
-  {lines.length||loose?<div className="material-review-table"><table className="workshop-estimate-table"><caption className="workshop-sr-only">Cantos del proyecto: metros por material de canto</caption><thead><tr><th scope="col">Canto</th><th scope="col" className="workshop-num">Metros netos</th><th scope="col" className="workshop-num">Con sobrante</th><th scope="col" className="workshop-num">A comprar</th><th scope="col" className="workshop-num">Lados</th><th scope="col" className="workshop-num">Piezas</th></tr></thead>
-   <tbody>{lines.map(line=>{const gross=edgeWithAllowance(line,allowance);return <tr key={`${line.id}|${line.widthMm}`}><th scope="row">{line.label}<small>{line.sku}</small></th><td className="workshop-num">{formatMetres(line.metres)} m</td><td className="workshop-num">{formatMetres(gross)} m</td><td className="workshop-num">{plural(edgeToBuy(gross),'metro','metros')}</td><td className="workshop-num">{line.sides}</td><td className="workshop-num">{line.pieces}</td></tr>;})}
-    {loose&&<tr className="workshop-edges-unlinked"><th scope="row">Sin vincular<small>{loose.names.length?loose.names.join(', '):'Canto pintado'} · van con 0 en el TXT</small></th><td className="workshop-num">{formatMetres(loose.metres)} m</td><td className="workshop-num">—</td><td className="workshop-num workshop-edges-link">{toLink.length?toLink.map(([id,name])=><button key={id} disabled={busy} aria-label={`Abrir en Materiales ${name}`} title={name} onClick={()=>onOpenMaterial!(id)}>Abrir en Materiales</button>):'—'}</td><td className="workshop-num">{loose.sides}</td><td className="workshop-num">{loose.pieces}</td></tr>}</tbody></table></div>:<p className="workshop-hint">Todavía no hay lados con un canto de Materiales.</p>}
+  {lines.length||loose?<div className="material-review-table"><table className="workshop-estimate-table"><caption className="workshop-sr-only">Cantos del proyecto: metros por material de canto</caption><thead><tr><th scope="col">Canto</th><th scope="col">Ancho</th><th scope="col" className="workshop-num">Metros netos</th><th scope="col" className="workshop-num">Con sobrante</th><th scope="col" className="workshop-num">A comprar</th><th scope="col" className="workshop-num">Lados</th><th scope="col" className="workshop-num">Piezas</th></tr></thead>
+   <tbody>{lines.map((line,index)=>{const gross=edgeWithAllowance(line,allowance),rolls=lines.filter(other=>other.id===line.id).length;return <tr key={`${line.id}|${line.widthMm}`}>
+     {line.id!==lines[index-1]?.id&&<th scope={rolls>1?'rowgroup':'row'} rowSpan={rolls>1?rolls:undefined} className="workshop-edge-name">{catalog.items.find(item=>item.id===line.id)?.name.trim()||'Sin nombre'} <span>{line.sku}</span></th>}
+     <th scope="row" className="workshop-edge-width" data-label="Ancho">{line.widthMm===null?'Sin cargar':`${mm(line.widthMm)} mm`}</th><td className="workshop-num" data-label="Metros netos">{formatMetres(line.metres)} m</td><td className="workshop-num" data-label="Con sobrante">{formatMetres(gross)} m</td><td className="workshop-num workshop-edge-buy" data-label="A comprar">{plural(edgeToBuy(gross),'metro','metros')}</td><td className="workshop-num" data-label="Lados">{line.sides}</td><td className="workshop-num" data-label="Piezas">{line.pieces}</td></tr>;})}
+    {loose&&<tr className="workshop-edges-unlinked"><th scope="row" colSpan={2} className="workshop-edge-name">Sin vincular <span>{loose.names.length?loose.names.join(', '):'Canto pintado'} · van con 0 en el TXT</span></th><td className="workshop-num" data-label="Metros netos">{formatMetres(loose.metres)} m</td><td className="workshop-num" data-label="Con sobrante">—</td><td className="workshop-num workshop-edges-link" data-label="A comprar">{toLink.length?toLink.map(([id,name])=><button key={id} disabled={busy} aria-label={`Abrir en Materiales ${name}`} title={name} onClick={()=>onOpenMaterial!(id)}>Abrir en Materiales</button>):'—'}</td><td className="workshop-num" data-label="Lados">{loose.sides}</td><td className="workshop-num" data-label="Piezas">{loose.pieces}</td></tr>}</tbody></table></div>:<p className="workshop-hint">Todavía no hay lados con un canto de Materiales.</p>}
   {(!!missing||!!unassigned||!!outside)&&<ul className="workshop-edges-notes">{!!outside&&<li>No se suman {formatMetres(outside.metres)} m de canto de {plural(outside.pieces,'pieza que no va','piezas que no van')} a ninguna placa.</li>}{!!missing&&<li>{plural(missing,'pieza con cantos no se cuenta','piezas con cantos no se cuentan')}: faltan sus medidas.</li>}{!!unassigned&&<li>{plural(unassigned,'pieza tiene','piezas tienen')} lados con canto sin producto de Materiales.</li>}</ul>}
   <p className="workshop-footnote">{rule}. A comprar: redondeado al metro entero. <HelpPopover inline title="Metros de canto"><p>Metros netos con las medidas de las piezas: arriba y abajo suman la base, izquierda y derecha la altura.</p><p>{allowance.kind==='strip'?`Con sobrante: cada lado con canto es una tira y la canteadora deja un sobrante; se suman ${mm(allowance.mm)} mm por tira (se cambia en Ajustes de corte).`:none?'Sin sobrante.':`Con sobrante: ${Math.round((allowance.factor-1)*100)} % de margen de desperdicio.`} A comprar, redondeado al metro entero.</p>{loose&&<p>Sin vincular: cantos pintados que no están vinculados a un canto de Materiales. En el TXT ese lado va con 0; vinculalos en Materiales para que se compren.</p>}</HelpPopover></p>
  </section>;

@@ -78,7 +78,7 @@ test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({p
  // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  for(const name of ['Más','Ayuda: Herrajes'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
- await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
  await expect(card('Otro mueble').getByRole('table',{name:'Herrajes de Otro mueble'})).toBeVisible();
  expect(await axe(page,'Herrajes')).toEqual([]);
 });
@@ -156,7 +156,7 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  fake.hardware_status=()=>({status:[{furnitureId:'1',furnitureName:'Bajo Mesada',hinges:4,runners:0,sides:{}}]});
  const {view,card}=await openHardware(page);
  await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras y 0 correderas');
- await expect(card('Bajo Mesada')).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
  await expect(view.locator('.cutlist-totals')).toContainText('en el modelo: 4 bisagras y 0 correderas');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeDisabled();
  await view.getByRole('button',{name:'Más',exact:true}).click();
@@ -206,7 +206,7 @@ test('Herrajes 0.8.49: una pieza calculada se saca con «No lleva herrajes» y s
  expect(await axe(page,'botón de sacar herrajes')).toEqual([]);
  await page.setViewportSize({width:1100,height:700});await page.screenshot({path:info.outputPath('herrajes-sacar-SINTETICA.png')});
  await without.click();
- await expect(rows).toHaveCount(0);await expect(otro).toContainText('Sin herrajes calculados ni agregados.');
+ await expect(rows).toHaveCount(0);await expect(otro).toContainText('Sin herrajes');
  await expect(view.locator('.cutlist-notice')).toContainText('no lleva herrajes');
  const sent=calls.filter(call=>call.action==='hardware_role');expect(sent).toHaveLength(1);expect(sent[0].data).toMatchObject({role:'none'});
  expect(Object.values((await send('hardware_status') as {roles:Record<string,string>}).roles)).toEqual(['none']);
@@ -278,8 +278,8 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  await expect(bajo.locator('tr.is-manual .hardware-name')).toHaveText(['Pata regulable']);
  await bajo.getByRole('button',{name:'Quitar Pata regulable de Bajo Mesada',exact:true}).click();
  await expect(view.locator('.cutlist-notice')).toHaveText('Pata regulable quitado de Bajo Mesada.');
- await expect(bajo).toContainText('Sin herrajes calculados ni agregados.');
- await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · 2 agregados a mano');
+ await expect(bajo).toContainText('Sin herrajes');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · 40 agregados a mano');
  await expect(view.getByRole('note').filter({hasText:'Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).'})).toBeVisible();
  expect(await axe(page,'herrajes a mano')).toEqual([]);
  await page.screenshot({path:info.outputPath('herrajes-a-mano-SINTETICO.png'),fullPage:true});
@@ -309,7 +309,7 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  // Piezas: el renglón de herrajes cuenta lo agregado a mano, y el CSV y el paquete de obra lo llevan.
  await rail(page,'Piezas').click();
  const pieces=page.locator('section.cutlist:not(.hardware)');
- await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 bisagras · 1 tirador · 2 agregados a mano. Suman al CSV.Ver herrajes');
+ await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 bisagras · 1 tirador · 40 agregados a mano. Suman al CSV.Ver herrajes');
  await pieces.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  expect((await csvRows()).filter(row=>row[0]==='Herraje').map(row=>[row[1],row[3],row[4],row[5],row[7]])).toEqual([
@@ -502,4 +502,31 @@ test('Herrajes 0.8.50: a 440 px nada queda cortado de costado',async({page},info
  expect(source!.y).toBeGreaterThanOrEqual(title!.y+title!.height);expect(source!.y+source!.height).toBeLessThanOrEqual(box!.y+box!.height+1);
  expect(await axe(page,'herrajes a 440')).toEqual([]);
  await otro.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('herrajes-440-SINTETICA.png')});
+});
+
+test('Herrajes 0.8.51: una franja, «Sin ficha» una vez con el camino, y un renglón para el mueble sin herrajes',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page),otro=card('Otro mueble'),bajo=card('Bajo Mesada'),marks=otro.locator('.hardware-no-ficha');
+ // El título queda para lectores de pantalla; el filtro, el resumen y las acciones van en la misma línea.
+ const head=view.locator('header.page-header');await expect(head).toHaveClass(/is-quiet/);
+ const middle=async(item:Locator)=>{const box=(await item.boundingBox())!;return box.y+box.height/2;};
+ const strip=[head.getByLabel('Mueble',{exact:true}),head.locator('.cutlist-totals'),head.getByRole('button',{name:'Colocar en el modelo',exact:true})];
+ for(const item of strip)expect(Math.abs(await middle(item)-await middle(strip[0]))).toBeLessThan(8);
+ // La explicación se ve una sola vez y nombra cuáles son; cada renglón conserva su marca con nombre.
+ const note=view.getByRole('note').filter({hasText:'Sin ficha en la biblioteca'});
+ await expect(note).toContainText('Sin ficha en la biblioteca: Bisagra cazoleta 35 mm y Tirador.');
+ await expect(marks).toHaveText(['Sin ficha en la biblioteca','Sin ficha en la biblioteca']);
+ for(const box of await marks.evaluateAll(list=>list.map(item=>item.getBoundingClientRect().width)))expect(box).toBeLessThanOrEqual(24);
+ // Sin herrajes: un renglón, con «+ Agregar herraje» al lado.
+ await expect(bajo).toContainText('Sin herrajes');expect((await bajo.boundingBox())!.height).toBeLessThan(52);
+ expect(await axe(page,'herrajes 0.8.51')).toEqual([]);await page.screenshot({path:info.outputPath('herrajes-0851-SINTETICO.png'),fullPage:true});
+ // Al agregar, el formulario sigue abierto para sumar otro.
+ await addFree(bajo,'Pata regulable','4');await expect(bajo.getByRole('form')).toBeVisible();await expect(view.locator('.cutlist-totals')).toContainText('4 agregados a mano');
+ // Un solo botón principal en la sección, también con el formulario abierto.
+ await expect(view.locator('.cutlist-generate')).toHaveCount(1);
+ await note.getByRole('button',{name:'Cargar en Materiales',exact:true}).click();
+ await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');await expect(page.getByRole('alert')).toHaveCount(0);
+ // Con la ficha cargada, deja de nombrarse y su renglón queda sin marca.
+ await addFicha('Tirador barra','TIR');await rail(page,'Herrajes').click();
+ await expect(note).toContainText('Sin ficha en la biblioteca: Bisagra cazoleta 35 mm.');await expect(marks).toHaveCount(1);
 });
