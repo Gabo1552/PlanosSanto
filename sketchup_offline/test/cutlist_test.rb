@@ -137,6 +137,54 @@ class CutlistTest < Minitest::Test
     assert_equal 'Sin material',result['sections'].last['name']
   end
 
+  # 0.8.48: un lado «unknown» dice por qué y qué tiene pintado; el estado y las tiras no cambian.
+  def test_unread_sides_explain_what_is_painted
+    piece('1/1',[700,450,18],{'+y'=>'paint','-y'=>nil},name:'Genérico en un canto')
+    piece('1/2',[500,400,18],name:'Pintada genérica',base:'paint')
+    bare=piece('1/3',[500,400,18],name:'Sin pintar',base:nil)
+    bare.last['base']=nil
+    piece('1/4',[640,300,18],{'+y'=>'edge-a','-x'=>'edge-b'},name:'Con calado')
+    double=piece('1/5',[620,300,18],{'+y'=>'edge-a'},name:'Dorso raro')
+    double.last['faces'].find { |face| face['id']=='1/5-+y' }['back_material_id']='paint'
+    original=method(:node)
+    define_singleton_method(:node) { |p| value=original.call(p);value['metadata']['rectangular']=false if p['id']=='1/4';value }
+    result=build
+    generic=find(result,'Genérico en un canto')
+    assert_equal ['unknown','untyped',['Pintura genérica']],side(generic,'arr').values_at('status','reason','paintedNames')
+    assert_equal %w[same],find(result,'Pintada genérica')['edges'].map { |e| e['reason'] }.uniq
+    assert_equal %w[unpainted],find(result,'Sin pintar')['edges'].map { |e| e['reason'] }.uniq
+    notched=find(result,'Con calado')
+    refute notched['rectangular'];assert_empty notched['strips'],'Una pieza no rectangular sigue sin tiras de canto'
+    assert_equal ['unknown','painted',['Material edge-a']],side(notched,'arr').values_at('status','reason','paintedNames')
+    assert_equal ['painted',['Canto sin vínculo']],side(notched,'izq').values_at('reason','paintedNames')
+    assert_equal ['unknown','same'],side(notched,'der').values_at('status','reason')
+    assert_equal ['unknown','painted',['Material edge-a']],side(find(result,'Dorso raro'),'arr').values_at('status','reason','paintedNames'),'El dorso con otro material no esconde el canto'
+  end
+
+  # El dorso de la cara del canto también cuenta, salvo que las caras grandes tengan el mismo material en su dorso.
+  def test_paint_on_the_back_of_a_side_is_not_hidden_by_the_board_material
+    back=lambda { |id,names| @pieces.find { |p| p['id']==id }['faces'].each { |face| face['back_material_id']='paint' if names.include?(face['id'].delete_prefix("#{id}-")) } }
+    piece('1/1',[700,450,18],name:'Dorso pintado');back.call('1/1',['+y'])
+    piece('1/2',[500,400,18],name:'Todo el dorso igual');back.call('1/2',FACES.keys)
+    piece('1/3',[620,300,18],{'+y'=>'paint'},name:'Dorso de placa y canto genérico');back.call('1/3',FACES.keys)
+    result=build
+    assert_equal ['unknown','untyped',['Pintura genérica']],side(find(result,'Dorso pintado'),'arr').values_at('status','reason','paintedNames')
+    assert_empty find(result,'Todo el dorso igual')['edges'].filter_map { |edge| edge['paintedNames'] },'Un dorso igual en toda la pieza no es un canto'
+    assert_equal ['untyped',['Pintura genérica']],side(find(result,'Dorso de placa y canto genérico'),'arr').values_at('reason','paintedNames')
+  end
+
+  # Copias de un componente con la placa pintada en las caras y los cantos heredando otro material en cada instancia.
+  def test_copies_that_inherit_other_paint_on_their_sides_are_not_merged
+    faces={'-z'=>'board','+z'=>'board'}
+    2.times { |i| piece("1/#{i+1}",[700,450,18],faces,name:'Lateral',definition:'lateral',base:nil);@pieces.last['base']=[nil,'paint'][i] }
+    piece('1/3',[700,450,18],faces,name:'Lateral',definition:'lateral',base:nil)
+    rows=build['pieces']
+    assert_equal [%w[1/1 1/3],%w[1/2]],rows.map { |row| row['ids'] }.sort_by(&:first)
+    bare,painted=rows.sort_by { |row| row['id'] }
+    assert_equal 'unpainted',side(bare,'arr')['reason']
+    assert_equal ['untyped',['Pintura genérica']],side(painted,'arr').values_at('reason','paintedNames')
+  end
+
   # 0.8.26 (cambio a propósito): la veta sale de la pieza (Grain, eje local en la metadata del escaneo), no del
   # «grainAxis» u/v de un pedido guardado antes de 0.8.16. El largo es la medida a lo largo de la veta.
   def test_grain_follows_the_piece_and_ignores_the_old_saved_u_v_axis

@@ -39,7 +39,7 @@ import {frontFromPick,proposeOrientation,type NameSuggestion,type NamingOrientat
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,SOURCE_TEXT,startProposals,withRow,type InlineProposals} from './inlineNames';
 import {FULL_NAME_LIMIT} from './names';
 import {chooserLists,chosenIn,type ChooserList,type ChooserNode} from './chooserLists';
-import {edgesByPiece} from './edgeOutline';
+import {edgeOutline,edgesByPiece} from './edgeOutline';
 import {checksSummary,exportChecks} from './exportChecks';
 import EdgeOutlineMark from './EdgeOutlineMark';
 import HardwarePanel from './HardwarePanel';
@@ -125,7 +125,7 @@ export default function App(){
   const [planosTab,setPlanosTab]=useState<'sheet'|'adjust'>('sheet'),[sheetProblem,setSheetProblem]=useState(false),[chooserOpen,setChooserOpen]=useState(false),chooserToggle=useRef<HTMLButtonElement>(null);
   const [toolNotice,setToolNotice]=useState('');
   // 0.8.43: cantos de cada pieza (lista de corte de Ruby), leídos una vez por guía generada o guardada.
-  const [edgePieces,setEdgePieces]=useState<ReadonlyMap<string,CutlistPiece>>(),edgesFor=useRef('');
+  const [edgePieces,setEdgePieces]=useState<ReadonlyMap<string,CutlistPiece>>(),edgesFor=useRef(''),[edgesError,setEdgesError]=useState(''),[edgesRetry,setEdgesRetry]=useState(0);
   const [optimizationTarget,setOptimizationTarget]=useState<{catalogId:string;thicknessMm:number;sequence:number}>();
   const workshopTrigger=useRef<HTMLButtonElement>(null),proposeButton=useRef<HTMLButtonElement>(null);
   const [showWorkshop,setShowWorkshop]=useState(false),[workshopTab,setWorkshopTab]=useState<'catalog'|'order'>('catalog'),[workshopDirty,setWorkshopDirty]=useState(false);
@@ -196,15 +196,19 @@ export default function App(){
   const saveObra=useCallback((json:string,modelName:string)=>new Promise<GuideFurniture[]|undefined>(resolve=>resolve(windowGuide())).then(furniture=>request<{path?:string;cancelled?:boolean}>('obra_json',{json,modelName,...(furniture?{furniture}:{})})),[windowGuide]);
   useEffect(()=>{if(!dirty)setPendingConfirm(undefined);},[dirty]);
   // 0.8.43: cantos por pieza para la tabla de Muebles. Una lectura por guía generada o guardada (huella, revisión y muebles),
-  // no por tecla: los cantos salen del modelo pintado, no de los nombres. Sin respuesta, la tabla no muestra cantos.
+  // no por tecla: los cantos salen del modelo pintado, no de los nombres. Si la lectura falla, la tabla dice por qué y deja reintentar.
   const edgesKey=project?JSON.stringify([fingerprint,revision,modelReads,project.furniture.map(f=>f.id)]):'';
+  // 0.8.48: otra guía (o ninguna) olvida la lectura anterior ANTES de pedir la nueva. Antes se borraba después y, si se
+  // volvía a generar el mismo mueble sin cambios, la clave era la misma: no se pedía otra vez y la tabla quedaba sin cantos.
+  useEffect(()=>{edgesFor.current='';setEdgePieces(undefined);setEdgesError('');},[edgesKey]);
   useEffect(()=>{
+    // Crear o vincular una ficha en Materiales cambia qué se toma como canto: al volver a Muebles se lee otra vez.
+    if(destination==='materials')edgesFor.current='';
     if(destination!=='furniture'||!edgesKey||contextChanged||edgesFor.current===edgesKey)return;
-    edgesFor.current=edgesKey;
-    void request<CutlistData>('cutlist',{}).then(data=>{if(edgesFor.current===edgesKey)setEdgePieces(Array.isArray(data?.pieces)?edgesByPiece(data.pieces):undefined);}).catch(()=>{if(edgesFor.current===edgesKey){edgesFor.current='';setEdgePieces(undefined);}});
-  },[destination,edgesKey,contextChanged]);
-  // Another guide (or none): the edges of the previous one are not shown while the new ones load.
-  useEffect(()=>{setEdgePieces(undefined);},[edgesKey]);
+    const key=edgesKey;edgesFor.current=key;setEdgesError('');
+    void request<CutlistData>('cutlist',{}).then(data=>{if(edgesFor.current!==key)return;if(!Array.isArray(data?.pieces))throw new Error('SketchUp no devolvió la lista de piezas.');setEdgePieces(edgesByPiece(data.pieces));})
+      .catch(value=>{if(edgesFor.current===key){edgesFor.current='';setEdgePieces(undefined);setEdgesError(value instanceof Error?value.message:String(value));}});
+  },[destination,edgesKey,contextChanged,edgesRetry]);
   useEffect(()=>{
     if(!markingFront)return;
     function cancel(event:KeyboardEvent){if(event.key==='Escape'&&!event.defaultPrevented){setMarkingFront(false);setFrontError('');}}
@@ -239,6 +243,8 @@ export default function App(){
   const chosen=activeProposals?.chosen||{},moduleCode=furniture?.naming?.moduleCode||moduleFromName(furniture?.name||'');
   const prefixNote=!workCode?' (sin prefijo de obra)':!moduleCode?' (falta el módulo del mueble)':'';
   const issues=proposalIssues(chosen,suggestions,workCode,moduleCode),issueList=issueTexts(issues);
+  // 0.8.48: materiales pintados en algún canto de este mueble que no son de tipo canto (una línea arriba de la tabla).
+  const untypedEdges=useMemo(()=>edgePieces?[...new Set(rows.flatMap(p=>edgeOutline(p.dimensions,edgePieces.get(p.id)).untyped))].sort((a,b)=>a.localeCompare(b,'es')):[],[edgePieces,rows]);
   const visiblePieces=rows.filter(p=>(!onlySelected||p.memberIds.includes(piece?.id||''))&&(!onlyProposals||!proposing||suggestionFor.has(p.id))&&(p.memberIds.includes(editingPieceId)||searchable(`${p.code} ${p.name} ${furniture?.naming?.bases.find(b=>b.id===p.id)?.base||''} ${chosen[p.id]??''}`).includes(searchable(pieceQuery.trim()))))||[];
   // Muebles names pieces and Planos draws them: each module only builds what it shows. The Planos viewer is the A4 itself.
   const planos=destination==='guides';
@@ -858,6 +864,8 @@ export default function App(){
                   <div className="name-proposals-actions"><button type="button" className="primary" disabled={!!busy||!issues.picked.length||issueList.length>0} aria-describedby={issueList.length?'name-proposals-pending':'name-proposals-save'} aria-keyshortcuts="Control+Enter" onClick={()=>void applyAll()}>{busy==='Guardando guía…'?'Guardando…':`Aplicar todas (${issues.picked.length})`}</button><button type="button" disabled={!!busy} onClick={closeProposals}>Descartar</button></div>
                   <p id="name-proposals-save" className="hint">«Aplicar todas» guarda la guía{syncNames?' y renombra en SketchUp en una sola operación (Ctrl+Z la deshace)':' (la sincronización de nombres está apagada: solo cambia la guía)'}. «Aplicar» en una fila solo cambia la guía. <kbd>Enter</kbd>: siguiente · <kbd>Esc</kbd>: deshacer fila · <kbd>Ctrl</kbd>+<kbd>Enter</kbd>: aplicar todas.</p>
                 </section>}
+                {edgesError&&!contextChanged&&!modelAnalysisStale&&<div className="piece-edges-notice" role="status"><span>No se pudieron leer los cantos: {edgesError}</span><button type="button" disabled={!!busy} onClick={()=>setEdgesRetry(value=>value+1)}>Leer cantos</button></div>}
+                {untypedEdges.length>0&&<div className="piece-edges-notice" role="status"><span>{untypedEdges.length===1?<>«{untypedEdges[0]}» está pintado en cantos, pero no es un material de tipo canto.</>:<>{untypedEdges.length} materiales pintados en cantos no son de tipo canto: {untypedEdges.slice(0,3).join(', ')}{untypedEdges.length>3?'…':''}.</>} Creá la ficha como canto en Materiales; no hace falta repintar.</span><button type="button" disabled={!!busy} onClick={()=>navigateModule('materials')}>Abrir Materiales</button></div>}
                 <div className="table-scroll" ref={partsScroll}><table aria-label="Piezas del mueble"><thead><tr><th>Código</th><th>Pieza y medidas · mm</th></tr></thead><tbody>{visiblePieces.map(p=><tr key={p.id} data-piece-row={p.id} aria-selected={p.memberIds.includes(piece?.id||'')} className={p.memberIds.includes(piece?.id||'')?'selected':''} onClick={()=>selectPiece(p.id)}><td><button className="piece-code-button" aria-label={`Elegir ${p.code}`} disabled={!!busy} onClick={e=>{e.stopPropagation();selectPiece(p.id,true);}}>{p.code}</button><small>×{p.quantity}</small></td><td>{(()=>{const s=suggestionFor.get(p.id),current=furniture.naming?.bases.find(b=>b.id===p.id)?.base??p.name;
                   if(!s)return <input data-piece-name={p.id} aria-label={`Nombre ${p.code}`} value={current} maxLength={70} disabled={!!busy} onFocus={()=>startNameEdit(p.id)} onBlur={()=>{editSnapshot.current=undefined;setEditingPieceId('');}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancelNameEdit(p.id);event.currentTarget.blur();}else if(event.key==='Enter'||(event.key==='Tab'&&!event.shiftKey)){event.preventDefault();stepNameEdit(p.id);if(event.key==='Enter')event.currentTarget.blur();}}} onChange={e=>changeFurniture(f=>withNaming(f,workCode,undefined,{id:p.id,base:e.target.value}))}/>;
                   // 0.8.43: an open proposal fills the row's own field; it reaches the guide with «Aplicar» or «Aplicar todas».

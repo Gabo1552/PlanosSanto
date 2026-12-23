@@ -33,7 +33,7 @@ module PlanosSanto
       workshop=Workshop.new(model,session,directory:directory)
       catalog=CatalogStore.new(directory:directory).read
       report=begin
-        OclReader.capture(model)
+        OclReader.capture(model,roots:session.document.fetch('furniture',[]).map { |root| root['id'] })
       rescue P1Diagnostics::LimitError,ArgumentError => error
         raise ExportError,error.message
       end
@@ -139,10 +139,13 @@ module PlanosSanto
       board=stage ? stage['board'] : unrectangular_board(big_ids,context)
       material=material_for(board,big_ids,context)
       thickness=lengths[w].round(2)
-      observation=stage ? OclReader.projected_edges(context['report'],row.merge(stage['orientation']),g) : nil
+      # Una pieza no rectangular no tiene ejes del pedido: los lados se miran igual, solo para decir qué está pintado.
+      orientation=stage ? stage['orientation'] : {'axes'=>[u,v],'frontSign'=>[[0,1],[1,2],[2,0]].include?([u,v]) ? 1 : -1,'flipX'=>false,'flipY'=>false}
+      observation=OclReader.projected_edges(context['report'],row.merge(orientation),g)
       edges=SIDES.each_with_index.map do |side,index|
-        edge=edge_side(side,stage && stage['sides'][index],observation && observation['sides'][index],context).merge('lengthMm'=>lengths[index<2 ? u : v].round(2))
+        edge=edge_side(side,stage && stage['sides'][index],stage && observation['sides'][index],context).merge('lengthMm'=>lengths[index<2 ? u : v].round(2))
         key=edge_key(edge)
+        edge=edge.merge(side_paint(observation['sides'][index],observed,big,context)) if edge['status']=='unknown'
         key ? edge.merge('edgeKey'=>key) : edge
       end
       along=grain(board,g,u,v);grained=along && along!='none'
@@ -208,6 +211,34 @@ module PlanosSanto
       {'side'=>side,'status'=>'observed','observedIds'=>edges.map { |material| material['id'] },'name'=>edges.map { |material| material['name'] }.join(' / ')}
     end
 
+    # 0.8.48: por qué un lado quedó «sin leer» y qué tiene pintado, para que Muebles lo muestre. Solo informa: no cambia
+    # el estado del lado, las tiras ni el pedido.
+    #   scan: la pieza no entró en el recorrido · shape: no hay una cara plana en ese lado · unpainted: sin pintar
+    #   same: el mismo material que las caras grandes · untyped: pintado con un material que no es de tipo canto
+    #   painted: todas sus caras tienen el mismo canto · partial: canto solo en una parte, o más de uno
+    # Se mira frente y dorso de cada cara. El dorso que comparten las caras grandes es el fondo de la pieza, no un canto.
+    def self.side_paint(side,observed,big,context)
+      return {'reason'=>'scan'} unless observed
+      faces=side['faceMaterials']
+      return {'reason'=>'shape'} if faces.empty?
+      type=lambda { |id| context['materials'][id] && context['materials'][id]['category'] }
+      fronts=big.filter_map { |face| face['front_material_id'] || face['back_material_id'] };backs=fronts+big.filter_map { |face| face['back_material_id'] }
+      others=[]
+      shown=faces.map do |face|
+        front,back=face['front_material_id'],face['back_material_id'];ids=[front,back].compact.uniq;edges=ids.select { |id| type.call(id)=='edge' }
+        next edges if edges.any?
+        others << front if front && !fronts.include?(front)
+        others << back if back && !(front ? backs : fronts).include?(back)
+        ids
+      end
+      return {'reason'=>'unpainted'} if shown.all?(&:empty?)
+      edges=shown.flatten.uniq.select { |id| type.call(id)=='edge' }
+      others=others.uniq.reject { |id| type.call(id)=='sheet' }
+      return {'reason'=>'same'} if edges.empty? && others.empty?
+      reason=edges.empty? ? 'untyped' : (edges.size==1 && shown.all? { |ids| ids==edges } ? 'painted' : 'partial')
+      {'reason'=>reason,'paintedNames'=>(edges.empty? ? others : edges).filter_map { |id| context['materials'][id] && context['materials'][id]['name'].to_s }}
+    end
+
     # Clave estable del canto para agruparlo: la ficha si existe; si no, los materiales pintados.
     def self.edge_key(edge)
       return "catalog:#{edge['catalogId']}" if edge['status']=='catalog' && edge['catalogId']
@@ -261,7 +292,7 @@ module PlanosSanto
       groups={}
       entries.each do |entry|
         signature=[entry['furnitureId'],entry['definitionId'] || entry['id'],entry['name'],entry['sectionKey'],entry['lengthMm'],entry['widthMm'],entry['thicknessMm'],
-                   entry['edges'].map { |edge| [edge['status'],edge['catalogId'],edge['observedIds']] },entry['grain'],entry['rectangular'],entry['grainAxis'],entry['grainSource'],entry['grainReview']]
+                   entry['edges'].map { |edge| [edge['status'],edge['catalogId'],edge['observedIds'],edge['reason'],edge['paintedNames']] },entry['grain'],entry['rectangular'],entry['grainAxis'],entry['grainSource'],entry['grainReview']]
         found=groups[signature]
         if found
           found['ids'] << entry['id'];found['idCodes'] << entry['code'];found['quantity']+=1;found['codes'] |= [entry['code']] unless entry['code'].empty?

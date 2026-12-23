@@ -27,7 +27,8 @@ test('respaldo de :has() y polyfills en el bundle empaquetado',async({page})=>{
   expect(await style('dup-radio',['display','align-items','min-height'])).toEqual(['flex','center','34px']);
   expect(await style('dup-select',['display','font-weight','margin-top'])).toEqual(['block','700','10px']);
   expect(await style('filter',['display','align-items'])).toEqual(['flex','center']);
-  expect(await style('workshop',['display','align-items'])).toEqual(['flex','flex-start']);
+  // Chromium 159 informa «flow-start» para el mismo flex-start declarado.
+  expect((await style('workshop',['display','align-items'])).map(value=>value.replace('flow-start','flex-start'))).toEqual(['flex','flex-start']);
   const before=(await style('group',['color']))[0];
   await page.evaluate(()=>(document.querySelector('#group input') as HTMLInputElement).click());
   await expect.poll(async()=>(await style('group',['color']))[0]).toBe('rgb(23, 76, 123)');

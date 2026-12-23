@@ -74,7 +74,7 @@ module PlanosSanto
     def order(profile: true)
       @session.check_current!
       catalog=@catalog.read;report=nil
-      read=lambda { report ||= OclReader.capture(@model) }
+      read=lambda { report ||= OclReader.capture(@model,roots:furniture_ids) }
       service=SupplierOrder.new(@session.document,@session.fingerprint,catalog,
         material_proposal:lambda { |id| native_proposal(read.call,id,catalog) },maderera:profile ? active_maderera : nil,names:window_names)
       service.detail_codes=codes;@read=read;@order_catalog=catalog
@@ -98,6 +98,8 @@ module PlanosSanto
     rescue ExportError
       nil
     end
+    # 0.8.48: solo se leen los muebles de la guía; lo pesado del resto del modelo no agota los topes del recorrido.
+    def furniture_ids;@session.document.fetch('furniture',[]).map { |root| root['id'] };end
     def native_piece(report,id)
       report['pieces'].find { |piece| piece['path'].join('/')==id }
     end
@@ -161,7 +163,7 @@ module PlanosSanto
     def edge_observations(row)
       proposal=order.proposal
       raise ExportError,'Pieza desconocida en este pedido.' unless proposal['geometry'].key?(row['id'])
-      report=OclReader.capture(@model)
+      report=OclReader.capture(@model,roots:furniture_ids)
       OclReader.projected_edges(report,row,proposal['geometry'].fetch(row['id']))
     end
     def current_draft!(draft,service=order)
