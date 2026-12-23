@@ -18,6 +18,8 @@ export type Dimension={
   label:{center:Point;angle:number;width:number;height:number;rect:Rect};
   /** Codes of other pieces with the same measure in the same direction, covered by this cota. */
   shared?:string[];
+  /** 0.8.51: only the depth total, when hidden doors or drawer fronts add to it: how the footer names them. */
+  fronts?:string;
   /** Set only when no free position existed: the cota prints anyway, flagged in the viewer and the sheet. */
   issue?:string;
 };
@@ -105,11 +107,13 @@ export const showAllDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensio
 /** Back to the default: the three totals and no piece cota; moved positions are kept. */
 export const onlyTotalDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensionDisplay({...f.dimensionDisplay,shownPieces:[],hiddenTotals:[]});
 /** `drawn`: the cotas of the printed view (0.8.50). Equal measures share one and hidden pieces have none, so the choices alone count more. */
-export function dimensionCaption(f:Furniture,drawn?:readonly Pick<Dimension,'total'>[]){
+/** 0.8.51: a depth that includes doors that are not drawn says so: the measure is right, the drawing shows less. */
+export function dimensionCaption(f:Furniture,drawn?:readonly Pick<Dimension,'total'|'fronts'>[]){
   const totals=drawn?drawn.filter(d=>d.total).length:totalChoices(f).filter(c=>c.visible).length,pieces=drawn?drawn.filter(d=>!d.total).length:dimensionChoices(f).filter(c=>c.visible).length;
   if(!totals&&!pieces)return 'COTAS OCULTAS · MEDIDAS EN LA TABLA';
+  const fronts=drawn?.find(d=>d.fronts)?.fronts;
   const total=totals===TOTAL_DIMENSIONS.length?'TOTALES DEL MUEBLE':totals?`${totals} TOTAL${totals===1?'':'ES'}`:'';
-  return `COTAS EN mm · ${[total,pieces?`${pieces} DE PIEZA`:'PIEZAS EN LA TABLA'].filter(Boolean).join(' · ')}`;
+  return `COTAS EN mm · ${[total,pieces?`${pieces} DE PIEZA`:'PIEZAS EN LA TABLA',fronts&&`PROF. CON ${fronts.toLocaleUpperCase('es')}`].filter(Boolean).join(' · ')}`;
 }
 
 /** Two cotas are the same measure within this tolerance, and only if they also print the same text. */
