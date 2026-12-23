@@ -3,12 +3,15 @@
 .hardware{--hw-calc:var(--text-muted);--hw-calc-bg:var(--surface-2);--hw-manual:var(--info-ink);--hw-manual-bg:var(--info-bg)}
 .hardware .cutlist-menu-text{gap:4px}
 .hardware-sheet{display:flex;flex-direction:column;gap:12px}
-.hardware-sheet>.cutlist-filters,.hardware-sheet>p,.hardware-sheet>div[role=alert]{margin:0}
-.hardware-card{border:1px solid var(--cl-line);border-left:4px solid var(--kind-hardware);border-radius:4px;background:#fff}
-.hardware-card-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 10px;background:var(--cl-bar);border-bottom:1px solid var(--cl-line)}
+.hardware-sheet>p,.hardware-sheet>div[role=alert]{margin:0}
+.hardware-card{border:1px solid var(--cl-line);border-radius:var(--radius-md);background:#fff}
+/* Una sola franja: mueble, resumen y acciones. */
+.hardware .hardware-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.hardware .hardware-summary>.cutlist-totals{margin:0;font-size:14px}
+.hardware-card-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 10px;background:var(--cl-bar);border-bottom:1px solid var(--cl-line);border-radius:var(--radius-md) var(--radius-md) 0 0}
 .hardware-card-head h3{margin:0;font-size:15px;font-weight:600}
 .hardware-placed{margin-left:auto;font-size:12px;color:var(--cl-muted)}
-.hardware-card>.cutlist-table-wrap,.hardware-card>.hardware-add,.hardware-card>.hardware-add-toggle,.hardware-card>.hardware-block,.hardware-card>.cutlist-hinge-sides,.hardware-card>.cutlist-hardware-notes,.hardware-card>.hardware-empty{margin:8px 10px}
+.hardware-card>.cutlist-table-wrap,.hardware-card>.hardware-add,.hardware-card>.hardware-add-toggle,.hardware-card>.hardware-block,.hardware-card>.cutlist-hinge-sides,.hardware-card>.cutlist-hardware-notes{margin:8px 10px}
 .hardware-empty{color:var(--cl-muted);font-size:12px}
 .hardware-table td{vertical-align:middle}
 .hardware-table .hardware-name{font-weight:600}
@@ -48,7 +51,23 @@
 .hardware-block .hardware-chips li{justify-content:flex-start;gap:4px;padding:1px 2px 1px 10px;border:1px solid var(--cl-line);border-radius:var(--radius-pill);background:var(--surface-zebra)}
 .hardware-add-toggle{display:flex;align-items:center;gap:10px}
 .hardware .hardware-add-toggle .cutlist-link-button{margin-left:0;padding-left:0}
-.hardware-card .hardware-empty+.hardware-add-toggle{margin-top:-4px}
+/* Mueble sin herrajes: un renglón. Lo que se abra (agregar, avisos, sugerencias) va debajo, a lo ancho. */
+.hardware-card.is-empty{display:flex;flex-wrap:wrap;align-items:center}
+.hardware-card.is-empty>*{flex:1 0 calc(100% - 20px);min-width:0}
+.hardware-card.is-empty>.hardware-card-head{flex:0 1 auto;padding:4px 10px;border:0;background:none}
+.hardware-card.is-empty>.hardware-add-toggle{flex:0 0 auto;margin:2px 0}
+.hardware-card.is-empty>.hardware-notice{order:1}
+/* Sin ficha: la explicación va una vez arriba; en el renglón, la marca. */
+.hardware-no-ficha{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:2px;color:var(--cl-warn-ink);vertical-align:middle}
+.hardware-no-ficha-note{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.hardware .hardware-no-ficha-note>.cutlist-link-button{min-height:24px;margin-left:0;padding-top:0;padding-bottom:0}
+/* Lado de las bisagras: sin recuadro propio y con las opciones al lado del nombre. */
+.hardware-card>.cutlist-hinge-sides{padding:8px 0 0;border:0;border-top:1px solid var(--cl-line);border-radius:0}
+.hardware-card>.cutlist-hinge-sides>legend{float:left;width:100%;margin-bottom:2px;padding:0;font-size:13px}
+.hardware-card>.cutlist-hinge-sides>.cutlist-hinge-side{clear:both}
+.hardware-card .cutlist-hinge-side>span{flex:0 1 260px}
+.hardware-card .cutlist-hinge-side>label{display:inline-flex;align-items:center;gap:5px;min-height:24px}
+.hardware-card .cutlist-hinge-side input{margin:0}
 /* 0.8.50: en la ventana plegada (440 px) el origen va debajo del nombre, sin correr la tabla de costado. */
 .hardware .cutlist-table-wrap{position:relative}
 @media screen and (max-width:560px){

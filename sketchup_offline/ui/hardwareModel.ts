@@ -123,6 +123,8 @@ export function runnerName(name:string):boolean{
   if(!match)return false;
   return !RUNNER_PART.test(text.slice(0,match.index))&&!/(?<![a-z0-9])puertas?(?![a-z0-9])/.test(text);
 }
+/** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
+export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
 export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null):{ficha:HardwareFicha|null;warning:string|null}{
   const named={hinge:(name:string)=>/bisagra/.test(fold(name)),runner:runnerName,handle:(name:string)=>/tirador|manija/.test(fold(name))}[kind];
@@ -133,7 +135,7 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
   }
   if(found.length>1){const favorites=found.filter(item=>item.favorite);if(favorites.length===1)found=favorites;}
   if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:found[0].sku||null},warning:null};
-  if(!found.length)return {ficha:null,warning:'Sin ficha en la biblioteca'};
+  if(!found.length)return {ficha:null,warning:NO_FICHA};
   return {ficha:null,warning:`${found.length} fichas posibles: marcá una como favorita`};
 }
 
@@ -202,12 +204,11 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano
- * suma a su clase si es el mismo herraje que uno calculado o una corredera; de lo demás se cuentan los renglones (uno
- * puede ser de 200 tornillos). */
+ * suma a su clase si es el mismo herraje que uno calculado o una corredera; lo demás va junto, también por unidades (0.8.51). */
 export function hardwareTotals(lines:Pick<HardwareLine,'kind'|'quantity'|'name'|'ficha'>[],manual:Pick<ManualLine,'name'|'quantity'|'unit'>[]):string[]{
   const kinds=new Map(lines.map(line=>[line.ficha?.name||line.name,line.kind])),total={hinge:0,runner:0,handle:0,other:0};
   for(const line of lines)total[line.kind]+=line.quantity;
-  for(const line of manual){const kind=line.unit==='par'?'runner':kinds.get(line.name);if(kind)total[kind]+=line.quantity;else total.other++;}
+  for(const line of manual){const kind=line.unit==='par'?'runner':kinds.get(line.name);if(kind)total[kind]+=line.quantity;else total.other+=line.quantity;}
   return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.handle,'tirador','tiradores'],[total.other,'agregado a mano','agregados a mano']] as const)
     .filter(([count])=>count>0).map(([count,one,many])=>`${count.toLocaleString('es-AR')} ${count===1?one:many}`);
 }

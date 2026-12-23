@@ -16,8 +16,9 @@
 .workshop-list button:focus-visible{outline:var(--focus-width,3px) solid var(--focus-color,#1f4fd1);outline-offset:1px}
 .workshop-blocked{border:1px solid #e3c4c4;border-radius:8px;padding:4px 14px 10px;margin:14px 0}.workshop-blocked h3{margin:10px 0 6px!important;color:var(--ws-danger-ink)}.workshop-blocked ul{list-style:none;margin:0;padding:0}.workshop-blocked li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:9px 0;border-top:1px solid #f0e2e2}.workshop-blocked li>div{min-width:0}.workshop-blocked li button{flex:none;font-size:13px}.workshop-reason{display:block;font-size:13px;color:#5b4040;margin-top:3px;overflow-wrap:anywhere}
 .workshop-estimate{margin:18px 0}
-.workshop-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}.workshop-figures>div{border:1px solid var(--ws-line);border-radius:8px;padding:10px 12px;background:#fff}.workshop-figures>div.is-warning{border-color:var(--ws-warn-line);background:var(--ws-warn-bg)}.workshop-figures dt{font-size:12px;color:var(--ws-muted);font-weight:600}.workshop-figures dd{margin:4px 0 2px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}.workshop-figures small{font-size:12px;color:var(--ws-muted)}
-.workshop-num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}.workshop-estimate-table th[scope=row]{font-weight:400;background:none;color:inherit}.workshop-estimate-table th[scope=row] small{display:block;color:#586e86;font-size:12px;margin-top:3px}.workshop-estimate-table tr.is-pending{background:var(--ws-warn-bg)}.workshop-estimate-table tr.is-pending td:last-child{font-weight:700;color:var(--ws-warn-ink)}
+/* 0.8.51: cifras en una franja, separadas por una línea; sin una caja por número. */
+.workshop-figures{display:flex;flex-wrap:wrap;gap:12px 0;margin:12px 0}.workshop-figures>div{padding:0 24px 0 0;margin-right:24px;border-right:1px solid var(--ws-line)}.workshop-figures>div:last-child{margin-right:0;padding-right:0;border-right:0}.workshop-figures dt{font-size:12px;color:var(--ws-muted);font-weight:600}.workshop-figures dd{margin:4px 0 2px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}.workshop-figures small{font-size:12px;color:var(--ws-muted)}
+.workshop-num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}.workshop-estimate-table th[scope=row]{font-weight:400;background:none;color:inherit}.workshop-estimate-table tr.is-pending{background:var(--ws-warn-bg)}.workshop-estimate-table tr.is-pending td:last-child{font-weight:700;color:var(--ws-warn-ink)}
 .workshop-panel .workshop-link,.workshop-review .workshop-link{border:0;background:none;padding:0;min-height:0;color:var(--ws-accent);text-decoration:underline;font:inherit;cursor:pointer;text-align:left}
 .workshop-footnote{font-size:12px;color:var(--ws-muted);border-top:1px solid var(--ws-line);padding-top:8px}
 .material-review-count{font-size:13px;color:var(--ws-muted);margin:0 0 8px}.material-review-empty{padding:16px;text-align:center}.material-review-empty p{margin:0 0 8px}.workshop-review tr.is-conflict{background:var(--ws-danger-bg)}.workshop-review .material-review-pieces{display:block;margin-top:6px;font-size:12px;padding:4px 10px}.material-review-piece-filter{margin:16px 0 0;padding:8px 12px;border-radius:6px;background:var(--ws-soft);color:var(--color-primary,#000028)}
@@ -34,12 +35,12 @@
    grande, miniaturas y leyenda con color por pieza. Solo CSS que entiende Chromium 88 (SketchUp 2022). */
 .workshop-optim{--ws-accent:var(--color-primary,#000028);--ws-soft:var(--surface-selected,#f0f1f7);--ws-line:var(--border,#d9dce5);--ws-muted:var(--text-muted,#53566a);margin:14px 0 18px}
 .workshop-optim h4{margin:0}
-.workshop-optim-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 12px}.workshop-optim-heading h3{margin:0!important;font-size:18px}.workshop-optim-heading>.workshop-badge{margin:0;background:var(--ws-soft);color:var(--ws-accent);border-color:var(--ws-line)}
+.workshop-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 12px}.workshop-summary>.workshop-figures{margin:0}
 .workshop-optim-warnings{margin:10px 0;padding:8px 12px 8px 28px;border-left:4px solid var(--ws-warn-line);background:var(--ws-warn-bg);color:var(--ws-warn-ink);border-radius:4px}.workshop-optim-warnings li{margin:3px 0}.workshop-edge-review button{margin:2px 0 2px 6px;font-size:13px;padding:2px 10px;min-height:28px}
 .workshop-off-list.workshop-badge{margin-left:0}.workshop-unplaced{font-size:14px;font-weight:600;color:var(--ws-warn-ink)}.workshop-edges-link button{font-size:13px;padding:2px 10px;min-height:28px}.workshop-edges-link button+button{margin-top:4px}
 .workshop-note{padding:6px 10px;border-left:3px solid var(--ws-warn-line);background:var(--ws-warn-bg);color:var(--ws-warn-ink)!important;border-radius:4px}
 /* Barra superior: ajustes de corte (plegables) a la izquierda, acciones a la derecha. */
-.workshop-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--ws-line);border-radius:10px;background:var(--ws-soft)}
+.workshop-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .workshop-panel .workshop-settings-toggle{display:flex;align-items:center;gap:10px;min-height:var(--control-md,36px);padding:6px 12px;border:1px solid var(--ws-line);border-radius:8px;background:#fff;color:#242437;text-align:left;cursor:pointer;max-width:100%}
 .workshop-settings-name{font-weight:700;white-space:nowrap}.workshop-settings-summary{font-size:12px;color:var(--ws-muted);overflow-wrap:anywhere}.workshop-chevron{color:var(--ws-accent);font-size:12px}
 .workshop-panel .workshop-settings-toggle[aria-expanded=true]{border-color:var(--ws-accent)}
@@ -51,9 +52,8 @@
 /* Barra de aprovechamiento (el porcentaje va en texto al lado). */
 .workshop-meter{display:block;height:6px;margin:6px 0 4px;border-radius:3px;background:#e7e2d4;overflow:hidden}.workshop-meter>span{display:block;height:100%;border-radius:3px;background:var(--success-solid,#2c7a4b)}.workshop-meter.is-thin{height:4px;margin:2px 0 0}
 .workshop-figures dd small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--ws-muted)}
-.workshop-project-totals{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));background:var(--ws-soft);border-radius:10px;padding:12px}.workshop-project-totals dd{color:var(--ws-accent)}
 /* Lista de materiales: una tarjeta por material y espesor. */
-.workshop-material-search{display:flex;align-items:center;gap:12px;margin:14px 0;font-size:13px}.workshop-material-search input{flex:1;max-width:420px;min-width:0}
+.workshop-material-search{display:flex;align-items:center;gap:12px;margin:14px 0;font-size:13px}.workshop-material-search input{flex:0 1 420px;min-width:0}
 .workshop-material-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;list-style:none;margin:14px 0;padding:0}.workshop-material-grid>li{min-width:0}
 .workshop-material-card{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:8px;padding:14px 16px;width:100%;height:100%;border:1px solid var(--ws-line);border-radius:12px;background:#fff;color:#242437;cursor:pointer;transition:border-color .15s,box-shadow .15s;white-space:normal;box-shadow:0 2px 8px #0000280a}.workshop-material-card:hover{border-color:var(--ws-accent);box-shadow:0 3px 12px #00002812}.workshop-material-card:focus-visible{outline:var(--focus-width,3px) solid var(--focus-color,#1f4fd1);outline-offset:3px}
 .workshop-material-card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}.workshop-material-card-top>strong{font-size:16px;overflow-wrap:anywhere}.workshop-material-card-top .workshop-badge{margin:0}.workshop-material-card>.workshop-hint{margin:0}
@@ -61,9 +61,8 @@
 .workshop-material-reason{color:var(--ws-warn-ink);font-size:13px;line-height:1.45}.workshop-badge.is-warning{background:var(--ws-warn-bg);color:var(--ws-warn-ink)}.workshop-material-card.is-blocked{border-style:dashed;border-color:var(--ws-warn-line)}
 @media(prefers-reduced-motion:reduce){.workshop-material-card{transition:none}}
 /* Detalle de un material. */
-.workshop-back{min-height:40px;margin:0 0 12px;color:var(--ws-accent)}
+.workshop-back{min-height:var(--control-md,36px);margin:0;color:var(--ws-accent)}
 .workshop-board{margin:0}.workshop-board-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px}.workshop-board-head h3{margin:0 0 2px!important;font-size:18px}.workshop-board-export{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:100%}.workshop-board-export small{font-size:12px;color:var(--ws-muted);overflow-wrap:anywhere;text-align:right}
-.workshop-board-figures{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .workshop-board-blocker{margin:8px 0}.workshop-board .workshop-blocked p.warning{margin:8px 0}
 .workshop-board-edges{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--ws-line);font-size:13px}.workshop-board-edges ul{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:0;padding:0}.workshop-board-edges .workshop-badge{margin-left:0;margin-right:4px}.workshop-board-edges .workshop-hint{margin:0}
 /* Visor: barra de navegación, miniaturas de todas las placas, diagrama grande y leyenda. */
@@ -72,6 +71,7 @@
 .workshop-viewer-title{font-size:15px}.workshop-viewer-title span{font-weight:400;color:var(--ws-muted)}
 .workshop-panel .workshop-icon-button{display:inline-grid;place-items:center;min-width:36px;min-height:36px;padding:0 8px;font-size:22px;line-height:1;border-radius:8px}
 .workshop-zoom{display:flex;gap:6px;align-items:center;margin-left:auto;font-size:12px;color:var(--ws-muted)}
+.workshop-panel .workshop-zoom select{min-height:var(--control-sm,32px);padding:2px 6px;border:1px solid var(--border-input,#7b7f92);border-radius:6px;background:#fff;color:var(--text,#242437)}
 .workshop-thumbs{display:flex;gap:8px;overflow-x:auto;list-style:none;margin:0;padding:10px 12px;border-bottom:1px solid var(--ws-line)}.workshop-thumbs>li{flex:none}
 .workshop-panel .workshop-thumb{display:flex;flex-direction:column;gap:4px;width:118px;padding:6px;border:1px solid var(--ws-line);border-radius:8px;background:#fff;color:#242437;cursor:pointer;text-align:left}.workshop-panel .workshop-thumb:hover{border-color:#8b8fa6}.workshop-panel .workshop-thumb[aria-current=true]{border-color:var(--ws-accent);box-shadow:0 0 0 1px var(--ws-accent)}
 .workshop-thumb-svg{display:block;width:100%;height:auto}.workshop-thumb-text{display:flex;justify-content:space-between;gap:4px;font-size:12px}.workshop-thumb-text strong{font-variant-numeric:tabular-nums}
@@ -93,8 +93,23 @@
 .workshop-legend-text{display:flex;flex-direction:column;min-width:0;font-size:12px;color:var(--ws-muted)}.workshop-legend-line{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px}.workshop-legend-text strong{font-size:13px;color:#242437;font-variant-numeric:tabular-nums}.workshop-legend-count{font-variant-numeric:tabular-nums;white-space:nowrap}.workshop-legend-text small{font-size:12px;overflow-wrap:anywhere}
 .workshop-panel .workshop-piece-link{align-self:flex-start;min-height:24px;margin:2px 0 0;padding:0;border:0;background:none;color:var(--ws-accent);font-size:12px;font-weight:600;text-decoration:underline;cursor:pointer}.workshop-panel .workshop-piece-link:disabled{color:var(--ws-muted);text-decoration:none;cursor:default}
 @media(min-width:1180px){.workshop-viewer-body{grid-template-columns:minmax(0,1fr) 300px}.workshop-legend-list{grid-template-columns:minmax(0,1fr);max-height:64vh;overflow:auto}}
-@media(max-width:650px){.workshop-zoom{margin-left:0}.workshop-material-search{align-items:stretch;flex-direction:column}.workshop-settings-toggle{flex-wrap:wrap}}
+@media(max-width:650px){.workshop-zoom{margin-left:0}.workshop-material-search{align-items:stretch;flex-direction:column;gap:4px}.workshop-material-search input{flex:none}
+ .workshop-panel .workshop-settings-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%}.workshop-settings-summary{grid-row:2;grid-column:1/-1}
+ .workshop-toolbar-actions{margin-left:0}
+ .workshop-figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;flex:1 1 auto}.workshop-figures>div{margin-right:0;padding-right:0;border-right:0}.workshop-figures dd{font-size:18px}
+ /* Cantos en una ventana angosta: cada canto con sus cifras debajo, sin correr la tabla de costado. */
+ .workshop-edges .workshop-estimate-table,.workshop-edges .workshop-estimate-table tbody{display:block}.workshop-edges .workshop-estimate-table thead{display:none}
+ .workshop-edges .workshop-estimate-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 0;border-bottom:1px solid var(--ws-line);background:#fff}
+ .workshop-panel .workshop-edges .workshop-estimate-table tbody tr>:is(th,td){display:block;padding:3px 10px;border:0}
+ .workshop-edges .workshop-estimate-table tr>:is(.workshop-edge-name,.workshop-edges-link){grid-column:1/-1}
+ .workshop-panel .workshop-edges .workshop-estimate-table td.workshop-num{text-align:left!important;white-space:normal}.workshop-edges .workshop-estimate-table [data-label]::before{display:block;content:attr(data-label);font-size:12px;color:var(--ws-muted);font-weight:400}}
 .workshop-edges,.workshop-outside{margin:18px 0}.workshop-edges h3,.workshop-outside h3{font-size:16px}
+/* Cantos: nombre y SKU en un renglón y una sola vez; una fila por ancho de rollo. */
+.workshop-panel .workshop-edges .workshop-estimate-table tbody th{background:#fff;color:var(--text,#242437);font-size:13px;font-weight:400;border-bottom:1px solid var(--border-soft,#eceae3);vertical-align:middle}
+.workshop-panel .workshop-edges .workshop-estimate-table tbody td{background:#fff;font-size:13px;border:0;border-bottom:1px solid var(--border-soft,#eceae3);vertical-align:middle}
+.workshop-panel .workshop-edges .workshop-estimate-table tbody .workshop-edge-name{min-width:0;font-weight:600;white-space:normal}
+.workshop-edge-name>span{margin-left:6px;font-weight:400;color:var(--ws-muted)}.workshop-panel .workshop-edges .workshop-edge-width{white-space:nowrap}
+.workshop-panel .workshop-edges .workshop-estimate-table .workshop-edge-buy{font-weight:700}
 .workshop-footnote .help-anchor{margin-left:4px}
 .cutlist-optimize{font-size:12px;white-space:nowrap}
 .workshop-blocked.workshop-fichas li:first-child{border-top:0}
