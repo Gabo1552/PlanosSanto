@@ -1890,7 +1890,7 @@ module PlanosSanto
       directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
       (CatalogStore.new(directory:directory).read['items'] || []).each_with_object({}) do |item,all|
         next unless item.is_a?(Hash) && item['id'].is_a?(String) && %w[sheet edge].include?(item['kind'])
-        all[item['id']]=item.slice('name','kind','sku','thicknessMm','widthMm')
+        all[item['id']]=item.slice('name','kind','sku','thicknessMm','thicknessesMm','widthMm','widthsMm')
       end
     rescue StandardError => error
       warn("Planos Santo: no se pudieron leer las fichas para el pincel: #{error.class}")

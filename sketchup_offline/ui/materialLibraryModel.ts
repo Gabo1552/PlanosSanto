@@ -262,11 +262,12 @@ export type PaletteSections<T>={enabled:boolean;main:T[];folded:T[];marked:Set<s
  * - searching: the project's first, then the other matches marked;
  * - otherwise: only the project's; the rest goes folded in «Otros de la biblioteca».
  */
-export function paletteSections<T extends {id:string}>(visible:readonly T[],candidates:readonly T[],project:ReadonlySet<string>|null,query:string):PaletteSections<T>{
+export function paletteSections<T extends {id:string}>(visible:readonly T[],candidates:readonly T[],project:ReadonlySet<string>|null,query:string,before:ReadonlySet<string>|null=project):PaletteSections<T>{
  if(!project)return {enabled:false,main:[...visible],folded:[],marked:new Set(),invite:false};
  const {project:mine,others}=splitProject(visible,project);
  if(!candidates.some(item=>project.has(item.id)))return {enabled:true,main:[...visible],folded:[],marked:new Set(),invite:true};
  const marked=new Set(others.map(item=>item.id));
- if(query.trim())return {enabled:true,main:[...mine,...others],folded:[],marked,invite:false};
+ // `before`: el proyecto al empezar la búsqueda; el que se elige pasa al proyecto sin cambiar de lugar.
+ if(query.trim()){const order=splitProject(visible,before||project);return {enabled:true,main:[...order.project,...order.others],folded:[],marked,invite:false};}
  return {enabled:true,main:mine,folded:others,marked,invite:false};
 }

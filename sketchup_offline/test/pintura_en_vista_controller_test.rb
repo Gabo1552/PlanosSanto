@@ -186,6 +186,14 @@ class PinturaEnVistaControllerTest < Minitest::Test
     assert_equal ['canto'],with_tool { tool.args[:swatches].call('edge') }.map { |row| row['catalogId'] }
   end
 
+  # 0.8.49: the real library saves the thicknesses of a sheet as a list (thicknessMm is nil): the brush must get it.
+  def test_fichas_carry_the_thickness_list_the_library_saves
+    store=PlanosSanto::CatalogStore.new(directory:@dir)
+    data=store.save([store.new_item('Melamina','sheet').merge('sku'=>'MEL'),store.new_item('Canto','edge').merge('sku'=>'CAN','thicknessMm'=>0.45)],store.read['revision'])
+    fichas=@controller.send(:smart_fichas);sheet,edge=data['items'].map { |item| fichas[item['id']] }
+    assert_nil sheet['thicknessMm'];assert_equal [3,5,12,15,18,25],sheet['thicknessesMm']
+    assert_equal 0.45,edge['thicknessMm'];refute_empty edge['widthsMm']
+  end
   # 0.8.41: the brush names what a face is painted with from the library fichas (plates and edges only).
   def test_fichas_give_the_brush_the_library_names_and_sizes
     @kinds['herraje']='hardware'

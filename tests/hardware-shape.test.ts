@@ -1,8 +1,11 @@
+import {Matrix4} from 'three';
 import {describe,expect,it} from 'vitest';
 import {computeHardware,shapeSuggestions} from '../sketchup_offline/ui/hardwareModel';
 import {planFurniture} from '../sketchup_offline/ui/hardwarePlacement';
 import {buildObra} from '../sketchup_offline/ui/obra';
-import {data,project} from './fixtures/hardwareFixture';
+import {box} from '../lib/demo';
+import {importDocument,type RawDocument,type RawNode} from '../lib/model';
+import {cutPiece,data,project} from './fixtures/hardwareFixture';
 
 // 0.8.39: herrajes por la forma. Lo elegido por pieza en Piezas (guardado en el modelo) manda sobre el nombre; las
 // sugerencias usan la clasificación de Sugerencias de nombres con el frente confirmado. Muebles SINTÉTICOS.
@@ -50,5 +53,30 @@ describe('Sugerencias por la forma',()=>{
     const {suggestions,unconfirmed}=shapeSuggestions(furniture,unnamed());
     expect(suggestions).toEqual([]);
     expect(unconfirmed).toEqual(['Placard']);
+  });
+  // Cajonera SINTÉTICA de 600: dos cajones armados como grupo (frente, contrafrente, laterales) y un frente suelto.
+  const drawers=(names:Record<string,string>)=>{
+    const at=(x:number,y:number,z:number)=>new Matrix4().makeTranslation(x,y,z);
+    const node=(id:string,size:[number,number,number],p:[number,number,number]):RawNode=>({id,name:names[id]||'Tablero',kind:'component',definition:id,transform:at(...p).toArray(),mesh:box(...size),children:[]});
+    const drawer=(id:string,z:number):RawNode=>({id,name:'Grupo',kind:'group',transform:at(0,0,z).toArray(),children:[
+      node(`${id}/1`,[596,18,200],[2,-18,0]),node(`${id}/2`,[510,18,150],[45,432,25]),node(`${id}/3`,[18,450,150],[27,0,25]),node(`${id}/4`,[18,450,150],[555,0,25])]});
+    const doc:RawDocument={version:1,units:'mm',name:'Cajonera SINTÉTICA',furniture:[{id:'7',name:'Cajonera',kind:'group',transform:at(0,0,0).toArray(),children:[
+      node('7/1',[18,500,720],[0,0,0]),node('7/2',[18,500,720],[582,0,0]),drawer('7/3',20),drawer('7/4',240),node('7/5',[596,18,200],[2,-18,460])]}]};
+    const furniture=importDocument(doc,'sketchup-ruby').furniture.map(f=>({...f,naming:{moduleCode:'',bases:[],reference:{upAxis:2 as const,frontAxis:1 as const,frontSign:-1 as const,confirmed:true}}}));
+    const rows=furniture[0].pieces.map(p=>cutPiece([p.id],{name:names[p.id]||'Tablero',furnitureId:'7',furnitureName:'Cajonera'}));
+    return (roles={})=>shapeSuggestions(furniture,rows,roles).suggestions.map(s=>[s.ids.join(','),s.role]);
+  };
+  it('0.8.49: no sugiere el contrafrente ni otra pieza de un cajón que ya tiene su frente; los demás cajones siguen',()=>{
+    const suggest=drawers({'7/3/1':'Frente de cajón','7/3/2':'Contrafrente'});
+    // 7/4 (sin nombres) y el frente suelto 7/5 se siguen sugiriendo; el cajón 7/3 ya está resuelto.
+    expect(suggest()).toEqual([['7/4/1','drawer'],['7/4/2','drawer'],['7/5','drawer']]);
+    // Al elegir el frente del otro cajón, su trasera deja de sugerirse.
+    expect(suggest({'7/4/1':'drawer'})).toEqual([['7/5','drawer']]);
+    // Con otro nombre la pieza de atrás tampoco se sugiere si el frente ya está.
+    expect(drawers({'7/3/1':'Fte','7/4/1':'Frente cajón'})()).toEqual([['7/5','drawer']]);
+  });
+  it('0.8.49: una trasera con nombre no se sugiere aunque el cajón no tenga frente reconocido',()=>{
+    for(const name of ['Contrafrente','Contra frente cajón','Trasera','Fondo'])
+      expect(drawers({'7/3/2':name})()).toEqual([['7/3/1','drawer'],['7/4/1','drawer'],['7/4/2','drawer'],['7/5','drawer']]);
   });
 });
