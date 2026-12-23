@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.49-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.48 — los cantos siempre a la vista en Muebles, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.48-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.47: Muebles muestra los cantos en todas las filas, dice por qué cuando no los puede leer y marca los pintados con un material que no es de tipo canto; volver a generar ya no los borra, y lo pesado fuera de los muebles elegidos no impide leerlos. En un modelo muy grande el TXT de Maderera puede llevar cantos que antes salían en 0: revisarlo antes de pedir. Validar con `docs/validacion-0848/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.48-Validacion-Local.zip`).
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.47 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.48 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
