@@ -286,7 +286,7 @@ module PlanosSanto
       groups={}
       entries.each do |entry|
         signature=[entry['furnitureId'],entry['definitionId'] || entry['id'],entry['name'],entry['sectionKey'],entry['lengthMm'],entry['widthMm'],entry['thicknessMm'],
-                   entry['edges'].map { |edge| [edge['status'],edge['catalogId'],edge['observedIds']] },entry['grain'],entry['rectangular'],entry['grainAxis'],entry['grainSource'],entry['grainReview']]
+                   entry['edges'].map { |edge| [edge['status'],edge['catalogId'],edge['observedIds'],edge['reason'],edge['paintedNames']] },entry['grain'],entry['rectangular'],entry['grainAxis'],entry['grainSource'],entry['grainReview']]
         found=groups[signature]
         if found
           found['ids'] << entry['id'];found['idCodes'] << entry['code'];found['quantity']+=1;found['codes'] |= [entry['code']] unless entry['code'].empty?

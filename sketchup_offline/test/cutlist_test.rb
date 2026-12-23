@@ -161,6 +161,18 @@ class CutlistTest < Minitest::Test
     assert_equal ['unknown','painted',['Material edge-a']],side(find(result,'Dorso raro'),'arr').values_at('status','reason','paintedNames'),'El dorso con otro material no esconde el canto'
   end
 
+  # Copias de un componente con la placa pintada en las caras y los cantos heredando otro material en cada instancia.
+  def test_copies_that_inherit_other_paint_on_their_sides_are_not_merged
+    faces={'-z'=>'board','+z'=>'board'}
+    2.times { |i| piece("1/#{i+1}",[700,450,18],faces,name:'Lateral',definition:'lateral',base:nil);@pieces.last['base']=[nil,'paint'][i] }
+    piece('1/3',[700,450,18],faces,name:'Lateral',definition:'lateral',base:nil)
+    rows=build['pieces']
+    assert_equal [%w[1/1 1/3],%w[1/2]],rows.map { |row| row['ids'] }.sort_by(&:first)
+    bare,painted=rows.sort_by { |row| row['id'] }
+    assert_equal 'unpainted',side(bare,'arr')['reason']
+    assert_equal ['untyped',['Pintura genérica']],side(painted,'arr').values_at('reason','paintedNames')
+  end
+
   # 0.8.26 (cambio a propósito): la veta sale de la pieza (Grain, eje local en la metadata del escaneo), no del
   # «grainAxis» u/v de un pedido guardado antes de 0.8.16. El largo es la medida a lo largo de la veta.
   def test_grain_follows_the_piece_and_ignores_the_old_saved_u_v_axis
