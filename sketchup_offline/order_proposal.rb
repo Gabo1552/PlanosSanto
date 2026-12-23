@@ -26,6 +26,9 @@ module PlanosSanto
     # «Aplicar a otras piezas»: fields copied per group. Nothing is invalidated: there are no ticks left.
     GROUPS={'material'=>%w[materialId],'edges'=>%w[principalId secondaryId edgeMap edgeBindings],'grain'=>%w[grainPolicy],'dimensions'=>%w[dimensionRule cutBase cutHeight]}.freeze
     NOTE_GROUPS=%w[orientation material edges].freeze
+    # 0.8.49: motivos de Cutlist.side_paint por los que un 0 no quiere decir «sin canto» (los demás: sin pintar o el
+    # mismo material que la placa). Los mismos que Muebles y Piezas muestran como «Revisar» o «Sin leer».
+    REVIEW_REASONS=%w[scan shape untyped painted partial board].freeze
 
     # report: el recorrido de OclReader o un lambda que lo captura recién cuando hace falta.
     def initialize(service,report,catalog,today: Date.today)
@@ -101,9 +104,15 @@ module PlanosSanto
     # 0.8.44 (FUN-08): lados con un canto pintado que no está vinculado a un canto de la biblioteca (van con 0 en el
     # TXT), en la vista actual de la fila: [{'side'=>0..3,'name'=>material pintado}]. Solo mientras los cantos de la fila
     # sigan siendo los del modelo; si se asignaron a mano, ya no se cuentan.
-    def self.unlinked_edges(draft,row)
+    def self.unlinked_edges(draft,row);marked_sides(draft,row,'unlinkedEdges');end
+    # 0.8.49: lados (0..3) que van con 0 en el TXT sin que se sepa que no llevan canto: sin vincular, sin leer o pintados
+    # con un material que no es canto. El PDF los marca con «?»; el TXT y las cuentas de Maderera no los miran.
+    def self.review_sides(draft,row)
+      marked_sides(draft,row,'reviewEdges').map { |entry| entry['side'] }.select { |side| Array(row['edgeMap'])[side]==0 }
+    end
+    def self.marked_sides(draft,row,key)
       entry=baseline(draft,row['id']);return [] unless entry && edges_follow?(row,entry)
-      list=Array(entry['unlinkedEdges']).select { |e| e.is_a?(Hash) && e['side'].is_a?(Integer) && e['side'].between?(0,3) }
+      list=Array(entry[key]).select { |e| e.is_a?(Hash) && e['side'].is_a?(Integer) && e['side'].between?(0,3) }
       return [] if list.empty?
       mask=[nil,nil,nil,nil];list.each { |e| mask[e['side']]=e['name'].to_s }
       same=PROPOSED['orientation'].all? { |key| row[key]==entry['values'][key] }
@@ -240,6 +249,7 @@ module PlanosSanto
         # 0.8.26: base que exige la veta; OrderProposal.merge no conserva una orientación vieja que la contradiga.
         plan['proposed'][row['id']]['grainAxis']=stage['grainAxis'] if stage['grainAxis']
         plan['proposed'][row['id']]['unlinkedEdges']=stage['unlinked'] unless stage['unlinked'].empty?
+        plan['proposed'][row['id']]['reviewEdges']=stage['review'] unless stage['review'].empty?
         results[row['id']]={'status'=>'proposed','notes'=>stage['notes'].map { |note| note['text'] }}
       end
       rows=plan['rows'].filter_map do |row|
@@ -340,11 +350,25 @@ module PlanosSanto
         end
         bindings << {'observedId'=>id,'catalogId'=>item['id']};item['id']
       end
+      review=review_edges(row,observation,sides,unlinked,thickness)
       skus=sides.grep(String).uniq
       blocked=skus.length>2
       blockers << "La pieza tiene #{skus.length} cantos distintos pintados (#{skus.map { |id| edge(id)['sku'].to_s.strip.empty? ? edge(id)['name'] : edge(id)['sku'] }.join(', ')}): el TXT de la maderera admite como máximo 2 por pieza (principal y secundario). Repintá la pieza con 2 cantos como máximo." if blocked
       {'orientation'=>orientation,'board'=>board,'sides'=>blocked ? [0,0,0,0] : sides,'bindings'=>bindings.uniq,'blocked'=>blocked,
-       'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain,'unlinked'=>blocked ? [] : unlinked}
+       'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain,'unlinked'=>blocked ? [] : unlinked,'review'=>blocked ? [] : review}
+    end
+    # Los lados en 0 que no se sabe si llevan canto, con la misma lectura que Muebles y Piezas (Cutlist.side_paint).
+    def review_edges(row,observation,sides,unlinked,thickness)
+      require_relative 'cutlist' unless defined?(Cutlist)
+      piece=piece(row['id']);big=piece ? piece['faces'].select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][thickness].to_f.abs>0.999 } : []
+      context=(@paint_context ||= {'materials'=>report['materials'].to_h { |material| [material['id'],material] }})
+      sides.each_index.filter_map do |index|
+        next unless sides[index]==0
+        found=unlinked.find { |entry| entry['side']==index }
+        next found if found
+        paint=Cutlist.side_paint(observation['sides'][index],piece,big,context)
+        {'side'=>index,'name'=>Array(paint['paintedNames']).join(' / ')} if REVIEW_REASONS.include?(paint['reason'])
+      end
     end
     # Eje de la veta si la placa tiene veta y el eje es uno de los dos lados de la placa; si no, nil.
     def grain_axis(g,board,thickness)

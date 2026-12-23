@@ -6,7 +6,8 @@ module PlanosSanto
   # from the order proposed from the painted model (crossed with the saved draft when there is one). Every
   # other included row is «pendiente de pedido». No saved draft and no ticks are needed. The board-level
   # contract follows Maderera (text, board, edge map, roles and cut of the supplier TXT) plus the TXT
-  # lot and the board grain; read-only.
+  # lot and the board grain; read-only. `reviewSides` (0.8.49): sides at 0 in the TXT that are painted but not linked to
+  # an edge, or could not be read; the sheet prints «?» for them, because its «0» means «sin canto».
   module OrderReferences
     SIDES=%w[Arr Aba Izq Der].freeze
     TXT_PROFILE={'encoding'=>'utf8','decimal'=>'.','header'=>false}.freeze
@@ -34,7 +35,7 @@ module PlanosSanto
       references={};pending=[]
       included.each do |row|
         assigned=assignments[row['id']]
-        reference=assigned ? reference_for(service,row,*assigned) : nil
+        reference=assigned ? reference_for(service,row,*assigned,review:OrderProposal.review_sides(draft,row)) : nil
         # Module·piece code of the saved guide (OrderProposal.codes): the same one the TXT detail carries.
         code=draft.fetch('codes',{})[row['id']].to_s
         reference['code']=code if reference && !code.empty?
@@ -56,15 +57,15 @@ module PlanosSanto
       [row['principalId'],row['secondaryId']].each_with_index.map { |id,index| id && row['edgeMap'].include?(index+1) ? service.material(id,'edge')['sku'] : nil }
     end
 
-    def self.reference_for(service,row,assignment,lot,label=nil)
+    def self.reference_for(service,row,assignment,lot,label=nil,review:[])
       board=service.material(row['materialId'],'sheet')
       mapping=service.board_edge_map(row,assignment)
       roles=[1,2].map { |code| assignment['edges'].find { |edge| edge['code']==code }&.fetch('sku') }
-      edge_text=mapping.each_with_index.map { |role,i| "#{SIDES[i]}:#{role==0 ? 'sin' : roles[role-1]}" }.join(' ')
+      edge_text=mapping.each_with_index.map { |role,i| "#{SIDES[i]}:#{role==0 ? (review.include?(i) ? 'revisar' : 'sin') : roles[role-1]}" }.join(' ')
       board_text=label || "#{board['sku']} / #{service.mm(service.row_thickness(row))} mm";base,height=service.dimensions(row)
       {'text'=>"#{board_text} · #{edge_text}",'board'=>board_text,'edgeMap'=>mapping,'principal'=>roles[0],'secondary'=>roles[1],
        'base'=>base,'height'=>height,'lot'=>lot,
-       'grain'=>[true,false].include?(board['grain']) ? board['grain'] : nil}
+       'grain'=>[true,false].include?(board['grain']) ? board['grain'] : nil}.merge(review.empty? ? {} : {'reviewSides'=>review})
     rescue ExportError
       nil
     end

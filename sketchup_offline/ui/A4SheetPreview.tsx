@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState,type KeyboardEvent} from 'react';
 import type {Furniture,Project} from '../../lib/model';
 import type {View} from '../../lib/scene';
 import type {TextureImages} from '../../lib/textures';
-import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
+import {A4FitError,a4ViewScene,createOfflinePdfPages,decode64,edgesToReview,exportTableTsv,metricFont,previewFileName,referenceCoverage,sheetNumber,type A4FitKind,type A4Page,type Metrics,type OrderReferences} from './pdf';
 import type {A4HardwareSource} from './a4Hardware';
 import regularFont from '../assets/DejaVuSans.ttf';
 import monoFont from '../assets/DejaVuSansMono.ttf';
@@ -104,7 +104,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
     if(back||forward){event.preventDefault();go(shown+(back?-1:1));}
   }
   const summary=sheet&&`PDF · ${formatBytes(sheet.bytes)} · ${count(sheet.list.length,'hoja','hojas')}`;
-  const coverage=referenceCoverage(project,references,pending||[]),waiting=references?coverage.pending:0,missing=coverage.total-coverage.covered-waiting;
+  const coverage=referenceCoverage(project,references,pending||[]),waiting=references?coverage.pending:0,missing=coverage.total-coverage.covered-waiting,doubts=edgesToReview(project,references);
   const furnitureCount=sheet?new Set(sheet.list.map(p=>p.furnitureId)).size:project.furniture.length,split=!!sheet&&sheet.list.length>furnitureCount;
   const status=disabled?pendingReason||'Aplicá o cancelá los cambios de visibilidad para preparar la hoja completa.':!current?(sheet?'Actualizando…':'Componiendo la hoja con piezas, cotas y anotaciones…'):current.error!==undefined?'La hoja no se actualizó: revisá el aviso.':sheet?`Hoja lista · ${formatBytes(sheet.bytes)}`:'';
   // One live region: an action's notice is announced in place of the state and gives way when the state changes.
@@ -146,7 +146,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
       <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir PDF</a><a href={sheet.url} download={sheet.fileName} title={sheet.fileName}>Descargar vista previa</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Abrir PDF</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-describedby={blockedId}>Descargar vista previa</a></>)}
         <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
       <div className="a4-sheet-meta">
-        <div className="a4-order-state" data-order={references?(missing||waiting?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?'✓':'○'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}`:'Sin placa ni cantos'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}</div>
+        <div className="a4-order-state" data-order={references?(missing||waiting||doubts?'partial':'complete'):'none'}><p className="a4-order-pill"><span aria-hidden="true">{references?(doubts?'!':'✓'):'○'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}${doubts?` · ${doubts} ${doubts===1?'canto':'cantos'} para revisar`:''}`:'Sin placa ni cantos'}</p>{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}{doubts>0&&<p className="a4-order-missing">Salen con «?»: sin vincular o sin leer. Miralos en Piezas.</p>}</div>
         <p className="a4-live-status" role="status" aria-live="polite">{live}</p>
         {!disabled&&sheet&&!fresh&&<small id={blockedId} className="a4-link-reason">Esperá a que la hoja esté actualizada</small>}
         {!disabled&&sheet&&<small className="a4-sheet-size" data-testid="a4-sheet-size">{summary}</small>}

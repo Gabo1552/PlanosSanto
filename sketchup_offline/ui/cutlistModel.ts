@@ -144,6 +144,23 @@ export function designationDetail(piece:CutlistPiece,info?:{name:string}):string
 /** 0.8.44 (SAL-13): lados con el vocabulario de la tabla de Muebles (contorno de cantos) y del TXT (Arr·Aba·Izq·Der):
  * «arr» y «aba» corren a lo largo de L, «izq» y «der» a lo largo de A. Hasta 0.8.43, «Longitud/Ancho del borde 1/2». */
 export const SIDE_NAMES:Record<CutlistSide,string>={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'};
+/** 0.8.49: por qué hay que revisar un lado: el mismo criterio que el contorno de Muebles (edgeOutline) y el «?» del PDF.
+ * Sin pintar o del mismo material que la placa no es una duda; el canto de una pieza con calados se lee bien. */
+const REVIEW_TEXT:Partial<Record<CutlistEdgeReason,string>>={untyped:'no es de tipo canto',board:'es otra placa',partial:'canto en una parte del lado, o más de uno',painted:'no se pudo tomar para Maderera'};
+function reviewText(piece:CutlistPiece,edge:CutlistEdge):string|null{
+  const {reason}=edge;
+  if(edge.status!=='unknown'||reason==='unpainted'||reason==='same'||(reason==='painted'&&!piece.rectangular))return null;
+  const why=reason&&REVIEW_TEXT[reason],names=(edge.paintedNames||[]).map(name=>name.trim()).filter(Boolean).join(' · ');
+  return why?`${names||'Material sin nombre'} (${why})`:'canto sin leer';
+}
+/** Marcas «Revisar» de la fila: una por motivo y material, con sus lados. Esos lados no suman metros de canto. */
+export function edgeReviews(piece:CutlistPiece):string[]{
+  const found=new Map<string,CutlistSide[]>();
+  for(const side of SIDES)for(const edge of (piece.edges||[]).filter(item=>item.side===side)){const text=reviewText(piece,edge);if(text)found.set(text,[...(found.get(text)||[]),side]);}
+  return [...found].map(([text,sides])=>`Revisar ${sides.length===SIDES.length?'los 4 lados':sides.map(side=>SIDE_NAMES[side].toLowerCase()).join(', ')}: ${text}`);
+}
+/** Materiales pintados en cantos que no son de tipo canto (el aviso con «Abrir Materiales», como en Muebles). */
+export const untypedEdgeNames=(pieces:CutlistPiece[])=>[...new Set(pieces.flatMap(piece=>(piece.edges||[]).filter(edge=>edge.status==='unknown'&&edge.reason==='untyped').flatMap(edge=>edge.paintedNames||[])).map(name=>name.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
 export const stripDesignation=(piece:CutlistPiece,strip:CutlistStrip)=>`${piece.name} – ${SIDE_NAMES[strip.side]||strip.label}`;
 
 /** Título de la sección de placa: «Nombre / 18 mm». */

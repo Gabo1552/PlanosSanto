@@ -55,6 +55,8 @@
 .cutlist-checks p{margin:0}
 .cutlist-checks ul{margin:4px 0 8px;padding-left:18px}
 .cutlist-checks li{margin:2px 0}
+.cutlist-untyped{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.cutlist-untyped span{flex:1 1 220px;overflow-wrap:anywhere}
 .cutlist-none{margin:14px 0;padding:22px;text-align:center;border:1px dashed var(--cl-line);border-radius:6px;color:var(--cl-muted)}
 
 /* Tablas: filas de unos 32 px, bordes grises finos y encabezados gris claro */
@@ -141,6 +143,8 @@
 .cutlist .cutlist-look-restore{min-height:var(--control-sm);padding:2px 8px;font-size:12px}
 .cutlist-actions .cutlist-look-restore{min-height:var(--control-md);font-size:13px}
 .cutlist-flag{display:inline-flex;align-items:center;margin-left:8px}
+/* 0.8.49: la marca del canto lleva el nombre del material; puede ocupar más de un renglón. */
+.cutlist .cutlist-edge-review{max-width:100%;white-space:normal;overflow-wrap:anywhere;border-radius:var(--radius-md)}
 /* 0.8.26 · Veta por pieza: ↕/↔ y auto/manual, el aviso del caso ambiguo y los dos botones de la fila. */
 .cutlist-table th.grain{width:220px}
 .cutlist-table td.grain{cursor:default;font-size:12px}
@@ -163,9 +167,9 @@
   body.cutlist-printing .ux-rail,body.cutlist-printing .ux-topbar,body.cutlist-printing .ux-skip{display:none!important}
   body.cutlist-printing .offline-app:before{content:none!important;display:none!important}
   body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff}
-  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
+  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-warning>button,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
   body.cutlist-printing .cutlist-group,body.cutlist-printing .cutlist-summary tr{break-inside:avoid}
-  body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.cutlist-flag,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
 
 /* Herrajes (0.8.36-0.8.39): piezas compartidas con el módulo Herrajes (hardware.css). */

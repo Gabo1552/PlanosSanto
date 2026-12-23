@@ -160,6 +160,32 @@ class MadereraPlacasTest < Minitest::Test
     assert_equal before,Marshal.dump(draft),'referencias y TXT no cambian el borrador'
   end
 
+  # 0.8.49: «0» impreso quiere decir sin canto. Un lado pintado que no se pudo pasar al TXT (sin vincular, de un material
+  # que no es de tipo canto o canto en una parte) va aparte en la referencia; el TXT no cambia.
+  def test_printed_references_tell_a_side_without_edge_from_one_that_is_not_known
+    piece('1/1',[700,450,18],{'+y'=>'edge-a','-y'=>'edge-loose','-x'=>'paint'},name:'Lateral')
+    piece('1/2',[500,300,18],{'+y'=>'board'},name:'Estante')
+    piece('1/3',[400,300,18],{'+y'=>nil},name:'Lado sin pintar',base:'board')
+    split=piece('1/4',[620,300,18],{'+x'=>'edge-a'},name:'Canto partido').last['faces'].find { |face| face['id']=='1/4-+x' }
+    split['area_mm2_local']/=2
+    @pieces.last['faces'] << split.merge('id'=>'1/4-+x2','front_material_id'=>'board')
+    draft=plan;service=@service;workshop=Object.new;workshop.define_singleton_method(:current_board_plan) { [service,draft] }
+    references=PlanosSanto::OrderReferences.partial(nil,workshop)['references']
+    assert_equal [[1,0,0,0],[1,2]],references['1/1'].values_at('edgeMap','reviewSides')
+    assert_includes references['1/1']['text'],'Aba:revisar Izq:revisar Der:sin'
+    refute references['1/2'].key?('reviewSides'),'Del mismo material que la placa: sin canto'
+    refute references['1/3'].key?('reviewSides'),'Sin pintar: sin canto'
+    assert_equal [3],references['1/4']['reviewSides'],'Canto en una parte del lado'
+    board=service.boards(draft)['boards'].first
+    assert_equal %w[1 0 0 0],lines(service.board_txt(draft,board['key'])).find { |cells| cells[3]=='Lateral' }[5,4],'El TXT sigue con 0'
+    # Asignado a mano, o con la vista girada: la marca se va o sigue a su cara.
+    row=draft['rows'].find { |entry| entry['id']=='1/1' }
+    row['edgeMap']=[1,1,0,0]
+    refute PlanosSanto::OrderReferences.partial(nil,workshop)['references']['1/1'].key?('reviewSides'),'Los cantos elegidos a mano no se discuten'
+    row.merge!('edgeMap'=>[0,1,0,0],'flipY'=>true)
+    assert_equal [0,2],PlanosSanto::OrderReferences.partial(nil,workshop)['references']['1/1']['reviewSides'],'Vista dada vuelta: la marca queda en la misma cara'
+  end
+
   def test_references_leave_a_board_with_three_edge_products_pending
     %w[edge-a edge-b edge-c].each_with_index { |edge,i| piece("1/#{i+1}",[700-i*100,450,18],{'+y'=>edge}) }
     piece('2/1',[400,300,18],base:'oak')
