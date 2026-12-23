@@ -606,7 +606,7 @@ module PlanosSanto
       reset
       size=[@last[:width],@last[:height],@last[:thickness]].map { |value| shown(value) }.join(' × ')
       count=copies(component);shared=count>1 ? "El módulo está copiado: aparece en las #{count} copias. " : ''
-      status("#{change}Pieza «#{component.definition.name}» creada y seleccionada: #{size}. #{shared}Para corregirla escribí ancho;alto o ancho;alto;espesor (un número solo cambia el espesor), o marcá la próxima esquina. Esc sale.")
+      status("#{change}Pieza «#{component.definition.name}» creada: #{size}. #{shared}Para corregirla escribí ancho;alto;espesor (un número solo cambia el espesor). Esc sale.")
     end
 
     def status(message=nil)

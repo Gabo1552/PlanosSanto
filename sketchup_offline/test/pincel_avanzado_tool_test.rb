@@ -1758,15 +1758,55 @@ class PavPincelEnVista0843Test < Minitest::Test
     assert @board.entities[2].material.equal?(@edge)
   end
 
-  # ---- 0.8.50 (H8): un borde pintado con algo que no es un canto lo dice; no se quita ni se escribe nada.
+  # ---- 0.8.50 (H8): un borde pintado con algo que no es un canto lo dice. 0.8.51: se dice una vez, y el borde
+  # señalado (uno solo, sin «Todas») se puede volver a su placa con un único Deshacer.
+  REASON_LOOSE='Pintado con «Blanco pintado a mano», que no es un canto.'
+  def loose_border!(type=nil,doors:1)
+    fixture!(doors:doors);paint_sheet_on_board!
+    loose=PavMaterial.new(994,'Blanco pintado a mano',Sketchup::Color.new(250,250,250),1,nil)
+    loose.define_singleton_method(:get_attribute) { |dict,key,default=nil| dict=='ladb_opencutlist' && key=='type' ? type : super(dict,key,default) } if type
+    @model.materials=[@sheet,@edge,@roble,loose];@board.entities[2].material=loose
+    loose
+  end
+  def test_remove_edge_takes_one_loose_paint_back_to_its_sheet_in_one_undo
+    loose=loose_border!;@board.entities[3].material=loose
+    brush(remove_options);hover_on(@doors[0],2)
+    assert_equal({'ok'=>true,'reason'=>nil},hover['verdict'])
+    assert_equal [REASON_LOOSE,'→ Vuelve a Melamina Blanca · 19 mm'],lines.drop(1)
+    click_on(@doors[0],2)
+    assert_equal 'Borde sin esa pintura: vuelve a su placa. Ctrl+Z deshace.',@events.last['message'];assert_nil @events.last['error']
+    assert @board.entities[2].material.equal?(@sheet);assert @board.entities[3].material.equal?(loose),'solo el borde señalado'
+    assert_equal 1,@model.starts.length
+  end
+  def test_remove_edge_leaves_the_loose_paint_when_it_is_not_one_plain_border
+    # Con más de un canto por clic, con Ctrl («Todas»), si OpenCutList le puso tipo o si no hay placa a la que volver.
+    keep=lambda do |loose,ctrl=false|
+      ctrl ? ctrl_click_on(@doors[0],2) : click_on(@doors[0],2)
+      assert_equal REASON_LOOSE,@events.last['message'];assert_empty @model.operations;assert @board.entities[2].material.equal?(loose)
+    end
+    loose=loose_border!;brush(remove_options('edgeCount'=>2));hover_on(@doors[0],2)
+    assert_equal({'ok'=>false,'reason'=>REASON_LOOSE,'neutral'=>true},hover['verdict']);assert_equal [REASON_LOOSE],lines.drop(1);keep.call(loose)
+    loose=loose_border!(doors:2);brush(remove_options);keep.call(loose,true)
+    loose=loose_border!(2);brush(remove_options);keep.call(loose)
+    loose=loose_border!;@board.entities.first(2).each { |face| face.material=face.back_material=nil };brush(remove_options);keep.call(loose)
+  end
+  def test_the_service_never_removes_loose_paint_without_the_explicit_request
+    loose=loose_border!;brush(remove_options);hover_on(@doors[0],2)
+    data=@tool.service_options([@tool.target_data(@tool.instance_variable_get(:@target))])
+    assert_equal true,data['removeFinish']
+    service=@tool.instance_variable_get(:@service)
+    service.apply_immediate(data.reject { |key,_| key=='removeFinish' });assert_empty @model.operations
+    service.apply_immediate(data.merge('scope'=>'all','allowShared'=>true));assert_empty @model.operations
+    assert @board.entities[2].material.equal?(loose)
+  end
   def test_remove_edge_over_a_material_without_ficha_names_it_instead_of_saying_there_is_nothing
     fixture!(doors:1);paint_sheet_on_board!
     loose=PavMaterial.new(994,'Blanco pintado a mano',Sketchup::Color.new(250,250,250),1,nil)
     @model.materials=[@sheet,@edge,@roble,loose];@board.entities[2].material=loose
-    brush(remove_options);hover_on(@doors[0],2)
+    brush(remove_options('edgeCount'=>4));hover_on(@doors[0],2)
     reason='Pintado con «Blanco pintado a mano», que no es un canto.'
     assert_equal({'ok'=>false,'reason'=>reason,'neutral'=>true},hover['verdict'])
-    assert_equal ['Borde: Blanco pintado a mano · sin ficha',reason],lines.drop(1)
+    assert_equal [reason],lines.drop(1)
     click_on(@doors[0],2)
     assert_equal reason,@events.last['message'];assert_nil @events.last['error']
     assert_empty @model.operations;assert_empty @applies;assert @board.entities[2].material.equal?(loose)
