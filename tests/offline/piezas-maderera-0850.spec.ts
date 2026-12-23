@@ -163,6 +163,6 @@ test('Piezas: el CSV lleva los herrajes de las piezas que incluye y no sale con 
  const written=count('cutlist_csv');await expect(csvButton).toBeEnabled();await send('__names_remove_piece',{persistentId:12});await csvButton.click();
  await expect.poll(()=>count('cutlist_csv')).toBe(written+1);await expect(view.getByRole('alert').first()).toBeVisible();await expect(view.locator('.cutlist-notice')).toHaveCount(0);
  // Si releer falla, el CSV queda apagado hasta que el listado sea el del modelo.
- scanFails=true;await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(view.getByRole('alert').first()).toContainText('No se pudo leer el modelo (prueba).');await expect(csvButton).toBeDisabled();
+ scanFails=true;await view.locator('.cutlist-generate').click();await expect(page.getByRole('alert').first()).toContainText('No se pudo leer el modelo (prueba).');await expect(csvButton).toBeDisabled();
  scanFails=false;await invalidate(page);await expect(csvButton).toBeEnabled();
 });

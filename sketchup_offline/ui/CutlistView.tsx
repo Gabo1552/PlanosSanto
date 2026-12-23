@@ -158,7 +158,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   useEffect(()=>{void refresh();},[refresh]);
   // 0.8.50: «Actualizar» vuelve a leer el modelo y rehace la guía (como en Muebles); al terminar cambia `load` y se relee solo.
   const [updating,setUpdating]=useState(false);
-  const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);try{await onRefresh();}finally{setUpdating(false);}};
+  const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);setError('');try{if(!await onRefresh())setFailed(true);}finally{setUpdating(false);}};
   // Herrajes (0.8.36 a 0.8.41): lo elegido por pieza y las fichas, para sumarlos al CSV y al paquete de obra.
   const manualWithFicha=!!obraFurniture?.some(f=>f.hardware?.some(row=>row.catalogId));
   const {catalog,roles,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:manualWithFicha});
