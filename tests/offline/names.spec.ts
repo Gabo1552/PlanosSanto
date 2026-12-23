@@ -174,7 +174,8 @@ test('en 1000 px la pieza y su nombre quedan visibles al seleccionarla en el dib
  const input=page.getByLabel('Nombre P02',{exact:true});await expect(input).toBeFocused();
  const field=await input.boundingBox(),chart=await page.locator('.diagram').boundingBox();
  expect(field!.y).toBeGreaterThanOrEqual(0);expect(field!.y+field!.height).toBeLessThanOrEqual(760);
- expect(chart!.x+chart!.width).toBeLessThan(field!.x);
+ // 0.8.51: the list is to the left of the drawing at every width where they sit side by side.
+ expect(field!.x+field!.width).toBeLessThan(chart!.x);
  // The viewer draws the A4 frame: the whole piece (all its faces) stays in sight.
  const face=await page.locator('polygon[data-piece="1/13/12"]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()).reduce((u,r)=>({y:Math.min(u.y,r.y),bottom:Math.max(u.bottom,r.bottom)}),{y:Infinity,bottom:-Infinity}));
  expect(Math.min(face.bottom,760)-Math.max(face.y,0)).toBeGreaterThan(40);
@@ -260,7 +261,7 @@ test('herramientas visibles, medidas completas y dibujo junto al nombre a 1000 p
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(await page.locator('.parts-config .table-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
  const diagram=await page.locator('.diagram').boundingBox(),name=await page.getByLabel('Nombre P02',{exact:true}).boundingBox();
- expect(name!.y).toBeGreaterThanOrEqual(0);expect(name!.y+name!.height).toBeLessThanOrEqual(760);expect(diagram!.x+diagram!.width).toBeLessThanOrEqual(name!.x);
+ expect(name!.y).toBeGreaterThanOrEqual(0);expect(name!.y+name!.height).toBeLessThanOrEqual(760);expect(name!.x+name!.width).toBeLessThanOrEqual(diagram!.x);
  await expect(page.locator('[data-piece-row="1/13/12"] .piece-measures')).toContainText('Largo');await expect(page.locator('[data-piece-row="1/13/12"] .piece-measures')).toContainText('19,05');
  // Planos A4 drops the furniture chooser: its drawing takes the freed width.
  const width=diagram!.width;await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.locator('.left-panel')).toBeHidden();await showIds(page);
