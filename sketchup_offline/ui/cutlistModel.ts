@@ -136,12 +136,11 @@ export const formatM2=(value:number)=>`${two.format(value)} m²`;
 export const formatM3=(value:number)=>`${three.format(value)} m³`;
 /** Medida final en mm; «~» delante si sale de la caja de una pieza no rectangular. */
 export const finalMm=(value:number,approximate=false)=>`${approximate?'~ ':''}${formatMm(value)} mm`;
-export const dimensions=(piece:CutlistPiece)=>`${formatMm(piece.lengthMm)} × ${formatMm(piece.widthMm)} × ${formatMm(piece.thicknessMm)}`;
+/** 0.8.51: Σ de volumen; «—» sin espesor o si es tan chico que se leería «0,000 m³» (los cantos). */
+export const volumeText=(value:number|null)=>value==null||value<0.0005?'—':formatM3(value);
 
-/** Detalle chico de la designación: códigos, mueble, medidas y material. */
-export function designationDetail(piece:CutlistPiece,info?:{name:string}):string{
-  return [codeText(piece),piece.furnitureName,dimensions(piece),info?.name||piece.material?.name||'Sin material'].filter(Boolean).join(' · ');
-}
+/** Detalle chico de la designación: códigos y mueble (las medidas y el material ya están en columnas y en el título). */
+export const designationDetail=(piece:CutlistPiece)=>[codeText(piece),piece.furnitureName].filter(Boolean).join(' · ');
 /** 0.8.44 (SAL-13): lados con el vocabulario de la tabla de Muebles (contorno de cantos) y del TXT (Arr·Aba·Izq·Der):
  * «arr» y «aba» corren a lo largo de L, «izq» y «der» a lo largo de A. Hasta 0.8.43, «Longitud/Ancho del borde 1/2». */
 export const SIDE_NAMES:Record<CutlistSide,string>={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'};
@@ -254,9 +253,11 @@ export function wholeFurniture(pieces:CutlistPiece[],ids:ReadonlySet<string>):Se
   for(const piece of pieces)if(!ids.has(piece.id))whole.delete(piece.furnitureId);
   return whole;
 }
-/** Línea de totales, con las mismas cuentas que la tabla: «Sin material» no es un material y lo que no es placa no suma m². */
-export function listTotals(sections:CutlistSection[]):{pieces:number;materials:number;areaM2:number}{
-  return {pieces:sections.reduce((sum,section)=>sum+section.totals.pieces,0),materials:sections.filter(section=>section.info.source!=='none').length,
+/** Línea de totales, con las mismas cuentas que la tabla: «Sin material» no es un material y lo que no es placa no suma m².
+ * `unassigned` (0.8.51): piezas sin material, para decirlo al lado del total. */
+export function listTotals(sections:CutlistSection[]):{pieces:number;materials:number;areaM2:number;unassigned:number}{
+  const count=(list:CutlistSection[])=>list.reduce((sum,section)=>sum+section.totals.pieces,0),loose=sections.filter(section=>section.info.source==='none');
+  return {pieces:count(sections),unassigned:count(loose),materials:sections.length-loose.length,
     areaM2:sections.filter(section=>section.info.kind==='sheet').reduce((sum,section)=>sum+section.totals.areaM2,0)};
 }
 const WIDTH_APPROX='A estimado con el espesor de la pieza';
