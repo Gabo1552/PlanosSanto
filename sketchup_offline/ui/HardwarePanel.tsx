@@ -1,13 +1,13 @@
-import {useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
+import {Fragment,useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {request} from './bridge';
 import ActionMenu from './ActionMenu';
 import HelpPopover from './HelpPopover';
 import {formatMm,type CutlistData,type CutlistPiece} from './cutlistModel';
 import type {CutlistLoadOptions} from './CutlistView';
-import {HARDWARE_RULES,addManual,computeHardware,hardwareFichas,manualLines,manualName,manualQuantity,shapeSuggestions,sourceText,
-  type HardwareCatalogItem,type HardwareChoice,type HardwareLine,type HardwareRoles,type HardwareSource} from './hardwareModel';
+import {HARDWARE_RULES,addManual,computeHardware,hardwareFichas,hardwareTotals,manualLines,manualName,manualQuantity,runnerName,sameHardware,shapeSuggestions,sourceText,
+  type HardwareCatalogItem,type HardwareChoice,type HardwareLine,type HardwareRoles,type HardwareSource,type ManualLine} from './hardwareModel';
 import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
-import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,useHardwareState,
+import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,hardwareDraft,keepHardwareDraft,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
 import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type ManualHardware} from '../../lib/model';
 import './tokens.css';
@@ -43,7 +43,7 @@ const plural=(count:number,one:string,many:string)=>`${formatMm(count)} ${count=
 const message=(value:unknown)=>value instanceof Error?value.message:String(value);
 const roleName=(role:HardwareChoice)=>role==='door'?'puerta':role==='drawer'?'frente de cajón':'sin herrajes';
 const pieceLabel=(piece:CutlistPiece,ids:string[])=>{const codes=ids.map(id=>piece.idCodes?.[piece.ids.indexOf(id)]).filter(Boolean);return `${piece.name}${codes.length?` (${codes.join(', ')})`:''}${ids.length>1?` ×${ids.length}`:''}`;};
-const quantityText=(line:HardwareLine)=>line.unit==='par'?plural(line.quantity,'par','pares'):formatMm(line.quantity);
+const quantityText=(quantity:number,unit:HardwareLine['unit'])=>unit==='par'?plural(quantity,'par','pares'):formatMm(quantity);
 const OTHER='__other__';
 
 function Pencil(){return <svg className="cutlist-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/></svg>;}
@@ -61,7 +61,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
 
 export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,unsaved=false,onGoToFurniture,onEditMaterial,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
-  const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+  const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState<{text:string;card?:string;row?:string}|null>(null),[busy,setBusy]=useState(false);
   const [furnitureId,setFurnitureId]=useState('');
   const sequence=useRef(0),uid=useId(),root=useRef<HTMLElement>(null);
   // UX-17: al quitar uno agregado a mano, el foco va a la fila siguiente (o la anterior, o a Agregar) y el aviso ofrece Deshacer.
@@ -101,29 +101,34 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const placedHere=cards.flatMap(card=>card.placed?[card.placed]:[]);
   const unconfirmed=cards.flatMap(card=>card.shape.unconfirmed);
   const sidesChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>row.sides[door.pieceId]&&row.sides[door.pieceId]!==door.side)));
-  const calculatedCount=cards.reduce((sum,card)=>sum+card.computed.lines.length,0),manualCount=cards.reduce((sum,card)=>sum+card.manual.length,0);
+  const totals=hardwareTotals(cards.flatMap(card=>card.computed.lines),cards.flatMap(card=>card.manual));
   const canPlace=!busy&&!loading&&rolesState.ready&&plans.some(plan=>plan.placements.length);
   useEffect(()=>{
     const target=focusAfter.current,card=target&&root.current?.querySelector(`section.hardware-card[data-furniture="${CSS.escape(target.furnitureId)}"]`);
     if(!target||!card)return;
     focusAfter.current=null;
-    const row=target.chosen?card.querySelector<HTMLElement>(`li[data-chosen="${CSS.escape(target.chosen)}"] button`):target.manualId?card.querySelector<HTMLElement>(`tr[data-manual="${CSS.escape(target.manualId)}"] button[aria-label^="Quitar "]`):null;
+    const row=target.chosen?card.querySelector<HTMLElement>(`li[data-chosen="${CSS.escape(target.chosen)}"] button`):target.manualId?card.querySelector<HTMLElement>(`[data-manual="${CSS.escape(target.manualId)}"] button[aria-label^="Quitar "]`):null;
     (row||card.querySelector<HTMLElement>('.hardware-add-toggle button:not(:disabled), .hardware-add select, .hardware-add input'))?.focus();
   },[cards]);
 
-  async function run(operation:()=>Promise<string>){
-    setBusy(true);setNotice('');setError('');setUndo(null);
-    try{setNotice(await operation());}catch(value){setError(message(value));}
+  // 0.8.50: al guardar la guía se va el aviso de lo agregado o quitado (y su Deshacer), que ya no está pendiente.
+  const wasUnsaved=useRef(unsaved);
+  useEffect(()=>{if(wasUnsaved.current&&!unsaved){setNotice(null);setUndo(null);}wasUnsaved.current=unsaved;},[unsaved]);
+
+  // `card`: el mueble donde se muestra el aviso; sin él, arriba.
+  async function run(operation:()=>Promise<string>,card?:string){
+    setBusy(true);setNotice(null);setError('');setUndo(null);
+    try{setNotice({text:await operation(),card});}catch(value){setError(message(value));}
     finally{setBusy(false);}
   }
   // 0.8.39: elegir para una pieza (o quitar la elección con null). Se guarda en el modelo; Ctrl+Z lo deshace.
-  const choose=(ids:string[],role:HardwareChoice|null,label:string)=>run(async()=>{const result=await chooseHardware(ids,role);setRoles(result.roles);return label;});
+  const choose=(card:string,ids:string[],role:HardwareChoice|null,label:string)=>run(async()=>{const result=await chooseHardware(ids,role);setRoles(result.roles);return label;},card);
   // 0.8.49: sacar lo calculado de una pieza. Queda en «Elegidos por pieza» (ahí va el foco), donde se vuelve atrás.
   const without=(cardId:string,source:HardwareSource)=>run(async()=>{
     const result=await chooseHardware(source.ids,'none');
     focusAfter.current={furnitureId:cardId,manualId:null,chosen:`${source.piece.id}:none`};setRoles(result.roles);
     return `${pieceLabel(source.piece,source.ids)}: no lleva herrajes. Para volver atrás, quitá la elección en «Elegidos por pieza».`;
-  });
+  },cardId);
   // Colocar reemplaza lo que había en esos muebles (un mueble sin herrajes que colocar se limpia).
   const placeInModel=()=>run(async()=>{
     const placedIds=new Set(placed.map(row=>row.furnitureId));
@@ -135,21 +140,27 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     const result=await removeHardware(placedHere.map(row=>row.furnitureId));setPlaced(result.status);
     return `${plural(result.removed,'herraje quitado','herrajes quitados')} del modelo. Ctrl+Z en SketchUp lo deshace.`;
   });
-  function changeManual(id:string,rows:ManualHardware[],text:string){
+  // `row`: el aviso va arriba de ese renglón a mano, el que sigue al que cambió: así no corre el campo que se escribe.
+  function changeManual(id:string,rows:ManualHardware[],text:string,row?:string){
     if(!onChangeManual)return;
-    onChangeManual(id,rows);setError('');setNotice(text);setUndo(null);
+    onChangeManual(id,rows);setError('');setNotice({text,card:id,row});setUndo(null);
   }
   function removeManual(card:{id:string;name:string;generated?:Furniture;manual:{id:string;name:string}[]},line:{id:string;name:string}){
     const rows=card.generated?.hardware||[],index=card.manual.findIndex(row=>row.id===line.id),next=card.manual[index+1]||card.manual[index-1];
     focusAfter.current={furnitureId:card.id,manualId:next?.id??null};
-    changeManual(card.id,rows.filter(row=>row.id!==line.id),`${line.name} quitado de ${card.name}.`);
+    changeManual(card.id,rows.filter(row=>row.id!==line.id),`${line.name} quitado de ${card.name}.`,card.manual[index+1]?.id);
     setUndo({furnitureId:card.id,rows,manualId:line.id,label:`${line.name} vuelve a ${card.name}.`});
   }
   function undoRemove(){
     if(!undo)return;
     focusAfter.current={furnitureId:undo.furnitureId,manualId:undo.manualId};
-    changeManual(undo.furnitureId,undo.rows,undo.label);
+    changeManual(undo.furnitureId,undo.rows,undo.label,undo.manualId);
   }
+
+  // 0.8.50: el aviso y su Deshacer van en la tarjeta del mueble, donde estaba el renglón: a la vista aunque la tarjeta sea larga.
+  const noticeCard=notice?.card&&cards.some(card=>card.id===notice.card)?notice.card:undefined;
+  const noticeBox=notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice.text}</p>
+    {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>;
 
   if(!ready)return <section className="cutlist hardware cutlist-empty" aria-labelledby={`${uid}-title`}><span className="eyebrow">HERRAJES</span><h2 id={`${uid}-title`}>Primero generá las guías en Muebles</h2><p>Los herrajes se calculan con las piezas de los muebles generados.</p>{onGoToFurniture&&<button type="button" className="primary" onClick={onGoToFurniture}>Ir a Muebles</button>}</section>;
 
@@ -160,7 +171,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
         <button type="button" className="cutlist-generate" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar en el modelo':'Colocar en el modelo'}</button>
         <ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading||!placedHere.length,onSelect:()=>void removeFromModel()},{label:'Actualizar desde el modelo',disabled:loading,onSelect:()=>void refresh(true)}]}/>
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente de cajón» (o «Fte») lleva un par de correderas y tirador; una «Puerta corrediza», solo tirador. La × junto a una pieza la deja sin herrajes; se vuelve atrás en «Elegidos por pieza». Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
-          <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
+          <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm, sin pasar el largo de la caja del cajón. Siempre se cuentan por par. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
           <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p></HelpPopover>
       </div>
@@ -168,13 +179,12 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     <div className="cutlist-sheet hardware-sheet">
       <div className="cutlist-filters">
         {(data?.furniture.length??0)>1&&<div className="cutlist-field"><label htmlFor={`${uid}-furniture`}>Mueble</label><select id={`${uid}-furniture`} value={furnitureId} onChange={event=>setFurnitureId(event.target.value)}><option value="">Todos los muebles</option>{data?.furniture.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></div>}
-        <p className="cutlist-totals" role="status">{data?[plural(calculatedCount,'calculado','calculados'),plural(manualCount,'agregado a mano','agregados a mano'),
+        <p className="cutlist-totals" role="status">{data?[...(totals.length?totals:['Sin herrajes']),
           placedHere.length?`en el modelo: ${plural(placedHere.reduce((sum,row)=>sum+row.hinges,0),'bisagra','bisagras')} y ${plural(placedHere.reduce((sum,row)=>sum+row.runners,0),'corredera','correderas')}`:''].filter(Boolean).join(' · '):loading?'Leyendo piezas del modelo…':''}</p>
       </div>
       {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
-      {notice&&<div className="hardware-notice"><p className="cutlist-notice" role="status">{notice}</p>
-        {undo&&<button type="button" className="cutlist-link-button" onClick={undoRemove}>Deshacer</button>}</div>}
+      {!noticeCard&&noticeBox}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
       {unsaved&&<p className="hardware-unsaved" role="note">Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
@@ -185,10 +195,18 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
         const empty=!card.computed.lines.length&&!card.manual.length;
         // Un solo botón por pieza: en la primera fila donde aparece (saca todos sus herrajes).
         const offered=new Set<string>();
+        // 0.8.50: lo agregado a mano que ya está calculado (la misma corredera) va en ese renglón, que suma los dos.
+        const joined=new Map<string,ManualLine>();
+        for(const manual of card.manual){const line=card.computed.lines.find(item=>!joined.has(item.key)&&sameHardware(item,manual));if(line)joined.set(line.key,manual);}
+        const own=card.manual.filter(line=>![...joined.values()].includes(line));
+        const noticeRow=noticeCard===card.id&&notice?.row&&own.some(line=>line.id===notice.row)?notice.row:undefined;
+        const quantityInput=(line:ManualLine)=><QuantityInput value={line.quantity} label={`Cantidad de ${line.name}`} disabled={!onChangeManual}
+          onCommit={value=>changeManual(card.id,(card.generated?.hardware||[]).map(row=>row.id===line.id?{...row,quantity:value}:row),`${line.name}: ${quantityText(value,line.unit)} en ${card.name}.`,card.manual[card.manual.findIndex(row=>row.id===line.id)+1]?.id)}/>;
+        const removeButton=(line:ManualLine)=>onChangeManual&&<button type="button" className="cutlist-icon-button" aria-label={`Quitar ${line.name} de ${card.name}`} title="Quitar"
+          onClick={()=>removeManual(card,line)}><Cross/></button>;
         return <section key={card.id} className="hardware-card" aria-labelledby={titleId} data-furniture={card.id}>
           <div className="hardware-card-head">
             <h3 id={titleId}>{card.name}</h3>
-            <span className="cutlist-group-count">{plural(card.computed.lines.length+card.manual.length,'herraje','herrajes')}</span>
             {card.placed&&<span className="hardware-placed">En el modelo: {plural(card.placed.hinges,'bisagra','bisagras')} y {plural(card.placed.runners,'corredera','correderas')}</span>}
           </div>
           {empty?<p className="hardware-empty">Sin herrajes calculados ni agregados.</p>:<div className="cutlist-table-wrap"><table className="cutlist-table hardware-table">
@@ -198,39 +216,39 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
               {card.computed.lines.map(line=><tr key={line.key} className="is-calculated" data-hardware={line.key}>
                 <td><span className="hardware-name">{line.ficha?.name||line.name}</span>{line.ficha&&line.ficha.name!==line.name&&<small className="cutlist-detail"> ({line.name})</small>}
                   {line.warning&&<span className="cutlist-warn"><Warn/>{line.warning}</span>}</td>
-                <td className="num qty">{quantityText(line)}</td>
+                <td className="num qty">{quantityText(line.quantity+(joined.get(line.key)?.quantity||0),line.unit)}</td>
                 <td><span className="hardware-tag is-calculated">Calculado</span><span className="hardware-sources">{line.sources.map((source,index)=>{
                   const first=!source.ids.every(id=>offered.has(id)),label=pieceLabel(source.piece,source.ids);source.ids.forEach(id=>offered.add(id));
-                  return <span key={source.ids[0]} className="hardware-source">{index>0&&' · '}{sourceText(source)}{first&&<button type="button" className="cutlist-icon-button hardware-without" disabled={busy||!rolesState.ready} aria-label={`${label}: no lleva herrajes`} title="No lleva herrajes" onClick={()=>void without(card.id,source)}><Cross/></button>}</span>;})}</span></td>
+                  return <span key={source.ids[0]} className="hardware-source">{index>0&&' · '}{sourceText(source)}{first&&<button type="button" className="cutlist-icon-button hardware-without" disabled={busy||!rolesState.ready} aria-label={`${label}: no lleva herrajes`} title="No lleva herrajes" onClick={()=>void without(card.id,source)}><Cross/></button>}</span>;})}</span>
+                  {joined.has(line.key)&&<span className="hardware-joined" data-manual={joined.get(line.key)!.id}><span className="hardware-tag is-manual">A mano</span>{quantityInput(joined.get(line.key)!)}{removeButton(joined.get(line.key)!)}</span>}</td>
                 <td className="hardware-tools">{line.ficha&&onEditMaterial&&<button type="button" className="cutlist-icon-button" aria-label={`Editar la ficha de ${line.ficha.name} en Materiales`} title="Editar la ficha en Materiales" onClick={()=>onEditMaterial(line.ficha!.id)}><Pencil/></button>}</td>
               </tr>)}
-              {card.manual.map(line=><tr key={line.id} className="is-manual" data-manual={line.id}>
+              {own.map(line=><Fragment key={line.id}>{noticeRow===line.id&&<tr className="hardware-notice-row"><td colSpan={4}>{noticeBox}</td></tr>}<tr className="is-manual" data-manual={line.id}>
                 <td><span className="hardware-name">{line.name}</span>{line.catalogId&&!line.ficha&&<span className="cutlist-flag">Ficha no disponible</span>}</td>
-                <td className="qty"><QuantityInput value={line.quantity} label={`Cantidad de ${line.name}`} disabled={!onChangeManual}
-                  onCommit={value=>changeManual(card.id,(card.generated?.hardware||[]).map(row=>row.id===line.id?{...row,quantity:value}:row),`${line.name}: ${formatMm(value)} en ${card.name}.`)}/></td>
+                <td className="qty">{quantityInput(line)}{line.unit==='par'&&<span className="hardware-unit">{line.quantity===1?'par':'pares'}</span>}</td>
                 <td><span className="hardware-tag is-manual">A mano</span></td>
-                <td className="hardware-tools">{onChangeManual&&<button type="button" className="cutlist-icon-button" aria-label={`Quitar ${line.name} de ${card.name}`} title="Quitar"
-                  onClick={()=>removeManual(card,line)}><Cross/></button>}</td>
-              </tr>)}
+                <td className="hardware-tools">{removeButton(line)}</td>
+              </tr></Fragment>)}
             </tbody>
           </table></div>}
-          {onChangeManual&&card.generated&&<AddManual furnitureName={card.name} fichas={fichas} full={(card.generated.hardware?.length||0)>=MANUAL_HARDWARE_MAX}
-            onAdd={entry=>changeManual(card.id,addManual(card.generated!.hardware,entry),`${entry.name} ×${formatMm(entry.quantity)} agregado a ${card.name}.`)}/>}
+          {noticeCard===card.id&&!noticeRow&&noticeBox}
+          {onChangeManual&&card.generated&&<AddManual furnitureId={card.id} furnitureName={card.name} fichas={fichas} full={(card.generated.hardware?.length||0)>=MANUAL_HARDWARE_MAX}
+            onAdd={entry=>changeManual(card.id,addManual(card.generated!.hardware,entry),`${entry.name} ×${quantityText(entry.quantity,runnerName(entry.name)?'par':'u')} agregado a ${card.name}.`)}/>}
           {notes.length>0&&<ul className="cutlist-hardware-notes" aria-label={`Avisos de ${card.name}`}>{notes.map(text=><li key={text}><Warn/>{text}</li>)}</ul>}
           {card.shape.suggestions.length>0&&<div className="hardware-block" role="group" aria-labelledby={`${titleId}-shape`}>
             <h4 id={`${titleId}-shape`}>Sugeridos por la forma</h4>
             <ul>{card.shape.suggestions.map(item=>{const label=pieceLabel(item.piece,item.ids),other=item.role==='door'?'drawer':'door';return <li key={item.key} data-suggestion={item.key}>
               <span><strong>{label}</strong> · {formatMm(item.piece.lengthMm)} × {formatMm(item.piece.widthMm)} mm · parece {roleName(item.role)}<small>{item.reason}</small></span>
               <span className="cutlist-hardware-actions">
-                <button type="button" className="cutlist-generate" disabled={busy} onClick={()=>void choose(item.ids,item.role,`${label}: suma herrajes de ${roleName(item.role)}. Ctrl+Z en SketchUp lo deshace.`)}>Sumar como {roleName(item.role)}</button>
-                <button type="button" disabled={busy} onClick={()=>void choose(item.ids,other,`${label}: suma herrajes de ${roleName(other)}. Ctrl+Z en SketchUp lo deshace.`)}>Es {roleName(other)}</button>
-                <button type="button" disabled={busy} onClick={()=>void choose(item.ids,'none',`${label}: no lleva herrajes. Ctrl+Z en SketchUp lo deshace.`)}>No lleva herrajes</button>
+                <button type="button" className="cutlist-generate" disabled={busy} onClick={()=>void choose(card.id,item.ids,item.role,`${label}: suma herrajes de ${roleName(item.role)}. Ctrl+Z en SketchUp lo deshace.`)}>Sumar como {roleName(item.role)}</button>
+                <button type="button" disabled={busy} onClick={()=>void choose(card.id,item.ids,other,`${label}: suma herrajes de ${roleName(other)}. Ctrl+Z en SketchUp lo deshace.`)}>Es {roleName(other)}</button>
+                <button type="button" disabled={busy} onClick={()=>void choose(card.id,item.ids,'none',`${label}: no lleva herrajes. Ctrl+Z en SketchUp lo deshace.`)}>No lleva herrajes</button>
               </span></li>;})}</ul>
           </div>}
           {card.chosen.length>0&&<div className="hardware-block" role="group" aria-labelledby={`${titleId}-chosen`}>
             <h4 id={`${titleId}-chosen`}>Elegidos por pieza</h4>
             <ul className="hardware-chips">{card.chosen.map(entry=>{const label=pieceLabel(entry.piece,entry.ids);return <li key={entry.key} data-chosen={entry.key}><span>{label}: {roleName(entry.role)}</span>
-              <button type="button" className="cutlist-icon-button" disabled={busy} aria-label={`Quitar la elección de ${label}`} title="Quitar la elección" onClick={()=>void choose(entry.ids,null,`${label}: vuelve a decidir el nombre. Ctrl+Z en SketchUp lo deshace.`)}><Cross/></button></li>;})}</ul>
+              <button type="button" className="cutlist-icon-button" disabled={busy} aria-label={`Quitar la elección de ${label}`} title="Quitar la elección" onClick={()=>void choose(card.id,entry.ids,null,`${label}: vuelve a decidir el nombre. Ctrl+Z en SketchUp lo deshace.`)}><Cross/></button></li>;})}</ul>
           </div>}
           {doors.length>0&&<fieldset className="cutlist-hinge-sides"><legend>Lado de las bisagras</legend>
             {doors.map(door=>{const label=`${door.name}${door.code?` ${door.code}`:''}`;return <div key={door.pieceId} className="cutlist-hinge-side" role="radiogroup" aria-label={`Bisagras de ${label}`}>
@@ -246,14 +264,17 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
 
 /** «Agregar herraje»: abre una fila con la ficha de herraje de la biblioteca (u «Otro» con nombre libre) y la cantidad.
  * Queda abierta para sumar varios; «Cerrar» la pliega. */
-function AddManual({furnitureName,fichas,full,onAdd}:{furnitureName:string;fichas:HardwareCatalogItem[];full:boolean;onAdd:(entry:{name:string;quantity:number;catalogId?:string})=>void}){
-  const uid=useId(),[open,setOpen]=useState(false),[choice,setChoice]=useState(''),[name,setName]=useState(''),[quantity,setQuantity]=useState('1'),[problem,setProblem]=useState('');
+function AddManual({furnitureId,furnitureName,fichas,full,onAdd}:{furnitureId:string;furnitureName:string;fichas:HardwareCatalogItem[];full:boolean;onAdd:(entry:{name:string;quantity:number;catalogId?:string})=>void}){
+  const uid=useId(),[draft]=useState(()=>hardwareDraft(furnitureId)),[open,setOpen]=useState(!!draft),[choice,setChoice]=useState(draft?.choice||''),[name,setName]=useState(draft?.name||''),[quantity,setQuantity]=useState(draft?.quantity??'1'),[problem,setProblem]=useState('');
   const toggle=useRef<HTMLButtonElement>(null),first=useRef<HTMLSelectElement&HTMLInputElement>(null);
-  useEffect(()=>{if(open)first.current?.focus();},[open]);
+  // Lo que quedó a medio escribir vuelve abierto (0.8.50), sin llevarse el foco.
+  const restored=useRef(!!draft);
+  useEffect(()=>{if(open&&!restored.current)first.current?.focus();restored.current=false;},[open]);
+  useEffect(()=>keepHardwareDraft(furnitureId,open&&(name.trim()||quantity!=='1')?{choice,name,quantity}:undefined),[furnitureId,open,choice,name,quantity]);
   const selected=choice&&choice!==OTHER?fichas.find(item=>item.id===choice):undefined;
   // Sin elección explícita: la primera ficha, o «Otro» si la biblioteca no tiene herrajes.
   const value=selected?selected.id:choice===OTHER||!fichas.length?OTHER:fichas[0].id;
-  const ficha=value===OTHER?undefined:fichas.find(item=>item.id===value);
+  const ficha=value===OTHER?undefined:fichas.find(item=>item.id===value),byPair=runnerName(ficha?ficha.name:name);
   function submit(event:FormEvent){
     event.preventDefault();
     const count=manualQuantity(quantity),text=ficha?ficha.name:manualName(name);
@@ -272,7 +293,7 @@ function AddManual({furnitureName,fichas,full,onAdd}:{furnitureName:string;ficha
         <option value={OTHER}>Otro (escribir nombre)</option>
       </select></div>}
     {value===OTHER&&<div className="cutlist-field hardware-add-name"><label htmlFor={`${uid}-name`}>{fichas.length?'Nombre':'Herraje'}</label><input ref={fichas.length?undefined:first} id={`${uid}-name`} value={name} maxLength={80} placeholder="Ej.: Tornillo 4 × 16" onChange={event=>{setName(event.target.value);setProblem('');}}/></div>}
-    <div className="cutlist-field hardware-add-qty"><label htmlFor={`${uid}-qty`}>Cant.</label><input id={`${uid}-qty`} type="number" inputMode="numeric" min={1} max={MANUAL_HARDWARE_QUANTITY_MAX} step={1} value={quantity} onChange={event=>{setQuantity(event.target.value);setProblem('');}}/></div>
+    <div className="cutlist-field hardware-add-qty"><label htmlFor={`${uid}-qty`}>{byPair?'Pares':'Cant.'}</label><input id={`${uid}-qty`} type="number" inputMode="numeric" min={1} max={MANUAL_HARDWARE_QUANTITY_MAX} step={1} value={quantity} onChange={event=>{setQuantity(event.target.value);setProblem('');}}/></div>
     <button type="submit" className="cutlist-generate" disabled={full}>Agregar</button>
     <button type="button" onClick={close}>Cerrar</button>
     {full&&<span className="hardware-hint">Hasta {MANUAL_HARDWARE_MAX} por mueble.</span>}

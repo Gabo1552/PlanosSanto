@@ -6,7 +6,7 @@ import {Matrix4,Vector3} from 'three';
 import {bounds,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
-import {computeHardware,hingeCount,type HardwareRoles} from './hardwareModel';
+import {DRAWER_BOX,computeHardware,hingeCount,type HardwareRoles} from './hardwareModel';
 
 /** Bisagra codo 0 (puerta que tapa el lateral entero): cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
@@ -82,8 +82,8 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
   }
   // Laterales y divisores del cuerpo: piezas finas en el ancho, de alto y profundidad de tablero. Las piezas de la caja
   // del cajón («Lateral cajón», «Del Caj») quedan afuera: la corredera va entre el cuerpo y la caja.
-  const names=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row.name] as const))),drawerBox=/caj(?:[oó]n(?:es)?)?(?![\p{L}\p{N}])/iu;
-  const panels=f.pieces.filter(p=>!drawerBox.test(names.get(p.id)||p.name)).map(p=>({id:p.id,r:ranges(envelope,f,p.id)!})).filter(({r})=>r.ancho[1]-r.ancho[0]<=PLACEMENT_RULES.sidePanelMaxMm&&r.alto[1]-r.alto[0]>100&&r.profundidad[1]-r.profundidad[0]>100);
+  const names=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row.name] as const)));
+  const panels=f.pieces.filter(p=>!DRAWER_BOX.test(names.get(p.id)||p.name)).map(p=>({id:p.id,r:ranges(envelope,f,p.id)!})).filter(({r})=>r.ancho[1]-r.ancho[0]<=PLACEMENT_RULES.sidePanelMaxMm&&r.alto[1]-r.alto[0]>100&&r.profundidad[1]-r.profundidad[0]>100);
   for(const [id,{row,length}] of drawers){
     const r=ranges(envelope,f,id);
     if(!r)continue;

@@ -47,7 +47,7 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
       nombre:line.ficha?.name||line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
     // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.
-    for(const line of manualLines(f.hardware,catalog))herrajes.push({nombre:line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:'u',largo:null,piezas:[],origen:'manual'});
+    for(const line of manualLines(f.hardware,catalog))herrajes.push({nombre:line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:null,piezas:[],origen:'manual'});
     // 0.8.44 (SAL-02): sin módulo en la guía ni en el nombre del mueble, el que repiten los nombres de sus piezas.
     const codigo=f.naming?.moduleCode||moduleFromName(entry.name)||commonModule(piezas.map(p=>p.nombre));
     return {id:entry.id,nombre:entry.name,codigo,medidas:totals(f),piezas,herrajes};
