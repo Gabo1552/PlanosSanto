@@ -110,7 +110,7 @@ export type OversizePiece={id:string;detail:string;base:number;height:number};
 export type LayoutGroup={sheetNumbers:number[];layout:SheetLayout};
 export type MaterialOptimization={key:string;materialId:string;name:string;sku:string;thicknessMm:number;grain:boolean|null;lengthMm:number|null;widthMm:number|null;trimMm:number;kerfMm:number;
  trimMode?:'total'|'per_side';method?:OptimizationMethod;errors?:string[];warnings?:string[];sawMetres?:number;estimatedSawSteps?:number;
- status:'ok'|'no_format'|'no_usable'|'blocked';pieces:number;unsized:number;rotatable:number;sheets:SheetLayout[];layouts:LayoutGroup[];legend:LegendEntry[];keys:Record<string,string>;oversize:OversizePiece[];netM2:number;boughtM2:number;utilization:number|null};
+ status:'ok'|'no_format'|'no_usable'|'blocked';pieces:number;unsized:number;rotatable:number;sheets:SheetLayout[];layouts:LayoutGroup[];legend:LegendEntry[];keys:Record<string,string>;oversize:OversizePiece[];boughtM2:number;utilization:number|null};
 export type OrderOptimization={materials:MaterialOptimization[];trimMm:number;kerfMm:number;allowRotate:boolean};
 const measured=(value:number|null|undefined):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>0;
 /** Letras de leyenda: A…Z, AA, AB… */
@@ -133,12 +133,11 @@ export function optimizeBoards(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Ca
    // Defensa: una base que no sigue la veta de la pieza no se ubica (Ruby tampoco deja salir su TXT).
    const grain=grainBaseBlock(row,geometry,board);if(grain){unsized++;grainErrors.push(`${row.detail||id}: ${grain}`);continue;}
    pieces.push({id,detail:row.detail,base:dims[0],height:dims[1],rotate:canRotate(row,board,cut)});}
-  const netM2=pieces.reduce((sum,p)=>sum+p.base*p.height,0)/1e6;
   // Mismas medidas (al décimo de mm) comparten letra; la leyenda va de la pieza más grande a la más chica.
   const bySize=new Map<string,LegendEntry>();for(const p of [...pieces].sort((a,b)=>b.base*b.height-a.base*a.height||tie(a,b))){const id=`${size(p.base)}x${size(p.height)}`,entry=bySize.get(id)??{key:'',base:size(p.base),height:size(p.height),count:0,details:[]};entry.count++;if(!entry.details.includes(p.detail))entry.details.push(p.detail);bySize.set(id,entry);}
   const legend=[...bySize.values()].map((entry,i)=>({...entry,key:legendKey(i)})),keys=Object.fromEntries(pieces.map(p=>[p.id,legend.find(e=>e.base===size(p.base)&&e.height===size(p.height))!.key]));
   const base={key:group.key,materialId:board.id,name:group.name,sku:group.sku,thicknessMm:group.thicknessMm,grain:board.grain,lengthMm:board.lengthMm,widthMm:board.widthMm,trimMm:cut.trimMm,kerfMm:cut.kerfMm,trimMode:expert?'total' as const:'per_side' as const,method:cut.method??'general',
-   pieces:pieces.length,unsized,rotatable:pieces.filter(p=>p.rotate).length,legend,keys,netM2};
+   pieces:pieces.length,unsized,rotatable:pieces.filter(p=>p.rotate).length,legend,keys};
   if(!measured(board.lengthMm)||!measured(board.widthMm))return {...base,status:'no_format',sheets:[],layouts:[],oversize:[],boughtM2:0,utilization:null};
   const spec={lengthMm:board.lengthMm,widthMm:board.widthMm,trimMm:cut.trimMm,kerfMm:cut.kerfMm},{length,width}=expert?{length:board.lengthMm-cut.trimMm,width:board.widthMm-cut.trimMm}:usable(spec);
   const expertResult=expert?packExperto(pieces,spec,group.thicknessMm):undefined;
