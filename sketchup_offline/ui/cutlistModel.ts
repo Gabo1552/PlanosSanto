@@ -149,7 +149,7 @@ export const SIDE_NAMES:Record<CutlistSide,string>={arr:'Largo superior',aba:'La
 const REVIEW_TEXT:Partial<Record<CutlistEdgeReason,string>>={untyped:'no es de tipo canto',board:'es otra placa',partial:'canto en una parte del lado, o más de uno',painted:'no se pudo tomar para Maderera'};
 function reviewText(piece:CutlistPiece,edge:CutlistEdge):string|null{
   const {reason}=edge;
-  if(edge.status!=='unknown'||reason==='unpainted'||reason==='same'||(reason==='painted'&&!piece.rectangular))return null;
+  if((edge.status!=='unknown'&&reason!=='board')||reason==='unpainted'||reason==='same'||(reason==='painted'&&!piece.rectangular))return null;
   const why=reason&&REVIEW_TEXT[reason],names=(edge.paintedNames||[]).map(name=>name.trim()).filter(Boolean).join(' · ');
   return why?`${names||'Material sin nombre'} (${why})`:'canto sin leer';
 }

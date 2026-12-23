@@ -53,6 +53,8 @@ describe('Piezas: la marca «Revisar» de la fila',()=>{
     expect(edgeReviews(piece([unknown('arr','untyped',['Blanco Nature']),edge('aba'),edge('izq'),edge('der')]))).toEqual(['Revisar largo superior: Blanco Nature (no es de tipo canto)']);
     expect(edgeReviews(piece([unknown('arr','partial',['Canto A','Canto B']),unknown('aba','board',['Roble']),unknown('izq','painted',['Canto A']),unknown('der','shape')]))).toEqual([
       'Revisar largo superior: Canto A · Canto B (canto en una parte del lado, o más de uno)','Revisar largo inferior: Roble (es otra placa)','Revisar ancho izquierdo: Canto A (no se pudo tomar para Maderera)','Revisar ancho derecho: canto sin leer']);
+    // Así llega de Ruby un lado pintado con otra placa: sin canto para Maderera, con su motivo.
+    expect(edgeReviews(piece([edge('arr',{reason:'board',paintedNames:['Roble']}),edge('aba'),edge('izq'),edge('der')]))).toEqual(['Revisar largo superior: Roble (es otra placa)']);
     // El mismo caso en varios lados es una sola marca.
     expect(edgeReviews(piece((['arr','aba','izq','der'] as const).map(side=>unknown(side,'untyped',['Blanco']))))).toEqual(['Revisar los 4 lados: Blanco (no es de tipo canto)']);
     expect(edgeReviews(piece((['arr','aba','izq','der'] as const).map(side=>unknown(side,'scan'))))).toEqual(['Revisar los 4 lados: canto sin leer']);
