@@ -1,0 +1,50 @@
+{
+  "version": "0.8.49",
+  "date": "2026-12-23",
+  "verificationPassed": true,
+  "nativeSketchupExecuted": false,
+  "sketchup2022Executed": false,
+  "productionParityApproved": false,
+  "rbzSha256": "6e2a5e4f0a55a75b0000f72bdad1db5d896a17afc88607eb2696ac6b3a4c3068",
+  "checks": {
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "buildOffline": "PASS",
+    "buildReproducible": "PASS",
+    "vitest": {
+      "tests": 776,
+      "passed": 776
+    },
+    "ruby33": {
+      "runs": 1388,
+      "assertions": 13065,
+      "failures": 0,
+      "errors": 0
+    },
+    "ruby27": {
+      "runs": 1388,
+      "assertions": 13065,
+      "failures": 0,
+      "errors": 0
+    },
+    "rubyExporter": {
+      "runs": 15,
+      "assertions": 76,
+      "failures": 0,
+      "errors": 0
+    },
+    "checkRuby27": "PASS",
+    "playwrightOfflineChromium141": {
+      "tests": 320,
+      "passed": 320
+    },
+    "nextBuild": "PASS",
+    "playwrightWeb": {
+      "tests": 35,
+      "passed": 35
+    }
+  },
+  "notes": [
+    "Pruebas con dobles de la API de SketchUp, no ejecución nativa."
+  ]
+}
