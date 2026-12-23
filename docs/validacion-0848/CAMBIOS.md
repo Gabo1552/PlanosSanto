@@ -29,7 +29,7 @@ La captura no permite saber cuál de los cuatro fue.
 
 ## Pruebas nuevas
 
-- Ruby: `ocl_capture_test.rb` (lectura acotada a los muebles, igual a la completa para esas piezas y sin gastar topes en el resto) y `cutlist_test.rb` (motivo de cada lado sin leer).
+- Ruby: `ocl_capture_test.rb` (lectura acotada a los muebles, igual a la completa para esas piezas y sin gastar topes en el resto) y `cutlist_test.rb` (motivo de cada lado sin leer, mirando frente y dorso de la cara, y copias con distinta pintura).
 - vitest: textos y colores de cada caso en `muebles-0843.test.ts`.
 - Playwright: volver a generar sin cambios (falla con el código de la 0.8.47), lectura que falla y reintento, y material que no es de tipo canto, en `muebles-0843.spec.ts`.
 - `chromium88-compat.spec.ts` acepta `flow-start`, el nombre que Chromium 159 da a `flex-start`. La 0.8.47 falla igual con ese navegador; no cambia el producto.
