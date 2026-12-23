@@ -131,3 +131,5 @@ input[type=search]{box-sizing:border-box;min-height:var(--control-md);padding:6p
 .ux-shell .parts-config .group-configuration{padding-bottom:12px}
 .ux-shell .piece-viewer .piece-viewer-tools{padding-top:0}
 .ux-shell .ux-home{margin-top:0}.ux-shell .ux-home .ux-current-job{margin-top:0}
+/* 0.8.51: el buscador es el mismo en Muebles, Materiales, Piezas y Maderera, por encima de la hoja de cada sección. */
+.ux-shell input[type=search],.ux-shell .visual-material-library input[type=search]{border-radius:var(--radius-md);font-weight:400}
