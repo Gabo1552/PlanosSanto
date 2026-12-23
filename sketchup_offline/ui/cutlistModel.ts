@@ -5,7 +5,7 @@
 export type CutlistSide='arr'|'aba'|'izq'|'der';
 export type CutlistEdgeStatus='catalog'|'observed'|'none'|'unknown';
 /** 0.8.48: por qué un lado quedó «unknown» y qué tiene pintado (Cutlist.side_paint en Ruby). */
-export type CutlistEdgeReason='scan'|'shape'|'unpainted'|'same'|'untyped'|'painted'|'partial';
+export type CutlistEdgeReason='scan'|'shape'|'unpainted'|'same'|'untyped'|'painted'|'partial'|'board';
 export type CutlistEdge={reason?:CutlistEdgeReason;paintedNames?:string[];side:CutlistSide;status:CutlistEdgeStatus;lengthMm:number;catalogId?:string;sku?:string|null;name?:string;observedIds?:string[];edgeKey?:string};
 /** Tira de canto de un lado: largo del lado, ancho de la ficha (o el espesor de la pieza, aproximado). */
 export type CutlistStrip={side:CutlistSide;label:string;edgeKey:string;lengthMm:number;widthMm:number;widthApprox:boolean;approximate:boolean};

@@ -161,6 +161,18 @@ class CutlistTest < Minitest::Test
     assert_equal ['unknown','painted',['Material edge-a']],side(find(result,'Dorso raro'),'arr').values_at('status','reason','paintedNames'),'El dorso con otro material no esconde el canto'
   end
 
+  # 0.8.49: un lado pintado con otra placa va sin canto a Maderera, pero dice con qué está pintado.
+  def test_side_painted_with_another_board_is_reported_and_keeps_no_edge
+    piece('1/1',[700,450,18],{'+y'=>'oak'},name:'Lateral')
+    piece('1/2',[500,400,18],name:'Dorso de otra placa')
+    @pieces.last['faces'].find { |face| face['id']=='1/2-+y' }['back_material_id']='oak'
+    result=build
+    edge=side(find(result,'Lateral'),'arr')
+    assert_equal ['none','board'],edge.values_at('status','reason');assert_equal ['Material oak'],edge['paintedNames']
+    assert_empty find(result,'Lateral')['strips'];refute side(find(result,'Lateral'),'aba').key?('reason')
+    assert find(result,'Dorso de otra placa')['edges'].none? { |e| e['reason']=='board' },'El dorso no se ve'
+  end
+
   # El dorso de la cara del canto también cuenta, salvo que las caras grandes tengan el mismo material en su dorso.
   def test_paint_on_the_back_of_a_side_is_not_hidden_by_the_board_material
     back=lambda { |id,names| @pieces.find { |p| p['id']==id }['faces'].each { |face| face['back_material_id']='paint' if names.include?(face['id'].delete_prefix("#{id}-")) } }

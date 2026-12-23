@@ -10,6 +10,14 @@ export function commonModule(names:readonly string[]):string{
   return distinct.size===1&&codes.length*2>names.length?codes[0]:'';
 }
 export const fullPieceName=(workCode:string,moduleCode:string,base:string)=>workCode?`${workCode} ${moduleCode} ${base}`.replace(/\s+/g,' ').trim():base;
+/** 0.8.49: the name of the furniture says the same module as the field («SB M7» + M08 → «SB M08»). Before, both could differ
+ * and reading the guide again silently went back to the one in the name. A name without a module is left as it is. */
+export function withModuleInName(f:Furniture,moduleCode:string):Furniture{
+  const current=moduleFromName(f.name);
+  if(!current||current===moduleCode||!MODULE_CODE.test(moduleCode))return f;
+  const name=f.name.replace(/(^|[^\p{L}\p{N}])M\d{1,3}(?![\p{L}\p{N}])/iu,(_match,before:string)=>`${before}${moduleCode}`);
+  return {...f,name,groupName:name};
+}
 export function withNaming(f:Furniture,workCode:string,moduleCode=f.naming?.moduleCode||moduleFromName(f.name),edit?:{id:string;base:string}):Furniture{
   const groups=groupedPieces(f);
   const editIds=new Set(edit?groups.find(group=>group.some(p=>p.id===edit.id))?.map(p=>p.id)||[edit.id]:[]);

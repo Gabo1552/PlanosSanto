@@ -12,6 +12,8 @@ const SIDE_LABELS:Record<OutlineSide,string>={top:'largo superior',bottom:'largo
 const WIDTH=48,MIN_HEIGHT=12,MAX_HEIGHT=30;
 function stateOf(edge:CutlistEdge,rectangular:boolean):OutlineState{
   if(edge.status==='catalog'||edge.status==='observed')return 'edge';
+  // 0.8.49: Maderera lo manda sin canto, pero el lado está pintado con una placa distinta: hay que mirarlo.
+  if(edge.reason==='board')return 'review';
   if(edge.status==='none')return 'none';
   switch(edge.reason){
     case 'unpainted':case 'same':return 'none';
@@ -42,7 +44,7 @@ export function edgeOutline(dimensions:readonly number[],piece:CutlistPiece|unde
   const edges=having('edge'),review=having('review'),unread=having('unknown');
   const names=namesOf(edges.map(side=>placed[side])),doubtful=namesOf(review.map(side=>placed[side]));
   const untyped=namesOf(review.map(side=>placed[side]).filter(edge=>edge.reason==='untyped'));
-  const why=[...(untyped.length?['el material no es de tipo canto']:[]),...(review.some(side=>placed[side].reason!=='untyped')?['Maderera no pudo tomar el canto de ese lado']:[])].join('; ');
+  const why=[...(untyped.length?['el material no es de tipo canto']:[]),...(review.some(side=>placed[side].reason==='board')?['es una placa, no un canto']:[]),...(review.some(side=>!['untyped','board'].includes(placed[side].reason||''))?['Maderera no pudo tomar el canto de ese lado']:[])].join('; ');
   const label=[edges.length?`Canto en: ${list(edges)}`:unread.length===4?'Cantos sin leer':review.length?'':'Sin canto',
     ...(names.length?[names.join(', ')]:[]),
     ...(review.length?[`Revisar: ${list(review)}${doubtful.length?`, pintado con ${doubtful.join(', ')}`:''} (${why})`]:[]),

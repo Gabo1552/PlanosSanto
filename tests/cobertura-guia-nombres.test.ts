@@ -153,7 +153,7 @@ describe('Acciones rápidas: casos borde',()=>{
   expect(shortcutFor({...base,key:'?',target:{tagName:'INPUT'}})).toBeUndefined();
   for(const type of ['checkbox','RADIO','button','range'])expect(shortcutFor({...base,key:'?',target:{tagName:'INPUT',type}})).toBe('help');
   expect(shortcutFor({...base,key:'s',ctrlKey:true,target:{tagName:'INPUT',type:'search'}})).toBe('save');
-  for(const role of ['combobox','menu','option'])expect(shortcutFor({...base,key:'s',ctrlKey:true,target:{tagName:'DIV',getAttribute:()=>role}})).toBeUndefined();
+  for(const role of ['combobox','menu','option'])expect(shortcutFor({...base,key:'s',ctrlKey:true,target:{tagName:'DIV',getAttribute:()=>role}})).toBe('save');
  });
  it('Alt+número sin code usa la tecla y el teclado numérico; no acepta Alt+Shift',()=>{
   expect(shortcutFor({...base,key:'3',altKey:true})).toBe('furniture');

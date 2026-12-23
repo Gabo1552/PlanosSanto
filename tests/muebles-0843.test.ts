@@ -1,11 +1,12 @@
 import {describe,expect,it} from 'vitest';
 import {Matrix4} from 'three';
 import {box,demoDocument} from '../lib/demo';
+import {withModuleInName,withNaming} from '../lib/naming';
 import {identity,importDocument,type Furniture,type RawNode} from '../lib/model';
 import {pieceRows} from '../lib/pieceGroups';
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,startProposals,withRow} from '../sketchup_offline/ui/inlineNames';
 import {edgeNamesText,edgeOutline,edgesByPiece} from '../sketchup_offline/ui/edgeOutline';
-import {chooserLists,chosenIn} from '../sketchup_offline/ui/chooserLists';
+import {chooserLists,chosenIn,furnitureToOpen} from '../sketchup_offline/ui/chooserLists';
 import type {CutlistEdge,CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
 
 // 0.8.43 · Muebles: propuestas de nombres en la tabla, lista de elección partida y cantos por pieza. Datos SINTÉTICOS.
@@ -135,6 +136,11 @@ describe('Cantos de la pieza en la tabla',()=>{
     const review=edgeOutline([700,450,18],cut(edges));
     expect(review.sides.top).toBe('review');expect(review.untyped).toEqual([]);expect(review.label).toBe('Revisar: largo superior, pintado con Blanco (Maderera no pudo tomar el canto de ese lado)');
   });
+  it('0.8.49: pintado con otra placa: Maderera lo toma sin canto, pero se marca para revisar',()=>{
+    const outline=edgeOutline([700,450,18],cut([{...edge('arr','none'),reason:'board',paintedNames:['Roble']},...four('none').slice(1)]));
+    expect(outline.sides).toEqual({top:'review',bottom:'none',left:'none',right:'none'});expect(outline.untyped).toEqual([]);
+    expect(outline.text).toBe('Revisar: Roble');expect(outline.label).toBe('Revisar: largo superior, pintado con Roble (es una placa, no un canto)');
+  });
   it('nombres abreviados con el texto completo aparte y mapa por id de cada pieza física',()=>{
     expect(edgeNamesText(['Canto PVC blanco 22×0,45','Canto roble natural 45×2'],20)).toEqual({full:'Canto PVC blanco 22×0,45 · Canto roble natural 45×2',short:'Canto PVC blanco 22…'});
     const map=edgesByPiece([cut([])]);expect(map.get('a')).toBe(map.get('b'));
@@ -159,5 +165,24 @@ describe('Lista de elección: seleccionados arriba, el resto plegado; grupos y p
     const lists=chooserLists(roots,[]);
     expect(lists.top.groups.length+lists.top.loose.length).toBe(0);expect(lists.restCount).toBe(4);
     expect(chosenIn(lists.rest,['1/3','7','99'])).toBe(2);
+  });
+});
+
+describe('0.8.49: entrar a Muebles y módulo escrito a mano',()=>{
+  it('lo marcado a mano se respeta; la guía guardada abre completa y suma lo seleccionado; sin nada elegido, la selección',()=>{
+    expect(furnitureToOpen('hand',['1','2'],['3'])).toEqual(['1','2']);
+    expect(furnitureToOpen('hand',[],['3'])).toEqual([]);
+    expect(furnitureToOpen('guide',['1','2'],['2','3'])).toEqual(['1','2','3']);
+    // Un grupo y su descendiente nunca se eligen juntos.
+    expect(furnitureToOpen('guide',['1','2/4'],['1/5','2'])).toEqual(['1','2/4']);
+    expect(furnitureToOpen('default',['1','2'],['2'])).toEqual(['2']);
+  });
+  it('el módulo escrito a mano cambia también el del nombre del mueble; sin módulo en el nombre no lo toca',()=>{
+    const f={...placard(),name:'SB m7 Placard M7x'};
+    expect(withModuleInName(f,'M08')).toMatchObject({name:'SB M08 Placard M7x',groupName:'SB M08 Placard M7x'});
+    for(const code of ['','M','M7','X1'])expect(withModuleInName(f,code)).toBe(f);
+    const plain={...f,name:'Placard'};expect(withModuleInName(plain,'M08')).toBe(plain);
+    const next=withNaming(withModuleInName(f,'M08'),'SB','M08');
+    expect(next.naming!.moduleCode).toBe('M08');expect(next.pieces[0].name).toMatch(/^SB M08 /);
   });
 });

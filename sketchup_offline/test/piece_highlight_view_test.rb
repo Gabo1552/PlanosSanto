@@ -157,4 +157,41 @@ class PieceHighlightViewTest < Minitest::Test
     assert_match(/ruta de instancia/,error.message)
     assert_empty @model.operations
   end
+
+  # 0.8.49: mirar una pieza no deja trabada la ventana: el grupo que abrió la extensión se cierra solo.
+  def test_the_group_opened_to_show_a_piece_is_closed_by_the_next_action
+    controller=PlanosSanto::OfflineController.new;controller.dispatch('scan',{})
+    2.times { assert_equal 'opened',controller.dispatch('piece_highlight',{'pieceIds'=>['1/11'],'frame'=>true})['highlight']['context'];@model.active_path=nil }
+    controller.dispatch('piece_highlight',{'pieceIds'=>['1/11'],'frame'=>true})
+    assert_equal 'kept',controller.dispatch('piece_highlight',{'pieceIds'=>['1/99'],'frame'=>true})['highlight']['context'],'Otra pieza del mismo grupo'
+    refute_empty @model.active_path.to_a
+    assert controller.dispatch('scan',{})['tree']
+    assert_empty @model.active_path.to_a
+  end
+
+  def test_a_group_opened_by_the_operator_is_never_closed
+    controller=PlanosSanto::OfflineController.new;controller.dispatch('scan',{})
+    own=[@model.entities.to_a.first]
+    @model.active_path=own
+    controller.dispatch('piece_highlight',{'pieceIds'=>['1/11'],'frame'=>true})
+    error=assert_raises(PlanosSanto::ExportError) { controller.dispatch('scan',{}) }
+    assert_match(/Cerrá el grupo/,error.message);assert_equal own,@model.active_path.to_a
+    # Lo abrió la extensión, pero después el operador entró a otro.
+    @model.active_path=nil;controller.dispatch('piece_highlight',{'pieceIds'=>['1/11'],'frame'=>true})
+    @model.active_path=own+[own.first]
+    assert_raises(PlanosSanto::ExportError) { controller.dispatch('scan',{}) }
+  end
+
+  def test_opening_the_group_is_not_an_edit_and_an_edit_inside_leaves_it_to_the_operator
+    controller=PlanosSanto::OfflineController.new;controller.dispatch('scan',{})
+    controller.instance_variable_set(:@dialog,Object.new);controller.define_singleton_method(:publish_analysis_state) { nil }
+    prints=['abierto'];controller.define_singleton_method(:safe_fingerprint) { prints.first }
+    controller.dispatch('piece_highlight',{'pieceIds'=>['1/11'],'frame'=>true})
+    controller.send(:check_analysis)
+    refute controller.send(:analysis_state)['stale'],'Abrir el grupo cambia las coordenadas, no el modelo'
+    prints[0]='editado';controller.send(:check_analysis)
+    assert controller.send(:analysis_state)['stale']
+    assert_raises(PlanosSanto::ExportError) { controller.dispatch('scan',{}) }
+    refute_empty @model.active_path.to_a
+  end
 end

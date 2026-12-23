@@ -27,3 +27,17 @@ export function chosenIn(list:ChooserList,ids:readonly string[]):number{
   (function visit(nodes:readonly RawNode[]){for(const node of nodes){if(chosen.has(node.id))count++;visit(node.children);}})([...list.groups,...list.loose].map(item=>item.node));
   return count;
 }
+
+/** 0.8.49: who chose the furniture: the operator («hand»), the guide saved in the model or nobody (what the scan proposes). */
+export type FurnitureChoice='hand'|'guide'|'default';
+export const sameBranch=(a:string,b:string)=>a===b||a.startsWith(b+'/')||b.startsWith(a+'/');
+/**
+ * What opens on entering Muebles with something selected in SketchUp. Before 0.8.49 the selection replaced what was
+ * chosen, and saving left the guide with fewer furniture. Now what the operator marked is respected as it is; the saved
+ * guide opens whole, plus what is selected and was not in it; with nothing chosen, only the selection.
+ */
+export function furnitureToOpen(choice:FurnitureChoice,chosen:readonly string[],selected:readonly string[]):string[]{
+  if(choice==='hand')return [...chosen];
+  if(choice==='default')return [...selected];
+  return [...chosen,...selected.filter(id=>!chosen.some(other=>sameBranch(id,other)))];
+}
