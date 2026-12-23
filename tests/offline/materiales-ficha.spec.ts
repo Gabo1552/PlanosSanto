@@ -67,8 +67,8 @@ test('grilla agrupada por tipo con tarjetas, ícono de tipo y acciones; axe sin 
  await expect(page.getByRole('region',{name:/^Placas/}).getByRole('article')).toHaveCount(2);
  await expect(page.getByRole('region',{name:/^Cantos/}).getByRole('article',{name:'Material Camellia (variante)',exact:true})).toBeVisible();
  await expect(card(page,'Camellia').getByRole('img',{name:'Miniatura real de Camellia'})).toBeVisible();
- await expect(card(page,'Caju 18mm')).toContainText('Placa · 3 a 25 mm');await expect(card(page,'Caju 18mm')).toContainText('En el modelo');
- await expect(card(page,'Camellia')).toContainText('Incompleta');await expect(card(page,'Melamina petiribí 18mm')).toContainText('Sin tipo');
+ await expect(card(page,'Caju 18mm')).toContainText('3 a 25 mm');await expect(card(page,'Caju 18mm')).toContainText('En el modelo');
+ await expect(card(page,'Camellia')).toContainText('Incompleta');await expect(page.getByRole('region',{name:/^Sin tipo/}).getByRole('article',{name:'Material Melamina petiribí 18mm',exact:true})).toBeVisible();
  await expect(card(page,'Caju 18mm').getByRole('button',{name:'Editar ficha Caju 18mm',exact:true})).toBeVisible();
  await expect(card(page,'Caju 18mm').getByRole('button',{name:/^Caju 18mm: Placa · 3 a 25 mm, ficha completa, en este modelo/})).toBeVisible();
  // Lo único manual que queda: el nombre del modelo coincide con dos fichas.
@@ -111,7 +111,7 @@ test('la ficha se abre desde la tarjeta: espesores disponibles con + y −, sin 
  expect(requests('catalog_save')[0].data.revision).toBe(5);
  await expect(page.getByText('Ficha «Caju 18mm» guardada. Ficha completa.',{exact:true})).toBeVisible();
  await expect(card(page,'Caju 18mm').locator('.material-card-select')).toBeFocused();
- await expect(card(page,'Caju 18mm')).toContainText('Placa · 5 a 25 mm');
+ await expect(card(page,'Caju 18mm')).toContainText('5 a 25 mm');
  expect(errors).toEqual([]);
 });
 

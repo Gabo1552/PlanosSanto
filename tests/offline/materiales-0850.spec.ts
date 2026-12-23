@@ -39,7 +39,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Library,{
    autoLink:proposed?{changed:0,proposed:[{materialId:'902',name:'Canto blanco',catalogId:uuid(4),catalogName:'Canto blanco',type:'bind'}]}:{changed:0},
    materials:[{id:'901',name:'Blanco pintado a mano',hasTexture:false,color:[240,240,240],binding:null,issues:[]},{id:'902',name:'Canto blanco',hasTexture:false,color:[250,250,250],binding:null,issues:[]}]};
   else if(action==='material_extras')result={archivedIds:[],statesRevision:0};
-  else if(action==='material_model_preview')result={token:'t',revision,assetRevision:1,materialId:data.materialId,item:base('nuevo',{name:'Blanco pintado a mano',kind:'unknown'}),color:[240,240,240],warnings:['Tipo no informado por OpenCutList.']};
+  else if(action==='material_model_preview')result={token:'t',revision,assetRevision:1,materialId:data.materialId,item:base('nuevo',{name:'Blanco pintado a mano',kind:'unknown'}),color:[240,240,240],warnings:['Elegí Placa, Canto o Herraje: el material no tiene un tipo OpenCutList reconocido.','La ficha conserva la apariencia actual. Guardarla no pinta ni cambia superficies del modelo.']};
   else if(action==='material_model_cancel')result={cancelled:true};
   else if(action==='material_model_commit'){const item=base(uuid(30),{...(data.item as FichaItem),id:uuid(30)});items=[...items,item];revision++;result={catalogId:item.id};}
   else if(action==='catalog_save'){if(failSave)return reply(failSave);items=data.items as FichaItem[];revision++;result={catalog:catalog(),conflicts:[]};}
@@ -122,6 +122,26 @@ test('B1, B2 y B4: la ficha creada queda a la vista, el error no pasa a otra fic
  await page.getByLabel('Buscar materiales del taller').fill('Nogal');await expect(page.getByText('1 material',{exact:true})).toBeVisible();
 });
 
+test('0.8.51: la tarjeta dice solo lo que la distingue y un filtro despliega la biblioteca si hay resultados ahí',async({page},info)=>{
+ await mount(page,info.outputDir,{project:[uuid(1)]});
+ const filters=page.getByRole('navigation',{name:'Filtrar biblioteca'}),pick=(name:string)=>filters.getByRole('button',{name,exact:true}),library=page.getByRole('button',{name:/^Biblioteca del taller/});
+ const meta=(name:string)=>card(page,name).locator('.material-tile-meta');
+ await expect(meta('Caju 18mm')).toHaveText('18 mm · CJ18');await expect(card(page,'Caju 18mm').getByRole('button',{name:/^Caju 18mm: Placa · 18 mm, ficha completa/})).toBeVisible();
+ await expect(library).toHaveAttribute('aria-expanded','false');
+ await pick('Cantos').click();await expect(library).toHaveAttribute('aria-expanded','true');await expect(meta('Canto Caju')).toHaveText('0,45 × 22 mm');
+ // Plegarla con un filtro vale para ese filtro; al volver a «Todos» queda como estaba.
+ await library.click();await expect(card(page,'Canto Caju')).toHaveCount(0);await pick('Por completar').click();await expect(meta('Camellia')).toHaveText(/^18 mm\s*Incompleta$/);
+ await pick('Todos').click();await expect(library).toHaveAttribute('aria-expanded','false');
+ // Los filtros en cero siguen en su lugar y se pueden elegir, pero sin recuadro.
+ await expect(pick('Herrajes')).toHaveClass(/is-empty/);await expect(pick('Cantos')).not.toHaveClass(/is-empty/);await pick('Herrajes').click();await expect(pick('Herrajes')).not.toHaveClass(/is-empty/);await expect(page.getByText('No hay herrajes con estos filtros')).toBeVisible();
+});
+test('0.8.51: «Elegí Placa, Canto o Herraje» sale solo si falta elegir el tipo',async({page},info)=>{
+ await mount(page,info.outputDir,{painted:'Blanco pintado a mano'});const dialog=ficha(page),ask=dialog.getByText(/^Elegí Placa, Canto o Herraje:/);
+ await expect(dialog.getByLabel('Tipo',{exact:true})).toHaveValue('edge');await expect(ask).toHaveCount(0);
+ await dialog.getByLabel('Tipo',{exact:true}).selectOption('unknown');await expect(ask).toBeVisible();
+ await dialog.getByLabel('Tipo',{exact:true}).selectOption('sheet');await expect(ask).toHaveCount(0);await expect(dialog.getByText('La ficha conserva la apariencia actual',{exact:false})).toHaveCount(0);
+});
+
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Piece={edges:Record<string,unknown>[];strips:unknown[]};
 async function boot(page:Page,folder:string,painted:string[]){
@@ -163,4 +183,18 @@ test('M2, M3 y B3 en el editor del taller: trae solo los que faltan, lo dice y p
  // Con muchas fichas la lista se desplaza; los renglones no se encogen ni se enciman.
  expect(await list.first().evaluate(node=>getComputedStyle(node).flexShrink)).toBe('0');
  await edges.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('taller-cantos.png')});
+});
+
+test('0.8.51 en la ventana: un solo título principal, un menú de herramientas y nada se sale a 440 px',async({page},info)=>{
+ await boot(page,info.outputDir,[]);await rail(page,'Materiales').click();const library=page.locator('.visual-material-library');
+ await expect(page.getByRole('heading',{level:2,name:'Materiales del taller',exact:true})).toBeVisible();await expect(page.locator('h1')).toHaveCount(1);
+ await expect(library).toHaveAttribute('aria-busy','false');await expect(library.locator('.primary')).toHaveText(['Crear']);await expect(library.getByRole('button',{name:'Más acciones',exact:true})).toHaveCount(0);
+ const outside=()=>library.evaluate(root=>[root,...root.querySelectorAll('*')].filter(node=>{const box=node.getBoundingClientRect();return box.width>0&&(box.left<0||box.right>document.documentElement.clientWidth+1);}).map(node=>`${node.tagName} ${node.className}`));
+ for(const width of [440,640,1100]){
+  await page.setViewportSize({width,height:760});await expect.poll(outside,`cerrado a ${width}`).toEqual([]);
+  for(const name of ['Crear','Importar']){await library.getByRole('button',{name,exact:true}).click();await expect(library.locator('.material-menu-list')).toBeVisible();expect(await outside(),`${name} a ${width}`).toEqual([]);await page.keyboard.press('Escape');await expect(library.locator('.material-menu-list')).toHaveCount(0);}
+  await library.locator('.ux-material-tools summary').click();await expect(library.getByRole('button',{name:'Informe de materiales y cantos',exact:true})).toBeVisible();expect(await outside(),`Herramientas a ${width}`).toEqual([]);await page.keyboard.press('Escape');
+ }
+ await library.locator('.ux-material-tools summary').click();await library.getByRole('button',{name:'Actualizar biblioteca',exact:true}).click();
+ await expect(library.getByText('Biblioteca actualizada.',{exact:true})).toBeVisible();await expect(library.locator('.ux-material-tools details')).not.toHaveAttribute('open');await expect(library.getByRole('button',{name:'Exportar paquete .zip…',exact:true})).toBeHidden();
 });

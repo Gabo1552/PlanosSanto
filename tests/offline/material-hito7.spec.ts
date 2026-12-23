@@ -111,7 +111,7 @@ test('paquete .zip: exporta con aviso y la importación exige renombrar el confl
  expect(requests('material_package_export')[0].data).toEqual({includeArchived:false});
  const trigger=page.getByRole('button',{name:'Importar',exact:true});await trigger.click();await page.getByRole('button',{name:'Paquete de biblioteca (.zip)…',exact:true}).click();
  const modal=page.getByRole('dialog',{name:'Revisar paquete de materiales'});await expect(modal).toBeVisible();await expect(modal).toBeFocused();
- await expect(modal).toContainText('1 nuevas');await expect(modal).toContainText('1 ya en la biblioteca');await expect(modal.getByRole('checkbox',{name:'Importar ficha Canto blanco QA',exact:true})).toBeDisabled();
+ await expect(modal).toContainText('1 nueva');await expect(modal).toContainText('1 ya en la biblioteca');await expect(modal.getByRole('checkbox',{name:'Importar ficha Canto blanco QA',exact:true})).toBeDisabled();
  await modal.getByRole('checkbox',{name:'Importar ficha Roble foto QA',exact:true}).check();await expect(modal.getByRole('button',{name:'Importar 2 fichas',exact:true})).toBeDisabled();
  await modal.getByRole('textbox',{name:'Resolver nombre de Roble foto QA',exact:true}).fill('Roble foto QA importado');await modal.getByRole('button',{name:'Importar 2 fichas',exact:true}).click();
  await expect(modal).toHaveCount(0);await expect(page.getByText('2 fichas importadas del paquete',{exact:false})).toBeVisible();

@@ -10,7 +10,6 @@
 .visual-material-library :is(input:not([type]),input[type=text],input[type=search],input[type=date],select,textarea){width:100%;min-width:0;border:1px solid var(--border-strong);border-radius:5px;min-height:36px;padding:7px 10px;background:#fff;color:var(--material-ink)}
 .visual-material-library textarea{resize:vertical;min-height:58px}
 .visual-material-library input[type=checkbox],.visual-material-library input[type=radio]{width:18px;height:18px;flex:none;margin:0}
-.visual-material-library h1{font-size:var(--fs-2xl);font-weight:700;line-height:1.2;margin:0 0 4px}
 .visual-material-library h2{font-size:18px;line-height:1.35;margin:0 0 10px}
 .visual-material-library p{margin:7px 0;line-height:1.5}
 .visual-material-library [hidden]{display:none!important}
@@ -20,9 +19,8 @@
 .visual-material-library .material-icon-button{min-width:var(--control-md);padding:5px}
 .material-eyebrow{font-size:var(--fs-eyebrow);font-weight:700;letter-spacing:.09em;color:var(--text-muted)}
 /* Encabezado */
-.material-library-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin:-22px -26px 0;padding:16px 26px 14px;background:#ebebe7;border-bottom:1px solid var(--material-line)}
-.material-library-heading p{color:var(--material-muted);font-size:13px;margin:0}
-.material-library-main-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:flex-start}
+.material-library-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin:0 0 10px}
+.material-library-main-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
 .visual-material-library .material-refresh{background:var(--material-action);border-color:var(--material-action);color:#fff}
 .visual-material-library .material-refresh:hover:not(:disabled){background:var(--material-action-dark);color:#fff}
 .material-menu{position:relative}
@@ -45,24 +43,29 @@
 .material-link-choice [role=group]{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .material-link-pending{margin:4px 0;padding-left:18px;font-size:13px}
 .material-link-choices > [role=group]{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-/* Barra de búsqueda y filtros */
-.material-library-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 10px}
-.material-library-search-field{position:relative;flex:1 1 280px;min-width:0;max-width:520px}
+/* Buscador (en el encabezado) y franja de filtros */
+.material-library-filterbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:10px 0;padding:6px 10px 6px 6px;background:var(--surface);border:1px solid var(--material-line);border-radius:var(--radius-md)}
+.material-library-search-field{position:relative;min-width:0;max-width:520px}
 .material-library-search{display:block;width:100%;position:relative}
+/* La × propia (con nombre) alcanza: sin esto Chromium dibuja la suya encima. */
+.material-library-search input::-webkit-search-cancel-button{display:none}
 .material-library-search>.material-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--material-muted)}
-.visual-material-library .material-library-search input{padding-left:32px}
 .visual-material-library .material-search-clear{position:absolute;right:3px;top:50%;transform:translateY(-50%);min-height:28px;min-width:28px;border-color:transparent;background:transparent}
 .material-library-scopes{display:flex}
-.visual-material-library .material-library-scopes button{border-radius:0}
+.visual-material-library .material-library-scopes button{border-radius:0;min-height:var(--control-sm);padding:3px 11px;font-size:13px}
 .visual-material-library .material-library-scopes button:first-child{border-radius:5px 0 0 5px}
 .visual-material-library .material-library-scopes button:last-child{border-radius:0 5px 5px 0;border-left:0}
 .visual-material-library .material-library-scopes button[aria-pressed=true]{background:var(--color-primary);color:var(--text-on-primary);border-color:var(--color-primary)}
-.material-favorites-filter{display:flex;align-items:center;gap:7px;min-height:36px;font-size:13px}
-.material-library-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 6px}
+.material-favorites-filter{display:flex;align-items:center;gap:7px;min-height:var(--control-sm);font-size:13px}
+.material-library-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .visual-material-library .material-library-filters button{padding:2px 11px;min-height:var(--control-sm);font-size:13px;border-radius:var(--radius-pill)}
 .visual-material-library .material-library-filters button[aria-pressed=true]{border-color:var(--color-primary);background:var(--color-primary);color:var(--text-on-primary)}
 .material-library-filters button span{font-size:var(--fs-xs);margin-left:2px;border-radius:10px;background:#0000000f;padding:0 6px}
 .material-library-filters button[aria-pressed=true] span{background:#ffffff2e}
+/* Sin fichas: queda en su lugar (la franja no salta), pero no compite con los que tienen algo. */
+.visual-material-library .material-library-filters button.is-empty{border-color:transparent;background:transparent;color:var(--material-muted)}
+.visual-material-library .material-library-filters button.is-empty:hover:not(:disabled){border-color:var(--border-strong)}
+.material-library-filters button.is-empty span{background:transparent}
 .material-library-count{color:var(--material-muted);font-size:12px;margin-left:auto}
 .material-library-context{color:var(--material-muted);font-size:13px;border-left:3px solid var(--border-strong);padding:6px 12px;margin:8px 0!important}
 /* Grilla agrupada por tipo */
@@ -88,14 +91,14 @@
 .material-tile-visual.kind-edge{background-color:#c9cbd8}
 .material-tile-visual.has-color{background-image:none}
 .material-tile-visual img{width:100%;height:100%;object-fit:cover;object-position:center;display:block;image-rendering:auto}
-.material-tile-kind{position:absolute;top:5px;right:5px;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:3px;color:#fff;background:var(--material-other);box-shadow:0 1px 2px #0004}
-.material-tile-kind.kind-sheet{background:var(--material-sheet)}
-.material-tile-kind.kind-edge{background:var(--material-edge)}
-.material-tile-kind .material-icon{width:15px;height:15px}
 .material-tile-name{position:absolute;left:0;right:0;bottom:0;padding:22px 8px 7px;color:#fff;font-size:13px;line-height:1.3;background:linear-gradient(180deg,#0000,#000000c4 55%);overflow-wrap:anywhere;text-shadow:0 1px 2px #000}
 .material-tile-footer{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 2px 0;min-height:30px}
 .material-tile-footer.column{flex-direction:column;align-items:stretch}
-.material-tile-meta{font-size:var(--fs-xs);color:var(--material-muted);line-height:1.3;min-width:0;overflow-wrap:anywhere}
+.material-tile-meta{flex:1;font-size:var(--fs-xs);color:var(--material-muted);line-height:18px;min-width:0;overflow-wrap:anywhere}
+/* Un solo renglón: si el SKU no entra pasa al segundo, que no se ve (está en la ayuda y en la ficha). */
+.material-tile-line{display:flex;flex-wrap:wrap;height:18px;overflow:hidden}
+.material-tile-line>span{white-space:pre;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.material-tile-flags{display:flex;flex-wrap:wrap;gap:0 8px}
 .material-tile-flag.incomplete{color:var(--warning-ink);font-weight:700}
 .material-tile-actions{display:flex;align-items:center;gap:1px;flex:none}
 .visual-material-library .material-tile-actions button{min-height:var(--control-sm);min-width:var(--control-sm);padding:3px;border-color:transparent;background:transparent;color:var(--text-muted)}
@@ -207,7 +210,7 @@
 .material-import-preview>footer>div{margin-right:auto;min-width:0}
 .material-import-preview>footer p{font-size:12px;color:var(--material-muted);max-width:550px;margin:3px 0;overflow-wrap:anywhere}
 .material-import-preview>footer button{flex:none}
-@media(max-width:700px){.visual-material-library{padding:16px}.material-library-heading{margin:-16px -16px 0;padding:14px 16px;flex-direction:column}.material-library-main-actions{justify-content:flex-start}.material-tiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+@media(max-width:700px){.visual-material-library{padding:16px}}
 .material-native-entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-selected);color:var(--color-primary)}.material-native-entry p{margin:5px 0 0;font-size:13px;color:#53566a}.material-native-entry button{min-height:44px}.material-native-context{padding:12px 20px;background:#f0f1f7;color:#242437;border-bottom:1px solid #d9dce5;font-size:13px;line-height:1.5}.material-native-context p{margin:5px 0}.material-native-context ul{margin:6px 0;padding-left:20px}.material-native-context strong{color:#000028}
 /* 0.8.31: materiales del proyecto. «En este proyecto» arriba; el resto de la biblioteca del taller, plegable. */
 .material-project-block,.material-workshop-block{display:grid;gap:14px;min-width:0}
@@ -221,6 +224,11 @@
 .material-project-empty .material-icon{width:15px;height:15px;vertical-align:-2px}
 .visual-material-library .material-project-toggle[aria-pressed=true]{color:var(--material-accent)}
 /* 0.8.41 limpieza: una acción principal (Crear), aviso del modelo en una línea, tarjetas con aire para el pie. */
-.material-library-main-actions{align-items:center}
 .material-native-entry{padding:10px 14px}.material-native-entry>p{margin:0;font-size:13px;color:var(--text-muted)}.material-native-entry>p strong{color:var(--color-primary)}.material-native-entry button{min-height:var(--control-md)}
 .material-tiles{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+/* 0.8.51: dentro de la ventana el margen lo pone la sección, igual que en Piezas. */
+.ux-shell .visual-material-library{padding:0 0 28px}
+.visual-material-library .ux-material-tools summary{min-height:var(--control-md);border-radius:var(--radius-md)}
+.material-tools-extra{display:grid;gap:2px;margin-top:4px;padding-top:4px;border-top:1px solid var(--material-line)}
+/* Ventana angosta: los menús se apoyan en la fila de botones, no en cada botón; si no, se salen por un costado. */
+@media(max-width:700px){.ux-shell .material-library-main-actions{position:relative;gap:6px}.material-library-main-actions :is(.material-menu,.ux-material-tools){position:static}.visual-material-library .ux-material-tools details>div{left:auto;right:0}}

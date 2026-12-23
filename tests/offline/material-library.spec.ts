@@ -62,7 +62,7 @@ test('35 candidatos con miniaturas se importan sin aprobar; repetir detecta dupl
  await modal.getByRole('button',{name:'Importar 35 materiales',exact:true}).click();await expect(modal).toHaveCount(0);
  await expect(page.getByRole('article',{name:/Material /})).toHaveCount(35);expect(catalog.items.every(item=>!item.approved&&item.kind==='unknown'&&item.thicknessMm===null&&item.grain===null)).toBe(true);
  const forbidden=['catalog_install','paint_apply','smart_tool_start','skm_install','save','pdf','order_export'];expect(calls.some(call=>forbidden.includes(call.action))).toBe(false);
- await page.getByRole('searchbox',{name:'Buscar materiales del taller'}).fill('Catno QA 13');await expect(page.getByRole('article',{name:'Material Catno QA 13',exact:true})).toHaveCount(1);await expect(page.getByRole('article',{name:'Material Catno QA 13',exact:true})).toContainText('Sin tipo');
+ await page.getByRole('searchbox',{name:'Buscar materiales del taller'}).fill('Catno QA 13');await expect(page.getByRole('article',{name:'Material Catno QA 13',exact:true})).toHaveCount(1);await expect(page.getByRole('region',{name:/^Sin tipo/}).getByRole('article',{name:'Material Catno QA 13',exact:true})).toBeVisible();
  await preview(page);await expect(modal).toContainText('35 duplicados');await expect(modal.getByRole('button',{name:'Importar 0 materiales',exact:true})).toBeDisabled();
  await modal.getByRole('button',{name:'Cancelar importación',exact:true}).click();expect(catalog.items).toHaveLength(35);expect(calls.filter(call=>call.action==='skm_commit_typed')).toHaveLength(1);
 });
