@@ -161,6 +161,18 @@ class CutlistTest < Minitest::Test
     assert_equal ['unknown','painted',['Material edge-a']],side(find(result,'Dorso raro'),'arr').values_at('status','reason','paintedNames'),'El dorso con otro material no esconde el canto'
   end
 
+  # El dorso de la cara del canto también cuenta, salvo que las caras grandes tengan el mismo material en su dorso.
+  def test_paint_on_the_back_of_a_side_is_not_hidden_by_the_board_material
+    back=lambda { |id,names| @pieces.find { |p| p['id']==id }['faces'].each { |face| face['back_material_id']='paint' if names.include?(face['id'].delete_prefix("#{id}-")) } }
+    piece('1/1',[700,450,18],name:'Dorso pintado');back.call('1/1',['+y'])
+    piece('1/2',[500,400,18],name:'Todo el dorso igual');back.call('1/2',FACES.keys)
+    piece('1/3',[620,300,18],{'+y'=>'paint'},name:'Dorso de placa y canto genérico');back.call('1/3',FACES.keys)
+    result=build
+    assert_equal ['unknown','untyped',['Pintura genérica']],side(find(result,'Dorso pintado'),'arr').values_at('status','reason','paintedNames')
+    assert_empty find(result,'Todo el dorso igual')['edges'].filter_map { |edge| edge['paintedNames'] },'Un dorso igual en toda la pieza no es un canto'
+    assert_equal ['untyped',['Pintura genérica']],side(find(result,'Dorso de placa y canto genérico'),'arr').values_at('reason','paintedNames')
+  end
+
   # Copias de un componente con la placa pintada en las caras y los cantos heredando otro material en cada instancia.
   def test_copies_that_inherit_other_paint_on_their_sides_are_not_merged
     faces={'-z'=>'board','+z'=>'board'}

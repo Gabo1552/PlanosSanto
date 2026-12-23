@@ -145,7 +145,7 @@ module PlanosSanto
       edges=SIDES.each_with_index.map do |side,index|
         edge=edge_side(side,stage && stage['sides'][index],stage && observation['sides'][index],context).merge('lengthMm'=>lengths[index<2 ? u : v].round(2))
         key=edge_key(edge)
-        edge=edge.merge(side_paint(observation['sides'][index],observed,big_ids,context)) if edge['status']=='unknown'
+        edge=edge.merge(side_paint(observation['sides'][index],observed,big,context)) if edge['status']=='unknown'
         key ? edge.merge('edgeKey'=>key) : edge
       end
       along=grain(board,g,u,v);grained=along && along!='none'
@@ -216,18 +216,24 @@ module PlanosSanto
     #   scan: la pieza no entró en el recorrido · shape: no hay una cara plana en ese lado · unpainted: sin pintar
     #   same: el mismo material que las caras grandes · untyped: pintado con un material que no es de tipo canto
     #   painted: todas sus caras tienen el mismo canto · partial: canto solo en una parte, o más de uno
-    def self.side_paint(side,observed,big_ids,context)
+    # Se mira frente y dorso de cada cara. El dorso que comparten las caras grandes es el fondo de la pieza, no un canto.
+    def self.side_paint(side,observed,big,context)
       return {'reason'=>'scan'} unless observed
       faces=side['faceMaterials']
       return {'reason'=>'shape'} if faces.empty?
       type=lambda { |id| context['materials'][id] && context['materials'][id]['category'] }
+      fronts=big.filter_map { |face| face['front_material_id'] || face['back_material_id'] };backs=fronts+big.filter_map { |face| face['back_material_id'] }
+      others=[]
       shown=faces.map do |face|
-        ids=[face['front_material_id'],face['back_material_id']].compact.uniq;edges=ids.select { |id| type.call(id)=='edge' }
-        edges.empty? ? ids.first(1) : edges
+        front,back=face['front_material_id'],face['back_material_id'];ids=[front,back].compact.uniq;edges=ids.select { |id| type.call(id)=='edge' }
+        next edges if edges.any?
+        others << front if front && !fronts.include?(front)
+        others << back if back && !(front ? backs : fronts).include?(back)
+        ids
       end
       return {'reason'=>'unpainted'} if shown.all?(&:empty?)
       edges=shown.flatten.uniq.select { |id| type.call(id)=='edge' }
-      others=shown.flatten.uniq.reject { |id| big_ids.include?(id) || %w[edge sheet].include?(type.call(id)) }
+      others=others.uniq.reject { |id| type.call(id)=='sheet' }
       return {'reason'=>'same'} if edges.empty? && others.empty?
       reason=edges.empty? ? 'untyped' : (edges.size==1 && shown.all? { |ids| ids==edges } ? 'painted' : 'partial')
       {'reason'=>reason,'paintedNames'=>(edges.empty? ? others : edges).filter_map { |id| context['materials'][id] && context['materials'][id]['name'].to_s }}
