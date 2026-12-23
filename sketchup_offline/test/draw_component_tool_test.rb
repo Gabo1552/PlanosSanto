@@ -7,6 +7,7 @@ require_relative 'draw_component_double'
 require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../names'
 require_relative '../draw_component_tool'
+require_relative '../grain'
 
 class DrawComponentToolTest < Minitest::Test
   MM=1/25.4
@@ -71,7 +72,7 @@ class DrawComponentToolTest < Minitest::Test
     assert_equal [@furniture,component],@model.entities.to_a
     assert_equal [component],@model.selection.to_a
     assert_match(/Pieza «Pieza 1» creada y seleccionada: 600mm × 400mm × 18mm/,Sketchup.status_text)
-    assert_equal :corner,@tool.phase;assert_equal 'Corregir',Sketchup.vcb_label
+    assert_equal :corner,@tool.phase;assert_equal 'Ancho;alto;espesor',Sketchup.vcb_label
     # The analysis takes it as a piece by its geometry: no extra attribute needed.
     node=PlanosSanto::NameManager.new(@model).inventory[:index][component.persistent_id.to_s]
     assert_equal 'piece',node['role'];assert_equal 'Pieza 1',node['displayName']
@@ -449,5 +450,179 @@ class DrawComponentToolTest < Minitest::Test
     _out,err=capture_io { 3.times { @tool.draw(failing) } }
     assert_equal 1,err.scan(/no se pudo dibujar la vista previa/).length
     assert_empty @model.operations
+  end
+
+  # --- 0.8.50 -----------------------------------------------------------------------------------------------
+  def mirror(x,y,z);Geom::Transformation.new([x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1]);end
+  def open_group(transformation)
+    @furniture.transformation=transformation;@model.active_path=[@furniture];@model.edit_transform=transformation
+  end
+  # Desde y hasta dónde va la pieza en el mundo, en mm.
+  def world_range(component)
+    points=component.definition.entities.grep(Sketchup::Face).flat_map(&:points).map { |point| (component.transformation*point).to_a }
+    [points.transpose.map { |values| (values.min*25.4).round(3)+0.0 },points.transpose.map { |values| (values.max*25.4).round(3)+0.0 }]
+  end
+  def refute_mirrored(component);t=component.transformation;assert_in_delta 1,t.xaxis.cross(t.yaxis).dot(t.zaxis),1e-9;end
+
+  # H1: en un grupo espejado la pieza sale para arriba y hacia el mismo frente que en uno normal.
+  def test_mirrored_group_draws_upwards_like_a_normal_one
+    turned=Geom::Transformation.rotation_z(Math::PI/2)
+    {'rojo'=>mirror(-1,1,1),'verde'=>mirror(1,-1,1),'azul'=>mirror(1,1,-1),'rojo y girado'=>turned*mirror(-1,1,1)}.each do |label,transformation|
+      open_group(transformation);@tool.activate
+      @view.picks[[0,0]]=Pick.new(pt(0,0,0),nil,nil,0,'Origen')
+      click(0,0);type('600;700;18');component=created.last
+      assert_equal [0.0,18.0],world_range(component).map(&:last),"#{label}: suelo"
+      refute_mirrored(component)
+      # Planos parados (→ lateral, ← frente): el alto va para arriba.
+      [39,37].each do |key|
+        @tool.onKeyDown(key,1,0,@view);click(0,0);type('600;700;18');component=created.last
+        assert_equal [0.0,700.0],world_range(component).map(&:last),"#{label}: #{key}"
+        refute_mirrored(component);@tool.onKeyDown(40,1,0,@view)
+      end
+    end
+    # ← frente: el espesor va hacia el frente (−verde) del grupo, espejado o no.
+    [mirror(1,1,1),mirror(-1,1,1)].each do |transformation|
+      open_group(transformation);@tool.activate;@tool.onKeyDown(37,1,0,@view)
+      click(0,0);type('600;700;18');assert_equal [-18.0,0.0],world_range(created.last).map { |point| point[1] }
+      @tool.onKeyDown(40,1,0,@view)
+    end
+    # Un grupo dado vuelta sin espejar sigue con sus propios ejes.
+    open_group(Geom::Transformation.new([1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1]));@tool.activate
+    click(0,0);type('600;700;18');assert_equal [-18.0,0.0],world_range(created.last).map(&:last)
+  end
+
+  # H3: con el mouse, milímetros enteros; un punto notable manda; lo escrito es exacto.
+  def test_mouse_measures_are_whole_millimetres_but_snaps_and_typed_values_are_exact
+    @view.picks[[10,10]]=Pick.new(pt(10.3,10.4,0),nil,nil,2,'En el plano')
+    click(10,10);move(739.659,752.131)
+    assert_in_delta 729*MM,@tool.width,1e-9;assert_in_delta 742*MM,@tool.height,1e-9
+    move(-300.2,-100.6);assert_in_delta(-311*MM,@tool.width,1e-9);assert_in_delta(-111*MM,@tool.height,1e-9)
+    @view.picks[[600,400]]=Pick.new(pt(607.55,400.65,0),nil,nil,0,'Extremo')
+    move(600,400);assert_in_delta 597.25*MM,@tool.width,1e-9;assert_in_delta 390.25*MM,@tool.height,1e-9
+    # Sobre una arista: la medida que fija la arista queda exacta y la otra se redondea.
+    edge=Sketchup::Edge.new(@model,pt(607.55,0,0),vec(0,1,0))
+    @view.picks[[601,401]]=Pick.new(pt(607.55,400.9,0),nil,nil,1,'En la arista',edge)
+    move(601,401);assert_in_delta 597.25*MM,@tool.width,1e-9;assert_in_delta 391*MM,@tool.height,1e-9
+    # Un eje (inferencia sin arista) no fija la medida.
+    @view.picks[[602,402]]=Pick.new(pt(607.55,400.9,0),nil,nil,1,'En el eje')
+    move(602,402);assert_in_delta 597*MM,@tool.width,1e-9
+    type('600,5;400,25;18,3');assert_equal [600.5,400.25,18.3],size_mm(piece)
+  end
+
+  def test_proposed_thickness_survives_a_small_mouse_move
+    front=false
+    # El rayo de frente pasa a unos 10 mm del plano: apenas moviendo el mouse el espesor sigue en 18.
+    @view.define_singleton_method(:pickray) { |x,y| front ? [Geom::Point3d.new(x/25.4,-1000,(y-391)/25.4),Geom::Vector3d.new(0,1,0)] : super(x,y) }
+    draw_floor;front=true
+    move(601,402);assert_in_delta 18*MM,@tool.thickness,1e-9;assert_equal '18mm',Sketchup.vcb_value
+    @view.picks[[602,398]]=Pick.new(pt(600,400,7),nil,nil,0,'Extremo')
+    move(602,398);assert_in_delta 18*MM,@tool.thickness,1e-9
+    # Al alejarse manda el mouse, en milímetros enteros, también al volver cerca.
+    move(600,421.4);assert_in_delta 30*MM,@tool.thickness,1e-9
+    move(601,402.4);assert_in_delta 11*MM,@tool.thickness,1e-9
+    front=false;@tool.onCancel(0,@view);draw_floor;front=true;click(601,402);assert_equal [600.0,400.0,18.0],size_mm(piece)
+    # Medidas escritas: el punto de partida es donde estaba el mouse.
+    front=false;click(0,0);move(300,200);type('500;300');front=true;move(301,202);assert_in_delta 18*MM,@tool.thickness,1e-9
+    move(301,421);assert_in_delta 30*MM,@tool.thickness,1e-9
+  end
+
+  # H4: SketchUp manda el segundo clic rápido como doble clic.
+  def test_enter_and_double_click_accept_the_shown_thickness_once
+    draw_floor;@tool.onReturn(@view)
+    assert_equal [600.0,400.0,18.0],size_mm(piece);assert_equal :corner,@tool.phase
+    @tool.onReturn(@view);assert_equal 1,created.length
+    # Doble clic al marcar la esquina opuesta: acepta el rectángulo y el espesor.
+    draw_floor;@tool.onLButtonUp(0,600,400,@view);@tool.onLButtonDoubleClick(0,600,400,@view);@tool.onLButtonUp(0,600,400,@view)
+    assert_equal 2,created.length;assert_equal [600.0,400.0,18.0],size_mm(created.last)
+    # Doble clic al marcar el espesor: el primer clic crea, el segundo no hace nada.
+    draw_floor;click(600,400);@tool.onLButtonDoubleClick(0,600,400,@view)
+    assert_equal 3,created.length;assert_equal :corner,@tool.phase
+    # En la primera esquina no acepta un rectángulo vacío.
+    click(0,0);@tool.onLButtonDoubleClick(0,0,0,@view);@tool.onReturn(@view)
+    assert_equal :rectangle,@tool.phase;assert_equal 3,created.length;assert_equal 3,@model.undo_stack.length
+  end
+
+  # Si SketchUp además avisa el Enter que cerró el texto, no acepta también el espesor.
+  def test_enter_that_ends_typed_measures_does_not_accept_the_thickness_too
+    now=100.0;@tool.define_singleton_method(:now) { now }
+    click(0,0);type('600;400');@tool.onReturn(@view)
+    assert_equal :thickness,@tool.phase;assert_empty created
+    now+=1;@tool.onReturn(@view);assert_equal [600.0,400.0,18.0],size_mm(piece)
+    type('700;450');@tool.onReturn(@view);assert_equal 1,created.length
+  end
+
+  # H5: un número solo después de crear es el espesor, y se dice.
+  def test_a_single_number_after_creating_says_it_changed_the_thickness
+    draw_floor;click(600,400)
+    assert_match(/ancho;alto;espesor/i,Sketchup.status_text);assert_match(/número solo cambia el espesor/i,Sketchup.status_text)
+    assert_equal 'Ancho;alto;espesor',Sketchup.vcb_label
+    type('620');component=piece
+    assert_equal [600.0,400.0,620.0],size_mm(component)
+    assert_match(/Cambió solo el espesor: de 18mm a 620mm/,Sketchup.status_text)
+    # La pieza siguiente arranca con el último espesor de placa, no con 620.
+    draw_floor;assert_equal '18mm',Sketchup.vcb_value;type('25')
+    draw_floor;assert_equal '25mm',Sketchup.vcb_value
+    type('2000');draw_floor;assert_equal '25mm',Sketchup.vcb_value
+    # Corregir ancho y alto no habla del espesor.
+    click(600,400);type('700;450');refute_match(/Cambió solo/,Sketchup.status_text)
+  end
+
+  # H7
+  def test_x_and_asterisk_separate_measures_and_the_message_says_how
+    ['600x400x18','600 X 400 X 18','600*400*18','600×400×18','60cm x 0,4m x 18mm','600x400;18'].each do |text|
+      click(0,0);type(text);assert_equal [600.0,400.0,18.0],size_mm(created.last),text
+    end
+    type('700x450');assert_equal [700.0,450.0,18.0],size_mm(created.last)
+    count=created.length;after=@model.state
+    # «x3» o «3x» no son medidas (en Mover repiten copias): no dejan una pieza de 3 mm.
+    %w[x3 3x *3].each { |text| type(text);assert_match(/No entiendo «#{Regexp.escape(text)}»/,Sketchup.status_text) }
+    click(0,0);['600 400','600x','600x400x'].each do |text|
+      type(text);assert_match(/No entiendo «#{text}».*600;400 o 600x400/,Sketchup.status_text);assert_equal :rectangle,@tool.phase
+    end
+    assert_equal after,@model.state;assert_equal count,created.length
+  end
+
+  # H8: otro cambio en el medio y después corregir son dos pasos de Deshacer.
+  def test_correcting_after_another_change_is_its_own_undo_step
+    draw_floor;click(600,400);component=piece
+    type('700;450');assert_equal 1,@model.undo_stack.length
+    @model.start_operation('Otra cosa',true);@furniture.name='Renombrado';@model.commit_operation
+    type('800;450');assert_equal [800.0,450.0,18.0],size_mm(component)
+    assert_equal [:start,'Dibujar pieza',true,false,false],@model.operations[-2];assert_equal 3,@model.undo_stack.length
+    # La corrección siguiente se une a la anterior.
+    type('900;450');assert_equal 3,@model.undo_stack.length
+    # Al salir de la herramienta no queda ningún observador.
+    assert_equal 1,@model.observers.length;@model.select_tool(nil);assert_empty @model.observers
+  end
+
+  def test_correction_works_without_model_observers
+    @model.define_singleton_method(:add_observer) { |_observer| raise 'sin observadores' }
+    tool=PlanosSanto::DrawComponentTool.new(@model);@model.select_tool(tool);@tool=tool
+    draw_floor;click(600,400);type('700;450')
+    assert_equal [700.0,450.0,18.0],size_mm(piece);assert_equal 1,@model.undo_stack.length
+  end
+
+  # H9
+  def test_drawing_inside_a_copied_module_says_how_many_copies_change
+    copy=Sketchup::ComponentInstance.new(@model,@furniture.definition);@model.entities.items << copy
+    draw_floor;click(600,400);refute_match(/copias/,Sketchup.status_text)
+    open_group(Geom::Transformation.new);@tool.activate
+    draw_floor;click(600,400);assert_match(/aparece en las 2 copias/,Sketchup.status_text)
+    type('700;450');assert_match(/aparece en las 2 copias/,Sketchup.status_text)
+  end
+
+  # H6: una pieza suelta no es un mueble acostado; adentro de un mueble acostado el aviso sigue.
+  def test_loose_upright_piece_is_not_a_lying_furniture
+    grain=PlanosSanto::Grain
+    @tool.onKeyDown(39,1,0,@view);@view.picks[[0,0]]=Pick.new(pt(0,0,0),nil,nil,0,'Origen')
+    click(0,0);type('600;700;18');component=piece;world=component.transformation.to_a
+    box={'min'=>[0,0,0],'max'=>[600,700,18]}
+    assert_equal [1,'vertical',nil],grain.metadata(box,world,component,world).values_at('grainAxis','grainDirection','grainReview')
+    # La misma pieza sin transformación propia dentro de un grupo acostado.
+    child=Sketchup::ComponentInstance.new(@model,component.definition)
+    assert_equal grain::TILTED,grain.metadata(box,world,child,world)['grainReview']
+    # Y con la misma transformación que el grupo que la contiene.
+    twice=(component.transformation*component.transformation).to_a
+    assert_equal grain::TILTED,grain.metadata(box,twice,component,world)['grainReview']
   end
 end

@@ -18,18 +18,34 @@ module PlanosSanto
   # APIs (versión mínima): InputPoint#pick(view,x,y,ref), #copy!, #clear,
   # #degrees_of_freedom, #face, #transformation, #tooltip (6); View#pickray,
   # #tooltip=, #draw (6); Geom.intersect_line_plane, Geom.closest_points,
-  # Transformation.axes, Vector3d#axes, Entities#clear! (6);
+  # Transformation.axes, Vector3d#axes, Entities#clear! (6); InputPoint#edge,
+  # Edge#line, Tool#onReturn y #onLButtonDoubleClick (6);
   # Model#start_operation con transparent (7); Group#to_component (7);
   # Model#active_path y #edit_transform (7); String#to_l, Sketchup.format_length,
   # Sketchup.vcb_label=/vcb_value= (6). Protegidas con respond_to?/defined?:
-  # ComponentDefinition#instances, Model#axes (2016), Sketchup::RegionalSettings
+  # ComponentDefinition#instances y #count_used_instances (2016),
+  # Model#add_observer, Model#axes (2016), Sketchup::RegionalSettings
   # (2017), constantes VK_* y GL_LINES.
   class DrawComponentTool
+    # 0.8.50: avisa que se confirmó, deshizo o rehízo algo en el modelo; no lo recorre.
+    class ChangeObserver
+      def initialize(&block);@changed=block;end
+      def onTransactionCommit(_model);@changed.call;end
+      def onTransactionUndo(_model);@changed.call;end
+      def onTransactionRedo(_model);@changed.call;end
+    end
+
     MM = 1 / 25.4
     MIN = 0.1 * MM
     BOX_TOLERANCE = 1e-6
     MAX = 100_000 * MM
     DEFAULT_THICKNESS = 18 * MM
+    # Espesores que se proponen para la pieza siguiente: los de una placa. Uno mayor (un listón) no se repite.
+    BOARD = (1 * MM..60 * MM).freeze
+    # Píxeles que el mouse tiene que alejarse para cambiar el espesor propuesto.
+    THICKNESS_DRAG = 15
+    # Segundos en los que un Enter todavía es el que cerró el texto escrito.
+    TYPED_ENTER = 0.2
     NAME = 'Pieza'
     OPERATION = 'Dibujar pieza'
     PLANES = {x:'lateral (eje rojo)',y:'frente (eje verde)',z:'suelo (eje azul)'}.freeze
@@ -47,6 +63,7 @@ module PlanosSanto
     def activate
       @active=true;@last=nil
       @input=Sketchup::InputPoint.new;@first=Sketchup::InputPoint.new
+      @mouse=nil;observe!
       remember_context;reset
       model_view&.invalidate
     rescue StandardError => error
@@ -55,7 +72,7 @@ module PlanosSanto
 
     # Salir (segundo Esc, otra herramienta, cerrar el modelo) nunca toca el modelo.
     def deactivate(view)
-      @active=false;@last=nil;@phase=:corner
+      @active=false;@last=nil;@phase=:corner;unobserve!
       Sketchup.status_text='';Sketchup.vcb_label='';Sketchup.vcb_value=''
       view&.invalidate
     end
@@ -81,6 +98,13 @@ module PlanosSanto
     rescue StandardError => error
       report(error,view)
     end
+
+    # Enter y doble clic aceptan el espesor que se ve. En las otras fases no hacen nada: SketchUp manda el segundo
+    # clic rápido como doble clic, y después de crear no tiene que empezar ni crear otra pieza.
+    def onReturn(view)
+      accept_thickness(view) unless @typed_at && now-@typed_at<TYPED_ENTER
+    end
+    def onLButtonDoubleClick(_flags,_x,_y,view);accept_thickness(view);end
 
     def onLButtonDown(_flags,x,y,view)
       check_context!;track(x,y,view)
@@ -121,6 +145,7 @@ module PlanosSanto
     end
 
     def onUserText(text,view)
+      @typed_at=now
       check_context!
       values=parse_list(text)
       case @phase
@@ -185,18 +210,47 @@ module PlanosSanto
       warn("Planos Santo: Dibujar pieza no pudo informar un error (#{failure.class}).")
     end
 
+    def now;Process.clock_gettime(Process::CLOCK_MONOTONIC);end
+
+    def accept_thickness(view)
+      return unless @phase==:thickness
+      create!
+      view.invalidate
+    rescue StandardError => error
+      report(error,view)
+    end
+
+    # Cuenta los cambios del modelo ajenos a la herramienta, para no unirlos a una corrección (redo_last!).
+    # Sin observador (o si SketchUp no lo admite) la corrección se une siempre, como antes de 0.8.50.
+    def observe!
+      @foreign=false
+      return if @observer || !@model.respond_to?(:add_observer)
+      observer=ChangeObserver.new { @foreign=true unless @operating }
+      @model.add_observer(observer);@observer=observer
+    rescue StandardError => error
+      warn("Planos Santo: Dibujar pieza no pudo observar el modelo (#{error.class}).")
+    end
+    def unobserve!
+      return unless @observer
+      @model.remove_observer(@observer) if @model.respond_to?(:remove_observer)
+      @observer=nil
+    rescue StandardError => error
+      warn("Planos Santo: Dibujar pieza no pudo quitar su observador (#{error.class}).")
+    end
+
     def track(x,y,view)
+      @mouse=[x,y]
       case @phase
       when :corner then @input.pick(view,x,y)
       when :rectangle
         @input.pick(view,x,y,@first)
         point=plane_point(view,x,y)
         if point
-          delta=point-@origin;@width=delta.dot(@u);@height=delta.dot(@v)
+          delta=point-@origin;@width=mouse_length(delta,@u);@height=mouse_length(delta,@v)
         end
       when :thickness
         @input.pick(view,x,y,@first)
-        value=thickness_at(view,x,y);@thickness=value if value
+        value=dragged?(x,y) ? thickness_at(view,x,y) : nil;@thickness=value if value
       end
       Sketchup.vcb_value=vcb_value
       view.tooltip=@input.tooltip if @input.valid? && view.respond_to?(:tooltip=)
@@ -233,7 +287,7 @@ module PlanosSanto
     end
 
     def reset
-      @phase=:corner;@origin=@corner=@width=@height=@picked_normal=@press=nil
+      @phase=:corner;@origin=@corner=@width=@height=@picked_normal=@press=@anchor=nil
       @thickness=@default_thickness
       @input&.clear;@first&.clear
       status
@@ -249,7 +303,7 @@ module PlanosSanto
     def accept_rectangle!
       raise ExportError,'Mové el mouse para abrir el rectángulo o escribí ancho;alto (ej. 600;400).' unless @width && @height
       check_size!(@width,'El ancho');check_size!(@height,'El alto')
-      @corner=@origin+scaled(@u,@width)+scaled(@v,@height);@phase=:thickness
+      @corner=@origin+scaled(@u,@width)+scaled(@v,@height);@phase=:thickness;@anchor=@mouse;@dragged=false
       status
     end
 
@@ -268,10 +322,17 @@ module PlanosSanto
     def parse_list(text)
       raw=text.to_s.strip
       raise ExportError,'Escribí una medida, por ejemplo 600mm;400mm.' if raw.empty?
-      parts=raw.split(separator,-1)
+      parts=raw.split(separator,-1).flat_map do |part|
+        # «x» y «*» separan dos medidas escritas; «3x» o «x3» no dejan una en blanco (en Mover repiten copias).
+        crossed=part.split(/[x×*]/i,-1)
+        raise ExportError,misread(raw) if crossed.length>1 && crossed.any? { |value| value.strip.empty? }
+        crossed.empty? ? [part] : crossed
+      end
       raise ExportError,'Escribí hasta tres medidas: ancho;alto;espesor.' if parts.length>3
       parts.map { |part| part.strip.empty? ? nil : length(part.strip) }
     end
+
+    def misread(text);"No entiendo «#{text}». Separá las medidas así: 600;400 o 600x400. También con unidad: 60cm;0,4m.";end
 
     # «;» always separates; «,» too when the decimal separator is the point.
     def separator
@@ -284,7 +345,7 @@ module PlanosSanto
       raise ArgumentError unless value.finite?
       value
     rescue ArgumentError,TypeError
-      raise ExportError,"No entiendo «#{text}». Escribí un número con o sin unidad: 600, 600mm, 60cm o 0,6m."
+      raise ExportError,misread(text)
     end
 
     def locked_normal
@@ -310,12 +371,22 @@ module PlanosSanto
     def reference_axes
       transformation=active_path.empty? ? nil : @model.edit_transform
       if transformation
-        orthonormal(transformation.xaxis,transformation.yaxis)
+        group_axes(transformation)
       elsif @model.respond_to?(:axes) && @model.axes
         orthonormal(@model.axes.xaxis,@model.axes.yaxis)
       else
         [Geom::Vector3d.new(1,0,0),Geom::Vector3d.new(0,1,0),Geom::Vector3d.new(0,0,1)]
       end
+    end
+
+    # 0.8.50 (H1): en un grupo espejado x×y apunta al revés que el eje azul. Se toma el azul del grupo (o su opuesto
+    # si quedó para abajo, al voltear en ese eje) y el verde sigue el del grupo: la pieza sale para arriba y hacia
+    # el mismo frente que en uno normal. La terna del plano (frame) se arma aparte y siempre es derecha.
+    def group_axes(transformation)
+      x,y,z=orthonormal(transformation.xaxis,transformation.yaxis)
+      blue=transformation.zaxis
+      return [x,y,z] if z.dot(blue)>=0
+      [x,y,blue.normalize.z< -1e-6 ? z : z.reverse]
     end
 
     def orthonormal(x,y)
@@ -344,6 +415,28 @@ module PlanosSanto
       hit || (@input.valid? ? project(@input.position) : nil)
     end
 
+    # Con el mouse, milímetros enteros. Un punto notable (extremo, medio, cruce) manda con su medida exacta, y una
+    # arista fija la medida que la cruza.
+    def mouse_length(delta,axis)
+      value=delta.dot(axis)
+      return value if @input.valid? && (@input.degrees_of_freedom==0 || on_edge_across?(axis))
+      whole_mm(value)
+    end
+
+    def whole_mm(value);(value/MM).round*MM;end
+
+    def on_edge_across?(axis)
+      return false unless @input.degrees_of_freedom==1 && @input.respond_to?(:edge) && @input.edge
+      direction=@input.edge.line[1].transform(@input.transformation || Geom::Transformation.new)
+      direction.length>1e-9 && direction.normalize.dot(axis).abs<1e-3
+    end
+
+    # El espesor propuesto se mantiene hasta que el mouse se aleja de donde se cerró el rectángulo.
+    def dragged?(x,y)
+      @anchor||=[x,y]
+      @dragged||=(x-@anchor[0])**2+(y-@anchor[1])**2>THICKNESS_DRAG**2
+    end
+
     def thickness_at(view,x,y)
       if @input.valid? && @input.degrees_of_freedom==0
         distance=(@input.position-@origin).dot(@normal)
@@ -355,7 +448,7 @@ module PlanosSanto
       return nil if ray[1].normalize.dot(@normal).abs>0.99
       points=Geom.closest_points([@corner,@normal],ray)
       return nil unless points
-      distance=(points[0]-@origin).dot(@normal)
+      distance=whole_mm((points[0]-@origin).dot(@normal))
       distance.abs>=MIN ? distance : nil
     end
 
@@ -389,6 +482,8 @@ module PlanosSanto
 
     # VCB right after creating: retype w;h, w;h;t or just t to correct the same
     # piece. The change is a transparent operation: one Undo removes the piece.
+    # 0.8.50 (H8): if something else changed in between, it is its own step, so
+    # that Undo never takes the other change with it.
     def redo_last!(values)
       last=@last;component=last[:component]
       unless component.valid?
@@ -404,11 +499,13 @@ module PlanosSanto
       width=directed(width,last[:width],'el ancho');height=directed(height,last[:height],'el alto')
       thickness=directed(thickness,last[:thickness],'el espesor')
       check_size!(width,'El ancho');check_size!(height,'El alto');check_size!(thickness,'El espesor')
+      # Un número solo cambia el espesor: se dice (H5), porque se pudo querer escribir el ancho.
+      change="Cambió solo el espesor: de #{shown(last[:thickness])} a #{shown(thickness)}. " if values.length==1
       @origin,@u,@v,@normal=last.values_at(:origin,:u,:v,:normal)
       @width,@height,@thickness=width,height,thickness
       geometry=placement
       begin
-        operation(true) do
+        operation(!@foreign) do
           entities=component.definition.entities
           entities.clear!
           build_box(entities,geometry[:size])
@@ -418,7 +515,7 @@ module PlanosSanto
         reset
         raise
       end
-      finish(component)
+      finish(component,change)
     end
 
     # Cualquier excepción (no sólo StandardError) aborta: la bandera se pone
@@ -426,15 +523,18 @@ module PlanosSanto
     def operation(transparent)
       raise ExportError,'SketchUp no pudo iniciar la operación.' unless @model.start_operation(OPERATION,true,false,transparent)
       committed=false
+      @operating=true
       begin
         yield
         raise ExportError,'SketchUp no pudo confirmar la operación.' unless @model.commit_operation
         committed=true
+        @foreign=false
       rescue StandardError => error
         reason=error.is_a?(ExportError) ? error.message : 'SketchUp rechazó la geometría.'
         raise ExportError,"No se pudo crear la pieza: #{reason} El modelo quedó como estaba."
       ensure
         @model.abort_operation unless committed
+        @operating=false
       end
     end
 
@@ -487,17 +587,26 @@ module PlanosSanto
       dictionaries.map { |dictionary| [dictionary.name.to_s,dictionary.keys.map(&:to_s).sort] }.sort
     end
 
-    def finish(component)
+    # Apariciones de la pieza en el modelo: más de una si se dibujó dentro de un módulo copiado.
+    def copies(component)
+      definition=component.definition
+      definition.respond_to?(:count_used_instances) ? definition.count_used_instances : 1
+    end
+
+    def shown(value);Sketchup.format_length(value.abs);end
+
+    def finish(component,change=nil)
       @last={component:component,origin:@origin,u:@u,v:@v,normal:@normal,width:@width,height:@height,thickness:@thickness,state:piece_state(component)}
-      @default_thickness=@thickness.abs
+      @default_thickness=@thickness.abs if BOARD.cover?(@thickness.abs)
       begin
         @model.selection.clear;@model.selection.add(component)
       rescue StandardError => error
         warn("Planos Santo: no se pudo seleccionar la pieza dibujada (#{error.class}).")
       end
       reset
-      size=[@last[:width],@last[:height],@last[:thickness]].map { |value| Sketchup.format_length(value.abs) }.join(' × ')
-      status("Pieza «#{component.definition.name}» creada y seleccionada: #{size}. Escribí otras medidas para corregirla o marcá la próxima esquina. Esc sale.")
+      size=[@last[:width],@last[:height],@last[:thickness]].map { |value| shown(value) }.join(' × ')
+      count=copies(component);shared=count>1 ? "El módulo está copiado: aparece en las #{count} copias. " : ''
+      status("#{change}Pieza «#{component.definition.name}» creada y seleccionada: #{size}. #{shared}Para corregirla escribí ancho;alto o ancho;alto;espesor (un número solo cambia el espesor), o marcá la próxima esquina. Esc sale.")
     end
 
     def status(message=nil)
@@ -513,20 +622,20 @@ module PlanosSanto
         plane=@locked ? "#{PLANES[@locked]}, fijado" : 'el de la cara bajo el cursor (o el suelo)'
         "Dibujar pieza: marcá la primera esquina. Plano: #{plane}. Flechas: → lateral, ← frente, ↑ suelo, ↓ libre. Esc sale."
       when :rectangle
-        'Marcá la esquina opuesta o escribí ancho;alto (ej. 600;400 o 60cm;40cm). Flechas cambian el plano. Esc vuelve a empezar.'
+        'Marcá la esquina opuesta o escribí ancho;alto (ej. 600;400 o 600x400). Flechas cambian el plano. Esc vuelve a empezar.'
       else
-        'Marcá el espesor con el mouse o escribilo (ej. 18 o 18mm). Negativo va hacia el otro lado. Esc vuelve a empezar.'
+        'Clic, doble clic o Enter aceptan el espesor que se ve. También podés escribirlo (ej. 18): negativo va hacia el otro lado. Esc vuelve a empezar.'
       end
     end
 
     def vcb_label
-      {corner:@last ? 'Corregir' : 'Medidas',rectangle:'Ancho;alto',thickness:'Espesor'}.fetch(@phase)
+      {corner:@last ? 'Ancho;alto;espesor' : 'Medidas',rectangle:'Ancho;alto',thickness:'Espesor'}.fetch(@phase)
     end
 
     def vcb_value
       case @phase
-      when :rectangle then @width && @height ? [@width,@height].map { |value| Sketchup.format_length(value.abs) }.join(';') : ''
-      when :thickness then Sketchup.format_length(@thickness.abs)
+      when :rectangle then @width && @height ? [@width,@height].map { |value| shown(value) }.join(';') : ''
+      when :thickness then shown(@thickness)
       else ''
       end
     end

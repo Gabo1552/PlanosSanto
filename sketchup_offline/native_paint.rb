@@ -121,7 +121,9 @@ module PlanosSanto
         fd=face_data(face);normal=fd['normal'];n=Math.sqrt(normal.sum { |x| x*x })
         axis=axes.find { |a| n>0 && (normal[a].abs/n-1).abs<1e-5 }
         planar=axis && [bounds['min'][axis],bounds['max'][axis]].any? { |p| fd['verticesMm'].all? { |v| (v[axis]-p).abs<=0.01 } }
-        raise ExportError,'La selección contiene una cara amplia o ambigua; elegí solamente caras de canto.' unless planar
+        next if planar
+        raise ExportError,'Apuntá al borde, no a la cara.' if n>0 && (normal[w].abs/n-1).abs<1e-5
+        raise ExportError,'Esa cara no es un borde completo de la pieza; elegí solamente caras de canto.'
       end
     end
     SIDE_GAP='Un lado no está cubierto por caras planas completas (rebaje o geometría abierta). Revisá la pieza; no se pintó nada.'

@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {CSV_HEADER,DEFAULT_OPTIONS,buildEdgeSections,buildSections,codeText,cutlistCsv,designationDetail,edgeTotals,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,grainNote,hexColor,
-  highlightNotice,missingLabels,edgeCells,grainText,SIDES,SIDE_NAMES,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,
+import {CSV_HEADER,DEFAULT_OPTIONS,buildEdgeSections,buildSections,codeText,cutlistCsv,designationDetail,edgeTotals,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,grainNote,hardwareOf,hexColor,
+  highlightNotice,listTotals,wholeFurniture,missingLabels,edgeCells,grainText,SIDES,SIDE_NAMES,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,
   type CutlistData,type CutlistEdge,type CutlistHighlight,type CutlistPiece,type CutlistStrip} from '../sketchup_offline/ui/cutlistModel';
 
 const LABELS={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'} as const;
@@ -158,6 +158,19 @@ describe('listado de piezas: opciones y CSV',()=>{
     // Una tira de Ruby anterior (rótulo viejo) se nombra igual por su lado.
     expect(stripDesignation(data.pieces[0],{...data.pieces[0].strips[0],label:'Longitud del borde 1'})).toBe('Lateral – Largo superior');
   });
+  it('0.8.50: el CSV filtrado lleva los herrajes de las piezas que incluye y nada más',()=>{
+    const [lateral,estante]=data.pieces,line=(name:string,...pieces:CutlistPiece[])=>({name,lengthMm:null,ficha:null,warning:null,sources:pieces.map(source=>({piece:source,quantity:2}))});
+    const lines=[line('Bisagra',lateral,estante),line('Corredera',estante)],only=buildSections(data,{query:'lateral'}),ids=new Set(only.flatMap(section=>section.pieces.map(item=>item.id)));
+    expect(hardwareOf(lines,ids).map(item=>[item.name,item.sources.map(source=>source.piece.id)])).toEqual([['Bisagra',['1/1']]]);
+    const rows=cutlistCsv(only,[],hardwareOf(lines,ids)).split('\r\n').filter(row=>row.startsWith('Herraje'));
+    expect(rows).toHaveLength(1);expect(rows[0]).toContain('Bisagra – Lateral');
+    expect(hardwareOf(lines,new Set())).toEqual([]);expect(lines[0].sources).toHaveLength(2);
+    expect([...wholeFurniture(data.pieces,new Set(['1/1','2/1']))]).toEqual(['2']);
+  });
+  it('0.8.50: el total de arriba cuenta lo mismo que la tabla: «Sin material» no es un material ni suma m²',()=>{
+    const sections=buildSections(data),totals=listTotals(sections),table=summaryRows(sections,[]).reduce((sum,row)=>sum+(row.areaM2??0),0);
+    expect(totals).toMatchObject({pieces:5,materials:2});expect(totals.areaM2).toBeCloseTo(table,6);
+  });
   it('CSV protege comillas, separadores y fórmulas',()=>{
     const tricky={...data,pieces:[piece('9/1',{name:'=SUMA(A1); "tapa"',furnitureName:'+Mueble',edges:[edge('arr',700),edge('aba',700),edge('izq',450),edge('der',450)]})]};
     const line=cutlistCsv(buildSections(tricky),[]).split('\r\n')[1];
@@ -176,6 +189,6 @@ describe('listado de piezas: opciones y CSV',()=>{
     expect(highlightNotice({...base,focus:1,selected:1})).toBe('Pieza resaltada y encuadrada en SketchUp.');
     expect(highlightNotice({...base,context:'mixed',selected:0})).toBe('2 piezas resaltadas y encuadradas en SketchUp. Están en módulos distintos: con ‹ › se seleccionan de a una.');
     expect(highlightNotice({...base,pieceIds:['1/11'],count:1,total:3,missing:['1/12','1/13'],framed:false,context:'unavailable',selected:0}))
-      .toBe('Pieza resaltada en SketchUp. No se pudo mover la cámara: buscala por el contorno rojo. No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar. 2 piezas ya no están en el modelo: tocá Generar para volver a leer.');
+      .toBe('Pieza resaltada en SketchUp. No se pudo mover la cámara: buscala por el contorno rojo. No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar. 2 piezas ya no están en el modelo: tocá «Actualizar desde el modelo».');
   });
 });

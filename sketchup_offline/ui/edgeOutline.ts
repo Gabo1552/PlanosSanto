@@ -49,7 +49,8 @@ export function edgeOutline(dimensions:readonly number[],piece:CutlistPiece|unde
     ...(names.length?[names.join(', ')]:[]),
     ...(review.length?[`Revisar: ${list(review)}${doubtful.length?`, pintado con ${doubtful.join(', ')}`:''} (${why})`]:[]),
     ...(unread.length&&unread.length<4?[`Sin leer: ${list(unread)}`]:[])].filter(Boolean).join('. ');
-  const text=[names.join(' · ')||(edges.length?'Con canto':''),review.length?`Revisar${doubtful.length?`: ${doubtful.join(' · ')}`:''}`:''].filter(Boolean).join(' · ')
+  // 0.8.50: «Revisar» va primero: la fila corta el texto largo y es lo que no se puede perder.
+  const text=[review.length?`Revisar${doubtful.length?`: ${doubtful.join(', ')}`:''}`:'',names.join(' · ')||(edges.length?'Con canto':'')].filter(Boolean).join(' · ')
     ||(unread.length===4?'Cantos sin leer':unread.length?'Sin canto · un lado sin leer':'Sin canto');
   return {sides,names,text,label,width:WIDTH,height,untyped};
 }

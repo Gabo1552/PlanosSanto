@@ -13,8 +13,9 @@ export type CutlistStrip={side:CutlistSide;label:string;edgeKey:string;lengthMm:
 export type CutlistMaterial={source:'catalog'|'model'|'mixed';name:string;catalogId?:string;sku?:string|null;thicknessMm?:number|null;thicknessesMm?:number[];format?:[number,number]|null;grain?:boolean|null;observedId?:string;observedIds?:string[];category?:string;linked?:boolean};
 export type CutlistGrain='length'|'width'|'none'|null;
 /** 0.8.26: veta de la pieza (Grain en Ruby). `grainAxis`: eje local; `grainSource`: automática o elegida en Piezas;
- * `grainDirection`: sentido en el mueble; `grainReview`: caso ambiguo para confirmar; `grainBlock`: por qué no se puede girar. */
-export type CutlistGrainInfo={grainAxis?:number|null;grainSource?:'auto'|'manual'|null;grainDirection?:'vertical'|'horizontal'|null;grainReview?:string|null;grainBlock?:string|null};
+ * `grainDirection`: sentido en el mueble; `grainReview`: caso ambiguo para confirmar; `grainBlock`: por qué no se puede girar;
+ * `grainConfirm` (0.8.50): la veta dudosa se puede dejar fija como está («Está bien»). */
+export type CutlistGrainInfo={grainAxis?:number|null;grainSource?:'auto'|'manual'|null;grainDirection?:'vertical'|'horizontal'|null;grainReview?:string|null;grainBlock?:string|null;grainConfirm?:boolean};
 /** `thicknessMm`: espesor real de la pieza (eje menor), el que separa las secciones y usa la maderera; `thicknessInList`: si está
  * entre los de la ficha (null sin ficha de placa). */
 /** `idCodes` (0.8.35): código de cada pieza física, alineado con `ids` ('' sin código); falta en respuestas de Ruby anteriores. */
@@ -180,10 +181,25 @@ export function grainCell(piece:CutlistPiece):GrainCell|null{
   const along=piece.grain==='width'?'a lo ancho':'a lo largo';
   return {symbol:vertical?'↕':'↔',direction,source,label:`Veta ${direction} (${along}, ${source==='manual'?'elegida a mano':'automática'})`,review:piece.grainReview||null,block:piece.grainBlock||null};
 }
-/** Mensaje después de girar o volver a automática la veta de una fila (acción Ruby `piece_grain`). */
-export function grainNotice(mode:'rotate'|'auto',count:number,warnings:string[]=[]):string{
+/** 0.8.50: los botones de veta que sirven en la fila. Girar, si nada lo impide; automática, solo si se eligió a mano;
+ * «Está bien», solo con una duda que se pueda confirmar (una respuesta vieja de Ruby no lo dice: vale si se puede girar). */
+export type GrainActions={rotate:boolean;auto:boolean;confirm:boolean};
+export function grainActions(piece:CutlistPiece):GrainActions{
+  const free=!piece.grainBlock;
+  return {rotate:free,auto:free&&piece.grainSource==='manual',confirm:!!piece.grainReview&&piece.grainSource!=='manual'&&(piece.grainConfirm??free)};
+}
+/** 0.8.50: en una placa con veta, la pieza no entra como está pero girada sí (la misma cuenta que el TXT, con la placa entera). */
+export function fitsOnlyTurned(piece:CutlistPiece):boolean{
+  const format=piece.material?.format;
+  if(piece.material?.grain!==true||!format||!piece.rectangular)return false;
+  const [length,width]=format,fits=(along:number,across:number)=>along<=length+.1&&across<=width+.1;
+  return !fits(piece.lengthMm,piece.widthMm)&&fits(piece.widthMm,piece.lengthMm);
+}
+export const TURN_TO_FIT='No entra en la placa con la veta así. Girada sí entra.';
+/** Mensaje después de cambiar o confirmar la veta de una fila (acción Ruby `piece_grain`). */
+export function grainNotice(mode:'rotate'|'auto'|'keep',count:number,warnings:string[]=[]):string{
   const pieces=count===1?'1 pieza':`${formatMm(count)} piezas`;
-  return [`${mode==='rotate'?'Veta girada 90°':'Veta automática'} en ${pieces}. Ctrl+Z en SketchUp lo deshace.`,...warnings].join(' ');
+  return [`${mode==='rotate'?'Veta girada 90°':mode==='keep'?'Veta confirmada':'Veta automática'} en ${pieces}. Ctrl+Z en SketchUp lo deshace.`,...warnings].join(' ');
 }
 
 // Opciones de la vista (por usuario, en el navegador): columnas del resumen y detalle de la designación.
@@ -213,8 +229,9 @@ export const CSV_EXTRA=['ID mueble','SKU','Unidad','Veta','Canto largo sup','Can
 export const CSV_HEADER=[...CSV_BASE_HEADER,...CSV_EXTRA];
 /** Herraje calculado (hardwareModel.ts), sin depender de ese módulo: lo que necesita el CSV. `unit`: las correderas van por par. */
 export type CsvHardwareLine={name:string;lengthMm:number|null;unit?:'u'|'par';ficha:{name:string;sku?:string|null}|null;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
-/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha. */
-export type CsvManualLine={name:string;quantity:number;furnitureName:string;furnitureId?:string;sku?:string|null};
+/** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha.
+ * 0.8.50: unidad (las correderas, por par). */
+export type CsvManualLine={name:string;quantity:number;unit?:'u'|'par';furnitureName:string;furnitureId?:string;sku?:string|null};
 /** Veta de la fila para el CSV: el eje de la pieza que sigue la fibra; vacío si la ficha no dice si la placa tiene veta. */
 export function grainText(piece:CutlistPiece):string{
   return piece.grain==='length'?'A lo largo (L)':piece.grain==='width'?'A lo ancho (A)':piece.grain==='none'?'Sin veta':'';
@@ -226,6 +243,21 @@ export function edgeCells(piece:CutlistPiece):string[]{
   return SIDES.map(side=>{const edge=by.get(side);if(!edge)return '';
     if(edge.status==='catalog'||edge.status==='observed')return edge.name||edge.sku||'Canto';
     return edge.status==='unknown'?'Sin leer':'';});
+}
+/** 0.8.50: herrajes de las piezas que van en el CSV. Se calculan con el mueble entero (`lines`) y acá quedan solo los de `ids`. */
+export function hardwareOf<T extends {sources:{piece:{id:string}}[]}>(lines:T[],ids:ReadonlySet<string>):T[]{
+  return lines.map(line=>({...line,sources:line.sources.filter(source=>ids.has(source.piece.id))})).filter(line=>line.sources.length);
+}
+/** Muebles con todas sus piezas en `ids`: un herraje agregado a mano es del mueble, así que sale solo con el mueble entero. */
+export function wholeFurniture(pieces:CutlistPiece[],ids:ReadonlySet<string>):Set<string>{
+  const whole=new Set(pieces.map(piece=>piece.furnitureId));
+  for(const piece of pieces)if(!ids.has(piece.id))whole.delete(piece.furnitureId);
+  return whole;
+}
+/** Línea de totales, con las mismas cuentas que la tabla: «Sin material» no es un material y lo que no es placa no suma m². */
+export function listTotals(sections:CutlistSection[]):{pieces:number;materials:number;areaM2:number}{
+  return {pieces:sections.reduce((sum,section)=>sum+section.totals.pieces,0),materials:sections.filter(section=>section.info.source!=='none').length,
+    areaM2:sections.filter(section=>section.info.kind==='sheet').reduce((sum,section)=>sum+section.totals.areaM2,0)};
 }
 const WIDTH_APPROX='A estimado con el espesor de la pieza';
 /** CSV de lo que se ve: una fila por pieza de cada placa, una por tira de cada canto, (0.8.36) una por herraje de cada
@@ -249,7 +281,7 @@ export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],
   // Como los calculados: las letras cuentan dentro de cada herraje (el mismo nombre en varios muebles: A, B…).
   const letters=new Map<string,number>();
   manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);
-    lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','',line.furnitureId||'',line.sku||'','u','',...none]);});
+    lines.push(['Herraje',line.name,null,rowLetter(index),`${line.name} – agregado a mano`,line.furnitureName,'',line.quantity,null,null,null,'No','',line.furnitureId||'',line.sku||'',line.unit||'u','',...none]);});
   return lines.map(line=>line.map(csvCell).join(';')).join('\r\n')+'\r\n';
 }
 
@@ -276,6 +308,6 @@ export function highlightNotice(result:CutlistHighlight):string{
   if(!result.framed)parts.push('No se pudo mover la cámara: buscala por el contorno rojo.');
   if(result.focus==null&&result.context==='mixed')parts.push('Están en módulos distintos: con ‹ › se seleccionan de a una.');
   if(result.context==='unavailable')parts.push('No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar.');
-  if(result.missing.length)parts.push(`${result.missing.length===1?'1 pieza ya no está':`${result.missing.length} piezas ya no están`} en el modelo: tocá Generar para volver a leer.`);
+  if(result.missing.length)parts.push(`${result.missing.length===1?'1 pieza ya no está':`${result.missing.length} piezas ya no están`} en el modelo: tocá «Actualizar desde el modelo».`);
   return parts.join(' ');
 }

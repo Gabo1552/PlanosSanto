@@ -10,7 +10,15 @@ module PlanosSanto
         raw=entity.get_attribute('PlanosSantoNombres','piece_v1')
         begin
           meta=JSON.parse(raw) if raw.is_a?(String) && raw.bytesize<=4096
-          node['metadata']['nameBase']=meta['base'] if meta.is_a?(Hash) && meta['version']==1 && meta['appliedName']==entity.name.to_s && meta['base'].is_a?(String) && meta['base'].length<=80
+          if meta.is_a?(Hash) && meta['version']==1
+            applied=meta['appliedName']
+            if applied==entity.name.to_s
+              node['metadata']['nameBase']=meta['base'] if meta['base'].is_a?(String) && meta['base'].length<=80
+            elsif applied.is_a?(String) && !applied.empty? && applied.length<=80 && !entity.name.to_s.strip.empty?
+              # 0.8.50: renamed in SketchUp after Planos Santo wrote `applied`: the window takes the new name.
+              node['metadata']['appliedName']=applied
+            end
+          end
         rescue JSON::ParserError
           # The naming service reports invalid metadata before any write.
         end

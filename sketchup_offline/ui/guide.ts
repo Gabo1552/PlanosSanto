@@ -17,7 +17,9 @@ export type GuideFurniture = {
 export type Guide = {workCode?:string;version:1;revision:number;selection:string[];furniture:GuideFurniture[]};
 export type Generated = {document:RawDocument;guide:Guide;fingerprint:string};
 // unsaved: piece ids per furniture that have no code in the saved guide yet («sin código»).
-export type LocalGuide = {project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>};
+// renamed (0.8.50): pieces renamed in SketchUp after the guide wrote their name, per furniture, with the guide's base name.
+export type RenamedPiece={id:string;base:string};
+export type LocalGuide = {project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;renamed:Record<string,RenamedPiece[]>};
 
 // «Agrupar por medidas» is a per-workstation convenience until guide_store.rb accepts the field: never sent to SketchUp.
 // Instance paths such as '1/13/12' repeat between models, so the preference is keyed by the model GUID as well;
@@ -43,9 +45,11 @@ function currentMode(presentation:Presentation|undefined):Presentation|undefined
   return guide?.mode==='both'&&!guide.modeChosen?{...presentation,guide:{...guide,mode:'interior'}}:presentation;
 }
 
-export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
+/** 0.8.50: a piece renamed in SketchUp after the guide wrote its name takes the new one (`renamed`), instead of being turned
+ * back on the next save. `ownNames`: furniture whose names in `guide` come from the window or were just saved: they win. */
+export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|ReadonlySet<string>=new Set()):LocalGuide {
   const project=importDocument(document,'sketchup-ruby');
-  const orphans:Record<string,Note[]>={},unsaved:Record<string,string[]>={};
+  const orphans:Record<string,Note[]>={},unsaved:Record<string,string[]>={},renamed:Record<string,RenamedPiece[]>={};
   for(const furniture of project.furniture){
     const previous=guide.furniture.find(f=>f.id===furniture.id);
     if(!previous){unsaved[furniture.id]=furniture.pieces.map(p=>p.id);continue;}
@@ -66,7 +70,14 @@ export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
     for(const piece of furniture.pieces){
       const saved=previous.pieces.find(p=>p.id===piece.id);
       if(!saved)unsaved[furniture.id].push(piece.id);
-      if(saved){piece.name=saved.name;piece.code=saved.code;}
+      if(saved){
+        const applied=piece.metadata?.appliedName;
+        if(applied!==undefined&&applied===saved.name&&piece.name!==saved.name&&ownNames!=='all'&&!ownNames.has(furniture.id)){
+          (renamed[furniture.id]||=[]).push({id:piece.id,base:furniture.naming?.bases.find(b=>b.id===piece.id)?.base??saved.name});
+          if(furniture.naming)furniture.naming.bases=furniture.naming.bases.filter(b=>b.id!==piece.id);
+        }else piece.name=saved.name;
+        piece.code=saved.code;
+      }
       else{
         while(codes.has(`P${String(next).padStart(2,'0')}`))next++;
         if(next>9999)throw new Error('Se agotaron los códigos de la guía. Revisá el historial del mueble.');
@@ -81,7 +92,7 @@ export function mergeGuide(document:RawDocument,guide:Guide):LocalGuide {
   // A remembered fold applies even when the saved guide has no options yet for that furniture.
   if(modelGuid)for(const furniture of project.furniture)if(folds[foldId(modelGuid,furniture.id)])furniture.presentation={...furniture.presentation,guide:{...(furniture.presentation?.guide||DEFAULT_GUIDE),foldTable:true}};
   project.furniture=project.furniture.map(f=>withNaming({...f,naming:f.naming?{...f.naming,moduleCode:moduleFromName(f.name)||f.naming.moduleCode}:undefined},guide.workCode||''));
-  return {project,orphans,unsaved};
+  return {project,orphans,unsaved,renamed};
 }
 
 export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbered?:ReadonlySet<string>):GuideFurniture[]{
@@ -100,7 +111,7 @@ export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbere
 /** The name (without obra or módulo) of each piece as it was read, before any edit: `names[furniture][piece]`. */
 export type ReadNames=Record<string,Record<string,string>>;
 export const readNames=(project?:Project):ReadNames=>Object.fromEntries((project?.furniture||[]).map(f=>[f.id,Object.fromEntries(f.pieces.map(p=>[p.id,f.naming?.bases.find(b=>b.id===p.id)?.base??p.name]))]));
-export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean};
+export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean;renamed:Record<string,RenamedPiece[]>};
 type Typed={name?:string;module?:string};
 /** The furniture name typed in the window and its module. A module typed by hand (0.8.49) wins over the one mergeGuide
  * reads in the SketchUp name; one that comes from that name (or was numbered by itself) keeps following it. */
@@ -115,14 +126,16 @@ export function keepWindowEdits(result:Generated,chosen:readonly string[],source
   const read=mergeGuide(result.document,result.guide);read.project.furniture=finish(read);
   const names=readNames(read.project);
   const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)).map(f=>followRenamed(f,baseline?.[f.id],names[f.id])):[];
-  const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]});
+  const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]},new Set(local.map(f=>f.id)));
   const pending=new Map(source?.furniture.map(f=>[f.id,typedNaming(f)])||[]);
   merged.project.furniture=finish(merged,pending);
   let dropped=0;const orphans:Record<string,Note[]>={};
   for(const [id,notes] of Object.entries(merged.orphans)){const saved=result.guide.furniture.find(f=>f.id===id)?.notes||[];orphans[id]=notes.filter(note=>{const ok=saved.some(old=>old.id===note.id&&old.pieceId===note.pieceId&&JSON.stringify(old.anchor)===JSON.stringify(note.anchor));if(!ok)dropped++;return ok;});}
   const unsaved=Object.fromEntries(merged.project.furniture.map(f=>{const saved=result.guide.furniture.find(g=>g.id===f.id);return [f.id,f.pieces.filter(p=>!saved?.pieces.some(old=>old.id===p.id)).map(p=>p.id)];}));
   const changed=editsFor(merged.project,orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
-  return {names,project:merged.project,orphans,unsaved,dropped,changed};
+  // Only the ones that ended with the name of SketchUp: a name typed in the window won over it.
+  const now=readNames(merged.project),renamed=Object.fromEntries(Object.entries(read.renamed).map(([id,list])=>[id,list.filter(piece=>now[id]?.[piece.id]===names[id]?.[piece.id])]));
+  return {names,project:merged.project,orphans,unsaved,dropped,changed,renamed};
 }
 function followRenamed(f:GuideFurniture,before?:Record<string,string>,now?:Record<string,string>):GuideFurniture{
   if(!before||!now||!f.naming)return f;

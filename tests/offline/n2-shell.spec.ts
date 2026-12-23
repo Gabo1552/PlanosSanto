@@ -65,7 +65,7 @@ test('axe no encuentra violaciones serious ni critical en las vistas del shell',
  await generated(page);found.push(...await axe(page,'Muebles'));
  await page.getByLabel('Nombre P01',{exact:true}).fill('');await expect(page.locator('.warnings').first()).toBeVisible();found.push(...await axe(page,'Muebles con advertencias'));
  await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));await page.keyboard.press('Control+Shift+E');await expect(page.getByRole('alert')).toBeVisible();found.push(...await axe(page,'Aviso de error'));
- await page.getByRole('button',{name:/^Generar guías/}).first().click();await expect(page.locator('.ux-confirm')).toBeVisible();found.push(...await axe(page,'Confirmación'));
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();await expect(page.locator('.ux-confirm')).toBeVisible();found.push(...await axe(page,'Confirmación'));
  await page.getByRole('button',{name:'Seguir editando',exact:true}).click();
  await page.keyboard.press('Alt+7');await expect(page.locator('.a4-sheet-preview')).toBeVisible();found.push(...await axe(page,'Planos A4'));
  await page.locator('.ux-module-heading').click();await page.keyboard.press('Shift+?');await expect(page.getByRole('dialog',{name:'Atajos y diagnóstico'})).toBeVisible();found.push(...await axe(page,'Ayuda'));
@@ -86,18 +86,18 @@ test('bordes de campos y contornos de foco llegan a 3:1 contra su fondo',async({
 
 test('cancelar o confirmar sin un opener utilizable deja el foco en el título de la sección, nunca en body',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);await page.getByLabel('Nombre P01',{exact:true}).fill('Nombre pendiente');
- const openWithoutFocus=()=>page.evaluate(()=>{(document.activeElement as HTMLElement|null)?.blur();Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>/^Generar guías/.test(button.textContent||''))!.click();});
+ const openWithoutFocus=()=>page.evaluate(()=>{(document.activeElement as HTMLElement|null)?.blur();Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>button.textContent==='Actualizar desde el modelo')!.click();});
  await openWithoutFocus();const confirm=page.locator('.ux-confirm');await expect(confirm).toBeVisible();
  await page.getByRole('button',{name:'Seguir editando',exact:true}).click();await expect(confirm).toHaveCount(0);
  await expect(page.locator('.ux-module-heading')).toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
- await openWithoutFocus();await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'Descartar y regenerar',exact:true}).click();
+ await openWithoutFocus();await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(page.locator('.ux-module-heading')).toBeFocused();
  await expect(page.getByLabel('Nombre P01',{exact:true})).not.toHaveValue('Nombre pendiente');
 });
 
 test('cancelar con Escape devuelve el foco al botón que abrió la confirmación',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);await page.getByLabel('Nombre P01',{exact:true}).fill('Nombre pendiente');
- const opener=page.getByRole('button',{name:/^Generar guías/}).first();await opener.focus();await page.keyboard.press('Enter');
+ const opener=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true});await opener.focus();await page.keyboard.press('Enter');
  await expect(page.locator('.ux-confirm')).toBeVisible();await page.keyboard.press('Escape');await expect(page.locator('.ux-confirm')).toHaveCount(0);await expect(opener).toBeFocused();
 });
 

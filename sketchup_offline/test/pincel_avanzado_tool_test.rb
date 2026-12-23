@@ -824,6 +824,10 @@ class PinturaEnVistaToolTest < Minitest::Test
     assert_equal [255,255,255],tool.contrast([40,30,20]);assert_equal PlanosSanto::SmartPaintTool::DARK_TEXT,tool.contrast([240,240,235])
     assert_equal 'Melamina B…',tool.fit_text(@view,'Melamina Blanca Texturada',220) # 13 pt at scale 2: ~19 px per character
     assert_equal 'Corto',tool.fit_text(@view,'Corto',220)
+    # 0.8.50 (H7): el final con el número (espesor o código) nunca se corta.
+    assert_equal 'Melamin… 07',tool.fit_text(@view,'Melamina Línea Madera Nórdica 07',220)
+    assert_equal 'Melami… 07 Mate',tool.fit_text(@view,'Melamina Nórdica 07 Mate',300)
+    assert_equal 'Robl… 18 mm',tool.fit_text(@view,'Roble Kendal 18 mm',220)
   end
 
   def test_the_bars_follow_ui_scale_factor
@@ -1752,6 +1756,43 @@ class PavPincelEnVista0843Test < Minitest::Test
     assert_equal false,hover['verdict']['ok'];assert_match(/\APlaca ambigua: esta pieza tiene 2 placas/,hover['verdict']['reason'])
     click_on(@doors[0],2);assert_match(/Placa ambigua/,@events.last['error']);assert_empty @model.operations
     assert @board.entities[2].material.equal?(@edge)
+  end
+
+  # ---- 0.8.50 (H8): un borde pintado con algo que no es un canto lo dice; no se quita ni se escribe nada.
+  def test_remove_edge_over_a_material_without_ficha_names_it_instead_of_saying_there_is_nothing
+    fixture!(doors:1);paint_sheet_on_board!
+    loose=PavMaterial.new(994,'Blanco pintado a mano',Sketchup::Color.new(250,250,250),1,nil)
+    @model.materials=[@sheet,@edge,@roble,loose];@board.entities[2].material=loose
+    brush(remove_options);hover_on(@doors[0],2)
+    reason='Pintado con «Blanco pintado a mano», que no es un canto.'
+    assert_equal({'ok'=>false,'reason'=>reason,'neutral'=>true},hover['verdict'])
+    assert_equal ['Borde: Blanco pintado a mano · sin ficha',reason],lines.drop(1)
+    click_on(@doors[0],2)
+    assert_equal reason,@events.last['message'];assert_nil @events.last['error']
+    assert_empty @model.operations;assert_empty @applies;assert @board.entities[2].material.equal?(loose)
+    # Pintar un canto encima sigue siendo la salida, y ahí también es «Borde».
+    brush(tool_options('edge','edgeCount'=>1));hover_on(@doors[0],2)
+    assert_equal 'Borde: Blanco pintado a mano · sin ficha',lines[1];assert_equal true,hover['verdict']['ok']
+  end
+  def test_remove_edge_keeps_the_plain_message_when_the_side_shows_its_own_sheet
+    fixture!(doors:1);paint_sheet_on_board!;@board.entities[2].material=@sheet;brush(remove_options);hover_on(@doors[0],2)
+    assert_equal 'Este borde no tiene canto.',hover['verdict']['reason'];assert_equal 'Canto: Sin canto',lines[1]
+  end
+
+  # ---- 0.8.50 (H9): Quitar canto no dice «pinta», y el canto sobre la cara grande se explica corto.
+  def test_remove_edge_never_says_it_paints
+    fixture!(doors:2);paint_sheet_on_board!;@board.entities[2].material=@edge;brush(remove_options);hover_on(@doors[0],2)
+    assert_equal 'Se separa de su otra copia · Ctrl+clic lo quita en las 2',lines[3]
+    @tool.onKeyDown(17,1,0,@view)
+    assert_equal 'Clic para quitar el canto en las 2 iguales. Escape termina.',@events.last['message']
+    assert_match(/— Clic quita el canto en las 2 iguales · Soltá Ctrl para quitarlo solo en esta/,status_bar)
+    fixture!(doors:1);share_module!;paint_sheet_on_board!;@board.entities[2].material=@edge;brush(remove_options);hover_on(@doors[0],2)
+    assert_equal 'Está dentro de «Bajo mesada» (2 copias): Ctrl+clic lo quita en las 2.',hover['verdict']['reason']
+  end
+  def test_an_edge_over_the_broad_face_says_to_point_at_the_border
+    fixture!(doors:1);paint_sheet_on_board!;brush(tool_options('edge','edgeCount'=>1));hover_on(@doors[0],0)
+    assert_equal 'Apuntá al borde, no a la cara.',hover['verdict']['reason']
+    click_on(@doors[0],0);assert_equal 'Apuntá al borde, no a la cara.',@events.last['error'];assert_empty @model.operations
   end
 
   # ---- HER-09: barra de estado con los atajos del modo.

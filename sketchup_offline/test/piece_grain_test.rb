@@ -252,4 +252,73 @@ class PieceGrainTest < Minitest::Test
     assert_equal 0,reads
     @grain.blocker(['1/12'],snapshot:snapshot);assert_equal 1,reads,'Sin catálogo lo lee como antes'
   end
+  # --- Zócalos (0.8.50): la veta va a lo largo, por el nombre ------------------------------------------
+  def plinth(name,definition: 'Tapa',dims: [2000,18,100],id: 18,transform: T.new)
+    broad={'-y'=>@wood,'+y'=>@wood}
+    piece=Sketchup::ComponentInstance.new(id,name,D.box(definition,dims,broad),transform)
+    @root.definition.entities << piece;piece
+  end
+  def test_plinth_grain_runs_along_by_name_and_never_by_shape
+    plinth('Zócalo')
+    assert_equal [0,'auto','horizontal',nil],info('1/18').values_at('axis','source','direction','review'),'A lo largo: 2000, no 100'
+    ['zocalo','ZÓCALO frontal','Zócalos','VF M7 Zócalo','P03 zócalo izq.','Zócalo1',"Zo\u0301calo"].each { |name| assert G.plinth?(name),name }
+    ['Frente de cajón','Contrazócalo','Zocalada','Lateral','',nil,"Lat\xFFeral"].each { |name| refute G.plinth?(name),name.inspect }
+    plinth('Frente',id:19);assert_equal [2,'vertical'],info('1/19').values_at('axis','direction'),'Misma forma, otro nombre: vertical (0.8.32)'
+  end
+  def test_plinth_name_is_the_one_the_guide_shows
+    plinth('',definition:'Zócalo');assert_equal 0,info('1/18')['axis'],'Sin nombre de instancia vale el de la definición'
+    plinth('Tapa lateral',definition:'Zócalo',id:19);assert_equal 2,info('1/19')['axis'],'El nombre de la instancia tapa el de la definición'
+    tree=PlanosSanto::Exporter.new(@model).tree;nodes={};PlanosSanto::Exporter.each_node(tree['roots']) { |n| nodes[n['id']]=n }
+    assert_equal [0,'horizontal'],nodes['1/18']['metadata'].values_at('grainAxis','grainDirection')
+    assert_equal 2,nodes['1/19']['metadata']['grainAxis']
+  end
+  def test_renaming_to_plinth_changes_the_scan_and_the_manual_choice_still_wins
+    piece=plinth('Tapa');axis=lambda do
+      nodes={};PlanosSanto::Exporter.each_node(PlanosSanto::Exporter.new(@model).tree['roots']) { |n| nodes[n['id']]=n };nodes['1/18']['metadata'].values_at('grainAxis','grainSource')
+    end
+    assert_equal [2,'auto'],axis.call
+    piece.name='Zócalo';assert_equal [0,'auto'],axis.call
+    @grain.change(['1/18'],'rotate');assert_equal [2,'manual'],axis.call,'La elegida a mano manda'
+    @grain.change(['1/18'],'auto');assert_equal [0,'auto'],axis.call
+    w=1000/25.4;points=uv(piece.definition,'-y');assert_in_delta points[0][0]+w,points[2][0],1e-5,'La textura también va a lo largo'
+  end
+  def test_plinth_does_not_depend_on_the_vertical_and_a_square_one_is_flagged
+    lying=[1,0,0,0,0,0,1,0,0,-1,0,0,0,0,0,1]
+    assert_equal [0,nil],G.info([2000,18,100],lying,root:lying,name:'Zócalo').values_at('axis','review'),'Mueble acostado: igual va a lo largo'
+    assert_equal G::SQUARE,G.info([100,18,100],T.new.to_a,name:'Zócalo')['review']
+    assert_nil G.info([100,18,100],T.new.to_a,name:'Zócalo',override:0)['review']
+  end
+
+  # --- «Está bien» (0.8.50): fija la veta que ya tiene ------------------------------------------------
+  def test_keep_fixes_the_current_grain_in_one_undo_step_and_clears_the_notice
+    square=D.box('Tapa cuadrada',[450,450,18],{'-z'=>@wood,'+z'=>@wood})
+    piece=Sketchup::ComponentInstance.new(18,'Tapa cuadrada',square);@root.definition.entities << piece
+    before=info('1/18');assert_equal [G::SQUARE,'auto'],before.values_at('review','source')
+    result=@grain.change(['1/18'],'keep')
+    assert_equal [true,'keep',1,0,0,[]],result.values_at('changed','mode','pieces','orientedFaces','paintedFaces','warnings')
+    after=info('1/18');assert_equal [before['axis'],'manual',nil],after.values_at('axis','source','review')
+    assert_nil uv(square,'-z'),'No toca la textura'
+    assert_equal 1,@model.operations.count { |o| o[0]==:start };@model.undo
+    assert_equal [G::SQUARE,'auto'],info('1/18').values_at('review','source'),'Un solo Ctrl+Z lo deshace'
+  end
+  def test_keep_works_on_a_shared_piece_without_isolating_it
+    @door.define_singleton_method(:make_unique) { raise 'no debe aislar' }
+    @grain.change(['1/11'],'keep')
+    assert_equal [2,nil],[axis_of(@door),axis_of(@other_door)];assert_same @door_def,@door.definition
+  end
+  def test_keep_refuses_locked_open_or_ungrained_pieces_before_writing
+    plain=D.box('Repisa blanca',[800,300,18],{'-z'=>@plain,'+z'=>@plain});@root.definition.entities << Sketchup::ComponentInstance.new(17,'Repisa blanca',plain)
+    assert_match(/no hay veta que confirmar/,@grain.blocker(['1/17'],mode:'keep'))
+    @model.active_path=[@root,@door];assert_match(/abierta para editar/,assert_raises(PlanosSanto::ExportError) { @grain.change(['1/11'],'keep') }.message)
+    @model.active_path=nil;@root.locked_for_names=true;assert_match(/bloqueado/,@grain.blocker(['1/12'],mode:'keep'));@root.locked_for_names=false
+    assert_nil @grain.blocker(['1/12'],mode:'keep');assert_empty @model.operations
+  end
+  # El mismo mueble dos veces, una acostada: la instancia de adentro es una sola y no puede guardar dos vetas.
+  def test_keep_refuses_a_repeated_furniture_whose_copies_disagree
+    turned=T.new([1,0,0,0, 0,0,1,0, 0,-1,0,0, 300,0,0,1])
+    copy=Sketchup::Group.new(3,'Placard repetido',@root.definition,turned)
+    @model.entities << copy
+    assert_match(/mueble repetido/,@grain.blocker(['1/12'],mode:'keep'))
+    assert_empty @model.operations
+  end
 end
