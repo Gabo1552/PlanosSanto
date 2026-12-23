@@ -21,7 +21,7 @@
 .hardware-sources{font-size:12px;color:var(--cl-muted)}
 .hardware .hardware-without{min-width:24px;min-height:24px;margin:-4px 0 -4px 2px;vertical-align:middle}
 .hardware .hardware-without svg{width:11px;height:11px}
-.hardware .hardware-qty{width:76px;min-height:var(--control-sm);border:1px solid var(--border-input);border-radius:4px;padding:2px 6px;text-align:right;font-variant-numeric:tabular-nums}
+.hardware .hardware-qty{width:76px;min-width:0;min-height:var(--control-sm);border:1px solid var(--border-input);border-radius:4px;padding:2px 6px;text-align:right;font-variant-numeric:tabular-nums}
 .hardware .hardware-qty[aria-invalid=true]{border-color:var(--cl-red)}
 .hardware-add{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;padding-top:8px;border-top:1px dashed var(--cl-line)}
 .hardware-add .cutlist-field select{min-width:220px;max-width:340px}
@@ -29,9 +29,14 @@
 .hardware-add-qty input{min-width:0;width:80px}
 .hardware-problem{flex-basis:100%;color:var(--cl-red);font-size:12px}
 .hardware-hint{font-size:12px;color:var(--cl-muted)}
+.hardware-table td.qty{white-space:nowrap}
+.hardware .hardware-unit{margin-left:6px;font-size:12px;color:var(--cl-muted)}
+.hardware-joined{display:inline-flex;align-items:center;margin-left:10px;white-space:nowrap}
+.hardware-card>.hardware-notice{margin:8px 10px}
 .hardware-notice{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .hardware-notice>.cutlist-notice{flex:1 1 auto;margin:0}
 .hardware .hardware-notice>.cutlist-link-button{margin-left:0}
+.hardware .hardware-notice-row .cutlist-notice{font-weight:400}
 .hardware-unsaved{padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-busy{color:var(--cl-muted)}
 .hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}
@@ -44,3 +49,15 @@
 .hardware-add-toggle{display:flex;align-items:center;gap:10px}
 .hardware .hardware-add-toggle .cutlist-link-button{margin-left:0;padding-left:0}
 .hardware-card .hardware-empty+.hardware-add-toggle{margin-top:-4px}
+/* 0.8.50: en la ventana plegada (440 px) el origen va debajo del nombre, sin correr la tabla de costado. */
+.hardware .cutlist-table-wrap{position:relative}
+@media screen and (max-width:560px){
+  .hardware-table,.hardware-table tbody{display:block}
+  .hardware-table thead{display:none}
+  .hardware .hardware-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;align-items:center;border-bottom:1px solid var(--cl-line-soft)}
+  .hardware .hardware-table td{height:auto;border:0;width:auto}
+  .hardware .hardware-table td:empty{padding:0}
+  .hardware-table .hardware-notice-row td{grid-column:1/-1}
+  .hardware-table td:nth-child(3){grid-row:2;grid-column:1/-1;padding-top:0}
+  .hardware-joined{margin:4px 0 0;display:flex}
+}

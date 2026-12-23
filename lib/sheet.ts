@@ -1,10 +1,12 @@
 import {pieceCodeMap} from './pieceGroups';
 import type { Furniture } from './model';
-import {dimensionCaption} from './dimensions';
+import {dimensionCaption,type Dimension} from './dimensions';
+import {notesWithoutArrow} from './scene';
 
 /** Footer under each printed view; the editor viewer shows the same line. */
 /** An interior printed alone carries the cotas (0.8.47: it is the default view), so its footer says so. */
-export const sheetCaption=(f:Furniture,view:'front'|'back')=>view==='front'?dimensionCaption(f):f.presentation?.guide?.mode==='interior'?`INTERIOR · ${dimensionCaption(f)}`:'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
+/** `drawn`: the cotas of that view, so the footer counts what is on the paper (0.8.50). */
+export const sheetCaption=(f:Furniture,view:'front'|'back',drawn?:readonly Pick<Dimension,'total'>[])=>view==='front'?dimensionCaption(f,drawn):f.presentation?.guide?.mode==='interior'?`INTERIOR · ${dimensionCaption(f,drawn)}`:'INTERIOR · LAS PIEZAS OCULTAS SIGUEN EN LA TABLA';
 
 /**
  * One legend shared by both projections; numbers refer to the same local anchors.
@@ -13,7 +15,8 @@ export const sheetCaption=(f:Furniture,view:'front'|'back')=>view==='front'?dime
  */
 export function sheetEntries(f:Furniture,printed?:{codes:ReadonlyMap<string,string>;merged:boolean}):string[]{
   const codes=printed?.codes||pieceCodeMap(f);
-  const notes=f.notes.map((n,i)=>`${i+1} · ${codes.get(n.pieceId)||'?'} · ${n.text}`);
+  const loose=new Set(notesWithoutArrow(f));
+  const notes=f.notes.map((n,i)=>`${i+1} · ${codes.get(n.pieceId)||'?'} · ${n.text}${loose.has(n)?' (la pieza no se ve en el dibujo)':''}`);
   const warningCodes=new Map<string,Set<string>>();
   for(const p of f.pieces)for(const warning of p.warnings){
     const ids=warningCodes.get(warning)||new Set<string>();ids.add(codes.get(p.id)||p.code);warningCodes.set(warning,ids);

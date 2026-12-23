@@ -13,7 +13,7 @@ import {planosTab} from './fixtures/modules';
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function names(){const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'__names_inspect',data:{}}));expect(reply.error).toBeNull();return (reply.result as {names:Record<string,string>}).names;}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];

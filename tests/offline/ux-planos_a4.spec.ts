@@ -14,7 +14,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={id:string;result:unknown;error:string|null};
 type Snapshot={guide:{furniture:{presentation?:{guide?:{mode:string;hiddenPieceIds:string[]}}}[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function snapshot(){const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'__names_inspect',data:{}}));expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];

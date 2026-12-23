@@ -242,4 +242,20 @@ class ExportOpenTest < Minitest::Test
     assert_equal 'No se pudo guardar «Piezas.csv»: la carpeta ya no existe. Elegí otra.',missing.message
   end
 
+  # 0.8.50: el CSV de Piezas no puede salir con piezas que ya no están en el modelo (el paquete de obra ya lo revisaba).
+  def test_csv_and_obra_package_stop_before_the_dialog_when_the_model_changed
+    dialogs=0
+    @model.entities[0].entities[0].name='Lateral cambiado en SketchUp'
+    UI.stub(:savepanel,lambda { |*_args| dialogs+=1;File.join(@dir,'Piezas') }) do
+      [['cutlist_csv',{'csv'=>"Mueble\r\n"}],['obra_json',{'json'=>'{}'}]].each do |action,data|
+        assert_match(/Actualizá desde el modelo/,assert_raises(PlanosSanto::ExportError) { dispatch(action,data) }.message,action)
+      end
+      dispatch('scan');dispatch('generate','ids'=>%w[1 2]);assert dispatch('cutlist_csv','csv'=>"Mueble\r\n")['path']
+    end
+    assert_equal 1,dialogs
+  end
+  def test_csv_needs_generated_guides
+    @controller=PlanosSanto::OfflineController.new;dispatch('scan')
+    assert_match(/Primero generá las guías/,assert_raises(PlanosSanto::ExportError) { dispatch('cutlist_csv','csv'=>"Mueble\r\n") }.message)
+  end
 end

@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 type Grain={axis:number|null;definition:string;positioned:number;materials:(string|null)[]};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){const reply=await native(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];
@@ -59,7 +59,8 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toHaveText('↔Veta horizontal (a lo largo, automática)auto');
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toHaveAttribute('title','Veta horizontal (a lo largo, automática)');
  const rotate=lateral.getByRole('button',{name:'Girar veta 90°: Lateral - Blanco',exact:true}),auto=lateral.getByRole('button',{name:'Veta automática: Lateral - Blanco',exact:true});
- await expect(rotate).toBeVisible();await expect(auto).toBeVisible();
+ // 0.8.50: «Veta automática» no hace nada en una fila que ya es automática: aparece recién con la veta elegida a mano.
+ await expect(rotate).toBeVisible();await expect(auto).toHaveCount(0);
  found.push(...await axe(page,'Piezas con veta'));
  await page.screenshot({path:info.outputPath('piezas-veta-auto-SINTETICO.png'),fullPage:true});
 
@@ -84,7 +85,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  found.push(...await axe(page,'Piezas veta manual'));
 
  // «Veta automática» después de girar: vuelve al lado más largo, en otra operación.
- await auto.click();
+ await expect(auto).toBeVisible();await auto.click();
  await expect(view.locator('.cutlist-notice')).toHaveText(/^Veta automática en 1 pieza\./);
  await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');

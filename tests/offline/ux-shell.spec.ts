@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 // `held` retiene el diagnóstico hasta que la prueba llama a `release`: sin esperas fijas ni carreras con el reloj real.
 let held:Promise<void>|undefined,release=()=>{},child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 let heldLibrary:Promise<void>|undefined;
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];held=undefined;
@@ -131,8 +131,10 @@ test('una guía recién generada o la opción Sincronizar nombres no piden desca
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  const confirm=page.locator('.ux-confirm'),scans=count('scan'),generates=count('generate');
  await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);
- await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+1);await expect(confirm).toHaveCount(0);
- await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+2);await expect(confirm).toHaveCount(0);
+ // 0.8.50: «Actualizar» también rehace la guía, sin cerrarla.
+ await expect.poll(()=>count('generate')).toBe(generates+1);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+2);await expect(confirm).toHaveCount(0);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+3);await expect(confirm).toHaveCount(0);
  // Con la guía guardada sin edición posterior tampoco hay nada que perder.
  await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(confirm).toBeVisible();
  await confirm.getByRole('button',{name:'Seguir editando',exact:true}).click();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);await expect(page.locator('.ux-busy')).toHaveCount(0);
@@ -159,7 +161,7 @@ test('Maderera sin guías las genera sola; sin muebles elegidos muestra un estad
  await expect.poll(()=>count('generate')).toBe(generates+1);await expect(page.getByRole('region',{name:'Optimización de placas'})).toBeVisible();
  await expect(page.getByRole('alert')).toHaveCount(0);await expect(page.getByText('No se pudo cargar esta sección',{exact:false})).toHaveCount(0);
  // Sin muebles elegidos no hay nada que generar: estado vacío neutro, sin franjas rojas ni Reintentar.
- await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(page.locator('.tree-node').first()).toBeVisible();
+ await page.reload();await page.keyboard.press('Alt+3');await expect(page.locator('.ux-busy')).toHaveCount(0);await expect(page.locator('.tree-node').first()).toBeVisible();
  const checked=page.locator('.tree-node > label input[type=checkbox]:checked');while(await checked.count())await checked.first().uncheck();
  await page.keyboard.press('Alt+6');const empty=page.getByRole('region',{name:'Primero generá las guías en Muebles'});await expect(empty).toBeVisible();
  await expect(page.getByRole('alert')).toHaveCount(0);await expect(page.getByRole('button',{name:'Reintentar',exact:true})).toHaveCount(0);

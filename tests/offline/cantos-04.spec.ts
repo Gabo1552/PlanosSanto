@@ -16,7 +16,7 @@ const fixture=JSON.parse(readFileSync('tests/offline/fixtures/cantos-asimetricos
 type Reply={version:1;id:string;result:unknown;error:string|null};
 type Item=Record<string,unknown>&{id:string};type Row=Record<string,unknown>&{id:string};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(r:Reply)=>void>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send<T=unknown>(action:string,data:unknown={}){const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result as T;}
 async function boot(page:Page,folder:string){
   await mkdir(folder,{recursive:true});pending=new Map();errors=[];

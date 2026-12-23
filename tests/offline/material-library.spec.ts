@@ -12,7 +12,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 type Reply={version:1;id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[],catalog:Catalog,assets:VisualLibrary['rows'];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 function candidate(row:SkmPreviewRow,name=row.name):CatalogItem{return {id:`00000000-0000-4000-8000-${row.id.padStart(12,'0')}`,name,kind:'unknown',sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'2026-10-20T00:00:00Z',sourceHash:row.sha256,observed:{skmSha256:row.sha256}};}
 async function boot(page:Page,folder:string,options:{conflict?:boolean;badThumbnail?:boolean;malformed?:boolean;approved?:boolean}={}){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];catalog={schema:1,revision:0,items:[]};assets=[];

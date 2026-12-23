@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 type Snapshot={names:Record<string,string>;operations:unknown[][];geometryHash:string;definitions:string[];guide:{furniture:{naming?:{reference?:{upAxis:number;frontAxis:number;frontSign:number;confirmed:boolean};reviews?:{id:string;base:string}[]};pieces:{id:string;name:string}[];notes:unknown[]}[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,errors:string[],saves:number;
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(msg.action==='save')saves++;pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(msg.action==='save')saves++;pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){return raw(JSON.stringify({version:1,id:randomUUID(),action,data}));}
 async function snapshot(){const reply=await send('__names_inspect');expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string,mode='safe'){

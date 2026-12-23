@@ -15,7 +15,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 type Call={action:string;data:Record<string,unknown>;error?:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:Call[],errors:string[];
 function raw(message:string):Promise<Reply>{
- return new Promise(done=>{const msg=JSON.parse(message),call:Call={action:msg.action,data:msg.data};calls.push(call);pending.set(msg.id,reply=>{call.error=reply.error;done(reply);});child.stdin.write(message+'\n');});
+ return new Promise(done=>{const msg=JSON.parse(message),call:Call={action:msg.action,data:msg.data};calls.push(call);pending.set(msg.id,reply=>{call.error=reply.error;done(reply);});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});
 }
 async function send<T>(action:string,data:unknown={}):Promise<T>{const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error,action).toBeNull();return reply.result as T;}
 type Item={id:string;name:string;kind:string;price:{amount:number}|null;thicknessesMm:number[];widthsMm:number[]};
@@ -40,12 +40,11 @@ async function boot(page:Page,folder:string){
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
 const notice=(page:Page)=>page.locator('.piece-edges-notice');
 const red=(page:Page)=>page.locator('.piece-edges line[data-state=edge]');
-/** Desde el aviso de Muebles hasta la ficha abierta, con tipo Canto elegido. */
+/** El aviso de Muebles abre directo la ficha del material, con tipo Canto ya elegido (0.8.50). */
 async function openEdgeFicha(page:Page){
  await notice(page).getByRole('button',{name:'Abrir Materiales'}).click();
- await page.getByRole('button',{name:'Revisar materiales del modelo'}).click();await page.getByRole('button',{name:'Crear ficha desde material'}).click();
  const dialog=page.getByRole('dialog',{name:'Crear ficha desde «Blanco pintado a mano»'});
- await dialog.getByLabel('Tipo',{exact:true}).selectOption('edge');return dialog;
+ await expect(dialog.getByLabel('Tipo',{exact:true})).toHaveValue('edge');return dialog;
 }
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 

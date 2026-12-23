@@ -39,20 +39,20 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(pages.length);
   const first=pageText(bytes,1);
   expect(first).toContain(`Hoja 1a (1 de ${pages.length}) · 45 piezas`);expect(first.split(`Hoja 1a (1 de ${pages.length})`).length).toBe(3);expect(first).not.toMatch(/Hoja 1a de 1\b/);expect(first).toContain('VISTA INTERIOR');expect(first).toContain('LISTADO COMPLETO DE PIEZAS');
-  expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b, agrupado por placa.');
+  expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b.');
   expect(first).toContain('NOTAS Y OBSERVACIONES DE ARMADO');
   // SAL-10: «de N» counts the PDF pages, in the header and in the footer (it counted furniture: «Hoja 1b de 1»).
   const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Corte');expect(value).toContain('Cantos');return value;}).join(' ');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);
   expect(codes.sort()).toEqual(f.pieces.map(p=>p.code).sort());
-  expect(detail).toContain('Sin placa · 45 piezas');expect(detail).toContain('Pieza 45');
+  expect(detail).toContain('Placa, corte y cantos: no se imprimen · 45 piezas');expect(detail).toContain('Pieza 45');
  },60000);
  it('agrupa por placa ordenando por lote, con corte y cantos, y deja al final las pendientes y las sin pedido',async()=>{
   const project=many(45),ids=project.furniture[0].pieces.map(p=>p.id);
   const references=Object.fromEntries(ids.slice(0,30).map((id,i)=>[id,i<10?board('Zeta Melamina 18 mm',1):board('Alfa MDF 15 mm',2)]));
   const {bytes,pages}=await createOfflinePdfPages(project,regular,mono,undefined,references,{pending:ids.slice(30,40)});
   const detail=pages.slice(1).map((_,i)=>pageText(bytes,i+2)).join(' ');
-  const order=['Placa: Zeta Melamina 18 mm · 10 piezas','Placa: Alfa MDF 15 mm · 20 piezas','Pendiente en Maderera · 10 piezas','Sin placa · 5 piezas'].map(header=>detail.indexOf(header));
+  const order=['Placa: Zeta Melamina 18 mm · 10 piezas','Placa: Alfa MDF 15 mm · 20 piezas','Pendiente en Maderera · 10 piezas','Fuera de Maderera, sin placa · 5 piezas'].map(header=>detail.indexOf(header));
   expect(order.every(i=>i>=0)).toBe(true);expect([...order].sort((a,b)=>a-b)).toEqual(order);
   expect(detail).toContain('700 × 300');expect(detail).toContain('1·1·0·2');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);expect(new Set(codes).size).toBe(45);expect(codes).toHaveLength(45);

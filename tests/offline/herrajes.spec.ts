@@ -101,7 +101,7 @@ test('Herrajes: una pieza llamada Puerta suma bisagras y tirador con la ficha de
  await expect(rows.nth(0).locator('.hardware-tag')).toHaveText('Calculado');
  await expect(rows.nth(1)).toContainText('Tirador');
  await expect(rows.nth(1)).toContainText('Sin ficha en la biblioteca');
- await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
  expect(await axe(page,'herrajes calculados')).toEqual([]);
  // Filtro por mueble.
  await view.getByLabel('Mueble',{exact:true}).selectOption({label:'Bajo Mesada'});
@@ -132,7 +132,7 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
  expect(sent).toHaveLength(1);
  expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
- await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano · en el modelo: 2 bisagras y 0 correderas');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · en el modelo: 2 bisagras y 0 correderas');
  await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 0 correderas');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeEnabled();
  expect(await axe(page,'herrajes 3D')).toEqual([]);
@@ -176,9 +176,12 @@ test('Herrajes: una pieza elegida como puerta suma herrajes y la elección se pu
  const piece=(replies.get('cutlist')!.result as {pieces:{ids:string[];name:string;furnitureId:string}[]}).pieces[0];
  await expect(view.locator('tr.is-calculated')).toHaveCount(0);
  // Deshacer en SketchUp devolvió una elección: la pieza pasa a contar como puerta.
- await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
  const owner=view.locator(`section.hardware-card[data-furniture="${piece.furnitureId}"]`);
- await expect(owner.locator('tr.is-calculated').first()).toContainText('Bisagra cazoleta 35 mm');
+ // El aviso real llega siempre después de la lectura inicial; acá se repite hasta que la ventana la haya recibido.
+ await expect(async()=>{
+  await page.evaluate(id=>window.dispatchEvent(new CustomEvent('planos-santo-hardware-changed',{detail:{status:[],roles:{[id]:'door'}}})),piece.ids[0]);
+  await expect(owner.locator('tr.is-calculated').first()).toContainText('Bisagra cazoleta 35 mm',{timeout:500});
+ }).toPass({timeout:10000});
  const chosen=owner.getByRole('group',{name:'Elegidos por pieza'});
  await expect(chosen).toContainText(`${piece.name}`);
  await expect(chosen).toContainText('puerta');
@@ -276,7 +279,7 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  await bajo.getByRole('button',{name:'Quitar Pata regulable de Bajo Mesada',exact:true}).click();
  await expect(view.locator('.cutlist-notice')).toHaveText('Pata regulable quitado de Bajo Mesada.');
  await expect(bajo).toContainText('Sin herrajes calculados ni agregados.');
- await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 2 agregados a mano');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · 2 agregados a mano');
  await expect(view.getByRole('note').filter({hasText:'Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).'})).toBeVisible();
  expect(await axe(page,'herrajes a mano')).toEqual([]);
  await page.screenshot({path:info.outputPath('herrajes-a-mano-SINTETICO.png'),fullPage:true});
@@ -306,7 +309,7 @@ test('Herrajes: agregar a mano, editar y quitar; se guarda con la guía, vuelve 
  // Piezas: el renglón de herrajes cuenta lo agregado a mano, y el CSV y el paquete de obra lo llevan.
  await rail(page,'Piezas').click();
  const pieces=page.locator('section.cutlist:not(.hardware)');
- await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados · 2 agregados a mano. Suman al CSV.Ver herrajes');
+ await expect(pieces.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 bisagras · 1 tirador · 2 agregados a mano. Suman al CSV.Ver herrajes');
  await pieces.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  expect((await csvRows()).filter(row=>row[0]==='Herraje').map(row=>[row[1],row[3],row[4],row[5],row[7]])).toEqual([
@@ -388,7 +391,7 @@ test('Herrajes: al quitar uno agregado a mano el foco va a la fila siguiente y e
 test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guardar al volver al módulo',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist');
  let {view,card}=await openHardware(page);
- await expect(view.locator('.cutlist-totals')).toHaveText('0 calculados · 0 agregados a mano');
+ await expect(view.locator('.cutlist-totals')).toHaveText('Sin herrajes');
  const badge=rail(page,'Herrajes').locator('.ux-rail-badge');
  // Renombrar una pieza en Muebles (sin guardar): la guía queda sin guardar, pero no hay herrajes sin guardar.
  await rail(page,'Muebles').click();
@@ -397,7 +400,7 @@ test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guarda
  await expect(badge).toHaveCount(0);
  replies.delete('cutlist');
  ({view,card}=await openHardware(page));
- await expect(view.locator('.cutlist-totals')).toHaveText('2 calculados · 0 agregados a mano');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
  await expect(view.getByText('Herrajes agregados sin guardar',{exact:false})).toHaveCount(0);
  // Agregar a mano: aviso y punto del riel. Siguen al ir a Piezas y volver.
  const otro=card('Otro mueble');
@@ -416,4 +419,87 @@ test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guarda
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
  await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  await expect(note()).toHaveCount(0);await expect(badge).toHaveCount(0);
+});
+
+// 0.8.50. Mueble con una fila larga de herrajes a mano para que la tarjeta no entre en la ventana.
+async function addFree(card:Locator,name:string,quantity='1'){
+ const form=card.getByRole('form');
+ if(!await form.count())await card.getByRole('button',{name:/^Agregar herraje a /}).click();
+ await form.getByLabel('Herraje',{exact:true}).fill(name);await form.locator('.hardware-add-qty input').fill(quantity);
+ await form.getByRole('button',{name:'Agregar',exact:true}).click();
+}
+test('Herrajes 0.8.50: «Deshacer» queda a la vista dentro de la tarjeta y el aviso se va al guardar',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');await page.setViewportSize({width:1100,height:700});
+ const {view,card}=await openHardware(page),otro=card('Otro mueble');
+ for(let i=1;i<=18;i++)await addFree(otro,`Herraje ${i}`);
+ await expect(otro.locator('tr.is-manual')).toHaveCount(18);
+ await otro.getByRole('button',{name:'Quitar Herraje 2 de Otro mueble',exact:true}).click();
+ const undo=otro.getByRole('button',{name:'Deshacer',exact:true});
+ await expect(undo).toBeInViewport({ratio:1});await expect(view.locator('.cutlist-notice')).toHaveCount(1);
+ expect(await axe(page,'Deshacer en la tarjeta')).toEqual([]);
+ await page.screenshot({path:info.outputPath('herrajes-deshacer-SINTETICA.png')});
+ await undo.click();await expect(otro.locator('tr.is-manual')).toHaveCount(18);
+ await otro.getByRole('button',{name:'Quitar Herraje 18 de Otro mueble',exact:true}).click();
+ await expect(undo).toBeInViewport({ratio:1});
+ // Al cambiar una cantidad el aviso sale debajo: el campo no se corre mientras se escribe.
+ const field=otro.getByLabel('Cantidad de Herraje 9',{exact:true});
+ await field.scrollIntoViewIfNeeded();const top=()=>field.evaluate(e=>Math.round(e.getBoundingClientRect().top+window.scrollY));
+ const at=await top();await field.fill('7');await expect(view.locator('.cutlist-notice')).toHaveText('Herraje 9: 7 en Otro mueble.');expect(await top()).toBe(at);
+ // Guardada la guía, ya no hay nada pendiente: ni aviso ni Deshacer.
+ await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
+ await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
+ await expect(view.locator('.hardware-notice')).toHaveCount(0);await expect(undo).toHaveCount(0);
+ await expect(otro.locator('tr.is-manual')).toHaveCount(17);
+});
+
+test('Herrajes 0.8.50: el herraje a medio escribir sigue al ir a otro módulo y volver',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {card}=await openHardware(page),form=()=>card('Otro mueble').getByRole('form',{name:'Agregar herraje a Otro mueble'});
+ await card('Otro mueble').getByRole('button',{name:'Agregar herraje a Otro mueble',exact:true}).click();
+ await form().getByLabel('Herraje',{exact:true}).fill('Pata regula');await form().getByLabel('Cant.',{exact:true}).fill('6');
+ await rail(page,'Piezas').click();await expect(page.locator('section.hardware')).toHaveCount(0);
+ await openHardware(page);
+ await expect(form().getByLabel('Herraje',{exact:true})).toHaveValue('Pata regula');await expect(form().getByLabel('Cant.',{exact:true})).toHaveValue('6');
+ await expect(form().getByLabel('Herraje',{exact:true})).not.toBeFocused();
+ await expect(card('Bajo Mesada').getByRole('form')).toHaveCount(0);
+ // Cerrado a propósito, no vuelve.
+ await form().getByRole('button',{name:'Cerrar',exact:true}).click();
+ await rail(page,'Piezas').click();await expect(page.locator('section.hardware')).toHaveCount(0);await openHardware(page);
+ await expect(form()).toHaveCount(0);
+});
+
+test('Herrajes 0.8.50: la misma corredera va en un solo renglón y por par',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');
+ let {view,card}=await openHardware(page);
+ await rail(page,'Muebles').click();await page.getByLabel('Nombre P01',{exact:true}).fill('Frente cajón');
+ replies.delete('cutlist');({view,card}=await openHardware(page));
+ const bajo=card('Bajo Mesada'),rows=bajo.locator('tbody tr:not(.hardware-notice-row)'),runner=rows.filter({hasText:'correderas'});
+ await expect(runner).toHaveCount(1);await expect(runner.locator('td').nth(1)).toHaveText('1 par');
+ const name=(await runner.locator('.hardware-name').innerText()).trim(),count=await rows.count();
+ await addFree(bajo,name,'2');
+ await expect(view.locator('.cutlist-notice')).toHaveText(`${name} ×2 pares agregado a Bajo Mesada.`);
+ await expect(rows).toHaveCount(count);await expect(runner.locator('td').nth(1)).toHaveText('3 pares');
+ await expect(view.locator('.cutlist-totals')).toHaveText('3 pares de correderas · 1 tirador');
+ // Lo puesto a mano se cambia y se quita en el mismo renglón.
+ await runner.getByLabel(`Cantidad de ${name}`,{exact:true}).fill('3');await expect(runner.locator('td').nth(1)).toHaveText('4 pares');
+ // Otra corredera va aparte, también por par.
+ await addFree(bajo,'Corredera oculta 270','1');
+ await expect(rows).toHaveCount(count+1);await expect(rows.last().locator('td').nth(1)).toHaveText('par');
+ expect(await axe(page,'correderas por par')).toEqual([]);
+ await runner.getByRole('button',{name:`Quitar ${name} de Bajo Mesada`,exact:true}).click();
+ await expect(runner.first().locator('td').nth(1)).toHaveText('1 par');
+});
+
+test('Herrajes 0.8.50: a 440 px nada queda cortado de costado',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {card}=await openHardware(page),otro=card('Otro mueble');
+ await addFree(otro,'Pata regulable','4');
+ await page.setViewportSize({width:440,height:760});
+ const cut=()=>page.evaluate(()=>[...document.querySelectorAll('.ux-topbar *,section.hardware *')].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className||e.tagName));
+ await expect.poll(cut).toEqual([]);
+ // El origen se ve entero debajo del nombre, sin pisarlo.
+ const row=otro.locator('tr.is-calculated').first(),source=await row.locator('.hardware-sources').boundingBox(),title=await row.locator('.hardware-name').boundingBox(),box=await row.boundingBox();
+ expect(source!.y).toBeGreaterThanOrEqual(title!.y+title!.height);expect(source!.y+source!.height).toBeLessThanOrEqual(box!.y+box!.height+1);
+ expect(await axe(page,'herrajes a 440')).toEqual([]);
+ await otro.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('herrajes-440-SINTETICA.png')});
 });

@@ -478,9 +478,7 @@ module PlanosSanto
     AUTO_LINK_OPERATION = 'Planos Santo — vincular materiales automáticamente'
 
     def link_name(value)
-      value.to_s.unicode_normalize(:nfc).strip.sub(/\A\[(.*)\]\z/, '\1').gsub(/\s+/, ' ').downcase
-    rescue ArgumentError, EncodingError
-      value.to_s.strip.downcase
+      CatalogStore.link_name(value)
     end
 
     def display_name(material)

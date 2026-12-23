@@ -97,7 +97,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Los Σ de la UI salen de las mismas cuentas que Ruby.
  expect(result.sections.map(s=>[s.name,s.totals])).toEqual([['Jade synthetic',{pieces:2,lengthM:1.219,areaM2:0.495,volumeM3:0.0094}],['Jade synthetic / Placa sin aplicar',{pieces:1,lengthM:0.61,areaM2:0.248,volumeM3:0.0047}]]);
  expect(result.edgeSections.map(s=>[s.name,s.missing,s.totals])).toEqual([['Canto de prueba',['ficha'],{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:null}],['Canto secundario de prueba',['ficha'],{strips:3,lengthM:1.219,areaM2:0.023,volumeM3:null}]]);
- await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,74 m² · 3,05 m de canto');
+ // 0.8.50: los m² son los de la tabla de abajo; lo que no es una placa definida («?») no suma.
+ await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,50 m² · 3,05 m de canto');
 
  // Una sección por material en el orden del resumen, con borde izquierdo de color por tipo.
  await expect(groups).toHaveCount(4);
@@ -145,7 +146,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await sectionMenu(groups.nth(1),'Ocultar la sección');
  await expect(groups).toHaveCount(3);await expect(rows.nth(1)).toHaveClass(/is-off/);
  await expect(summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true})).toHaveAttribute('aria-pressed','false');
- await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,74 m² · 1,22 m de canto');
+ await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,50 m² · 1,22 m de canto');
  await rows.nth(1).locator('td.qty').click();
  await expect(groups).toHaveCount(4);await expect(view.getByRole('heading',{level:3,name:'Canto de prueba / 19,05 mm'})).toBeFocused();
  await expect(summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -408,7 +409,7 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  // La tabla de herrajes ya no está en Piezas: queda un renglón con el total y el enlace al módulo.
  await expect(view.getByRole('table',{name:'Herrajes calculados'})).toHaveCount(0);
  const link=view.locator('.cutlist-hardware-link');
- await expect(link).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await expect(link).toHaveText('Herrajes: 2 bisagras · 1 tirador. Suman al CSV.Ver herrajes');
  expect(await axe(page,'herrajes en Piezas')).toEqual([]);
  // Elegir el otro mueble deja el renglón afuera.
  await view.getByLabel('Mueble').selectOption({label:'Bajo Mesada'});
@@ -469,7 +470,7 @@ test('Piezas: si una relectura de lo elegido falla, los herrajes salen por el no
  fake.hardware_status=()=>({__error:'falla sintética'});
  await page.keyboard.press('Control+s');
  await expect(view.getByRole('alert')).toContainText('No se pudo leer lo elegido para los herrajes: falla sintética');
- await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 calculados. Suman al CSV.Ver herrajes');
+ await expect(view.locator('.cutlist-hardware-link')).toHaveText('Herrajes: 2 bisagras · 1 tirador. Suman al CSV.Ver herrajes');
  await view.getByRole('button',{name:'Exportar CSV',exact:true}).click();
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));

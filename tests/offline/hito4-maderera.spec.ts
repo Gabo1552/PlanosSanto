@@ -11,7 +11,7 @@ import {existsSync} from 'node:fs';
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(r:Reply)=>void>,errors:string[],actions:{action:string;data:Record<string,unknown>}[];
-function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise(done=>{pending.set(JSON.parse(message).id,done);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];actions=[];
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -35,7 +35,7 @@ test('biblioteca v4: alta desde valor sugerido y variante de espesor; la ficha d
  await boot(page,info.outputDir);
  await openMaterialTool(page,'Compatibilidades y variantes');const panel=page.getByRole('dialog',{name:'Biblioteca del taller'});
  await panel.getByRole('button',{name:'Alta rápida desde valores sugeridos',exact:true}).click();
- const quick=panel.getByRole('group',{name:'Alta rápida desde valores sugeridos'});await expect(quick).toContainText('Con medidas sugeridas; completá el SKU.');
+ const quick=panel.getByRole('group',{name:'Alta rápida desde valores sugeridos'});await expect(quick).toContainText('Con medidas sugeridas; revisá los datos que falten.');
  await quick.getByLabel('Valor sugerido').selectOption('melamina-2750');await quick.getByLabel('Nombre (opcional)').fill('Melamina blanca');
  await quick.getByRole('button',{name:'Crear sugerido',exact:true}).click();
  await expect(panel.getByRole('status')).toContainText('Material «Melamina blanca» creado con valores sugeridos y SKU MELAMINA-BLANCA.');

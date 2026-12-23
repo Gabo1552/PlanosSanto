@@ -1,3 +1,4 @@
+import {pieceCovered} from './pieceCovered';
 import {useCallback,useEffect,useMemo,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react';
 import {Vector3} from 'three';
 import Diagram from '../../components/Diagram';
@@ -35,6 +36,11 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
   // 0.8.47: only the selected piece shows its ID. A kitchen of 73 pieces with every ID on cannot be read.
   const labels=useMemo(()=>dragging?false:new Set(selected?[selected]:[]),[dragging,selected]);
   const scene=useMemo(()=>makeScene(shown,{camera:angles,zoom,pan,offsets,explosion:exploded?1:0,frame:'sphere',width:size.w,height:size.h,labels,notes:false,dimensions:false}),[shown,angles,zoom,pan,offsets,exploded,labels,size]);
+  // 0.8.50: a selected piece behind others (a shelf behind the door) is highlighted by itself: its code floated over the
+  // door and read as the door's. While turning, what was decided before stays.
+  const coveredBefore=useRef(false);
+  const covered=useMemo(()=>dragging?coveredBefore.current:pieceCovered(scene,selected),[dragging,scene,selected]);
+  useEffect(()=>{coveredBefore.current=covered;},[covered]);
   // Revisión del PR 42: la cara tocada con «Marcar frente» se guarda al soltar, y solo si no se arrastró (girar o
   // desplazar el dibujo para ver el frente no lo marca).
   const frontPick=useRef<{id:string;anchor:Vec3}|undefined>(undefined);
@@ -134,7 +140,7 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     <div ref={stage} className={`piece-viewer-stage${dragging?' is-dragging':''}${tool==='move'?' is-moving':''}${pickFront?' is-picking-front':''}`} tabIndex={0} role="application" aria-roledescription="visor 3D"
       aria-label={`Visor 3D de ${f.name}. ${pickFront?'Tocá la cara exterior del frente para marcarlo. ':''}Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys} data-yaw={Math.round(angles.yaw)} data-pitch={Math.round(angles.pitch)} data-zoom={zoom.toFixed(2)}>
-      <Diagram paper highlight={highlight} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
+      <Diagram paper highlight={highlight||covered} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
     </div>
     <p className="piece-viewer-status" role="status">{moved?`${plural(moved,'pieza movida','piezas movidas')} solo en esta vista. `:''}{exploded?'Piezas separadas. ':''}{moved||exploded?'El modelo de SketchUp no cambia.':''}</p>
   </div>;

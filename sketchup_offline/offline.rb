@@ -965,7 +965,7 @@ module PlanosSanto
     # instances in world coordinates and the exporter would compose them twice (wrong sizes, grain and
     # hardware). These actions read the furniture geometry: they stop before reading the model.
     OPEN_CONTEXT_MESSAGE='Cerrá el grupo o componente que estás editando (Esc o clic afuera) y volvé a intentar.'
-    GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist obra_json hardware_place piece_grain
+    GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist cutlist_csv obra_json hardware_place piece_grain
       order_plan order_save order_check order_export order_references order_references_partial order_edges
       order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt].freeze
     def closed_context!(action)
@@ -1107,7 +1107,7 @@ module PlanosSanto
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
         when 'catalog_add' then workshop.add_item(data.fetch('item'),data.fetch('revision'))
-        when 'catalog_import_model' then workshop.import_catalog(read_materials,data.fetch('revision'))
+        when 'catalog_import_model' then workshop.import_model_catalog(read_materials,data.fetch('revision'))
         when 'catalog_import'
           path= with_user_dialog { UI.openpanel('Importar biblioteca o candidatos JSON',nil,'JSON|*.json||') }
           return {'cancelled'=>true} unless path
@@ -1164,8 +1164,11 @@ module PlanosSanto
         active!
         cutlist_read(data)
       when 'cutlist_csv'
-        # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá solo se elige el archivo y se escribe.
+        # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá se elige el archivo y se escribe.
+        # 0.8.50: como el paquete de obra, no sale si el modelo cambió desde que se armó el listado.
         active!
+        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        @session.check_current!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
         target=with_user_dialog { export_path('Exportar piezas CSV',Cutlist.csv_file_name(data['modelName']),'.csv') }

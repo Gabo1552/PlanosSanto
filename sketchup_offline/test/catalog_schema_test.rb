@@ -218,6 +218,38 @@ class CatalogSchemaTest < Minitest::Test
     assert_equal 'hardware',hardware['kind']
     assert_empty PlanosSanto::CatalogStore.missing(hardware)
   end
+  # 0.8.50: «Traer materiales del modelo» trae solo los que no tienen ficha, no toca las que ya están y los cuenta.
+  def test_model_import_skips_linked_materials_and_names_with_a_ficha
+    items=[@store.new_item('Blanco Nature 18','sheet').merge('sku'=>'BLA-18','thicknessesMm'=>[18],'lengthMm'=>2600,'widthMm'=>1830,'grain'=>false),@store.new_item('Canto  Blanco','edge')]
+    saved=@store.save(items,0)
+    review={'schema'=>'planos-santo.material-review.v1','materials'=>[
+      {'name'=>'Otro nombre en el modelo','category'=>'sheet','attributes_observed'=>{},'native_binding'=>{'catalogId'=>items[0]['id'],'kind'=>'sheet'}},
+      {'name'=>'[canto blanco]','category'=>'edge','attributes_observed'=>{},'native_binding'=>nil},
+      {'name'=>'Blanco pintado a mano','category'=>'unknown','attributes_observed'=>{}},
+      {'name'=>'De otra PC','category'=>'sheet','attributes_observed'=>{},'native_binding'=>{'catalogId'=>SecureRandom.uuid,'kind'=>'sheet'}}]}
+    assert_raises(PlanosSanto::ExportError) { @store.import_model(review,0) }
+    result=@store.import_model(review,1)
+    assert_equal [2,2],result.values_at('imported','existing')
+    assert_equal ['Blanco Nature 18','Canto  Blanco','Blanco pintado a mano','De otra PC'],result['catalog']['items'].map { |row| row['name'] }
+    assert_equal saved['items'],@store.read['items'].first(2),'Las fichas que ya estaban quedan iguales.'
+    before=File.binread(@path);again=@store.import_model(review,2)
+    assert_equal [0,4],again.values_at('imported','existing');assert_equal before,File.binread(@path),'Sin nada nuevo no se escribe.'
+  end
+
+  # 0.8.50: la ventana guarda el Enter de la descripción como U+2028, que esta versión y las anteriores leen.
+  def test_notes_with_the_line_separator_survive_save_and_read
+    notes="Pedir con tiempo\u2028Disco fino"
+    @store.save([@store.new_item('Roble','sheet').merge('notes'=>notes)],0)
+    assert_equal notes,@store.read['items'].first['notes']
+  end
+
+  # 0.8.50: el freno nombra el canto, la placa y cómo salir.
+  def test_an_edge_in_use_as_compatible_names_the_sheet_when_its_kind_changes
+    edge=@store.new_item('Canto roble','edge');sheet=@store.new_item('Roble 18','sheet').merge('compatibleIds'=>[edge['id']])
+    items=@store.save([edge,sheet],0)['items']
+    error=assert_raises(PlanosSanto::ExportError) { @store.save([items[0].merge('kind'=>'sheet','widthsMm'=>[]),items[1]],1) }
+    assert_equal '«Canto roble» es canto compatible de «Roble 18»: destildalo en la ficha de «Roble 18» antes de cambiarle el tipo.',error.message
+  end
   def test_ficha_is_complete_or_names_what_it_lacks
     # Biblioteca v4: la placa nueva ya trae sus espesores estándar; «espesor» falta solo con la lista vacía.
     sheet=@store.new_item('Melamina','sheet')

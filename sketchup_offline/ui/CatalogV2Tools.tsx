@@ -12,7 +12,7 @@ type Changed=(next:Library,selectId:string|undefined,notice:string)=>void;
 const added=(before:Catalog,next:Library)=>next.catalog.items.find(item=>!before.items.some(old=>old.id===item.id));
 const kindNames:Record<string,string>={sheet:'Placa',edge:'Canto'};
 
-/** MATERIALES-02: alta rápida desde los valores sugeridos del taller. La ficha queda incompleta hasta cargar el SKU. */
+/** MATERIALES-02: alta rápida desde los valores sugeridos del taller. */
 export default function CatalogV2Tools({catalog,busy,disabled,run,onChanged}:{catalog:Catalog;busy:boolean;disabled:boolean;run:Run;onChanged:Changed}){
  const [presets,setPresets]=useState<{note:string;presets:Preset[]}>(),[open,setOpen]=useState(false),[presetId,setPresetId]=useState(''),[name,setName]=useState('');
  const show=()=>{setOpen(true);if(!presets)void run(async()=>{const result=await request<{note:string;presets:Preset[]}>('catalog_presets');setPresets(result);setPresetId(result.presets[0]?.id||'');},'Cargando valores sugeridos…','catalog_presets');};
@@ -23,7 +23,7 @@ export default function CatalogV2Tools({catalog,busy,disabled,run,onChanged}:{ca
   {presets?<><label>Valor sugerido<select value={presetId} disabled={busy} onChange={e=>setPresetId(e.target.value)}>{presets.presets.map(preset=><option key={preset.id} value={preset.id}>{kindNames[preset.kind]} · {preset.label}</option>)}</select></label>
    <label>Nombre (opcional)<input value={name} maxLength={120} placeholder={presets.presets.find(p=>p.id===presetId)?.label} disabled={busy} onChange={e=>setName(e.target.value)}/></label>
    <button className="workshop-primary" disabled={busy||disabled||!presetId} onClick={create}>Crear sugerido</button><button disabled={busy} onClick={()=>setOpen(false)}>Cancelar</button>
-   <p className="workshop-hint">Con medidas sugeridas; completá el SKU. {presets.note}</p></>:<p className="workshop-hint">Cargando valores sugeridos…</p>}
+   <p className="workshop-hint">Con medidas sugeridas; revisá los datos que falten. {presets.note}</p></>:<p className="workshop-hint">Cargando valores sugeridos…</p>}
  </div>;
 }
 
@@ -37,10 +37,16 @@ export function ItemV2Tools({item,catalog,busy,disabled,run,onChanged}:{item:Cat
   {summary&&<p className="workshop-hint catalog-v2-suggested" role="note">Valores precargados desde {summary.source}: {summary.fields}. Corregilos si no coinciden con el producto.</p>}
   {base&&<p className="workshop-hint">Variante de espesor de «{base.name}».</p>}
   {['sheet','edge'].includes(item.kind)&&<details className="workshop-apply catalog-v2-variant"><summary>Crear variante de espesor</summary>
-   <p className="workshop-hint">{item.kind==='sheet'?'Solo si ese espesor tiene SKU propio: la placa ya vale para todos sus espesores. ':''}Copia proveedor, formato y veta. SKU y precio quedan vacíos.{disabled?' Guardá la biblioteca antes de crear la variante.':''}</p>
+   <p className="workshop-hint">{item.kind==='sheet'?'Solo si ese espesor tiene SKU propio: la placa ya vale para todos sus espesores. ':''}Copia proveedor, formato y veta. El SKU se arma solo y el precio queda vacío.{disabled?' Guardá la biblioteca antes de crear la variante.':''}</p>
    <label>Espesor de la variante (mm)<input type="number" min="0.001" step="any" value={thickness} disabled={busy} onChange={e=>setThickness(e.target.value)}/></label>
    <label>Nombre de la variante (opcional)<input value={name} maxLength={120} disabled={busy} onChange={e=>setName(e.target.value)}/></label>
    <button className="workshop-primary" disabled={busy||disabled||!(Number(thickness)>0)} onClick={create}>Crear variante</button></details>}
  </>;
 }
 
+
+/** 0.8.50: los cantos que van con una placa. Se tildan en su ficha, en Materiales y en el editor del taller. */
+export function CompatibleEdges({edges,selected,disabled,labelledBy,onChange}:{edges:readonly Pick<CatalogItem,'id'|'name'>[];selected:readonly string[];disabled?:boolean;labelledBy:string;onChange:(ids:string[])=>void}){
+ if(!edges.length)return <p className="compatible-edges-empty">Todavía no hay fichas de canto.</p>;
+ return <div role="group" aria-labelledby={labelledBy} className="compatible-edges">{edges.map(edge=><label key={edge.id}><input type="checkbox" checked={selected.includes(edge.id)} disabled={disabled} onChange={event=>onChange(event.target.checked?[...selected,edge.id]:selected.filter(id=>id!==edge.id))}/>{edge.name}</label>)}</div>;
+}

@@ -16,7 +16,7 @@ async function boot(page:Page,folder:string){
  child=spawn(ruby,['sketchup_offline/test/photo_bridge_driver.rb',folder],{stdio:'pipe',env:{...process.env,PLANOS_TEST_INSTALL_DIR:installation,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
  createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line),entry=pending.get(reply.id);if(entry){pending.delete(reply.id);entry.resolve(reply);}});
  child.on('exit',()=>{for(const entry of pending.values())entry.reject(new Error('Ruby bridge exited'));});
- await page.exposeFunction('projectNativeRequest',(raw:string)=>new Promise<Reply>((resolve,reject)=>{const message=JSON.parse(raw);calls.push({action:message.action,data:message.data});pending.set(message.id,{resolve,reject});child.stdin.write(raw+'\n');}));
+ await page.exposeFunction('projectNativeRequest',(raw:string)=>new Promise<Reply>((resolve,reject)=>{const message=JSON.parse(raw);calls.push({action:message.action,data:message.data});pending.set(message.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');}));
  await page.addInitScript({content:'window.sketchup={request:function(raw){window.projectNativeRequest(raw).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected resource');await route.fulfill({body:await readFile(resolve(installation,'planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});});

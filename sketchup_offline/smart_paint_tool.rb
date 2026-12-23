@@ -261,11 +261,23 @@ module PlanosSanto
     rescue StandardError
       false
     end
+    # 0.8.50: the border's own paint that is not an edge band nor a library
+    # sheet (e.g. a material without ficha). It is named; removing it stays off.
+    def foreign_finish(face)
+      material=face.material || face.back_material
+      return nil if material.nil? || edge_band?(material)
+      row=material_row(material)
+      row && row['kind']!='sheet' ? row : nil
+    end
+    def no_edge_reason(face)
+      row=foreign_finish(face)
+      row ? "Pintado con «#{row['name']}», que no es un canto." : NO_EDGE
+    end
     def remove_edge_verdict(target,verdict)
       return verdict unless verdict['ok']
       inherited=@verdicts.inherited(target['_instances'])
       banded=verdict['faces'].any? { |face| [face.material || inherited,face.back_material || inherited].any? { |material| edge_band?(material) } }
-      return verdict.merge('ok'=>false,'reason'=>NO_EDGE,'neutral'=>true) unless banded
+      return verdict.merge('ok'=>false,'reason'=>no_edge_reason(target['_face']),'neutral'=>true) unless banded
       if !@options['catalogId'].to_s.empty? || !@options['materialUuid'].to_s.empty?
         info=material_info
         @restore=info ? {'name'=>info['name'],'detail'=>info['detail'],'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']} : {'name'=>'la placa elegida'}
@@ -303,8 +315,10 @@ module PlanosSanto
         return "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): hacé único el módulo para pintar solo esta."
       end
       total=[copies_of(target).length,shared[:count]].max
-      "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): #{copies_key_label}+clic pinta #{total==shared[:count] ? "las #{total}" : "las #{total} iguales"}."
+      "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): #{copies_key_label}+clic #{all_verb} #{total==shared[:count] ? "las #{total}" : "las #{total} iguales"}."
     end
+    # 0.8.50: «Quitar canto» never says it paints.
+    def all_verb;@options['mode']=='remove_edge' ? 'lo quita en' : 'pinta';end
     def copies_text(count);count==1 ? '1 copia' : "#{count} copias";end
     def entity_name(entity)
       name=entity.name.to_s
@@ -641,6 +655,7 @@ module PlanosSanto
       end
       kind=row && row['kind']
       current['label']=part=='sample' && %w[sheet edge].include?(kind) ? CURRENT_LABELS[kind] : CURRENT_LABELS[part]
+      current['label']='Borde' if part=='edge' && row && !edge_band?(material) # 0.8.50: painted, but not with an edge band
       current['same']=true if row && own && part!='sample' && @options['mode']!='remove_edge' && !row['materialUuid'].to_s.empty? && row['materialUuid']==@options['materialUuid']
       @hover['current']=current if @hover
       current
@@ -698,6 +713,7 @@ module PlanosSanto
     def status_hints(count=nil,truncated=false)
       if @copies_held && copies_gesture? && scope!='all'
         many=count.to_i>1 ? "las #{count}#{truncated ? '+' : ''} iguales" : 'todas las iguales'
+        return ["Clic quita el canto en #{many}","Soltá #{copies_key_label} para quitarlo solo en esta"] if @options['mode']=='remove_edge'
         return ["Clic pinta #{many}","Soltá #{copies_key_label} para pintar solo esta"]
       end
       mode=@options['mode'];hints=[]
@@ -824,7 +840,7 @@ module PlanosSanto
       return nil unless count>1 || truncated
       others=truncated ? 'sus copias' : count-1==1 ? 'su otra copia' : "sus #{count-1} copias"
       text="Se separa de #{others}"
-      text+=" · #{copies_key_label}+clic pinta #{truncated ? 'todas' : "las #{count}"}" if copies_gesture?
+      text+=" · #{copies_key_label}+clic #{all_verb} #{truncated ? 'todas' : "las #{count}"}" if copies_gesture?
       text
     end
     # HER-13 (0.8.43): the piece's physical thickness against those of the chosen
@@ -1144,7 +1160,7 @@ module PlanosSanto
     end
     def hover_message
       if effective_scope=='all' && @shared_count.to_i>1
-        return "Clic para pintar las #{@shared_count}#{@shared_truncated ? '+' : ''} iguales. Escape termina."
+        return "Clic para #{@options['mode']=='remove_edge' ? 'quitar el canto en' : 'pintar'} las #{@shared_count}#{@shared_truncated ? '+' : ''} iguales. Escape termina."
       end
       {'sheet'=>'Clic para pintar esta pieza. Escape termina.','remove_edge'=>'Clic para quitar este canto. Escape termina.'}.fetch(@options['mode'],'Clic para pintar este canto. Escape termina.')
     end
@@ -1258,7 +1274,7 @@ module PlanosSanto
         @shared_count=[copies_of(target).length,1].max;@shared_truncated=@occurrences.truncated?
         verdict=verdict_for(target)
         if verdict && verdict['neutral'] # HER-08: no band on this side, nothing to write
-          timed!(true,false);clear;emit(NOTHING_TO_REMOVE,changed:false);invalidate(view)
+          timed!(true,false);clear;emit(verdict['reason']==NO_EDGE ? NOTHING_TO_REMOVE : verdict['reason'],changed:false);invalidate(view)
           return
         end
         # The hover verdict only anticipates a refusal: the service validates everything again.
@@ -1741,24 +1757,32 @@ module PlanosSanto
     rescue StandardError
       text.to_s.length*em_px(pt)*0.55
     end
-    # Longest prefix + «…» that fits: measured (binary search, cached per text,
-    # width and scale; draw runs on every frame) with text_bounds, estimated without.
+    # 0.8.50: the end that tells two materials apart («18», «25 mm», «07 Mate»):
+    # a number and the word after it, else the last word. Longest first.
+    def name_ends(text)
+      [text[/\s(\S*\d\S*\s+\S+)\s*\z/,1],text[/\s(\S+)\s*\z/,1]].compact
+    end
+    # Longest prefix + «…» + the end of the name that fits: measured (binary search,
+    # cached per text, width and scale; draw runs on every frame) with text_bounds,
+    # estimated without. An end that takes most of the space is dropped.
     def fit_text(view,text,width,pt=TEXT_SIZE)
       text=text.to_s
       return text if text_width(view,text,pt)<=width
+      ending=name_ends(text).map { |part| " #{part}" }.find { |part| text_width(view,part,pt)<=width*0.6 } || ''
       unless view.respond_to?(:text_bounds)
-        chars=[(width/(em_px(pt)*0.55)).floor-1,1].max
-        return text[0,chars].rstrip+'…'
+        chars=[(width/(em_px(pt)*0.55)).floor-1-ending.length,1].max
+        return text[0,chars].rstrip+'…'+ending
       end
       @fit_cache=nil if @fit_cache && @fit_cache.length>256
       key=[text,width.round,pt,ui_scale,view.object_id];@fit_cache||={}
       return @fit_cache[key] if @fit_cache.key?(key)
-      low=1;high=text.length-1
+      low=1;high=[text.rstrip.length-ending.length,1].max
+      high=text.length-1 if ending.empty?
       while low<high
         middle=(low+high+1)/2
-        text_width(view,text[0,middle].rstrip+'…',pt)<=width ? low=middle : high=middle-1
+        text_width(view,text[0,middle].rstrip+'…'+ending,pt)<=width ? low=middle : high=middle-1
       end
-      @fit_cache[key]=text[0,low].rstrip+'…'
+      @fit_cache[key]=text[0,low].rstrip+'…'+ending
     end
     # Line widths in logical pixels too: a 1 px border is 1/2/2 px at 100/150/200 %.
     def line_px(width);[(width*ui_scale).round,1].max;end

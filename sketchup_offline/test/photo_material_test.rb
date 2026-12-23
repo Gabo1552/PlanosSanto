@@ -53,7 +53,7 @@ class PhotoMaterialTest < Minitest::Test
     item=result['catalog']['items'].first;material=@model.materials.first
     assert material.texture;assert_equal 0,material.color_writes;assert_equal 1,material.thumbnail_calls
     assert_equal PhotoFixture.png,File.binread(material.texture.filename)
-    assert_equal 'sheet',item['kind'];refute item['approved'];assert_empty item['sku'];assert_empty item['supplier']
+    assert_equal 'sheet',item['kind'];refute item['approved'];assert_equal 'FOTO-PROPIA-18MM',item['sku'];assert_empty item['supplier']
     assert_equal item['id'],result['catalogId'];assert_equal result['binding']['uuid'],result['materialUuid']
     # Biblioteca v4: el espesor de la foto se suma a los espesores de la placa; ninguno es «el» espesor.
     assert_nil item['thicknessMm'];assert_includes item['thicknessesMm'],18;assert_nil item['grain'];assert_nil item['widthMm'];assert_nil item['lengthMm']
@@ -125,6 +125,21 @@ class PhotoMaterialTest < Minitest::Test
     assert replacement['replaced'];assert_equal old['catalogId'],replacement['catalogId'];assert_equal 1,@catalog.read['items'].length
     assert_equal 2,@model.materials.length;assert_equal old_attributes,Marshal.dump(old_material.attributes);assert_equal old_path,old_material.texture.filename
     refute_equal old['binding']['catalogFingerprint'],replacement['binding']['catalogFingerprint'];refute @catalog.read['items'].first['approved']
+  end
+  # 0.8.50: la ficha desde foto queda como las demás: SKU automático y solo el espesor escrito.
+  def test_photo_ficha_gets_the_automatic_sku_and_only_the_typed_thickness
+    item=create(pick,{'name'=>'Nogal foto'})['catalog']['items'].first
+    assert_equal ['NOGAL-FOTO-18MM',[18]],item.values_at('sku','thicknessesMm');assert PlanosSanto::CatalogStore.auto_sku?(@catalog.read['items'].first)
+    edge=create(pick('Canto.png',PhotoFixture.png(3,3)),{'name'=>'Canto nogal','kind'=>'edge','thicknessMm'=>0.45})['catalog']['items'].last
+    assert_equal ['CANTO-NOGAL-0.45MM',0.45,[0.45],[22,45]],edge.values_at('sku','thicknessMm','thicknessesMm','widthsMm')
+    pending=create(pick('Otra.png',PhotoFixture.png(4,4)),{'name'=>'Sin medir','thicknessMm'=>nil})['catalog']['items'].last
+    assert_equal ['SIN-MEDIR',[3,5,12,15,18,25]],pending.values_at('sku','thicknessesMm')
+  end
+  def test_replacing_the_photo_keeps_thicknesses_widths_and_notes
+    old=create(pick);items=@catalog.read['items'];items[0].merge!('thicknessesMm'=>[15,18],'notes'=>'Pedir con tiempo')
+    @catalog.save(items,1)
+    create(pick('Nueva.png',PhotoFixture.png(3,3)),{'action'=>'replace','existingId'=>old['catalogId'],'replaceConfirmed'=>true,'thicknessMm'=>nil})
+    assert_equal [[15,18],'Pedir con tiempo'],@catalog.read['items'].first.values_at('thicknessesMm','notes')
   end
   def test_replace_cannot_silently_change_sheet_to_edge
     old=create(pick);result=pick

@@ -1,6 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {canRotate,legendKey,optimizeBoards,packSheets,usable,type BoardGroup,type CutSettings,type SheetLayout,type SheetPiece,type SheetSpec} from '../sketchup_offline/ui/sheetOptimizer';
 import {DEFAULT_CUT,cutFields,cutText,edgeToBuy,edgeTotals,parseCut,readCutText} from '../sketchup_offline/ui/workshopRules';
+import {fichaText,matchesMaterial,pieceProblems} from '../sketchup_offline/ui/SheetOptimizationView';
+import {packExperto} from '../sketchup_offline/ui/expertoOptimizer';
 import type {Catalog,CatalogItem,Geometry,OrderPlan,OrderRow} from '../sketchup_offline/ui/WorkshopPanel';
 
 // Datos sintéticos: placas y SKU inventados para la prueba.
@@ -195,5 +197,34 @@ describe('Selección Experto por material y espesor',()=>{
   const custom:Catalog={...catalog,items:[item({id:'mel',kind:'sheet',lengthMm:2750,widthMm:1830})]};
   const result=optimizeBoards(plan(['a','b','c'].map(id=>row(id)),Object.fromEntries(['a','b','c'].map(id=>[id,geom(1500,1500)]))),custom,[board('mel',18,['a','b','c'])],experto).materials[0];
   expect(result.status).toBe('ok');expect(result.sheets).toHaveLength(3);expect(result.layouts).toHaveLength(1);expect(result.sawMetres).toBeCloseTo(37.3464,6);expect(result.estimatedSawSteps).toBe(4);
+ });
+});
+
+describe('0.8.50 · Maderera: medidas, buscador, fichas y avisos',()=>{
+ it('la leyenda dice la medida del plano y del TXT; al décimo solo si la letra junta medidas distintas',()=>{
+  const one=optimizeBoards(plan([row('a')],{a:geom(1200.55,400.25)}),catalog,[board('mel',18,['a'])],cut()).materials[0];
+  expect(one.legend[0]).toMatchObject({base:1200.55,height:400.25,count:1});
+  const two=optimizeBoards(plan([row('a'),row('b')],{a:geom(1200.01,400),b:geom(1200.04,400)}),catalog,[board('mel',18,['a','b'])],cut()).materials[0];
+  expect(two.legend.map(e=>[e.key,e.base,e.height,e.count])).toEqual([['A',1200,400,2]]);
+ });
+ it('el buscador ignora tildes y encuentra el espesor en mm sin traer otros parecidos',()=>{
+  const m=(name:string,thicknessMm:number)=>({name,sku:`SKU-${thicknessMm}`,thicknessMm});
+  expect(matchesMaterial(m('Melamina Ártica',18),'artica')).toBe(true);expect(matchesMaterial(m('Fibrofácil',3),'FIBROFACIL 3 mm')).toBe(true);
+  expect(matchesMaterial(m('MDF',3),'3 mm')).toBe(true);expect(matchesMaterial(m('MDF',13),'3 mm')).toBe(false);expect(matchesMaterial(m('MDF',18.3),'3mm')).toBe(false);
+  expect(matchesMaterial(m('Jade',19.05),'19.05 mm')).toBe(true);expect(matchesMaterial(m('Jade',19.05),'19,05')).toBe(true);expect(matchesMaterial(m('Jade',18),'roble')).toBe(false);
+  expect(matchesMaterial(m('Jade',18),'  ')).toBe(true);
+ });
+ it('la ficha incompleta se dice una vez y no se repite en cada pieza',()=>{
+  const reason='Completá la ficha «Roble»: falta la veta.',ficha={catalogId:'mel',kind:'sheet' as const,name:'Roble',missing:['largo','ancho','veta'],pieces:7,reason};
+  expect(fichaText(ficha)).toBe('Completá la ficha de la placa «Roble»: falta largo, ancho y veta. Frena a 7 piezas.');
+  expect(fichaText({...ficha,kind:'edge',missing:['SKU'],pieces:1})).toBe('Completá la ficha del canto «Roble»: falta SKU. Frena a 1 pieza.');
+  expect(pieceProblems({fichas:[ficha],problems:[{id:'1',detail:'Estante',reasons:[reason]},{id:'2',detail:'Puerta',reasons:[reason,'no entra'],turnGrain:true}]})).toEqual([{id:'2',detail:'Puerta',reasons:['no entra'],turnGrain:true}]);
+  expect(pieceProblems({problems:[{id:'1',detail:'Estante',reasons:[reason]}]})).toHaveLength(1);
+ });
+ it('Experto da un solo aviso y no manda a revisar «con Experto»',()=>{
+  const p=(id:string,base:number,height:number)=>({id,detail:id,base,height,rotate:false}),spec={lengthMm:2600,widthMm:1830,trimMm:10,kerfMm:4.4};
+  const large=packExperto([p('a',1400,1000),p('b',1400,1000),p('c',1400,1000)],spec),small=packExperto([p('a',1500,300),p('b',300,1500),p('c',300,1500)].slice(0,1),spec);
+  expect(large.warnings).toHaveLength(1);expect(small.warnings).toHaveLength(1);
+  expect([...large.warnings,...small.warnings].join(' ')).not.toMatch(/Experto/);
  });
 });

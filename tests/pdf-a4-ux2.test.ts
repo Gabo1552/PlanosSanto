@@ -31,7 +31,7 @@ describe('UX2 planos A4: cantos, agrupación por medidas, diagnóstico y tabla p
   const output=text(await createOfflinePdf(project,regular,mono,undefined,{[f.pieces[0].id]:asymmetric})).replace(/\s+/g,' ');
   expect(edgeCode(asymmetric)).toBe('1·1·0·2');
   expect(output).toContain('1·1·0·2 TEST-18 / 18 mm · corte 720 × 560');
-  expect(output).toContain('Cantos: 1 = EDGE-P (principal) · 2 = EDGE-S (secundario) · 0 = sin canto · orden Arr·Aba·Izq·Der sobre base × altura del TXT.');
+  expect(output).toContain('Cantos: 1 = EDGE-P · 2 = EDGE-S · 0 = sin canto. Lados: arriba, abajo, izquierda, derecha. Línea gruesa: canto 1; de trazos: canto 2.');
   expect(output).not.toContain('Arr:EDGE-P');
  });
  it('con el código de cantos entran muchas más filas que con el texto largo del pedido',async()=>{
@@ -72,7 +72,8 @@ describe('UX2 planos A4: cantos, agrupación por medidas, diagnóstico y tabla p
   groups.furniture[0].presentation!.guide!.foldTable=true;expect(listRows(groups.furniture[0])).toHaveLength(1);
   const folded=await createOfflinePdfPages(groups,regular,mono).then(result=>result.pages,(error:A4FitError)=>error);expect(Array.isArray(folded)?folded.map(p=>p.label):folded.kind).toEqual(['1']);
   const distinct=stacked(groupsProject(45));distinct.furniture[0].pieces.forEach((p,i)=>{p.name=`Pieza ${i}${i%5===0?' con un nombre bastante más largo que la columna':''}`;});
-  expect((await advice(distinct))?.action).toMatch(/^Acortá los nombres más largos: P\d+(, P\d+)*\.$/);
+  // 0.8.50: 45 rows never fit by shortening names, so that is no longer the advice.
+  expect((await advice(distinct))?.action).toBe('Separá el mueble en dos grupos de SketchUp para imprimir cada uno en su hoja.');
  });
  it('copia la tabla en TSV con encabezado, coma decimal, nombres saneados y columnas del pedido',()=>{
   const project=sample(),f=project.furniture[0];f.pieces[0].name='Lateral\tizq.\nfrente';f.pieces[0].dimensions=[2400.5,560,18];

@@ -320,13 +320,19 @@ module PlanosSanto
             # Replacing the visual never resets commercial data (0.8.8): SKU,
             # supplier, format, grain, edges, price and approval are preserved.
             item['id']=old['id']
-            %w[sku supplier thicknessMm widthMm lengthMm grain compatibleIds price favorite approved].each { |key| item[key]=old[key] }
+            # 0.8.50: tampoco sus listas de espesores y anchos, la descripción ni el vínculo de variante.
+            %w[sku supplier thicknessMm thicknessesMm widthMm widthsMm lengthMm grain compatibleIds price favorite approved notes variantOf suggested].each { |key| item[key]=old[key] }
             # 0.8.34: an automatic SKU stays automatic (its mark lives in the provenance).
             item['observed']=item['observed'].merge('autoSku'=>old['observed']['autoSku']) if CatalogStore.auto_sku?(old)
           end
-          item['thicknessMm']=data['thicknessMm'] unless data['thicknessMm'].nil?
+          unless data['thicknessMm'].nil?
+            # 0.8.50: el espesor escrito es el único de una ficha nueva; la lista estándar queda solo si no se escribió.
+            item['thicknessesMm']=[] unless data['action']=='replace'
+            item['thicknessMm']=data['thicknessMm']
+          end
           # Library v4: a sheet's thickness joins its list (and an edge's single width, its widths).
-          item=CatalogStore.normalize_row(item)
+          # 0.8.50: SKU automático, como cualquier otra ficha (acá no se guarda por CatalogStore#transaction).
+          item=CatalogStore.with_auto_sku(CatalogStore.normalize_row(item))
           previous_materials=@model.materials.to_a
           material=@model.materials.add(data['name'])
           raise ExportError,'SketchUp no pudo crear un material nuevo; el material existente no se modificó.' unless material && !previous_materials.include?(material) && material.respond_to?(:texture=)

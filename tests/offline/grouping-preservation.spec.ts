@@ -15,7 +15,7 @@ type Reply={version:1;id:string;result:unknown;error:string|null};
 type GuideFurniture={groupIdentical?:boolean;naming?:{bases:{id:string;base:string}[]};pieces:{id:string;name:string}[];notes:unknown[];presentation:unknown};
 type Snapshot={names:Record<string,string>;operations:unknown[][];geometryHash:string;definitions:string[];simulatedSaves:number;guide:{furniture:GuideFurniture[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[],requests:{saveFile:boolean}[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(msg.action==='save')requests.push(msg.data);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);if(msg.action==='save')requests.push(msg.data);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string){return raw(JSON.stringify({version:1,id:randomUUID(),action,data:{}}));}
 async function snapshot(){const reply=await send('__names_inspect');expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string){

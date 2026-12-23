@@ -5,7 +5,7 @@
 // ambiente entero elegido como un solo mueble. Lógica pura, sin React ni puente.
 import type {Furniture} from '../../lib/model';
 import {moduleFromName} from '../../lib/naming';
-import {furnitureEnvelope} from '../../lib/scene';
+import {furnitureEnvelope,isNoteNotice} from '../../lib/scene';
 
 export type FurnitureCheckKind='repeated'|'generic'|'size'|'nested';
 export type FurnitureCheck={kind:FurnitureCheckKind;furnitureIds:string[];text:string};
@@ -78,4 +78,21 @@ export function checksSummary(checks:readonly FurnitureCheck[],max=2):string{
   const rest=checks.length-max;
   const naming=checks.some(check=>check.kind==='repeated'||check.kind==='generic');
   return `${shown}${rest>0?` Y ${rest===1?'1 aviso más':`${rest} avisos más`}.`:''} ${naming?'App Santo empareja los muebles por nombre: nombralos en Muebles.':'Revisalo en Muebles.'}`;
+}
+
+// 0.8.50 «Planos A4».
+/** Ruby frena la lectura de placa y cantos mientras la guía tenga cambios sin guardar (offline.rb). */
+export const needsSavedGuide=(message:string)=>/^Guardá los cambios de la guía antes de leer/.test(message);
+
+/** Aviso para después de exportar: qué notas salieron sin flecha y en qué mueble. No frena el PDF. */
+export function noteNotices(pages:readonly {name:string;notices?:string[]}[],max=2):string{
+  const found=pages.flatMap(page=>(page.notices||[]).filter(isNoteNotice).map(text=>`${page.name}: ${text}`)),rest=found.length-max;
+  return `${found.slice(0,max).join(' ')}${rest>0?` Y ${rest===1?'1 mueble más':`${rest} muebles más`} con notas sin flecha.`:''}`;
+}
+
+/** Avisos de «Ajustar vistas»: cada uno una vez. `layout` repite los de `scene` con «Interior: » o «Exterior: » adelante y
+ *  avisa de un listado largo que hoy sigue solo en la hoja 2. */
+export function viewWarnings(scene:readonly string[],layout:readonly string[]):string[]{
+  const plain=(text:string)=>text.replace(/^(?:Exterior|Interior): /,'');
+  return [...new Set([...scene,...layout.filter(text=>!scene.includes(plain(text))&&!/^El listado no cabe /.test(text))])];
 }

@@ -5,7 +5,7 @@ module PlanosSanto
   # Explicitly archives ONE existing native material into the permanent library.
   # It never paints faces, replaces the native material, changes UV or writes OCL.
   class ModelMaterialCatalog
-    EDITABLE=%w[name kind sku supplier thicknessMm widthMm lengthMm grain thicknessesMm widthsMm notes price].freeze
+    EDITABLE=%w[name kind sku supplier thicknessMm widthMm lengthMm grain thicknessesMm widthsMm compatibleIds notes price].freeze
     def initialize(model,catalog:,directory:CatalogStore.default_directory,guard:nil)
       @model,@catalog,@directory,@guard=model,catalog,directory,guard
       @library=MaterialLibrary.new(model,catalog:catalog,directory:directory)

@@ -14,7 +14,7 @@ type State={options?:Record<string,unknown>;active:boolean;mode?:string;changed?
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[],tool:State;
 const items=[['sheet-a','Melamina de prueba','sheet'],['edge-a','Canto de prueba','edge']].map(([id,name,kind])=>({id,name,kind,favorite:true,sku:'QA',supplier:'Taller sintético',approved:true,thicknessMm:kind==='sheet'?18:1,widthMm:1830,lengthMm:2600,grain:false,compatibleIds:[],price:null,updatedAt:'2026-10-20',sourceHash:'',observed:{}}));
 const materials=[{id:'1',name:'Placa nativa primera',color:[180,150,90],hasTexture:false,binding:{uuid:'uuid-sheet-a',catalogId:'sheet-a',kind:'sheet'},issues:[]},{id:'2',name:'Placa nativa muestreada',color:[150,110,60],hasTexture:true,binding:{uuid:'uuid-sheet-second',catalogId:'sheet-a',kind:'sheet'},issues:[]},{id:'3',name:'Canto nativo',color:[130,90,50],hasTexture:false,binding:{uuid:'uuid-edge-a',catalogId:'edge-a',kind:'edge'},issues:[]}];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string,intent?:QuickIntent,settings:Record<string,unknown>={}){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];tool={active:false,changed:false,queuedCount:0,message:'Sin cambios'};
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -58,8 +58,9 @@ test('cuentagotas conserva UUID exacto y pasa a pintar pieza sin permiso compart
  await boot(page,info.outputDir,{sequence:1,action:'sample'});const palette=page.locator('.smart-paint-palette');
  await expect.poll(()=>calls.filter(call=>call.action==='smart_sample_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_sample_start')!.data).toEqual({side:'front'});expect(starts()).toHaveLength(0);
  await state(page,{active:true,mode:'sample',sampleSequence:1,sample:{selectable:true,catalogId:'sheet-a',kind:'sheet',materialUuid:'uuid-sheet-second',name:'Placa nativa muestreada'}});
- await expect(palette.getByRole('button',{name:'Melamina de prueba',exact:true})).toHaveAttribute('aria-pressed','true');expect(calls.filter(call=>call.action==='smart_quick_start')).toHaveLength(0);
- await palette.getByRole('button',{name:'Pintar pieza',exact:true}).click();await expect.poll(()=>calls.filter(call=>call.action==='smart_quick_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_quick_start')?.data).toMatchObject({catalogId:'sheet-a',materialUuid:'uuid-sheet-second',immediatePiece:true});await expect(palette.getByRole('checkbox')).toHaveCount(0);
+ await expect(palette.getByRole('button',{name:'Melamina de prueba',exact:true})).toHaveAttribute('aria-pressed','true');
+ // 0.8.50: al tomarlo empieza a pintar con ese material, sin otro clic en la paleta.
+ await expect.poll(()=>calls.filter(call=>call.action==='smart_quick_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_quick_start')?.data).toMatchObject({catalogId:'sheet-a',materialUuid:'uuid-sheet-second',immediatePiece:true});await expect(palette.getByText('● Pintando',{exact:true})).toBeVisible();await expect(palette.getByRole('checkbox')).toHaveCount(0);
 });
 
 test('cuentagotas rápido usa lado frontal seguro y material ambiguo no se convierte en permiso de pintura',async({page},info)=>{

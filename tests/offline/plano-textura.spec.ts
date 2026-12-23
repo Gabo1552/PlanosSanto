@@ -48,7 +48,7 @@ async function boot(page:Page,folder:string,answer:(ids:string[])=>unknown){
  await page.exposeFunction('nativeRequest',async(raw:string)=>{
   const msg=JSON.parse(raw);calls.push({action:msg.action,data:msg.data});
   if(msg.action==='material_textures')return {version:1,id:msg.id,result:answer(msg.data.ids),error:null};
-  const reply=await new Promise<{result:{document?:{furniture:Node[]}}|null}>((resolve,reject)=>{pending.set(msg.id,{resolve:resolve as (value:unknown)=>void,reject});child.stdin.write(raw+'\n');});
+  const reply=await new Promise<{result:{document?:{furniture:Node[]}}|null}>((resolve,reject)=>{pending.set(msg.id,{resolve:resolve as (value:unknown)=>void,reject});if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');});
   if(msg.action==='generate'&&reply.result?.document)reply.result.document.furniture.forEach(texture);
   return reply;
  });

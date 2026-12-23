@@ -16,7 +16,7 @@ async function boot(page:Page,folder:string){
   child=spawn(ruby,['sketchup_offline/test/bridge_driver.rb',folder],{stdio:'pipe'});
   child.stderr.on('data',()=>{});
   createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line),wait=pending.get(reply.id);if(wait){pending.delete(reply.id);wait(reply);}});
-  await page.exposeFunction('nativeRequest',(raw:string)=>new Promise(resolve=>{const msg=JSON.parse(raw);if(msg.action==='save'&&tamper){tamper(msg.data);tamper=undefined;raw=JSON.stringify(msg);}messages.push(msg);pending.set(msg.id,resolve);child.stdin.write(raw+'\n');}));
+  await page.exposeFunction('nativeRequest',(raw:string)=>new Promise(resolve=>{const msg=JSON.parse(raw);if(msg.action==='save'&&tamper){tamper(msg.data);tamper=undefined;raw=JSON.stringify(msg);}messages.push(msg);pending.set(msg.id,resolve);if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');}));
   await page.addInitScript(()=>{
     const w=window as unknown as {nativeRequest:(raw:string)=>Promise<unknown>;sketchup:unknown;PlanosSantoBridge:{receive:(reply:unknown)=>void}};
     w.sketchup={request:(raw:string)=>{void w.nativeRequest(raw).then(reply=>w.PlanosSantoBridge.receive(reply));}};

@@ -115,7 +115,7 @@ export type OrderOptimization={materials:MaterialOptimization[];trimMm:number;ke
 const measured=(value:number|null|undefined):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>0;
 /** Letras de leyenda: A…Z, AA, AB… */
 export function legendKey(index:number){let out='',n=index;do{out=String.fromCharCode(65+n%26)+out;n=Math.floor(n/26)-1;}while(n>=0);return out;}
-const size=(value:number)=>Math.round(value*10)/10;
+const size=(value:number)=>Math.round(value*10)/10,cents=(value:number)=>Math.round(value*100)/100;
 /** Se gira solo si se pidió, la placa no tiene veta y los cantos son simétricos: la misma regla que el TXT (rota 1). */
 export const canRotate=(row:Pick<OrderRow,'edgeMap'>,board:CatalogItem,cut:Pick<CutSettings,'allowRotate'|'method'>)=>cut.method==='experto'?board.grain===false:cut.allowRotate&&rotationBlock(row,board)===null;
 /**
@@ -133,9 +133,11 @@ export function optimizeBoards(plan:Pick<OrderPlan,'rows'|'geometry'>,catalog:Ca
    // Defensa: una base que no sigue la veta de la pieza no se ubica (Ruby tampoco deja salir su TXT).
    const grain=grainBaseBlock(row,geometry,board);if(grain){unsized++;grainErrors.push(`${row.detail||id}: ${grain}`);continue;}
    pieces.push({id,detail:row.detail,base:dims[0],height:dims[1],rotate:canRotate(row,board,cut)});}
-  // Mismas medidas (al décimo de mm) comparten letra; la leyenda va de la pieza más grande a la más chica.
-  const bySize=new Map<string,LegendEntry>();for(const p of [...pieces].sort((a,b)=>b.base*b.height-a.base*a.height||tie(a,b))){const id=`${size(p.base)}x${size(p.height)}`,entry=bySize.get(id)??{key:'',base:size(p.base),height:size(p.height),count:0,details:[]};entry.count++;if(!entry.details.includes(p.detail))entry.details.push(p.detail);bySize.set(id,entry);}
-  const legend=[...bySize.values()].map((entry,i)=>({...entry,key:legendKey(i)})),keys=Object.fromEntries(pieces.map(p=>[p.id,legend.find(e=>e.base===size(p.base)&&e.height===size(p.height))!.key]));
+  // Mismas medidas (al décimo de mm) comparten letra; la leyenda va de la pieza más grande a la más chica. 0.8.50: la medida
+  // se escribe como en el plano y el TXT (1.200,55); al décimo solo si la letra junta piezas que difieren en menos de eso.
+  const sizeId=(p:SheetPiece)=>`${size(p.base)}x${size(p.height)}`,same=(shown:number,value:number)=>shown===cents(value)?shown:size(value);
+  const bySize=new Map<string,LegendEntry>();for(const p of [...pieces].sort((a,b)=>b.base*b.height-a.base*a.height||tie(a,b))){const id=sizeId(p),entry=bySize.get(id)??{key:'',base:cents(p.base),height:cents(p.height),count:0,details:[]};entry.base=same(entry.base,p.base);entry.height=same(entry.height,p.height);entry.count++;if(!entry.details.includes(p.detail))entry.details.push(p.detail);bySize.set(id,entry);}
+  const letters=new Map([...bySize.keys()].map((id,i)=>[id,legendKey(i)])),legend=[...bySize].map(([id,entry])=>({...entry,key:letters.get(id)!})),keys=Object.fromEntries(pieces.map(p=>[p.id,letters.get(sizeId(p))!]));
   const base={key:group.key,materialId:board.id,name:group.name,sku:group.sku,thicknessMm:group.thicknessMm,grain:board.grain,lengthMm:board.lengthMm,widthMm:board.widthMm,trimMm:cut.trimMm,kerfMm:cut.kerfMm,trimMode:expert?'total' as const:'per_side' as const,method:cut.method??'general',
    pieces:pieces.length,unsized,rotatable:pieces.filter(p=>p.rotate).length,legend,keys};
   if(!measured(board.lengthMm)||!measured(board.widthMm))return {...base,status:'no_format',sheets:[],layouts:[],oversize:[],boughtM2:0,utilization:null};

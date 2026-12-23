@@ -26,7 +26,7 @@ async function boot(page:Page,folder:string,legacy=false){
   createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line),wait=pending.get(reply.id);if(wait){pending.delete(reply.id);wait.resolve(reply);}});
   child.on('exit',()=>{for(const wait of pending.values())wait.reject(new Error('El driver Ruby terminó antes de responder.'));pending.clear();});
   await page.exposeFunction('nativeRequest',(raw:string)=>new Promise((resolve,reject)=>{
-    const msg=JSON.parse(raw);calls.push(msg.action);pending.set(msg.id,{resolve,reject});child.stdin.write(raw+'\n');
+    const msg=JSON.parse(raw);calls.push(msg.action);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');
   }));
   await page.addInitScript(()=>{
     const w=window as unknown as {nativeRequest:(raw:string)=>Promise<unknown>;sketchup:unknown;PlanosSantoBridge:{receive:(reply:unknown)=>void}};
@@ -217,9 +217,9 @@ test('jerarquía compactada: elegidos arriba, el resto plegado y la selección d
  await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
  // «Usar selección de SketchUp» with an empty selection: a hint on top and the whole model in «Resto del modelo», folded.
  await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
- await expect(top).toContainText('Seleccioná muebles en SketchUp y tocá «Usar selección de SketchUp», o abrí el resto del modelo.');
- const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2)');
- await rest.locator(':scope > summary').click();await contract.check();await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (2) · 1 elegido');
+ // 0.8.50: it says so and what was chosen stays chosen (it used to leave nothing).
+ await expect(page.getByText('No hay grupos o componentes seleccionados en SketchUp.',{exact:false})).toContainText('Quedaron elegidos los mismos de antes.');
+ const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (1)');
  await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
  await expect(page.locator('.tree-rest .tree-node details[open]')).toHaveCount(0);
 });

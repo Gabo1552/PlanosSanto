@@ -14,7 +14,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={id:string;result:unknown;error:string|null};
 type Snapshot={geometryHash:string;visibility:Record<string,boolean>;definitions:string[];definitionGuids:string[];guide:{furniture:{pieces:{id:string}[];presentation?:{guide?:{mode:string;hiddenPieceIds:string[];sharedCamera:boolean;observations:string};cameras?:{front?:{yaw:number;pitch:number;zoom?:number};back?:{yaw:number;pitch:number;zoom?:number}}};notes:unknown[]}[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){return raw(JSON.stringify({version:1,id:randomUUID(),action,data}));}
 async function snapshot(){const reply=await send('__names_inspect');expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string){
@@ -92,11 +92,12 @@ test('A4 dos vistas: orientación compartida e interior distinto persisten en un
  await send('__names_undo');const undone=await snapshot();unchanged(before,undone);expect(undone.guide).toEqual(before.guide);
 });
 
-test('A4 bloquea una nota anclada a una pieza oculta y permite recuperarla sin perder su texto',async({page},info)=>{
+test('A4 exporta una nota anclada a una pieza oculta, avisa cuál es y no pierde su texto',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('radio',{name:'Interior',exact:true}).click();
  await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P02',exact:true}).click();await page.getByLabel('Texto de la nota').fill('Conservar la indicación de la pieza interior');
  await openVisibility(page);await page.getByLabel('Visible en interior 1/13/12',{exact:true}).uncheck();await page.getByRole('button',{name:'Aplicar visibilidad interior',exact:true}).click();
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.locator('.ux-notices').getByRole('alert')).toContainText(/oculta|visible/i);expect(existsSync(resolve(info.outputDir,'PlanosSanto-A4.pdf'))).toBe(false);
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();const notice=page.locator('.ux-notices').getByRole('status');await expect(notice).toContainText(/PDF guardado: .+ Nota 1 \(P02 .+\) sin flecha: su pieza no se ve en Interior\./);await expect(notice).toHaveAttribute('data-tone','warning');
+ expect(execFileSync('pdftotext',['-raw',resolve(info.outputDir,'PlanosSanto-A4.pdf'),'-'],{encoding:'utf8'}).replace(/\s+/g,' ')).toContain('Conservar la indicación de la pieza interior (la pieza no se ve en el dibujo)');
  await openVisibility(page);await page.getByRole('button',{name:'Mostrar todas',exact:true}).click();await page.getByRole('button',{name:'Aplicar visibilidad interior',exact:true}).click();const output=await pdf(page,info.outputDir);expect(output.text).toContain('Conservar la indicación de la pieza interior');
 });
 

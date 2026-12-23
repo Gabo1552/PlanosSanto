@@ -17,7 +17,7 @@ let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>
 let selection:string[]|undefined;
 // The test can also change a reply (a failed reading, other paint).
 let respond:((action:string,reply:Reply)=>Reply)|undefined;
-function native(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise(resolve=>{const msg=JSON.parse(message);pending.set(msg.id,resolve);if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string,selected?:string[]){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];selection=selected;respond=undefined;
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'materials-cutlist'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -90,7 +90,7 @@ test('0.8.48: volver a generar el mismo mueble sin cambios no pierde los cantos'
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true}),marks=page.locator('.parts-config .piece-edges');
  await generate.click();await expect(marks.first()).toBeVisible();const rows=await page.locator('tr[data-piece-row]').count();await expect(marks).toHaveCount(rows);
  // Sin cambios en el modelo ni en la guía: antes, la segunda vez la tabla quedaba sin ningún canto.
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(generate).toBeVisible();await expect(marks).toHaveCount(0);
+ await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.getByText('Actualizado desde el modelo.',{exact:true})).toBeVisible();await expect(marks).toHaveCount(rows);
  await generate.click();
  await expect(marks).toHaveCount(rows);await expect(page.locator('.piece-edges line[data-state=edge]')).not.toHaveCount(0);
 });

@@ -13,7 +13,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={version:1;id:string;result:unknown;error:string|null};
 // `held` retiene el diagnóstico hasta que la prueba llama a `release`: sin esperas fijas ni carreras con el reloj real.
 let held:Promise<void>|undefined,release=()=>{},hang=false,child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(r:Reply)=>void;reject:(e:Error)=>void}>,calls:{action:string;data:Record<string,unknown>}[],errors:string[];
-function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function native(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string,viewport={width:1500,height:1100}){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];held=undefined;hang=false;await page.setViewportSize(viewport);
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -21,7 +21,7 @@ async function boot(page:Page,folder:string,viewport={width:1500,height:1100}){
  await page.exposeFunction('shellRequest',async(raw:string)=>{const msg=JSON.parse(raw),{action,data}=msg;calls.push({action,data});
   if(action==='ui_ready')return {version:1,id:msg.id,result:{},error:null};
   if(action==='ui_loading'||action==='quick_action_ack')return {version:1,id:msg.id,result:true,error:null};
-  if(action==='order_references'||action==='order_references_partial')return {version:1,id:msg.id,result:null,error:'Guardá los cambios de la guía antes de leer las placas de Maderera.'};
+  if(action==='order_references'||action==='order_references_partial')return {version:1,id:msg.id,result:null,error:count('save')?'Falta vincular una placa.':'Guardá los cambios de la guía antes de leer las placas de Maderera.'};
   if(action==='diagnostic'&&hang)return new Promise(()=>{});
   if(action==='diagnostic'&&held)await held;
   return native(raw);
@@ -148,11 +148,13 @@ test('el foco vuelve a Proponer nombres, las advertencias no se releen enteras y
  await expect.poll(async()=>(await read()).style).toBe('solid');const style=await read();expect(style.outline).not.toBe(style.background);
 });
 
-test('si el pedido no está listo la hoja A4 se ve igual, sin materiales, con un aviso que lleva al pedido',async({page},info)=>{
+test('si el pedido no está listo la hoja A4 se ve igual, sin materiales, con un aviso que guarda la guía o lleva al pedido',async({page},info)=>{
  await boot(page,info.outputDir);await generated(page);
  await toggleOptions(page);await page.getByRole('checkbox',{name:/Imprimir placa y cantos/}).check();await toggleOptions(page);
- await page.keyboard.press('Alt+7');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Hoja sin placa ni cantos');await expect(notice).toContainText('Guardá los cambios de la guía antes de leer las placas de Maderera.');
+ await page.keyboard.press('Alt+7');const notice=page.locator('.ux-sheet-notice');await expect(notice).toContainText('Para imprimir placa y cantos, guardá la guía.');
  await expect(page.locator('.a4-sheet-preview')).not.toContainText('Guardá los cambios de la guía antes de leer las placas de Maderera.');await expect(page.locator('.a4-sheet-preview nav[aria-label="Acciones de vista previa"]')).toBeVisible({timeout:20000});
+ // 0.8.50: the unsaved guide is solved from the notice; any other failure still leads to Maderera.
+ await notice.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(notice).not.toContainText('guardá la guía');await expect(notice).toContainText('Hoja sin placa ni cantos');
  await notice.getByRole('button',{name:'Abrir Maderera',exact:true}).click();await expect(page.getByRole('dialog',{name:'Optimización de placas'})).toBeVisible();
 });
 

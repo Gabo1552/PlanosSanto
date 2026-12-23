@@ -30,10 +30,15 @@ export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.so
 /** FUN-06: el lado de las bisagras elegido en esta sesión vive fuera del panel, para que no se pierda al ir a otro
  * módulo y volver (el modelo solo guarda el lado de lo ya colocado). Por pieza física; dura lo que dura el diálogo. */
 let sessionSides:Record<string,HingeSide>={},sessionModel:string|undefined;
+/** 0.8.50: el herraje a medio escribir de cada mueble tampoco se pierde al ir a otro módulo y volver. */
+export type HardwareDraft={choice:string;name:string;quantity:string};
+const sessionDrafts=new Map<string,HardwareDraft>();
+export const hardwareDraft=(furnitureId:string)=>sessionDrafts.get(furnitureId);
+export const keepHardwareDraft=(furnitureId:string,draft?:HardwareDraft)=>{if(draft)sessionDrafts.set(furnitureId,draft);else sessionDrafts.delete(furnitureId);};
 /** Solo para pruebas: olvida los lados elegidos en la sesión. */
-export const resetSessionSides=()=>{sessionSides={};sessionModel=undefined;};
+export const resetSessionSides=()=>{sessionSides={};sessionDrafts.clear();sessionModel=undefined;};
 /** Los ids de pieza son del modelo analizado: al analizar otro modelo (otro GUID) se olvidan los lados elegidos. */
-export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined)sessionSides={};sessionModel=modelGuid;};
+export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined){sessionSides={};sessionDrafts.clear();}sessionModel=modelGuid;};
 /** Solo para pruebas: los lados elegidos en la sesión. */
 export const sessionSidesSnapshot=()=>({...sessionSides});
 /** Solo para pruebas: elige un lado como lo haría el panel. */

@@ -14,7 +14,7 @@ const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?
 type Reply={id:string;result:unknown;error:string|null};
 type Snapshot={geometryHash:string;visibility:Record<string,boolean>;definitions:string[];definitionGuids:string[];guide:{furniture:{pieces:{id:string}[];presentation?:{guide?:{mode:string;hiddenPieceIds:string[];sharedCamera:boolean;observations:string};cameras?:{front?:{yaw:number;pitch:number;zoom?:number};back?:{yaw:number;pitch:number;zoom?:number}}};notes:unknown[]}[]}|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child.stdin.writableEnded)child.stdin.write(message+'\n');});}
 async function send(action:string,data:unknown={}){return raw(JSON.stringify({version:1,id:randomUUID(),action,data}));}
 async function snapshot(){const reply=await send('__names_inspect');expect(reply.error).toBeNull();return reply.result as Snapshot;}
 async function boot(page:Page,folder:string){
@@ -71,10 +71,13 @@ for(const viewCount of [1,2])test(`A4 UX: ${viewCount} vistas, la vista previa u
 
 test('A4 UX: bloqueo de notas conserva la causa exacta y no muestra una hoja recortada',async({page},info)=>{
  await boot(page,info.outputDir);const before=await snapshot();
+ // Planos ya está abierto: se espera la hoja completa para saber cuál es la última que entraba.
+ await planosTab(page,'Hoja A4');const link=page.getByRole('link',{name:'Descargar vista previa',exact:true});await expect(page.getByText('Hoja lista',{exact:true})).toBeVisible();const last=await link.getAttribute('href');expect(last).toMatch(/^blob:/);await planosTab(page,'Ajustar vistas');
  await page.getByLabel('Observaciones de armado',{exact:true}).fill('Revisar las uniones y la alineación antes del montaje. '.repeat(35));
  await page.getByRole('button',{name:'Planos A4',exact:true}).click();
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview.getByRole('alert')).toContainText('Las notas y observaciones no caben legiblemente');
  await expect(preview.getByRole('alert')).toContainText('No se recortó información ni se agregaron hojas');
- await expect(preview.getByRole('link',{name:'Descargar vista previa',exact:true})).toHaveCount(0);await expect(preview.locator('iframe')).toHaveCount(0);expect(await snapshot()).toEqual(before);
+ // Queda a la vista esa misma hoja, dicho en el aviso y sin descarga: nunca una nueva con las notas recortadas.
+ await expect(preview.getByRole('alert')).toContainText('Se muestra la última versión que entraba.');await expect(preview.locator('iframe')).toHaveAttribute('src',new RegExp(`^${last}`));await expect(link).not.toHaveAttribute('href',/./);expect(await snapshot()).toEqual(before);
 });

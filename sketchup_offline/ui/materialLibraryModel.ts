@@ -113,19 +113,26 @@ export function parsePrice(text:string):number|null{
 type Price=NonNullable<CatalogItem['price']>;
 export type PriceDraft={amount:string;currency:string;unit:string;date:string;source:string};
 /** `chosen`: only an edge (and the other kinds) has one thickness; a sheet never does. `widths`: an edge's standard widths. */
-export type FichaDraft={name:string;kind:string;sku:string;skuAuto:boolean;supplier:string;notes:string;thicknesses:string[];chosen:number|null;widths:string[];widthMm:string;lengthMm:string;grain:''|'true'|'false';price:PriceDraft};
+export type FichaDraft={name:string;kind:string;sku:string;skuAuto:boolean;supplier:string;notes:string;thicknesses:string[];chosen:number|null;widths:string[];widthMm:string;lengthMm:string;grain:''|'true'|'false';compatibleIds:string[];price:PriceDraft};
 export type DraftErrors=Partial<Record<'name'|'thicknesses'|'widths'|'widthMm'|'lengthMm'|'price',string>>&{rows?:Record<number,string>;widthRows?:Record<number,string>};
+/**
+ * 0.8.50: la biblioteca no admite caracteres de control, y una versión anterior que los encuentre no abre ninguna ficha.
+ * El Enter de la descripción se guarda como separador de línea (U+2028), que todas leen, y al editar vuelve a ser Enter.
+ */
+const NOTE_BREAK=String.fromCharCode(0x2028);
+export const storedNotes=(text:string)=>text.replace(/\r\n?|\n/g,NOTE_BREAK).replace(/\p{Cc}/gu,' ').trim();
+export const notesText=(stored:string)=>stored.split(NOTE_BREAK).join('\n');
 const today=()=>new Date().toISOString().slice(0,10);
 export function emptyPrice(kind:string):PriceDraft{return {amount:'',currency:'ARS',unit:kind==='hardware'?'unidad':kind==='edge'?'metro':'placa',date:today(),source:'Carga manual'};}
 export function draftFromItem(item:FichaItem,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
  const list=standardThicknesses(item,defaults);
- return {name:item.name,kind:item.kind,sku:item.sku,skuAuto:isAutoSku(item),supplier:item.supplier,notes:item.notes||'',thicknesses:list.map(formatMeasure),
+ return {name:item.name,kind:item.kind,sku:item.sku,skuAuto:isAutoSku(item),supplier:item.supplier,notes:notesText(item.notes||''),thicknesses:list.map(formatMeasure),
   chosen:item.kind!=='sheet'&&validMeasure(item.thicknessMm)?list.findIndex(value=>value===round3(item.thicknessMm as number)):null,
-  widths:standardWidths(item,defaults).map(formatMeasure),widthMm:item.kind==='edge'?'':formatMeasure(item.widthMm),lengthMm:formatMeasure(item.lengthMm),grain:item.grain===null?'':item.grain?'true':'false',
+  widths:standardWidths(item,defaults).map(formatMeasure),widthMm:item.kind==='edge'?'':formatMeasure(item.widthMm),lengthMm:formatMeasure(item.lengthMm),grain:item.grain===null?'':item.grain?'true':'false',compatibleIds:[...item.compatibleIds],
   price:item.price?{amount:formatMeasure(item.price.amount),currency:item.price.currency,unit:item.price.unit,date:item.price.date,source:item.price.source}:emptyPrice(item.kind)};
 }
 export function newDraft(kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
- return {name:'',kind,sku:'',skuAuto:true,supplier:'',notes:'',thicknesses:defaultThicknesses(kind,defaults).map(formatMeasure),chosen:null,widths:defaultWidths(kind,defaults).map(formatMeasure),widthMm:'',lengthMm:'',grain:'',price:emptyPrice(kind)};
+ return {name:'',kind,sku:'',skuAuto:true,supplier:'',notes:'',thicknesses:defaultThicknesses(kind,defaults).map(formatMeasure),chosen:null,widths:defaultWidths(kind,defaults).map(formatMeasure),widthMm:'',lengthMm:'',grain:'',compatibleIds:[],price:emptyPrice(kind)};
 }
 /** Changing the type brings that type's standard lists when the ficha still had empty or untouched default lists. A sheet never keeps a chosen thickness. */
 export function changeKind(draft:FichaDraft,kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
@@ -222,8 +229,8 @@ export function applyDraft(item:FichaItem,draft:FichaDraft):{item?:FichaItem;err
  if(widthList.values.filter(value=>value!==null).length>MAX_THICKNESSES)return {errors:{...errors,widths:`Hasta ${MAX_THICKNESSES} anchos estándar.`}};
  const generated=autoSku(name,skuThicknesses(draft.kind,values,chosen)),automatic=draft.skuAuto||!draft.sku.trim(),sku=automatic?generated:draft.sku.trim();
  const {autoSku:_previous,...observed}=(item.observed||{}) as Record<string,unknown>;void _previous;
- return {errors,item:{...item,name,kind:draft.kind,sku,observed:automatic&&sku?{...observed,autoSku:sku}:observed,supplier:draft.supplier.trim(),notes:draft.notes.trim(),thicknessesMm:sorted(values),thicknessMm:chosen,
-  widthsMm:sorted(widthList.values),widthMm,lengthMm,grain:sheet?(draft.grain===''?null:draft.grain==='true'):item.grain,price}};
+ return {errors,item:{...item,name,kind:draft.kind,sku,observed:automatic&&sku?{...observed,autoSku:sku}:observed,supplier:draft.supplier.trim(),notes:storedNotes(draft.notes),thicknessesMm:sorted(values),thicknessMm:chosen,
+  widthsMm:sorted(widthList.values),widthMm,lengthMm,grain:sheet?(draft.grain===''?null:draft.grain==='true'):item.grain,compatibleIds:sheet?[...draft.compatibleIds]:item.compatibleIds,price}};
 }
 /** True when the draft differs from what the ficha would show untouched. */
 export function draftChanged(item:FichaItem,draft:FichaDraft,defaults:StandardThicknesses=DEFAULT_THICKNESSES){
@@ -285,4 +292,15 @@ export function paletteSections<T extends {id:string}>(visible:readonly T[],cand
  // `before`: el proyecto al empezar la búsqueda; el que se elige pasa al proyecto sin cambiar de lugar.
  if(query.trim()){const order=splitProject(visible,before||project);return {enabled:true,main:[...order.project,...order.others],folded:[],marked,invite:false};}
  return {enabled:true,main:mine,folded:others,marked,invite:false};
+}
+
+// --- 0.8.50: llegar a la ficha desde el aviso de cantos ----------------------
+// Muebles y Piezas saben el nombre del material pintado, no su id. El pedido viaja en el mismo campo que el id nativo.
+const PAINTED_EDGE='canto:';
+export const paintedEdgeRef=(name:string)=>`${PAINTED_EDGE}${name}`;
+/** El nombre del material pintado en un canto, o null si el pedido es el id de un material del modelo. */
+export const paintedEdgeName=(ref:string)=>ref.startsWith(PAINTED_EDGE)?ref.slice(PAINTED_EDGE.length):null;
+/** El material del modelo con ese nombre: igual o, si no hay, el que coincide como para vincularse con su ficha. */
+export function materialByName<T extends {name:string}>(materials:readonly T[],name:string):T|undefined{
+ return materials.find(material=>material.name===name)||materials.find(material=>linkName(material.name)===linkName(name));
 }

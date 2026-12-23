@@ -335,6 +335,42 @@ class MadereraPlacasTest < Minitest::Test
     assert_raises(PlanosSanto::ExportError) { @service.board_txt(draft,S.board_key(@sheet['id'],18),method:'experto') }
   end
 
+  # 0.8.50: si la pieza no entra por la veta pero girada sí, el motivo lo dice y Maderera sabe a qué fila ir.
+  def test_a_piece_that_only_fits_turned_says_so_and_never_turns_by_itself
+    piece('1/1',[600,18,2000],name:'Puerta',base:'oak')
+    found=@pieces.last;found['grain']={'grainAxis'=>0,'grainSource'=>'manual','grainReview'=>nil,'grainDirection'=>'horizontal'}
+    piece('1/2',[3000,18,2000],name:'Panel',base:'oak') # no entra de ninguna forma
+    define_singleton_method(:node) { |p| super(p).tap { |n| n['metadata'].merge!(p['grain'] || {}) } }
+    draft=plan
+    %w[general experto].each do |method|
+      board=@service.boards(draft,method:method)['boards'].first;problems=board['problems'].to_h { |problem| [problem['detail'],problem] }
+      assert_equal true,problems['Puerta']['turnGrain'],method
+      assert_match(/mide 600 × 2\.000 mm .*Girada sí entra: girá la veta en Piezas\.\z/,problems['Puerta']['reasons'].join)
+      assert_equal false,problems['Panel']['turnGrain'];refute_match(/Girada/,problems['Panel']['reasons'].join)
+      assert_equal %w[locked locked],draft['rows'].map { |row| row['grainPolicy'] }
+    end
+  end
+  # Entra en la placa pero no en la medida útil de Experto: también se resuelve girando la veta.
+  def test_experto_usable_size_also_offers_to_turn_the_grain
+    piece('1/1',[2745,18,1000],name:'Larga',base:'oak');piece('1/2',[1825,18,1700],name:'Justa',base:'oak')
+    @pieces.last['grain']={'grainAxis'=>2,'grainSource'=>'auto','grainReview'=>nil,'grainDirection'=>'vertical'}
+    define_singleton_method(:node) { |p| super(p).tap { |n| n['metadata'].merge!(p['grain'] || {}) } }
+    problems=(draft=plan;@service.boards(draft,method:'experto')['boards'].first['problems']).to_h { |problem| [problem['detail'],problem] }
+    assert_equal true,problems['Justa']['turnGrain'];assert_match(/medida útil .*Girada sí entra/,problems['Justa']['reasons'].join)
+    assert_empty @service.boards(draft)['boards'].first['problems'].select { |problem| problem['detail']=='Justa' },'En General entra: no hay aviso'
+  end
+  # 0.8.50: una ficha incompleta se informa una vez, con las piezas que frena.
+  def test_an_incomplete_ficha_is_reported_once_per_board
+    3.times { |i| piece("1/#{i+1}",[700,450,18],{'+y'=>'edge-a'},name:"Lateral #{i}") }
+    catalog=Marshal.load(Marshal.dump(@catalog));catalog['items'].find { |item| item['id']==@sheet['id'] }['lengthMm']=nil
+    draft=plan;service=S.new(document,'huella',catalog)
+    draft['catalogRevision']=catalog['revision']
+    board=service.boards(draft)['boards'].first
+    assert_equal 3,board['problems'].length
+    assert_equal [{'catalogId'=>@sheet['id'],'kind'=>'sheet','name'=>'Melamina Blanca','missing'=>['largo'],'pieces'=>3}],board['fichas'].map { |ficha| ficha.reject { |key,_| key=='reason' } }
+    assert board['problems'].all? { |problem| problem['reasons'].include?(board['fichas'].first['reason']) },'El motivo es el mismo texto de cada pieza'
+    assert_empty @service.boards(draft)['boards'].first['fichas']
+  end
 end
 
 # Flujo completo de Workshop con el modelo sintético de nombres: nombres de archivo, guardado de un TXT,

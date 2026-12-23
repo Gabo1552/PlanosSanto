@@ -22,10 +22,13 @@ module PlanosSanto
   # Una placa sin textura no se pinta ni se orienta: igual se guarda la veta (manda en Piezas, el TXT y la
   # optimización) y el resultado avisa que no hay textura que orientar.
   #
+  # «Está bien» (0.8.50, `keep`): deja fija la veta que la pieza ya tiene y con eso se va el aviso. Solo guarda la
+  # elección en la instancia: no toca caras, texturas ni definiciones, así que no hace falta hacer nada único.
+  #
   # Identidad: las definiciones se agrupan por `guid` y las entidades y materiales por su identificador de
   # SketchUp (`persistent_id`, `entityID`), nunca por el objeto Ruby que las envuelve.
   class PieceGrain
-    MODES=%w[rotate auto].freeze
+    MODES=%w[rotate auto keep].freeze
     MAX_IDS=500
     SCALE_TOLERANCE=1e-6
     def initialize(model,catalog:)
@@ -33,13 +36,17 @@ module PlanosSanto
     end
     # Solo lectura (Piezas): por qué la fila no puede cambiar su veta, o nil. No abre operaciones.
     # catalog: la biblioteca ya leída por quien revisa muchas filas (Cutlist la lee una vez por cálculo).
-    def blocker(ids,snapshot: nil,catalog: nil)
-      plan(snapshot || @manager.inventory(geometry:false),ids,'rotate',verify:false,catalog:catalog);nil
+    # mode 'keep': lo mismo para «Está bien».
+    def blocker(ids,snapshot: nil,catalog: nil,mode: 'rotate')
+      snapshot ||= @manager.inventory(geometry:false)
+      mode=='keep' ? keep_plan(snapshot,ids,catalog) : plan(snapshot,ids,'rotate',verify:false,catalog:catalog)
+      nil
     rescue ExportError => error
       error.message
     end
     def change(ids,mode)
-      raise ExportError,'Elegí un ajuste de veta válido: girar 90° o automática.' unless MODES.include?(mode)
+      raise ExportError,'Elegí un ajuste de veta válido: girar 90°, automática o dejarla como está.' unless MODES.include?(mode)
+      return keep(ids) if mode=='keep'
       writes=plan(@manager.inventory,ids,mode)
       started=false;committed=false;painted=[];bare=[];isolated=0;oriented=0
       begin
@@ -93,7 +100,46 @@ module PlanosSanto
 
     private
 
-    def plan(snapshot,ids,mode,verify: true,catalog: nil)
+    def keep(ids)
+      entities=keep_plan(@manager.inventory,ids);started=false;committed=false
+      begin
+        raise ExportError,'No se pudo iniciar la edición de veta.' unless @model.start_operation('Confirmar veta Planos Santo',true)
+        started=true
+        entities.each do |entity,axis|
+          entity.set_attribute(Grain::DICT,Grain::KEY,axis)
+          raise ExportError,'No se pudo guardar la veta de la pieza; se revirtieron los cambios.' unless entity.get_attribute(Grain::DICT,Grain::KEY)==axis
+        end
+        raise ExportError,'No se pudo confirmar la veta.' unless @model.commit_operation
+        committed=true
+      ensure
+        @model.abort_operation if started && !committed
+      end
+      {'changed'=>true,'mode'=>'keep','pieces'=>ids.length,'orientedFaces'=>0,'paintedFaces'=>0,'texturelessFaces'=>0,'isolated'=>0,'warnings'=>[]}
+    end
+    # Instancias a escribir con la veta que ya tienen: [[entidad, eje]]. Una instancia que aparece varias veces (dentro de
+    # un mueble repetido) guarda una sola elección: si en otra aparición la veta va por otro eje, no se toca.
+    def keep_plan(snapshot,ids,catalog=nil)
+      nodes=chosen(snapshot,ids)
+      catalog ||= @catalog.read
+      entities=nodes.map do |node|
+        axis=info(node)['axis']
+        raise ExportError,'La pieza no tiene una placa con veta de la biblioteca: no hay veta que confirmar.' unless grained?(node,catalog)
+        others=snapshot[:occurrences][node['_entity'].persistent_id.to_s].map { |id| snapshot[:index].fetch(id) }
+        unless others.all? { |other| other.equal?(node) || info(other)['axis']==axis }
+          raise ExportError,"«#{node['displayName']}» está en un mueble repetido y en otra copia la veta va para otro lado: hacé único el mueble en SketchUp."
+        end
+        [node['_entity'],axis]
+      end
+      editing!(nodes,[])
+      entities.uniq { |entity,_| key(entity) }
+    end
+    def grained?(node,catalog)
+      inherited=inherited_material(node)
+      @native.faces(node).any? do |face|
+        [face.material,face.back_material].any? { |own| material=own || inherited;material && !@native.edge_material?(material) && grain_item(material,catalog) }
+      end
+    end
+    def chosen(snapshot,ids)
       raise ExportError,'Elegí entre 1 y 500 piezas, sin repetir.' unless ids.is_a?(Array) && ids.length.between?(1,MAX_IDS) && ids.uniq==ids && ids.all? { |id| id.is_a?(String) }
       nodes=ids.map do |id|
         node=snapshot[:index][id]
@@ -101,6 +147,10 @@ module PlanosSanto
         node
       end
       @native.ensure_unlocked!(nodes)
+      nodes
+    end
+    def plan(snapshot,ids,mode,verify: true,catalog: nil)
+      nodes=chosen(snapshot,ids)
       catalog ||= @catalog.read
       infos=nodes.map { |node| info(node) }
       targets=infos.map { |found| mode=='auto' ? found['auto'] : (found['broad']-[found['axis']]).first }
@@ -166,7 +216,7 @@ module PlanosSanto
       raise ExportError,'La veta solo se orienta en placas rectangulares: esta pieza no lo es.' unless shape['rectangular']
       world=Grain.world(node).to_a
       lengths=Grain.scales(world).each_with_index.map { |scale,axis| (shape['localBounds']['max'][axis]-shape['localBounds']['min'][axis])*scale }
-      found=Grain.info(lengths,world,override:Grain.override(node['_entity']))
+      found=Grain.info(lengths,world,override:Grain.override(node['_entity']),name:Grain.piece_name(node['_entity']))
       raise ExportError,'No se distingue el espesor de la pieza: no hay una cara ancha donde orientar la veta.' unless found
       found
     end

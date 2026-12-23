@@ -12,7 +12,7 @@ import {build} from 'esbuild';
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={id:string;result:unknown;error:string|null};
 let child:ChildProcessWithoutNullStreams|undefined,pending:Map<string,{resolve:(reply:Reply)=>void;reject:(error:Error)=>void}>,errors:string[];
-function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});child!.stdin.write(message+'\n');});}
+function raw(message:string):Promise<Reply>{return new Promise((resolve,reject)=>{const msg=JSON.parse(message);pending.set(msg.id,{resolve,reject});if(!child!.stdin.writableEnded)child!.stdin.write(message+'\n');});}
 async function boot(page:Page,folder:string){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];
  child=spawn(ruby,['sketchup_offline/test/a4_bridge_driver.rb',folder,'safe'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
@@ -46,8 +46,8 @@ test('UX2 A4: copiar tabla en TSV, estado del pedido, un único estado vivo y «
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Planos A4',exact:true}).click();
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview).not.toHaveAttribute('aria-busy');
- await expect(preview.getByRole('status').filter({hasText:/^Hoja lista · \d+(,\d)? (KB|MB)$/})).toBeVisible();
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin placa ni cantos');
+ await expect(preview.getByRole('status').filter({hasText:/^Hoja lista$/})).toBeVisible();
+ await expect(preview.locator('.a4-order-pill')).toHaveText('○ Placa y cantos: no se imprimen');
  const copy=preview.getByRole('button',{name:'Copiar tabla',exact:true});await copy.click();
  await expect(preview.getByRole('status').filter({hasText:'Tabla copiada:'})).toHaveText(/^Tabla copiada: \d+ filas de 1 mueble\. Pegala en Excel o Google Sheets\.$/);await expect(copy).toBeFocused();
  await expect(preview.getByRole('status')).toHaveCount(1);
@@ -88,7 +88,7 @@ test('UX2 A4: «Agrupar por medidas» se guarda sin romper la guía, plural de o
 
 test('UX2 A4: el pedido parcial se indica sin depender del color y «Ir a corregir» abre la hoja y activa el mueble que falla',async({page},info)=>{
  const preview=await harness(page,info.outputDir);
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Sin placa ni cantos');
+ await expect(preview.locator('.a4-order-pill')).toHaveText('○ Placa y cantos: no se imprimen');
  await page.getByRole('button',{name:'Pedido parcial',exact:true}).click();
  const state=preview.locator('.a4-order-state');await expect(state).toHaveAttribute('data-order','partial');
  await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos de Maderera · \d+ de \d+ piezas$/);

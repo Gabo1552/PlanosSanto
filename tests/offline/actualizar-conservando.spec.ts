@@ -90,7 +90,7 @@ test('si no puede leer el modelo prueba tres veces, avisa una sola vez y ofrece 
  // Descartar sigue preguntando.
  await banner(page).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
- await expect(confirm).toContainText('Se pierden los nombres, notas y ajustes de vista que no guardaste en 2 muebles');
+ await expect(confirm).toContainText('Se pierden los nombres, notas, ajustes de vista y herrajes agregados que no guardaste en 2 muebles');
  await expect(confirm.getByRole('button',{name:'Seguir editando',exact:true})).toBeFocused();
  await confirm.getByRole('button',{name:'Seguir editando',exact:true}).click();
  // Otro cambio en SketchUp llega por el estado que publica Ruby (check_analysis): si sigue sin poder, prueba una sola vez

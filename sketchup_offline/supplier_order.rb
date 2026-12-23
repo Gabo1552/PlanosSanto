@@ -64,7 +64,7 @@ module PlanosSanto
       determinant=matrix[0]*(matrix[5]*matrix[10]-matrix[6]*matrix[9])-matrix[4]*(matrix[1]*matrix[10]-matrix[2]*matrix[9])+matrix[8]*(matrix[1]*matrix[6]-matrix[2]*matrix[5])
       rectangular=meta['rectangular']==true && orthogonal
       # 0.8.26: eje local de la veta (Grain); con veta, la base del pedido (u) va a lo largo de ese eje.
-      grain=rectangular ? Grain.from_metadata(meta,lengths,matrix) : {}
+      grain=rectangular ? Grain.from_metadata(meta,lengths,matrix,name:node['name']) : {}
       {'lengths'=>lengths,'bounds'=>bounds,'scales'=>scales,'mirrored'=>determinant<0,'rectangular'=>rectangular,
        'grainAxis'=>grain['grainAxis'],'grainSource'=>grain['grainSource'],'grainReview'=>grain['grainReview'],'grainDirection'=>grain['grainDirection'],
        'vertices'=>node['mesh']['vertices'],'triangles'=>node['mesh']['triangles']}
@@ -116,9 +116,11 @@ module PlanosSanto
     def material(id,kind,role: nil)
       found=id.is_a?(String) && !id.empty? && @catalog['items'].find { |item| item['id']==id && item['kind']==kind }
       raise ExportError,"Elegí #{kind=='sheet' ? 'una placa' : "un canto#{role ? " #{role}" : ''}"} de la biblioteca." unless found
-      missing=CatalogStore.missing(found)
-      raise ExportError,"La ficha #{kind=='sheet' ? 'de la placa' : 'del canto'} «#{found['name']}» está incompleta: falta #{missing.join(', ')}. Completala en la biblioteca." unless missing.empty?
+      raise ExportError,incomplete_message(found,kind) unless CatalogStore.missing(found).empty?
       found
+    end
+    def incomplete_message(item,kind)
+      "La ficha #{kind=='sheet' ? 'de la placa' : 'del canto'} «#{item['name']}» está incompleta: falta #{CatalogStore.missing(item).join(', ')}. Completala en la biblioteca."
     end
     def mm(number)
       # Same convention as the UI (es-AR): 1.234,5
@@ -199,16 +201,21 @@ module PlanosSanto
           base,height=dimensions(row)
           raise ExportError,"Las medidas de corte quedan en cero o negativas al descontar el canto (#{mm(base)} × #{mm(height)} mm)." unless base>0 && height>0
           fits=(base<=board['lengthMm']+0.1 && height<=board['widthMm']+0.1) || (row['grainPolicy']=='rotate' && height<=board['lengthMm']+0.1 && base<=board['widthMm']+0.1)
-          raise ExportError,"La pieza no entra en la placa: mide #{mm(base)} × #{mm(height)} mm y la placa es #{mm(board['lengthMm'])} × #{mm(board['widthMm'])} mm." unless fits
+          raise ExportError,"La pieza no entra en la placa: mide #{mm(base)} × #{mm(height)} mm y la placa es #{mm(board['lengthMm'])} × #{mm(board['widthMm'])} mm.#{turn_hint(board,base,height,board['lengthMm']+0.1,board['widthMm']+0.1)}" unless fits
           if method=='experto'
             raise ExportError,'Experto admite lados de al menos 50 mm; corregí la pieza o usá el método General.' unless base>=50 && height>=50
             length=board['lengthMm']-10; width=board['widthMm']-10
             usable_fit=(base<=length+1e-9 && height<=width+1e-9) || (row['grainPolicy']=='rotate' && height<=length+1e-9 && base<=width+1e-9)
-            raise ExportError,"Experto: la pieza de #{mm(base)} × #{mm(height)} mm no entra en la medida útil de #{mm(length)} × #{mm(width)} mm (refilado total de 10 mm por eje)." unless usable_fit
+            raise ExportError,"Experto: la pieza de #{mm(base)} × #{mm(height)} mm no entra en la medida útil de #{mm(length)} × #{mm(width)} mm (refilado total de 10 mm por eje).#{turn_hint(board,base,height,length,width)}" unless usable_fit
           end
         end
       end
       reasons
+    end
+    # 0.8.50: en una placa con veta la pieza no se gira sola; si girada entra, el motivo dice cómo se resuelve.
+    TURN_HINT=' Girada sí entra: girá la veta en Piezas.'.freeze
+    def turn_hint(board,base,height,length,width)
+      board['grain']==true && height<=length+1e-9 && base<=width+1e-9 ? TURN_HINT : ''
     end
     def dimensions(row)
       return [row['cutBase'],row['cutHeight']] if row['dimensionRule']=='explicit_cut'
@@ -353,7 +360,11 @@ module PlanosSanto
       end
       list=groups.values.map do |group|
         rows=group['rows'];board=group['board'];edges=board_edges(rows,items,group['thicknessMm'])
-        problems=rows.filter_map { |row| {'id'=>row['id'],'detail'=>row['detail'],'reasons'=>reasons[row['id']]} if reasons[row['id']] }
+        problems=rows.filter_map do |row|
+          found=reasons[row['id']];next unless found
+          # turnGrain (0.8.50): se resuelve girando la veta en Piezas; Maderera ofrece ir a esa fila.
+          {'id'=>row['id'],'detail'=>row['detail'],'reasons'=>found,'turnGrain'=>found.any? { |text| text.end_with?(TURN_HINT) }}
+        end
         names=edges.map { |edge| edge['sku'].empty? ? edge['name'] : edge['sku'] }
         blocker=edges.length>2 ? "Esta placa lleva #{edges.length} cantos distintos (#{names.join(', ')}) y el TXT admite dos: canto 1 y canto 2. Repintá los cantos para dejar dos por placa." : global
         notes=rows.count { |row| Array(OrderProposal.baseline(draft,row['id'])&.fetch('notes',nil)).any? { |note| note.is_a?(Hash) && note['group']=='edges' } }
@@ -362,11 +373,27 @@ module PlanosSanto
          # Biblioteca v4: un espesor fuera de la lista de la ficha no frena el TXT; solo se marca (como en Piezas).
          'thicknessInList'=>CatalogStore.in_list?(CatalogStore.thicknesses_of(board),group['thicknessMm']),
          'grain'=>[true,false].include?(board['grain']) ? board['grain'] : nil,'rowIds'=>rows.map { |row| row['id'] },
-         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'extraEdges'=>edges.drop(2),'problems'=>problems,'blocker'=>blocker,'edgeNotes'=>notes,
+         'edges'=>edges.first(2).each_with_index.map { |edge,index| edge.merge('code'=>index+1) },'extraEdges'=>edges.drop(2),'problems'=>problems,'fichas'=>incomplete_fichas(rows,problems),'blocker'=>blocker,'edgeNotes'=>notes,
          'unlinkedSides'=>unlinked['sides'],'edgeReview'=>edge_review(draft,rows)}
       end
       {'boards'=>list.sort_by { |b| [b['name'].downcase,b['thicknessMm'],b['key']] },'outside'=>outside,
        'unlinkedEdges'=>unlinked_edges(draft,draft['rows'].select { |row| row['include'] })}
+    end
+    # 0.8.50: fichas incompletas que frenan esta placa, una vez cada una con el motivo exacto que repite cada pieza
+    # (`reasons`): Maderera lo dice una sola vez y lleva a la ficha en Materiales.
+    def incomplete_fichas(rows,problems)
+      found={}
+      rows.each do |row|
+        [[row['materialId'],'sheet'],[row['principalId'],'edge'],[row['secondaryId'],'edge']].each do |id,kind|
+          next if id.to_s.empty? || found.key?([id,kind])
+          item=@catalog['items'].find { |entry| entry['id']==id && entry['kind']==kind }
+          found[[id,kind]]=item && CatalogStore.missing(item).any? ? {'catalogId'=>id,'kind'=>kind,'name'=>item['name'].to_s,'reason'=>incomplete_message(item,kind)} : nil
+        end
+      end
+      found.values.compact.filter_map do |ficha|
+        count=problems.count { |problem| problem['reasons'].include?(ficha['reason']) }
+        ficha.merge('missing'=>CatalogStore.missing(@catalog['items'].find { |entry| entry['id']==ficha['catalogId'] }),'pieces'=>count) if count.positive?
+      end
     end
     # 0.8.49: por material pintado, los lados que van con 0 en el TXT y sus piezas (OrderProposal.edge_review). Solo informa.
     def edge_review(draft,rows)

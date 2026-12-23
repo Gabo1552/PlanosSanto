@@ -215,7 +215,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   const project=single();project.furniture[0].name='Bajo mesada con cajonera, especiero extraíble y cesto de residuos de la cocina principal';
   expect((await fitError(project)).kind).toBe('header');
   const long=single();long.name='Proyecto de cocina integral con isla central, alacenas superiores, despensa, lavadero, vestidor y placard del dormitorio principal';
-  expect((await fitError(long)).action).toBe('Acortá el nombre del mueble o del proyecto.');
+  expect((await fitError(long)).action).toBe('Acortá el nombre del archivo de SketchUp.');
  });
  it('un logotipo vertical se rechaza antes de dibujarlo',async()=>{
   const probe=await PDFDocument.create(),png=await probe.embedPng(logo);
@@ -239,13 +239,13 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   // Sin pedido entra: la leyenda de cantos era la que sobraba.
   await expect(createOfflinePdf(project,regular,mono)).resolves.toBeInstanceOf(Uint8Array);
  });
- it('un listado largo con pedido sigue en la hoja 2 y sugiere quitar el pedido o plegar por medidas',async()=>{
+ it('un listado largo con pedido sigue en la hoja 2 y sugiere quitar el pedido, que es lo que alcanza',async()=>{
   const project=single(),f=project.furniture[0],template=f.pieces[0];
   f.pieces=Array.from({length:16},(_,i)=>({...template,id:`fila/${i}`,code:`P${String(i+1).padStart(2,'0')}`,name:`Pieza ${i+1}`,definition:`def-${i}`}));
   const references=Object.fromEntries(f.pieces.map(p=>[p.id,{...placa,board:'Melamina Blanco Nieve 18 mm de primera calidad con veta horizontal'}]));
   const advice=await fitAdvice(project,references);
   expect(advice.detail).toMatch(/^Necesita \d+ mm de \d+ mm/);
-  expect(advice.action).toBe('Desactivá «Imprimir placa y cantos» en Opciones de guardado o activá «Agrupar por medidas en el listado A4».');
+  expect(advice.action).toBe('Desactivá «Imprimir placa y cantos» en Opciones de guardado.');
  });
  it('un listado largo de componentes iguales sugiere agruparlos antes que acortar nombres',async()=>{
   const project=single(),f=project.furniture[0],template=f.pieces[0];
