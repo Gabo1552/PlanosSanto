@@ -3,7 +3,7 @@
 .smart-paint-palette{--sp-ink:var(--text);--sp-muted:var(--text-muted);--sp-line:var(--border);--sp-accent:var(--color-primary);--sp-surface:var(--canvas);display:block;box-sizing:border-box;width:100%;max-width:620px;margin:auto;background:var(--canvas);padding:18px;color:var(--sp-ink);font-size:14px;line-height:1.45;min-height:100vh}
 .smart-paint-palette *{box-sizing:border-box}.smart-paint-palette>*{min-width:0}.smart-paint-palette header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid var(--sp-line);padding-bottom:12px;margin-bottom:12px}.smart-paint-palette header>div{min-width:0}.smart-paint-palette h1{font-size:21px;line-height:1.2;margin:4px 0}.smart-paint-palette header p{font-size:12px;color:var(--sp-muted);margin:5px 0 0}.smart-eyebrow{font-size:11px;font-weight:750;letter-spacing:.12em;color:var(--sp-accent)}
 .smart-paint-palette button{min-height:34px;border:1px solid var(--sp-line);border-radius:6px;background:#fff;color:var(--sp-ink);font:inherit;font-weight:600;padding:8px 10px;white-space:normal;transition:border-color .12s,background-color .12s}.smart-paint-palette button:hover:not(:disabled){border-color:var(--sp-accent);background:var(--surface-selected)}.smart-paint-palette button:focus-visible,.smart-paint-palette input:focus-visible,.smart-paint-palette select:focus-visible,.smart-paint-palette summary:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}.smart-paint-palette button:disabled{opacity:.52;cursor:not-allowed}.smart-paint-palette button[aria-pressed=true]{border:2px solid var(--sp-accent);background:var(--surface-selected);color:var(--sp-accent)}.smart-paint-palette button.primary{background:var(--sp-accent);border-color:var(--sp-accent);color:white}.smart-paint-palette button.primary:disabled{background:var(--text-subtle);border-color:var(--text-subtle);color:#fff;opacity:.75}
-.smart-paint-palette nav,.smart-paint-actions,.smart-arm,.smart-paint-palette footer{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.smart-paint-palette nav button{display:flex;flex:1;align-items:center;justify-content:center;gap:5px;min-width:74px;font-size:12px;padding:8px 6px;line-height:1.2}.smart-paint-palette nav button svg{flex:none}.smart-paint-palette label{display:flex;flex-direction:column;gap:6px;margin:10px 0;font-size:13px}.smart-paint-palette label.smart-check{flex-direction:row;align-items:flex-start;gap:8px}.smart-paint-palette input:not([type=checkbox]),.smart-paint-palette select{width:100%;min-width:0;min-height:36px;border:1px solid var(--border-strong);border-radius:5px;background:#fff;color:var(--sp-ink);padding:7px;font:inherit}.smart-paint-palette input[type=checkbox]{width:16px;height:16px;margin:2px 0;flex-shrink:0}
+.smart-paint-palette nav,.smart-paint-actions,.smart-arm,.smart-paint-palette footer{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.smart-paint-palette nav button{display:flex;flex:1;align-items:center;justify-content:center;gap:5px;min-width:74px;font-size:12px;padding:8px 6px;line-height:1.2}.smart-paint-palette nav button svg{flex:none}.smart-paint-palette label{display:flex;flex-direction:column;gap:6px;margin:10px 0;font-size:13px}.smart-paint-palette label.smart-check{flex-direction:row;align-items:flex-start;gap:8px}.smart-paint-palette input:not([type=checkbox]):not([type=search]),.smart-paint-palette select{width:100%;min-width:0;min-height:36px;border:1px solid var(--border-strong);border-radius:5px;background:#fff;color:var(--sp-ink);padding:7px;font:inherit}.smart-paint-palette input[type=checkbox]{width:16px;height:16px;margin:2px 0;flex-shrink:0}
 .smart-current{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;padding:12px;background:var(--surface-selected);border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 5px #0000280a;margin:12px 0}.smart-current>div{min-width:0}.smart-current small{display:block;font-size:11px;color:var(--sp-muted);line-height:1.4}.smart-current strong{font-size:14px;overflow-wrap:anywhere}.smart-current p{margin:3px 0;font-size:12px}.smart-current-preview{display:flex;flex:none;width:56px;height:56px;border:1px solid var(--border-strong);border-radius:5px;overflow:hidden;background:#fff}.smart-current-preview>span{display:grid;place-items:center;width:100%;height:100%;font-size:var(--fs-eyebrow);text-align:center;color:var(--sp-muted);padding:3px}.smart-current-preview img{display:block;width:100%;height:100%;object-fit:cover}.smart-current-empty{font-size:26px;line-height:1;color:var(--sp-accent);flex:none}.smart-selected-material{font-size:12px}.smart-selected-material small{font-size:11px}
 .smart-materials{max-height:270px;overflow:auto;display:grid;gap:7px;scrollbar-gutter:stable}.smart-materials>button{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:9px;background:white}.smart-materials>button>span:last-child{min-width:0}.smart-materials small{display:block;font-size:12px;color:var(--sp-muted);overflow-wrap:anywhere;line-height:1.4}.smart-swatch{flex-shrink:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-strong);width:46px;height:46px;border-radius:5px;overflow:hidden;background:var(--surface-sunken);font-size:18px;color:var(--text-subtle)}.smart-swatch img{display:block;width:100%;height:100%;object-fit:cover}
 .smart-paint-palette details{border:1px solid var(--sp-line);padding:11px;border-radius:7px;margin:12px 0;background:var(--sp-surface)}.smart-paint-palette details summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--text-muted);min-height:24px}.smart-axis{display:flex;gap:12px}.smart-axis label{flex:1;min-width:0}.smart-help{font-size:12px;color:var(--sp-muted);line-height:1.55}.smart-tool-state{padding:11px;background:var(--surface-2);border-left:4px solid var(--border-input);border-radius:0 6px 6px 0;font-size:12px}.smart-tool-state strong{font-size:13px}.smart-tool-state.active{background:var(--surface-selected);border-color:var(--color-primary)}.smart-tool-state p{margin:5px 0;overflow-wrap:anywhere}.smart-paint-palette footer{padding-top:12px;border-top:1px solid var(--sp-line)}.smart-paint-palette.compact{max-width:440px;padding:12px}.smart-paint-palette.compact header button{flex-shrink:0}.smart-arm .primary{flex:1;min-width:180px}.smart-hover{font-size:12px;border:1px solid var(--sp-line);border-radius:6px;padding:10px;margin-top:11px;background:white;overflow-wrap:anywhere}.smart-hover p{margin:5px 0}.smart-hover ul{max-height:110px;overflow:auto;padding-left:20px;margin:7px 0}.smart-hover code{font-size:12px}.smart-paint-palette.compact nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.smart-paint-palette.compact nav button{width:100%}.smart-paint-palette.compact nav button:last-child{grid-column:1/-1}.smart-sample-help{padding:10px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface-2);font-size:12px;line-height:1.5}.smart-sample-help p{margin:5px 0}.smart-paint-palette .warning{border:1px solid var(--warning-line);border-radius:6px;padding:10px;background:var(--warning-bg);color:var(--warning-ink);font-size:13px}.smart-paint-palette .warning[role=alert]{border-color:var(--danger-line);background:var(--danger-bg);color:var(--danger-ink)}
@@ -15,122 +15,121 @@
 
 body.standalone-paint-body{margin:0;background:var(--canvas)}
 
-/* Immediate piece painter. A separate modeless entry, no per-click forms. */
-.smart-paint-palette.immediate-palette{box-sizing:border-box;max-width:none;width:100%;min-height:100vh;margin:0;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--canvas);font-size:13px}
-.immediate-palette header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:0;border:0}
-.immediate-palette header h1{font-size:17px;margin:0;line-height:1.2}
-.immediate-palette .smart-eyebrow{font-size:var(--fs-eyebrow);letter-spacing:1.6px}
-.immediate-palette .immediate-header-actions{display:flex;gap:6px}
-.immediate-palette button{font-size:12px;min-height:30px;padding:5px 9px;border-radius:6px}
-.immediate-palette .immediate-controls{display:flex;align-items:center;gap:8px}
-.immediate-palette nav{display:flex;flex:0 0 auto;grid-template-columns:none;gap:5px;margin:0}
-.immediate-palette nav button{display:flex;align-items:center;gap:5px}
+/* 0.8.51 · Paleta flotante (palette.html): controles arriba, muestras en el medio (lo único que se desplaza) y pie
+   abajo. El título está en la barra de la ventana. Lo elegido va en tono suave: el único botón oscuro es el que sigue
+   («Pintar» en pausa, «+ Material» sin materiales). */
+.smart-paint-palette.immediate-palette{display:flex;flex-direction:column;gap:6px;max-width:none;height:100vh;min-height:0;margin:0;padding:6px 12px 0;overflow:auto;background:var(--canvas);font-family:var(--font);font-size:13px}
+.immediate-palette>*{flex:none;min-width:0}
+.immediate-palette button{min-height:30px;padding:4px 9px;border-radius:6px;font-size:12px}
+.smart-paint-palette.immediate-palette :is(nav,.immediate-segmented) button[aria-pressed=true],.smart-paint-palette.immediate-palette :is(nav,.immediate-segmented) button[aria-pressed=true]:hover:not(:disabled){border-color:var(--sp-accent);background:var(--surface-selected);color:var(--sp-accent);box-shadow:inset 0 0 0 1px var(--sp-accent)}
+.immediate-palette .immediate-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px}
+.smart-paint-palette.immediate-palette header{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px;margin:0;padding:0;border:0}
+.immediate-palette .immediate-controls{grid-column:1;grid-row:1;display:flex;align-items:center;gap:8px}
+.immediate-palette nav{display:flex;flex:none;gap:5px;margin:0}
+.immediate-palette nav button{display:flex;flex:none;align-items:center;gap:5px;min-width:0;padding:4px 9px;font-size:12px;white-space:nowrap}
 .immediate-palette .immediate-search{flex:1;min-width:80px;margin:0}
-.immediate-palette .immediate-search input{margin:0;height:31px;padding:5px 8px;font-size:12px;width:100%}
-.immediate-palette .immediate-more{position:relative;margin:0;flex:0 0 auto;border:0;padding:0}
-.immediate-palette .immediate-more summary{list-style:none;font-size:20px;line-height:25px;cursor:pointer;padding:0 7px;border:1px solid var(--border-strong);border-radius:6px}
-.immediate-palette .immediate-more>div{position:absolute;right:0;top:33px;z-index:10;min-width:180px;display:grid;gap:5px;padding:8px;background:#fff;border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 5px 18px #00002826}
-.immediate-palette .immediate-current{display:flex;align-items:center;gap:8px;min-height:35px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:#fff}
-.immediate-palette .immediate-current strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:13px}
+.immediate-palette .immediate-search input{width:100%}
+/* Menú «···»: acciones y vista. */
+.immediate-palette .immediate-more{position:relative;flex:none;margin:0;padding:0;border:0;background:none}
+.immediate-palette .immediate-more summary{list-style:none;min-height:30px;padding:0 7px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);font-size:20px;line-height:26px;cursor:pointer}
+.immediate-palette .immediate-menu{position:absolute;right:0;top:34px;z-index:10;display:grid;gap:8px;width:max-content;max-width:calc(100vw - 24px);max-height:calc(100vh - 90px);overflow-y:auto;padding:8px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:var(--shadow-pop)}
+.immediate-palette .immediate-menu-actions{display:grid;gap:5px}
+.immediate-palette .immediate-view{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.immediate-palette .immediate-view-toggles{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}
+.immediate-palette .immediate-view-toggles>span{font-size:12px;color:var(--sp-muted)}
+.immediate-palette .immediate-view-toggles button[aria-pressed=true]{border-color:var(--sp-accent);background:var(--surface-selected)}
+/* Material activo. */
+.immediate-palette .immediate-current{display:flex;align-items:center;gap:8px;min-height:36px;padding:2px 3px 2px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+.immediate-palette .immediate-current strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .immediate-palette .immediate-current strong.immediate-split{display:flex;white-space:pre}
-.immediate-palette .immediate-split .name-head{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.immediate-palette .immediate-split .name-tail{flex:none}
-.immediate-palette .immediate-current-swatch{width:30px;height:30px;flex:0 0 30px;border-radius:5px;overflow:hidden;background:var(--surface-sunken);border:1px solid var(--border-strong);display:block}
-.immediate-palette .immediate-current-swatch>span{width:100%;height:100%;display:block}
+.immediate-palette .name-head{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.immediate-palette .name-tail{flex:none}
+.immediate-palette .immediate-current-swatch{display:block;flex:0 0 26px;width:26px;height:26px;border:1px solid var(--border-strong);border-radius:5px;overflow:hidden;background:var(--surface-sunken)}
+.immediate-palette .immediate-current-swatch>span{display:block;width:100%;height:100%}
 .immediate-palette .immediate-current-swatch img,.immediate-palette .immediate-swatch img{display:block;width:100%;height:100%;object-fit:cover}
-.immediate-palette .immediate-active,.immediate-palette .immediate-idle{font-size:11px;white-space:nowrap;color:var(--success-ink)}
-.immediate-palette .immediate-idle{color:var(--text-muted)}
-.immediate-palette .immediate-library{display:flex;gap:7px;overflow-x:auto;overflow-y:hidden;min-height:82px;padding:2px 1px 5px;align-items:stretch}
-.immediate-palette .immediate-material{display:flex;flex-direction:column;flex:0 0 96px;gap:4px;padding:4px;align-items:stretch;min-width:0;background:#fff;border:1px solid var(--border-strong);border-radius:6px;min-height:79px}
-.immediate-palette .immediate-material[aria-pressed=true]{border:2px solid var(--sp-accent);padding:3px;background:var(--surface-selected)}
-.immediate-palette .immediate-swatch{display:block;height:42px;border-radius:3px;overflow:hidden;background:var(--border);color:var(--text-muted);line-height:42px;text-align:center;font-size:24px}
-.immediate-palette .immediate-name{display:block;min-height:2.4em;overflow:hidden;overflow-wrap:anywhere;font-size:11px;line-height:1.2;font-weight:600;text-align:left}
-.immediate-palette .immediate-name .name-head,.immediate-palette .immediate-name .name-tail{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.immediate-palette .immediate-recents{display:flex;align-items:center;gap:5px;overflow-x:auto;white-space:nowrap;font-size:11px}
-.immediate-palette .immediate-recents button{font-size:11px;min-height:25px;padding:3px 6px;white-space:nowrap}
-.immediate-palette .immediate-footer{display:flex;gap:8px;justify-content:space-between;margin:0;padding:0;border:0;background:none;min-height:17px;align-items:center}
-.immediate-palette .immediate-footer p{font-size:11px;margin:0;color:var(--text-muted)}
-.immediate-palette .immediate-footer>span{font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.immediate-palette .immediate-notice{display:none}
-.immediate-palette .immediate-error{margin:0;padding:8px;font-size:12px;line-height:1.4}
-@media(max-width:520px){.smart-paint-palette.immediate-palette{padding:8px}.immediate-palette .immediate-controls{flex-wrap:wrap}.immediate-palette .immediate-search{min-width:80px}.immediate-palette .immediate-current strong{font-size:12px}.immediate-palette .immediate-active,.immediate-palette .immediate-idle{font-size:var(--fs-eyebrow)}.immediate-palette nav button{padding:5px 7px;font-size:11px}.immediate-palette nav button svg{width:16px;height:16px}.immediate-palette .immediate-material{flex-basis:92px}}
-.immediate-palette{font-family:var(--font)}
-.immediate-palette .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-/* 0.8.8: install-on-choice hint and materials that need attention (real cause + action). */
-.immediate-palette .immediate-install-hint{display:block;font-size:var(--fs-eyebrow);line-height:1.2;color:var(--text-muted)}
-.smart-paint-palette .paint-attention{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--warning-line);border-radius:6px;background:var(--warning-bg)}
-.smart-paint-palette .paint-attention>span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--warning-ink)}
-.smart-paint-palette .paint-attention ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto}
-.smart-paint-palette .paint-attention-row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.smart-paint-palette .paint-attention-row p{margin:2px 0 0;font-size:12px;line-height:1.35}
-.smart-paint-palette .paint-attention-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
-.smart-paint-palette .paint-color-field input{width:34px;height:28px;padding:0;border:1px solid #c9c2b3;border-radius:4px;background:none}
-/* Hito 2: cantos por clic, alcance del clic y veredicto del hover. Compacto para 680x320 y 360 px. */
-.smart-paint-palette.quick-mode.immediate-palette header{margin:0;padding:0}
-.immediate-palette nav button{white-space:nowrap}
+.immediate-palette .immediate-active,.immediate-palette .immediate-idle{font-size:12px;white-space:nowrap;color:var(--success-ink)}
+.immediate-palette .immediate-idle{padding-right:5px;color:var(--text-muted)}
+.immediate-palette .immediate-error{margin:0;padding:4px 8px;font-size:12px;line-height:1.4}
+/* Cantos por clic, alcance y recientes, en un renglón. */
 .immediate-palette .immediate-options{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0}
 .immediate-palette .immediate-segmented{display:inline-flex;align-items:center;margin:0;min-width:0;max-width:100%}
-.immediate-palette .immediate-segmented>span{font-size:11px;color:var(--sp-muted);margin-right:6px}
-.immediate-palette .immediate-segmented button{min-height:27px;padding:3px 10px;margin:0 0 0 -1px;border-radius:0;font-size:12px;white-space:nowrap}
+.immediate-palette .immediate-segmented>span{font-size:12px;color:var(--sp-muted);margin-right:6px}
+.immediate-palette .immediate-segmented button{min-height:27px;padding:3px 9px;margin:0 0 0 -1px;border-radius:0;white-space:nowrap}
 .immediate-palette .immediate-segmented button:first-of-type{margin-left:0;border-radius:6px 0 0 6px}
 .immediate-palette .immediate-segmented button:last-child{border-radius:0 6px 6px 0}
 .immediate-palette .immediate-segmented button[aria-pressed=true]{position:relative;z-index:1}
-.immediate-palette .immediate-scope-warning{font-size:11px;line-height:1.3;color:var(--warning-ink);background:var(--warning-bg);border:1px solid var(--warning-line);border-radius:5px;padding:3px 7px;min-width:0;overflow-wrap:anywhere}
-.immediate-palette .immediate-footer>.immediate-verdict{max-width:55%;color:var(--text-muted)}
-.immediate-palette .immediate-footer>.immediate-verdict.blocked{color:var(--danger-ink);font-weight:650;white-space:normal;text-align:right;line-height:1.3}
-.immediate-palette .immediate-keys{margin:0;font-size:var(--fs-eyebrow);line-height:1.3;color:var(--text-muted)}
-@media(max-width:520px){.immediate-palette .immediate-segmented button{padding:3px 8px}.immediate-palette .immediate-footer>.immediate-verdict{max-width:50%}}
-/* Hito 7 · pincel avanzado: vista y cuentagotas (0.8.50: dentro de «···»), profundidad y ayuda. */
-.immediate-palette .immediate-view{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0}
-.immediate-palette .immediate-view-toggles{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}
-.immediate-palette .immediate-view-toggles>span{font-size:11px;color:var(--sp-muted);margin-right:1px}
-.immediate-palette .immediate-view-toggles button{min-height:27px;padding:3px 9px;font-size:12px;white-space:nowrap}
-.immediate-palette .immediate-view-toggles button[aria-pressed=true]{background:var(--surface-selected);border-color:var(--sp-accent);font-weight:650}
-.immediate-palette .immediate-missing{font-size:11px;line-height:1.3;color:var(--danger-ink);background:var(--danger-bg);border:1px solid var(--danger-line);border-radius:5px;padding:3px 7px;white-space:nowrap}
-.immediate-palette .immediate-sampling{margin:0;font-size:12px;line-height:1.35;color:var(--info-ink);background:var(--info-bg);border:1px solid var(--info-line);border-radius:5px;padding:4px 8px}
+.immediate-palette .immediate-recents{display:flex;flex:1 1 190px;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;height:27px;overflow:hidden;font-size:12px;color:var(--sp-muted)}
+.immediate-palette .immediate-recents>span{line-height:27px}
+.immediate-palette .immediate-recents button{display:flex;min-height:27px;max-width:170px;padding:3px 7px;white-space:pre}
+.immediate-palette .immediate-scope-warning{font-size:12px;line-height:1.3;color:var(--warning-ink);background:var(--warning-bg);border:1px solid var(--warning-line);border-radius:5px;padding:3px 7px;min-width:0;overflow-wrap:anywhere}
+.immediate-palette .immediate-missing{font-size:12px;line-height:1.3;color:var(--danger-ink);background:var(--danger-bg);border:1px solid var(--danger-line);border-radius:5px;padding:3px 7px;white-space:nowrap}
 .immediate-palette .immediate-missing.complete{color:var(--success-ink);background:none;border-color:var(--border)}
-.immediate-palette .immediate-missing:empty,.immediate-palette .immediate-sampling:empty{padding:0;border:0;background:none}
-.immediate-palette .immediate-sampling:empty{position:absolute}
-.immediate-palette .immediate-depth{font-size:11px;color:var(--text-muted);font-weight:600}
-.immediate-palette .immediate-help{display:flex;align-items:center;gap:6px;min-width:0}
-.immediate-palette .immediate-help .help-trigger{min-height:22px;padding:0 7px;font-size:11px}
-/* 0.8.31: materiales del proyecto. Solo los del SKP a la vista; el resto de la biblioteca, plegado. */
-.smart-paint-palette .paint-project-invite{margin:4px 0;padding:6px 8px;border:1px dashed var(--border-strong);border-radius:6px;background:#fff;font-size:12px;line-height:1.35;color:var(--sp-muted)}
+.immediate-palette .immediate-missing:empty{position:absolute;padding:0;border:0;background:none}
+/* Muestras: ocupan todo lo que queda y bajan con la rueda del mouse. */
+.immediate-palette .immediate-scroll{flex:1 0 77px;height:0;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.immediate-palette .immediate-scroll>*{flex:none;min-width:0;margin:0}
+.immediate-palette .immediate-scroll::-webkit-scrollbar{width:10px}
+.immediate-palette .immediate-scroll::-webkit-scrollbar-thumb{border:2px solid var(--canvas);border-radius:5px;background:var(--border-strong)}
+.immediate-palette .immediate-library{display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:5px}
+.immediate-palette .immediate-library>p{grid-column:1/-1;margin:6px 0}
+.immediate-palette .immediate-material{display:flex;flex-direction:column;gap:3px;min-width:0;min-height:75px;padding:4px;align-items:stretch;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
+.immediate-palette .immediate-material[aria-pressed=true]{border:2px solid var(--sp-accent);padding:3px;background:var(--surface-selected)}
+.immediate-palette .immediate-swatch{display:block;height:34px;border-radius:3px;overflow:hidden;background:var(--border);color:var(--text-muted);line-height:34px;text-align:center;font-size:24px}
+.immediate-palette .immediate-name{display:block;min-height:2.4em;overflow:hidden;overflow-wrap:anywhere;font-size:12px;line-height:1.2;font-weight:600;text-align:left}
+.immediate-palette .immediate-name .name-head,.immediate-palette .immediate-name .name-tail{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.immediate-palette .immediate-install-hint{display:block;font-size:12px;line-height:1.2;text-align:left;color:var(--text-muted)}
+/* Pie: qué hace el clic, o qué hay bajo el cursor, y los atajos. */
+.smart-paint-palette.immediate-palette .immediate-foot{position:sticky;bottom:0;z-index:3;display:flex;flex-wrap:nowrap;align-items:center;gap:4px 12px;margin:0 -12px;padding:3px 12px;background:var(--canvas);border-top:1px solid var(--border)}
+.immediate-palette .immediate-footer{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0;min-height:24px;font-size:12px;line-height:1.35;color:var(--text-muted)}
+.immediate-palette .immediate-footer p{margin:0}
+.immediate-palette .immediate-verdict{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.immediate-palette .immediate-verdict.blocked{color:var(--danger-ink);font-weight:650;white-space:normal}
+.immediate-palette .immediate-depth{font-weight:600}
+.immediate-palette .immediate-hover-swatch{display:inline-block;width:10px;height:10px;margin:0 4px 0 1px;vertical-align:-1px;border:1px solid var(--border-input);border-radius:2px;background:var(--surface)}
+.immediate-palette .immediate-hover-swatch.empty{background:transparent;border-style:dashed}
+.immediate-palette .immediate-help{display:flex;flex:none;align-items:center;gap:6px}
+.immediate-palette .immediate-keys{margin:0;font-size:12px;line-height:1.3;color:var(--text-muted)}
+.smart-paint-palette.immediate-palette .immediate-foot .help-trigger{flex:none;width:28px;min-width:28px;height:24px;min-height:24px;padding:0}
+.immediate-palette .immediate-notice{display:none}
+@media(min-width:521px){.immediate-palette .immediate-menu{grid-template-columns:auto auto;gap:14px}}
+/* Angosta: modos y «+ Material» en un renglón, buscador y «···» en el siguiente. */
+@media(max-width:520px){
+.smart-paint-palette.immediate-palette{padding:6px 8px 0}
+.immediate-palette .immediate-controls{display:contents}
+.immediate-palette nav{grid-column:1;grid-row:1}
+.immediate-palette .immediate-search{grid-column:1/-1;grid-row:2;margin-right:44px}
+.immediate-palette .immediate-more{grid-column:2;grid-row:2;justify-self:end}
+.smart-paint-palette.immediate-palette .immediate-foot{flex-wrap:wrap;margin:0 -8px;padding:3px 8px}
+.immediate-palette .immediate-footer{flex-basis:100%}
+.immediate-palette .immediate-help{flex:1;justify-content:space-between}
+}
+@media(max-width:400px){.immediate-palette nav button svg{display:none}.immediate-palette nav button{padding:4px 7px}}
+/* Mínima (360x260): el pie en un renglón (los atajos quedan en «?») y los recientes, los que entren. */
+@media(max-width:520px) and (max-height:360px){
+.smart-paint-palette.immediate-palette{gap:4px;padding-top:4px}.immediate-palette .immediate-top{gap:4px 8px}
+.smart-paint-palette.immediate-palette .immediate-foot{flex-wrap:nowrap}.immediate-palette .immediate-footer{flex-basis:0}.immediate-palette .immediate-help{flex:none}.immediate-palette .immediate-keys{display:none}
+.immediate-palette .immediate-options{gap:4px 8px}.immediate-palette .immediate-segmented>span{display:none}.immediate-palette .immediate-segmented button{padding:3px 7px}
+.immediate-palette .immediate-recents{flex:1 1 0}.immediate-palette .immediate-recents>span{display:none}.immediate-palette .immediate-recents button{max-width:100%}
+}
+/* Ayuda «?» en la paleta: style.css no se carga en esta ventana. */
+.standalone-paint-body .help-popover{position:fixed;z-index:20;box-sizing:border-box;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;padding:10px 14px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;box-shadow:var(--shadow-pop);font:12px/1.45 var(--font)}
+.standalone-paint-body .help-popover:focus{outline:none}
+.standalone-paint-body .help-popover-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+.standalone-paint-body .help-popover-heading button{width:28px;height:28px;padding:0;border:0;background:none;color:var(--text-muted);font-size:20px;cursor:pointer}
+.standalone-paint-body .help-copy p{margin:6px 0}
+.standalone-paint-body .help-popover>small{display:block;font-size:12px;color:var(--text-muted)}
+/* Materiales que necesitan atención y materiales del proyecto (0.8.8 y 0.8.31). */
+.smart-paint-palette .paint-attention{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--warning-line);border-radius:6px;background:var(--warning-bg)}
+.smart-paint-palette .paint-attention>span{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--warning-ink)}
+.smart-paint-palette .paint-attention ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.smart-paint-palette .paint-attention-row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.smart-paint-palette .paint-attention-row p{margin:2px 0 0;font-size:12px;line-height:1.35}
+.smart-paint-palette .paint-attention-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.smart-paint-palette .paint-color-field input{width:34px;height:28px;padding:0;border:1px solid var(--border-strong);border-radius:4px;background:none}
+.smart-paint-palette .paint-project-invite{margin:4px 0;padding:6px 8px;border:1px dashed var(--border-strong);border-radius:6px;background:var(--surface);font-size:12px;line-height:1.35;color:var(--sp-muted)}
 .smart-paint-palette .paint-others{display:flex;flex-direction:column;gap:4px;margin:4px 0}
 .smart-paint-palette .paint-others-toggle{align-self:flex-start;min-height:28px;padding:4px 8px;font-size:12px;background:transparent;border-color:transparent;color:var(--sp-ink)}
-.smart-paint-palette .paint-others-toggle:hover:not(:disabled){background:#fff;border-color:var(--sp-line)}
-.smart-paint-palette .paint-others-help{font-size:11px;color:var(--sp-muted)}
+.smart-paint-palette .paint-others-toggle:hover:not(:disabled){background:var(--surface);border-color:var(--sp-line)}
+.smart-paint-palette .paint-others-help{font-size:12px;color:var(--sp-muted)}
 .smart-paint-palette .paint-outside-hint{color:var(--info-ink)!important}
 .smart-paint-palette .paint-project-note{margin:2px 0;font-size:12px;line-height:1.35;color:var(--success-ink)}
-/* 0.8.41: material actual de la pieza bajo el cursor, junto a su nombre. */
-.immediate-palette .immediate-hover-swatch{display:inline-block;width:10px;height:10px;margin:0 4px 0 1px;vertical-align:-1px;border:1px solid #9aa0b8;border-radius:2px;background:#fff}
-.immediate-palette .immediate-hover-swatch.empty{background:transparent;border-style:dashed}
-/* 0.8.50: menú «···» con acciones y vista; el pie (qué hace el clic, por qué no pinta y los atajos) queda siempre a la vista. */
-.immediate-palette .immediate-more>.immediate-menu{width:max-content;max-width:calc(100vw - 24px);max-height:calc(100vh - 90px);overflow-y:auto;gap:8px}
-.immediate-palette .immediate-menu-actions{display:grid;gap:5px}
-.immediate-palette .immediate-menu .immediate-view{flex-direction:column;align-items:flex-start;gap:8px}
-.immediate-palette .immediate-foot{position:sticky;bottom:0;z-index:3;display:flex;flex-direction:column;gap:2px;margin:0 -12px -10px;padding:5px 12px 6px;background:var(--canvas);border-top:1px solid var(--border)}
-.immediate-palette .immediate-foot .immediate-footer{flex-wrap:wrap;gap:2px 8px}
-@media(min-width:521px){.immediate-palette .immediate-more>.immediate-menu{grid-template-columns:auto auto;gap:14px}}
-@media(max-width:520px){.immediate-palette .immediate-foot{margin:0 -8px -8px;padding:4px 8px}}
-/* Ventana inicial (680x320) y más baja: el título ya está en la barra de la ventana; los modos comparten renglón con «+ Material». */
-@media(max-height:360px){
-.smart-paint-palette.immediate-palette{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:6px 8px;padding-top:6px}
-.immediate-palette>*{grid-column:1/-1;min-width:0}
-.smart-paint-palette.immediate-palette header{grid-column:2;grid-row:1}
-.immediate-palette header>div:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
-.immediate-palette .immediate-controls{grid-column:1;grid-row:1}
-.immediate-palette .immediate-current{min-height:0;padding:3px 8px}
-.immediate-palette .immediate-current-swatch{width:26px;height:26px;flex-basis:26px}
-.immediate-palette .immediate-error{padding:4px 8px}
-.immediate-palette .immediate-swatch{height:32px;line-height:32px}
-.immediate-palette .immediate-library{min-height:72px}.immediate-palette .immediate-material{min-height:68px}
-.smart-paint-palette.immediate-palette nav button{min-height:30px;padding:4px 9px}.smart-paint-palette.immediate-palette .immediate-search input{min-height:30px;height:30px}
-}
-@media(max-height:360px) and (max-width:520px){
-.immediate-palette .immediate-controls{display:contents}
-.immediate-palette nav{grid-column:1;grid-row:1}.immediate-palette nav button svg{display:none}
-.immediate-palette .immediate-search{grid-column:1;grid-row:2}
-.immediate-palette .immediate-more{grid-column:2;grid-row:2;justify-self:end}
-.immediate-palette .immediate-foot{flex-direction:row;align-items:center;gap:8px}.immediate-palette .immediate-foot .immediate-footer{flex:1;min-width:0}.immediate-palette .immediate-keys{display:none}
-}

@@ -69,7 +69,7 @@ test('hito2: selector 1·2·4 toma settings.edgeCount, viaja en smart_quick_star
  await page.getByLabel('Más herramientas de pintura',{exact:true}).click();await page.getByRole('button',{name:'Quitar canto',exact:true}).click();await expect.poll(()=>starts().length).toBe(4);
  expect(starts()[3].data).toMatchObject({mode:'remove_edge',edgeCount:4,scope:'unique'});await expect(edgeGroup(page)).toBeVisible();
  expect(requests('smart_tool_stop')).toHaveLength(0);expect(requests('smart_tool_start')).toHaveLength(0);
- await expect(page.getByText('● Pintando',{exact:true})).toBeVisible();
+ await expect(page.getByText('● Quitando',{exact:true})).toBeVisible();
 });
 
 test('hito2: arranque con material elegido usa la cantidad persistida, no 1 fijo',async({page},info)=>{
@@ -94,20 +94,20 @@ test('hito2: Ctrl+Tab en el modelo (options.edgeCount 4) actualiza el selector',
 
 test('hito2: «Todas las iguales (4)» autoriza en la misma solicitud y cambiar de material vuelve a «Solo esta»',async({page},info)=>{
  await boot(page,info.outputDir,{active:sheetOptions});
- await expect(scopeGroup(page).getByRole('button',{name:'Todas las iguales (—)',exact:true})).toBeVisible();
+ await expect(scopeGroup(page).getByRole('button',{name:'Todas las iguales',exact:true})).toBeVisible();
  await expect(scopeGroup(page).getByRole('button',{name:'Solo esta',exact:true})).toHaveAttribute('aria-pressed','true');
  await push(page,{active:true,mode:'sheet',queuedCount:0,options:sheetOptions,hover:{pieceId:'1/11',faceId:'101',name:'Puerta 3',side:'both',sharedCount:4,scope:'unique',edgeCount:1,expandedFaceIds:['101','102'],verdict:{ok:true,reason:null}}});
  await scopeGroup(page).getByRole('button',{name:'Todas las iguales (4)',exact:true}).click();await expect.poll(()=>starts().length).toBe(1);
  expect(starts()[0].data).toMatchObject({mode:'sheet',catalogId:'sheet',materialUuid:'sheet-uuid',scope:'all',allowShared:true,immediate:true,immediatePiece:true,paintScope:'piece',side:'both',batch:false});
  await expect(scopeGroup(page).getByRole('button',{name:'Todas las iguales (4)',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.getByText('Pinta todas las copias de la definición con un solo Undo.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Pinta todas las copias; un Ctrl+Z las deshace.',{exact:true})).toBeVisible();
  await page.waitForTimeout(1200);// el sondeo de respaldo con scope 'all' no lo resetea
  await expect(scopeGroup(page).getByRole('button',{name:'Todas las iguales (4)',exact:true})).toHaveAttribute('aria-pressed','true');
  await page.screenshot({path:'artifacts/hito2-paleta-todas-680-SINTETICA.png'});
  await choose(page,'Roble foto QA');await expect.poll(()=>starts().length).toBe(2);
  expect(starts()[1].data).toMatchObject({catalogId:'photo',scope:'unique'});expect(starts()[1].data.allowShared).not.toBe(true);
  await expect(scopeGroup(page).getByRole('button',{name:'Solo esta',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.getByText('Pinta todas las copias de la definición con un solo Undo.',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Pinta todas las copias; un Ctrl+Z las deshace.',{exact:true})).toHaveCount(0);
  expect(requests('smart_tool_stop')).toHaveLength(0);
 });
 
@@ -152,7 +152,7 @@ test('hito2: el pie muestra el veredicto del hover y los cantos que pinta el cli
 
 test('hito2: ayuda de teclado visible y Tab sigue navegando la paleta',async({page},info)=>{
  await boot(page,info.outputDir,{active:sheetOptions});
- await expect(page.getByText('Tab alterna pieza/canto · Ctrl+Tab cambia 1/2/4 cantos · Esc termina',{exact:true})).toBeVisible();
+ await expect(page.getByText('Tab alterna pieza/canto · Esc termina',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Pintar pieza',exact:true}).focus();const before=calls.length;
  await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'Pintar canto',exact:true})).toBeFocused();
  await page.keyboard.press('Control+Tab');await page.waitForTimeout(100);expect(calls.slice(before).filter(call=>call.action!=='smart_tool_status')).toHaveLength(0);
@@ -190,7 +190,7 @@ test('hito2 (H1): un push unique viejo durante «Todas» en vuelo no gana a la r
  release();await expect.poll(()=>tool.options?.scope).toBe('all');
  await expect(all).toHaveAttribute('aria-pressed','true');await expect(only).toHaveAttribute('aria-pressed','false');
  await page.waitForTimeout(1200);await expect(all).toHaveAttribute('aria-pressed','true');
- await expect(page.getByText('Pinta todas las copias de la definición con un solo Undo.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Pinta todas las copias; un Ctrl+Z las deshace.',{exact:true})).toBeVisible();
 });
 
 test('hito2 (H1): cargar la paleta con la herramienta activa en all muestra «Todas» y el sondeo no lo baja',async({page},info)=>{

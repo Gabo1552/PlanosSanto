@@ -199,6 +199,14 @@ module PlanosSanto
       material.respond_to?(:get_attribute) && material.get_attribute('ladb_opencutlist','type',nil).to_s=='4'
     end
 
+    # 0.8.51: plain SketchUp paint: no ficha (nor a broken link) and no type
+    # given by OpenCutList. «Quitar canto» may take only this off a border.
+    def loose_paint?(material)
+      return false unless material && MaterialResolver.observe_binding(material)['status']=='absent'
+      type=material.respond_to?(:get_attribute) ? material.get_attribute('ladb_opencutlist','type',nil) : nil
+      type.nil? || type.to_s=='0'
+    end
+
     def expanded_faces(node,selected,data)
       if %w[edge remove_edge].include?(data['mode'])
         count=data.fetch('edgeCount',1)

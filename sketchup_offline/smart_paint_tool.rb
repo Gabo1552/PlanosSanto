@@ -240,7 +240,7 @@ module PlanosSanto
     end
     def edge_count;@options['mode']=='sheet' ? 1 : @options.fetch('edgeCount',1);end
     def verdict_for(target)
-      @restore=nil
+      @restore=nil;@finish=nil
       return nil unless immediate? && @verdicts.available?
       refusal=refusal_for(target)
       return {'ok'=>false,'reason'=>refusal,'expandedFaceIds'=>[],'faces'=>[]} if refusal
@@ -262,7 +262,10 @@ module PlanosSanto
       false
     end
     # 0.8.50: the border's own paint that is not an edge band nor a library
-    # sheet (e.g. a material without ficha). It is named; removing it stays off.
+    # sheet (e.g. a material without ficha). It is named. 0.8.51: plain paint on
+    # the ONE pointed border goes back to the sheet (one operation) when the
+    # piece has a single library sheet; more borders, every copy or a material
+    # that says it is something else are only named.
     def foreign_finish(face)
       material=face.material || face.back_material
       return nil if material.nil? || edge_band?(material)
@@ -273,11 +276,20 @@ module PlanosSanto
       row=foreign_finish(face)
       row ? "Pintado con «#{row['name']}», que no es un canto." : NO_EDGE
     end
+    def finish_removable?(face)
+      return false unless edge_count==1 && effective_scope=='unique' && @options['catalogId'].to_s.empty? && @options['materialUuid'].to_s.empty?
+      native=@verdicts.native
+      native.respond_to?(:loose_paint?) && foreign_finish(face) ? native.loose_paint?(face.material || face.back_material) : false
+    rescue StandardError
+      false
+    end
     def remove_edge_verdict(target,verdict)
       return verdict unless verdict['ok']
       inherited=@verdicts.inherited(target['_instances'])
       banded=verdict['faces'].any? { |face| [face.material || inherited,face.back_material || inherited].any? { |material| edge_band?(material) } }
-      return verdict.merge('ok'=>false,'reason'=>no_edge_reason(target['_face']),'neutral'=>true) unless banded
+      finish=!banded && finish_removable?(target['_face'])
+      nothing=verdict.merge('ok'=>false,'reason'=>no_edge_reason(target['_face']),'neutral'=>true)
+      return nothing unless banded || finish
       if !@options['catalogId'].to_s.empty? || !@options['materialUuid'].to_s.empty?
         info=material_info
         @restore=info ? {'name'=>info['name'],'detail'=>info['detail'],'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']} : {'name'=>'la placa elegida'}
@@ -287,7 +299,9 @@ module PlanosSanto
         observation=defined?(MaterialResolver) ? MaterialResolver.observe_binding(material) : {}
         observation['status']=='valid' && observation.dig('binding','kind')=='sheet'
       end
+      return nothing if finish && sheets.length!=1
       if sheets.length==1
+        @finish=nothing['reason'] if finish
         row=material_row(sheets.first) || {}
         @restore={'name'=>row['name'].to_s,'detail'=>row['detail'],'color'=>row['color'],'materialUuid'=>row['materialUuid']}
         return verdict
@@ -793,7 +807,10 @@ module PlanosSanto
       meta << scope_label(@hover['sharedCount'],@hover['sharedTruncated']) unless sample
       depth=@hover['depth'];depth_text=depth ? " (#{depth['index']+1} de #{depth['count']} · ↑/↓)" : '' # PINTURA-11
       lines=[tip_row([[name,:strong],[" · #{meta.join(' · ')}#{depth_text}",:muted]],colors,:plain)]
-      lines << current_row(current,colors) if current
+      # 0.8.51: a border painted with something else is named once, with its sample.
+      finish=@options['mode']=='remove_edge' && !sample && current && current['label']=='Borde' && (@finish || (neutral? && @hover['verdict']['reason']))
+      lines << (finish ? tip_row([[finish,:plain]],colors,:plain,swatch:{'color'=>current['color'],'current'=>true}) : current_row(current,colors)) if current
+      return lines if finish && neutral?
       lines << action_row(sample,current,colors)
       unless sample || blocked?
         note=separation_note(current)
@@ -840,7 +857,7 @@ module PlanosSanto
       return nil unless count>1 || truncated
       others=truncated ? 'sus copias' : count-1==1 ? 'su otra copia' : "sus #{count-1} copias"
       text="Se separa de #{others}"
-      text+=" · #{copies_key_label}+clic #{all_verb} #{truncated ? 'todas' : "las #{count}"}" if copies_gesture?
+      text+=" · #{copies_key_label}+clic #{all_verb} #{truncated ? 'todas' : "las #{count}"}" if copies_gesture? && !@finish
       text
     end
     # HER-13 (0.8.43): the piece's physical thickness against those of the chosen
@@ -1108,6 +1125,7 @@ module PlanosSanto
       options=@options.select { |key,_| allowed.include?(key) }.merge('targets'=>targets)
       # HER-02: the same request the palette's «Todas las iguales» sends (one operation, one Ctrl+Z).
       options.merge!('scope'=>'all','allowShared'=>true) if immediate? && @click_all
+      options['removeFinish']=true if immediate? && @finish && options['scope']!='all'
       options
     end
     def target_data(target);target.slice('pieceId','faceIds');end
@@ -1162,6 +1180,7 @@ module PlanosSanto
       if effective_scope=='all' && @shared_count.to_i>1
         return "Clic para #{@options['mode']=='remove_edge' ? 'quitar el canto en' : 'pintar'} las #{@shared_count}#{@shared_truncated ? '+' : ''} iguales. Escape termina."
       end
+      return 'Clic para volver este borde a su placa. Escape termina.' if @finish
       {'sheet'=>'Clic para pintar esta pieza. Escape termina.','remove_edge'=>'Clic para quitar este canto. Escape termina.'}.fetch(@options['mode'],'Clic para pintar este canto. Escape termina.')
     end
     def overlay_faces(target,faces,outline:true)
@@ -1306,6 +1325,7 @@ module PlanosSanto
     def click_message(applied)
       changed=applied['changed']==true
       if @options['mode']=='remove_edge'
+        return 'Borde sin esa pintura: vuelve a su placa. Ctrl+Z deshace.' if changed && @finish
         return changed ? 'Canto quitado: la pieza vuelve a su placa. Hacé clic en otro; Ctrl+Z deshace.' : NOTHING_TO_REMOVE
       end
       if effective_scope=='all'

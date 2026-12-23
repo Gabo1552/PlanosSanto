@@ -15,7 +15,7 @@ async function boot(page:Page,folder:string,{rows=DEFAULT,active,size={width:680
  calls=[];dirty='';errors=[];tool=active?{active:true,mode:String(active.mode),queuedCount:0,options:active}:{active:false,mode:'sheet',queuedCount:0};
  page.on('pageerror',error=>errors.push(error.message));
  await mkdir(folder,{recursive:true});const temp=await mkdtemp(join(tmpdir(),'planos-pintar50-')),entry=join(temp,'entry.jsx');
- await writeFile(entry,`import React from ${JSON.stringify(resolve('node_modules/react'))};import {createRoot} from ${JSON.stringify(resolve('node_modules/react-dom/client'))};import Palette from ${JSON.stringify(resolve('sketchup_offline/ui/SmartPaintPalette.tsx'))};createRoot(document.getElementById('root')).render(React.createElement(Palette,{quickMode:true,initialCompact:true,onClose:()=>{},onManage:()=>{},onApplied:()=>{},onCreateMaterial:()=>{}}));`);
+ await writeFile(entry,`import React from ${JSON.stringify(resolve('node_modules/react'))};import {createRoot} from ${JSON.stringify(resolve('node_modules/react-dom/client'))};import Palette from ${JSON.stringify(resolve('sketchup_offline/ui/SmartPaintPalette.tsx'))};import ${JSON.stringify(resolve('sketchup_offline/ui/components.css'))};createRoot(document.getElementById('root')).render(React.createElement(Palette,{quickMode:true,initialCompact:true,onClose:()=>{},onManage:()=>{},onApplied:()=>{},onCreateMaterial:()=>{}}));`);
  await build({entryPoints:[entry],absWorkingDir:process.cwd(),outfile:resolve(folder,'app.js'),bundle:true,minify:true,format:'iife',platform:'browser',target:'chrome88',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}}).finally(()=>rm(temp,{recursive:true,force:true}));
  const items=rows.map(row=>({kind:'sheet',approved:true,sku:'',supplier:'',favorite:false,thicknessMm:null,widthMm:1200,lengthMm:2400,grain:false,compatibleIds:[],price:null,sourceHash:'0'.repeat(64),updatedAt:'2026-12-20',observed:{},...row}));
  await page.exposeFunction('pintarRequest',(raw:string)=>{
@@ -152,4 +152,53 @@ test('H9: sin nada que falte no hay alarma roja, y lo neutro de Quitar canto tam
 test('H9: con la biblioteca vacía hay un solo cartel',async({page},info)=>{
  await boot(page,info.outputDir,{rows:[],project:[]});
  await expect(library(page)).toContainText('No hay materiales de este tipo listos para pintar.');await expect(page.locator('.paint-project-invite')).toHaveCount(0);
+});
+
+// ---- 0.8.51: la paleta con el mayor lugar posible para las muestras, un solo botón oscuro y sin datos repetidos.
+const MANY:Row[]=[{id:'roble18',name:'Roble Kendal 18'},{id:'roble25',name:'Roble Kendal 25'},...Array.from({length:22},(_,index)=>({id:`m${index+1}`,name:`Melamina Línea Madera Nórdica Texturada ${String(index+1).padStart(2,'0')}`})),{id:'canto',name:'Canto Blanco 22',kind:'edge'}];
+const dark=(page:Page)=>page.evaluate(()=>[...document.querySelectorAll('button')].filter(node=>node.getClientRects().length&&getComputedStyle(node).backgroundColor==='rgb(0, 0, 40)').map(node=>node.textContent));
+// Muestras enteras a la vista, con el pie y los controles fijos.
+const wholeCards=(page:Page)=>library(page).locator('.immediate-material').evaluateAll(all=>all.filter(node=>{const box=node.getBoundingClientRect(),list=node.closest('.immediate-scroll')!.getBoundingClientRect();return box.top>=list.top-1&&box.bottom<=list.bottom+1&&box.right<=list.right+1;}).length);
+for(const [width,height,least] of [[680,320,10],[680,281,5],[360,260,3],[440,760,24]] as const)test(`0.8.51: en ${width}x${height} se ven ${least} muestras enteras o más, con el final de cada nombre`,async({page},info)=>{
+ await boot(page,info.outputDir,{rows:MANY,active:optionsFor('m2'),size:{width,height}});
+ await expect.poll(()=>wholeCards(page)).toBeGreaterThanOrEqual(least);
+ await onScreen(current(page));await onScreen(page.locator('.immediate-footer p'));await onScreen(page.getByRole('button',{name:'Ayuda: Atajos del pincel',exact:true}));
+ const measures=await page.evaluate(()=>{
+  const shown=[...document.querySelectorAll<HTMLElement>('.immediate-palette *')].filter(node=>node.getClientRects().length&&node.getBoundingClientRect().width>2);
+  return {wide:document.documentElement.scrollWidth-innerWidth,tall:document.documentElement.scrollHeight-innerHeight,
+   low:shown.filter(node=>node.matches('button,summary,input')&&node.getBoundingClientRect().height<24).map(node=>node.textContent),
+   small:shown.filter(node=>[...node.childNodes].some(child=>child.nodeType===3&&child.textContent!.trim())&&parseFloat(getComputedStyle(node).fontSize)<12).map(node=>node.className),
+   cut:[...document.querySelectorAll('.immediate-library .immediate-name')].filter(node=>{const end=node.querySelector('.name-tail')||node;return end.scrollWidth>end.clientWidth||end.getBoundingClientRect().bottom>node.getBoundingClientRect().bottom+1;}).map(node=>node.textContent)};
+ });
+ expect(measures).toEqual({wide:0,tall:0,low:[],small:[],cut:[]});
+ // Elegir uno del final lo deja a la vista sin mover el resto de la ventana.
+ await push(page,{active:true,mode:'sheet',queuedCount:0,options:optionsFor('m22')});await expect(card(page,MANY[23].name)).toBeInViewport({ratio:.9});await onScreen(current(page));
+ await page.screenshot({path:info.outputPath('muestras.png')});
+});
+test('0.8.51: un solo botón oscuro, el que sigue: «Pintar» en pausa, «+ Material» sin materiales',async({page},info)=>{
+ await boot(page,info.outputDir,{active:optionsFor('roble18')});
+ await menu(page).click();expect(await dark(page)).toEqual([]);await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');expect(await dark(page)).toEqual(['Pintar']);
+ await expect(page.getByRole('button',{name:'Pintar pieza',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+test('0.8.51: sin materiales hay un solo cartel y no ofrece elegir lo que no existe',async({page},info)=>{
+ await boot(page,info.outputDir,{rows:[],project:[]});
+ await expect(library(page)).toHaveText('No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».');
+ await expect(page.getByText(/Eleg[íi]|pulsá Pintar/)).toHaveCount(0);await expect(current(page)).toHaveCount(0);await expect(page.getByRole('group',{name:'Alcance del clic'})).toHaveCount(0);
+ await expect.poll(()=>dark(page)).toEqual(['+ Material']);await page.screenshot({path:info.outputPath('vacia.png')});
+});
+test('0.8.51: nada se dice dos veces: «Esc termina», el material activo y el cuentagotas',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await card(page,'Roble Kendal 18').click();await expect(current(page)).toContainText('● Pintando');await expect(page.getByText(/Esc termina/)).toHaveCount(1);
+ const recents=page.getByRole('region',{name:'Materiales usados recientemente'});await expect(recents).toHaveCount(0);
+ await card(page,'Roble Kendal 25').click();await expect(recents.getByRole('button')).toHaveCount(1);await expect(recents).toContainText('Roble Kendal 18');
+ await push(page,{active:true,mode:'sample',queuedCount:0,options:optionsFor('roble25'),sampling:true,hover:null});await expect(page.getByText(/hacé clic en una cara|Clic en una pieza para tomar/)).toHaveCount(1);
+});
+test('0.8.51: la ayuda del pincel se abre como una ventanita adentro de la paleta',async({page},info)=>{
+ await boot(page,info.outputDir,{active:optionsFor('roble18')});await page.getByRole('button',{name:'Ayuda: Atajos del pincel',exact:true}).click();
+ const box=(await page.getByRole('dialog').boundingBox())!;expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(320);expect(box.width).toBeLessThanOrEqual(420);await page.screenshot({path:info.outputPath('ayuda.png')});
+});
+test('0.8.51: el buscador usa el estilo común',async({page},info)=>{
+ await boot(page,info.outputDir);const box=await search(page).evaluate(node=>{const style=getComputedStyle(node);return [node.getBoundingClientRect().height,style.borderTopWidth,style.borderTopColor,style.borderRadius,style.fontSize];});
+ expect(box).toEqual([36,'1px','rgb(123, 127, 146)','7px','13px']);
 });

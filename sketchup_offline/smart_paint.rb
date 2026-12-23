@@ -66,6 +66,9 @@ module PlanosSanto
     def sheet_explicit?(data)
       [data['catalogId'],data['materialUuid']].any? { |value| !value.nil? && value!='' }
     end
+    def finish_request?(data)
+      data['removeFinish']==true && data['immediate']==true && data['scope']=='unique' && data.fetch('edgeCount',1)==1 && !sheet_explicit?(data)
+    end
     def sheet_for(node,data)
       if sheet_explicit?(data)
         material,=@native.material_for(data.merge('mode'=>'sheet'))
@@ -191,6 +194,8 @@ module PlanosSanto
             sources << source_stamp(current)
             next false if data['immediatePiece']==true && @native.edge_material?(current)
             if data['mode']=='remove_edge'
+              # 0.8.51: the pointed border, alone and on request, may lose plain paint too (its own, never inherited).
+              next true if finish_request?(data) && @native.loose_paint?(side=='front' ? face.material : face.back_material)
               next false if data['immediate']==true && source_category(current)!='edge'
               raise ExportError,'La cara/lado no tiene un canto reconocido. Revisá la selección; no se quitarán materiales desconocidos.' unless source_category(current)=='edge'
             end
