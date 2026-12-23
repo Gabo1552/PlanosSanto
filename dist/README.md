@@ -1,3 +1,9 @@
+# Entrega 0.8.49 — los 19 problemas graves de la revisión por sección, PENDIENTE DE VALIDACIÓN REAL
+
+Instalar `PlanosSanto-0.8.49-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.48: entrar a Muebles no achica la guía y el módulo escrito a mano se conserva; ver una pieza en SketchUp no bloquea el resto; se puede crear la ficha de un canto sin guardar la guía; un canto sin vincular sale «?» en el PDF y «Revisar» en Piezas; Maderera separa los cantos por ancho y avisa las piezas sin ubicar; herrajes por nombre más precisos; el doble clic en Pintar elige el material correcto. El TXT no cambia. Escribir otro módulo cambia el nombre del grupo en SketchUp si ya traía uno. Validar con `docs/validacion-0849/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.49-Validacion-Local.zip`).
+
+---
+
 # Entrega 0.8.48 — los cantos siempre a la vista en Muebles, PENDIENTE DE VALIDACIÓN REAL
 
 Instalar `PlanosSanto-0.8.48-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.47: Muebles muestra los cantos en todas las filas, dice por qué cuando no los puede leer y marca los pintados con un material que no es de tipo canto; volver a generar ya no los borra, y lo pesado fuera de los muebles elegidos no impide leerlos. En un modelo muy grande el TXT de Maderera puede llevar cantos que antes salían en 0: revisarlo antes de pedir. Validar con `docs/validacion-0848/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.48-Validacion-Local.zip`).
