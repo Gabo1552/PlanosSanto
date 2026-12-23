@@ -118,7 +118,8 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  // (la geometría se prueba en hardware_model_test.rb). Se verifica lo que la UI manda a SketchUp.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const {view,card}=await openHardware(page);
- expect(calls.filter(call=>call.action==='hardware_status').length).toBeGreaterThan(0);
+ // El estado se pide después de mostrar el listado: se espera el pedido, si no la prueba corre una carrera con la ventana.
+ await expect.poll(()=>calls.some(call=>call.action==='hardware_status')).toBe(true);
  await expect(view.locator('.cutlist-totals')).not.toContainText('en el modelo');
  const door=card('Otro mueble').getByRole('radiogroup',{name:/^Bisagras de Puerta/});
  await expect(door.getByRole('radio',{name:/Izquierda/})).toBeChecked();
