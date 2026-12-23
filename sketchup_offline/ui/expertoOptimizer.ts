@@ -233,8 +233,9 @@ function pack(pieces:SheetPiece[],spec:SheetSpec,thicknessMm:number,search:boole
  const stackSize=Math.max(1,Math.min(sheets.length,Math.floor(EXPERTO_SETTINGS.maxStackMm/thicknessMm))),patterns=new Map<string,{count:number;steps:number}>();
  for(const sheet of sheets){const key=pattern(sheet),prev=patterns.get(key);if(prev)prev.count++;else patterns.set(key,{count:1,steps:2+sheet.cuts.length});}
  result.estimatedSawSteps=Array.from(patterns.values()).reduce((sum,p)=>sum+Math.ceil(p.count/stackSize)*p.steps,0);
- if(sheets.length>lower*1.35)result.warnings.push('La cantidad supera en más del 35 % el mínimo por superficie; verificá el resultado con Experto. Las piezas grandes pueden requerir esas placas.');
+ // 0.8.50: un solo aviso. Los dos hablan de lo mismo (mucho sobrante) y ya se está mirando el resultado de Experto.
  const hasLarge=pieces.some(p=>p.base>length/2&&p.height>width/2);
- if(!hasLarge&&netArea/(sheets.length*spec.lengthMm*spec.widthMm)<0.55)result.warnings.push('Aprovechamiento menor al 55 %: revisá orientación y medidas con Experto antes de comprar.');
+ if(!hasLarge&&netArea/(sheets.length*spec.lengthMm*spec.widthMm)<0.55)result.warnings.push('Se aprovecha menos del 55 % de las placas: revisá medidas y veta antes de comprar.');
+ else if(sheets.length>lower*1.35)result.warnings.push('Son más placas que las que pide la superficie. Con piezas grandes es normal; confirmá la cantidad con la maderera antes de comprar.');
  return result;
 }

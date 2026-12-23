@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {optimizeBoards,type BoardGroup,type CutSettings} from '../sketchup_offline/ui/sheetOptimizer';
 import {grainBaseBlock,rowDimensions} from '../sketchup_offline/ui/workshopRules';
-import {grainCell,grainNotice,type CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
+import {fitsOnlyTurned,grainActions,grainCell,grainNotice,type CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
 import {createDemo} from '../lib/demo';
 import {identicalGroups} from '../lib/pieceGroups';
 import type {Catalog,CatalogItem,Geometry,OrderRow} from '../sketchup_offline/ui/WorkshopPanel';
@@ -58,6 +58,27 @@ describe('Columna Veta de Piezas',()=>{
  it('aviso después de girar o volver a automática',()=>{
   expect(grainNotice('rotate',2)).toBe('Veta girada 90° en 2 piezas. Ctrl+Z en SketchUp lo deshace.');
   expect(grainNotice('auto',1,['Se hizo único el componente de 1 pieza para no cambiar la veta de las otras apariciones.'])).toBe('Veta automática en 1 pieza. Ctrl+Z en SketchUp lo deshace. Se hizo único el componente de 1 pieza para no cambiar la veta de las otras apariciones.');
+ });
+});
+
+describe('0.8.50 · Botones de la columna Veta y pieza que no entra',()=>{
+ it('solo los botones que sirven: automática si se eligió a mano, «Está bien» si hay una duda que se pueda confirmar',()=>{
+  expect(grainActions(piece({grainSource:'auto'}))).toEqual({rotate:true,auto:false,confirm:false});
+  expect(grainActions(piece({grainSource:'manual'}))).toEqual({rotate:true,auto:true,confirm:false});
+  expect(grainActions(piece({grainSource:'auto',grainReview:'duda'}))).toEqual({rotate:true,auto:false,confirm:true});
+  expect(grainActions(piece({grainSource:'auto',grainReview:'duda',grainBlock:'compartida',grainConfirm:true}))).toEqual({rotate:false,auto:false,confirm:true});
+  expect(grainActions(piece({grainSource:'auto',grainReview:'duda',grainBlock:'bloqueada',grainConfirm:false}))).toEqual({rotate:false,auto:false,confirm:false});
+  expect(grainActions(piece({grainSource:'manual',grainBlock:'bloqueada'}))).toEqual({rotate:false,auto:false,confirm:false});
+  expect(grainNotice('keep',1)).toBe('Veta confirmada en 1 pieza. Ctrl+Z en SketchUp lo deshace.');
+ });
+ it('avisa solo si girada entra: placa con veta, formato cargado y pieza rectangular',()=>{
+  const material=(grain:boolean|null,format:[number,number]|null=[2600,1830])=>({source:'catalog' as const,name:'Roble',grain,format});
+  const tall={lengthMm:100,widthMm:2000};
+  expect(fitsOnlyTurned(piece({...tall,material:material(true)}))).toBe(true);
+  expect(fitsOnlyTurned(piece({lengthMm:2000,widthMm:100,material:material(true)}))).toBe(false);
+  expect(fitsOnlyTurned(piece({lengthMm:100,widthMm:2700,material:material(true)}))).toBe(false);
+  expect(fitsOnlyTurned(piece({...tall,material:material(false)}))).toBe(false);expect(fitsOnlyTurned(piece({...tall,material:material(true,null)}))).toBe(false);
+  expect(fitsOnlyTurned(piece({...tall,rectangular:false,material:material(true)}))).toBe(false);expect(fitsOnlyTurned(piece(tall))).toBe(false);
  });
 });
 

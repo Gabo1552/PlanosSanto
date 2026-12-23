@@ -4,6 +4,8 @@ module PlanosSanto
   # - automático: en una pieza vertical (puerta, lateral, fondo, frente de cajón) la veta sigue la altura del
   #   mueble, es decir el eje ancho más vertical del modelo; en una pieza horizontal (estante, techo, piso),
   #   el lado más largo;
+  # - zócalo (0.8.50, confirmado con el taller): la veta va a lo largo aunque la pieza sea vertical. Se reconoce por
+  #   la palabra en el nombre de la pieza (`plinth?`), nunca por la forma: un frente de cajón sigue vertical;
   # - manual: el eje guardado en la instancia (`PlanosSantoGrain/axis_v1`, 0..2; -1 = automático) desde Piezas.
   # Lo ambiguo no se adivina en silencio: queda un aviso (`review`) que Piezas y el pedido muestran hasta que
   # el taller elige la veta a mano. El eje sale en la metadata del escaneo (`grainAxis`, eje local), en la
@@ -25,6 +27,17 @@ module PlanosSanto
     OBLIQUE='Pieza inclinada respecto de la vertical del modelo: no se sabe si es vertical u horizontal. Revisá la veta en Piezas.'.freeze
     TILTED='El mueble está acostado o girado fuera de la vertical del modelo: la veta automática toma la vertical del modelo. Revisala en Piezas.'.freeze
 
+    PLINTH=/(?<![a-z])zocalos?(?![a-z])/.freeze
+
+    # ¿El nombre dice «zócalo» o «zócalos»? Con o sin acento y también con el código de la extensión («VF M7 Zócalo»).
+    def self.plinth?(name)
+      name.to_s.encode('UTF-8',invalid: :replace,undef: :replace).scrub.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase.match?(PLINTH)
+    end
+    # Nombre de la pieza como lo resuelve Exporter#walk: el de la instancia y, si está vacío, el de la definición.
+    def self.piece_name(entity)
+      name=entity.respond_to?(:name) ? entity.name.to_s : ''
+      name.empty? && entity.respond_to?(:definition) && entity.definition ? entity.definition.name.to_s : name
+    end
     def self.override(entity)
       value=entity.respond_to?(:get_attribute) ? entity.get_attribute(DICT,KEY) : nil
       value.is_a?(Integer) && (0..2).include?(value) ? value : nil
@@ -42,8 +55,9 @@ module PlanosSanto
     end
 
     # lengths: medidas físicas (mm) por eje local; matrix: transformación mundo de la pieza; root: la del
-    # contenedor de primer nivel (para avisar un mueble acostado). nil si la pieza no tiene un espesor claro.
-    def self.info(lengths,matrix,override: nil,root: nil)
+    # contenedor de primer nivel (para avisar un mueble acostado); name: nombre de la pieza (`piece_name`). nil si la
+    # pieza no tiene un espesor claro.
+    def self.info(lengths,matrix,override: nil,root: nil,name: nil)
       return nil unless lengths.is_a?(Array) && lengths.length==3 && lengths.all? { |v| v.is_a?(Numeric) && v.finite? && v>0 }
       thin=(0..2).min_by { |i| [lengths[i],i] };axes=[0,1,2]-[thin]
       return nil unless axes.all? { |i| lengths[i]-lengths[thin]>0.01 }
@@ -60,6 +74,8 @@ module PlanosSanto
                   end
       # Un mueble acostado explica los demás avisos de sus piezas: se avisa eso.
       review=TILTED if root && vertical_cos(root,2)<VERTICAL
+      # 0.8.50: zócalo, a lo largo. No depende de la vertical del modelo: solo es dudoso si mide lo mismo de los dos lados.
+      auto,review=longest,((lengths[axes[0]]-lengths[axes[1]]).abs<=TOLERANCE ? SQUARE : nil) if plinth?(name)
       manual=override.is_a?(Integer) && axes.include?(override)
       axis=manual ? override : auto
       {'axis'=>axis,'auto'=>auto,'source'=>manual ? 'manual' : 'auto','review'=>manual ? nil : review,
@@ -69,13 +85,13 @@ module PlanosSanto
     def self.metadata(bounds,matrix,entity,root)
       sizes=scales(matrix)
       lengths=3.times.map { |i| (bounds['max'][i]-bounds['min'][i])*sizes[i] }
-      found=info(lengths,matrix,override:override(entity),root:root)
+      found=info(lengths,matrix,override:override(entity),root:root,name:piece_name(entity))
       found ? {'grainAxis'=>found['axis'],'grainSource'=>found['source'],'grainReview'=>found['review'],'grainDirection'=>found['direction']} : {}
     end
     # Geometría del pedido: la metadata del escaneo manda; un documento sin ella (anterior a 0.8.26) usa el
-    # mismo criterio automático.
-    def self.from_metadata(meta,lengths,matrix)
-      found=info(lengths,matrix)
+    # mismo criterio automático (name: el nombre de la pieza en el documento).
+    def self.from_metadata(meta,lengths,matrix,name: nil)
+      found=info(lengths,matrix,name:name)
       return {} unless found
       axis=meta['grainAxis']
       if axis.is_a?(Integer) && found['broad'].include?(axis)

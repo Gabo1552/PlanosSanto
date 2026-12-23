@@ -53,7 +53,12 @@ module PlanosSanto
         snapshot ||= NameManager.new(model).inventory(geometry:false)
         grain.blocker(ids,snapshot:snapshot,catalog:catalog)
       end
-      build(session.document,service,report,catalog,guide:guide,stored:stored_draft(model),grain_check:check).merge('namesFrom'=>window ? 'window' : 'saved')
+      # 0.8.50: «Está bien» solo guarda la elección: puede servir aunque la pieza no se pueda girar.
+      confirm=lambda do |ids|
+        snapshot ||= NameManager.new(model).inventory(geometry:false)
+        grain.blocker(ids,snapshot:snapshot,catalog:catalog,mode:'keep')
+      end
+      build(session.document,service,report,catalog,guide:guide,stored:stored_draft(model),grain_check:check,confirm_check:confirm).merge('namesFrom'=>window ? 'window' : 'saved')
     end
 
     # Exportar CSV: la UI arma el texto (lo que se ve en la pestaña) y Ruby solo lo valida y lo escribe
@@ -87,7 +92,7 @@ module PlanosSanto
     end
 
     # document: el documento generado (muebles y piezas); service: SupplierOrder; report: OclReader.
-    def self.build(document,service,report,catalog,guide: {},stored: nil,grain_check: nil)
+    def self.build(document,service,report,catalog,guide: {},stored: nil,grain_check: nil,confirm_check: nil)
       proposal=service.proposal;geometry=proposal['geometry']
       fresh=stored.is_a?(Hash) && stored['fingerprint']==proposal['fingerprint'] && stored['catalogRevision']==proposal['catalogRevision'] && stored['rows'].is_a?(Array)
       saved=fresh ? stored['rows'].select { |row| row.is_a?(Hash) && row['id'].is_a?(String) }.to_h { |row| [row['id'],row] } : {}
@@ -119,7 +124,11 @@ module PlanosSanto
         piece(work,kept,geometry.fetch(id),planner,context).merge('code'=>code,'name'=>name,'furnitureId'=>roots[id]['id'],'furnitureName'=>furniture_name.call(roots[id]))
       end
       pieces=group(entries)
-      pieces.each { |piece| piece['grainBlock']=grain_block(piece,grain_check) }
+      pieces.each do |piece|
+        piece['grainBlock']=grain_block(piece,grain_check)
+        # Una veta dudosa: ¿se puede dejar fija como está?
+        piece['grainConfirm']=grain_block(piece,confirm_check).nil? if piece['grainReview'] && confirm_check
+      end
       order=document.fetch('furniture',[]).each_with_index.to_h { |root,index| [root['id'],index] }
       pieces.sort_by! { |piece| [order[piece['furnitureId']] || 0,piece['code'].empty? ? 1 : 0,natural(piece['code']),piece['name'].to_s,piece['id']] }
       {'schema'=>1,'complete'=>report['complete']==true,'readOnly'=>true,'modelName'=>(document['name'] || document['modelName']).to_s,'unit'=>'mm',

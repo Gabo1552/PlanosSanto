@@ -97,7 +97,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Los Σ de la UI salen de las mismas cuentas que Ruby.
  expect(result.sections.map(s=>[s.name,s.totals])).toEqual([['Jade synthetic',{pieces:2,lengthM:1.219,areaM2:0.495,volumeM3:0.0094}],['Jade synthetic / Placa sin aplicar',{pieces:1,lengthM:0.61,areaM2:0.248,volumeM3:0.0047}]]);
  expect(result.edgeSections.map(s=>[s.name,s.missing,s.totals])).toEqual([['Canto de prueba',['ficha'],{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:null}],['Canto secundario de prueba',['ficha'],{strips:3,lengthM:1.219,areaM2:0.023,volumeM3:null}]]);
- await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,74 m² · 3,05 m de canto');
+ // 0.8.50: los m² son los de la tabla de abajo; lo que no es una placa definida («?») no suma.
+ await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,50 m² · 3,05 m de canto');
 
  // Una sección por material en el orden del resumen, con borde izquierdo de color por tipo.
  await expect(groups).toHaveCount(4);
@@ -145,7 +146,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await sectionMenu(groups.nth(1),'Ocultar la sección');
  await expect(groups).toHaveCount(3);await expect(rows.nth(1)).toHaveClass(/is-off/);
  await expect(summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true})).toHaveAttribute('aria-pressed','false');
- await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,74 m² · 1,22 m de canto');
+ await expect(view.locator('.cutlist-totals')).toHaveText('3 piezas · 2 materiales · 0,50 m² · 1,22 m de canto');
  await rows.nth(1).locator('td.qty').click();
  await expect(groups).toHaveCount(4);await expect(view.getByRole('heading',{level:3,name:'Canto de prueba / 19,05 mm'})).toBeFocused();
  await expect(summary.getByRole('button',{name:'Mostrar la sección Canto de prueba',exact:true})).toHaveAttribute('aria-pressed','true');
