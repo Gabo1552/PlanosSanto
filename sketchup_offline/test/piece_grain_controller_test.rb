@@ -101,4 +101,13 @@ class PieceGrainControllerTest < Minitest::Test
   ensure
     CountReads.count=nil
   end
+
+  # 0.8.50 «Está bien»: fija la veta actual en una operación, sin pintar ni hacer único, y vuelve a leer el listado.
+  def test_keep_fixes_the_current_grain_of_a_shared_piece_in_one_operation
+    before=@model.operations.length
+    result=dispatch('piece_grain','ids'=>['1/11'],'mode'=>'keep')
+    assert_equal [true,'keep',0,true],result.values_at('changed','mode','isolated','stale')
+    assert_equal ['Confirmar veta Planos Santo'],@model.operations.drop(before).select { |o| o[0]==:start }.map { |o| o[1] }
+    assert_equal [609.6,0,'manual'],row('Lateral - Blanco').values_at('lengthMm','grainAxis','grainSource')
+  end
 end

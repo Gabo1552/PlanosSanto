@@ -142,4 +142,30 @@ class GrainOrderTest < Minitest::Test
     # Piezas con ese mismo borrador guardado: la veta sale de la pieza, no del u/v viejo.
     assert_equal [600.0,'length'],cutlist(stored:stored)['pieces'].first.values_at('lengthMm','grain')
   end
+  # Zócalo (0.8.50): el escaneo ya lo trae a lo largo y el TXT sale con la base en el largo; antes, 2 m no entraban.
+  def test_plinth_goes_along_in_pieces_and_txt
+    along={'grainAxis'=>0,'grainSource'=>'auto','grainReview'=>nil,'grainDirection'=>'horizontal'}
+    piece('1/1',[2000,18,100],{'+z'=>'edge'},name:'Zócalo',grain:along)
+    assert_equal [2000.0,100.0,'horizontal'],cutlist['pieces'].first.values_at('lengthMm','widthMm','grainDirection')
+    assert_equal ['1','2000','100','Zócalo'],txt(plan).first.first(4)
+  end
+  def test_plinth_without_scan_metadata_uses_the_document_name_and_a_saved_axis_stays
+    piece('1/1',[2000,18,100],name:'VF M7 Zócalo')
+    piece('1/2',[2000,18,100],name:'Zócalo viejo',grain:AUTO)
+    piece('1/3',[600,18,100],name:'Frente de cajón')
+    found=cutlist['pieces'].to_h { |p| [p['name'],p.values_at('lengthMm','grainAxis')] }
+    assert_equal [2000.0,0],found['VF M7 Zócalo']
+    assert_equal [100.0,2],found['Zócalo viejo'],'Un documento ya generado queda como estaba hasta volver a leer el modelo'
+    assert_equal [100.0,2],found['Frente de cajón'],'Los frentes siguen verticales'
+  end
+
+  # «Está bien» (0.8.50) se ofrece solo en vetas dudosas que se puedan fijar, aunque la fila no se pueda girar.
+  def test_only_doubtful_rows_say_if_the_grain_can_be_confirmed
+    piece('1/1',[450,450,18],name:'Tapa',grain:AUTO.merge('grainAxis'=>0,'grainReview'=>PlanosSanto::Grain::SQUARE))
+    piece('1/2',[600,18,2000],name:'Puerta',grain:AUTO)
+    build=lambda { |confirm| svc=service;PlanosSanto::Cutlist.build(document,svc,@report,@catalog,grain_check:->(_ids) { 'compartida' },confirm_check:confirm)['pieces'].to_h { |p| [p['name'],p] } }
+    rows=build.call(->(ids) { assert_equal ['1/1'],ids;nil })
+    assert_equal ['compartida',true],rows['Tapa'].values_at('grainBlock','grainConfirm');refute rows['Puerta'].key?('grainConfirm')
+    assert_equal false,build.call(->(_ids) { 'bloqueada' })['Tapa']['grainConfirm']
+  end
 end

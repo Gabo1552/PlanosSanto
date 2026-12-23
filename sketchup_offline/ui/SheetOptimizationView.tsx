@@ -10,10 +10,13 @@ import HelpPopover from './HelpPopover';
 // 0.8.41: lista de materiales → detalle; el detalle es un visor (diagrama grande, miniaturas de cada placa y leyenda
 // con color por pieza que se resaltan entre sí). Los textos largos pasan a la ayuda «?».
 export type BoardEdge={code:number;catalogId:string;name:string;sku:string;widthMm:number|null;metres:number};
-export type BoardProblem={id:string;detail:string;reasons:string[]};
+/** `turnGrain` (0.8.50): no entra por la veta y girada sí; se resuelve en Piezas. */
+export type BoardProblem={id:string;detail:string;reasons:string[];turnGrain?:boolean};
+/** 0.8.50 · Ficha incompleta que frena la placa (SupplierOrder#incomplete_fichas): `reason` es el motivo que repite cada pieza. */
+export type BoardFicha={catalogId:string;kind:'sheet'|'edge';name:string;missing:string[];pieces:number;reason:string};
 /** Placa del proyecto como la arma Ruby (SupplierOrder#boards + Workshop#boards). `unlinkedSides` (0.8.44): lados con canto
  * pintado sin vincular a un canto de Materiales; en el TXT van con 0. */
-export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];extraEdges?:Omit<BoardEdge,'code'>[];problems:BoardProblem[];blocker:string|null;edgeNotes:number;unlinkedSides?:number;edgeReview?:EdgeReview[];thicknessInList?:boolean;fileName:string};
+export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];extraEdges?:Omit<BoardEdge,'code'>[];problems:BoardProblem[];fichas?:BoardFicha[];blocker:string|null;edgeNotes:number;unlinkedSides?:number;edgeReview?:EdgeReview[];thicknessInList?:boolean;fileName:string};
 /** 0.8.49 · Lados que van con 0 en el TXT, por material pintado (SupplierOrder#edge_review). `materialId` es el material del modelo. */
 export type EdgeReview={reason:'unlinked'|'missing'|'untyped'|'partial'|'unpainted'|'unread';materialId:string|null;name:string;sides:number;pieces:{id:string;detail:string}[]};
 /** Cantos pintados sin vincular de todo el proyecto (SupplierOrder#unlinked_edges): lados, piezas, metros y nombres pintados. */
@@ -77,6 +80,24 @@ export const placedM2=(m:Pick<MaterialOptimization,'sheets'>)=>m.sheets.reduce((
 export const unplacedText=(count:number)=>plural(count,'pieza sin ubicar','piezas sin ubicar');
 /** «+ 1 pieza sin ubicar» al lado de la cantidad de placas: la cifra nunca queda sola si falta algo. */
 const Unplaced=({count}:{count:number})=>count?<span className="workshop-unplaced"> + {unplacedText(count)}</span>:null;
+/** «Completá la ficha de «Roble» en Materiales: falta largo y veta. Frena a 7 piezas.» */
+export const fichaText=(ficha:BoardFicha)=>`Completá la ficha ${ficha.kind==='sheet'?'de la placa':'del canto'} «${ficha.name}»: falta ${ficha.missing.length>1?`${ficha.missing.slice(0,-1).join(', ')} y ${ficha.missing[ficha.missing.length-1]}`:ficha.missing[0]}. Frena a ${plural(ficha.pieces,'pieza','piezas')}.`;
+/** Problemas propios de cada pieza: lo que dice la ficha incompleta se muestra una sola vez, aparte. */
+export function pieceProblems(board:Pick<ProjectBoard,'problems'|'fichas'>):BoardProblem[]{
+ const known=new Set((board.fichas||[]).map(ficha=>ficha.reason));
+ return board.problems.map(problem=>({...problem,reasons:problem.reasons.filter(reason=>!known.has(reason))})).filter(problem=>problem.reasons.length);
+}
+/** Texto para buscar: sin tildes ni mayúsculas. */
+const fold=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+/** 0.8.50: el buscador ignora tildes y encuentra «3 mm», «19,05» o «19.05». Cada palabra tiene que estar; un número con
+ * «mm» busca ese espesor y no otro que lo contenga («3 mm» no trae 13 ni 18,3). */
+export function matchesMaterial(m:{name:string;sku:string;thicknessMm:number},query:string):boolean{
+ const text=` ${fold(`${m.name} ${m.sku}`)} `,thickness=mm(m.thicknessMm);
+ let rest=fold(query);const sizes:string[]=[];
+ rest=rest.replace(/(\d+(?:[.,]\d+)?)\s*mm\b/g,(_all,value:string)=>{sizes.push(value.replace('.',','));return ' ';});
+ return sizes.every(value=>value===thickness||text.includes(` ${value} `)||text.includes(` ${value}mm`)||text.includes(` ${value} mm`))
+  &&rest.split(/\s+/).filter(Boolean).every(word=>text.includes(word)||thickness.includes(word.replace('.',',')));
+}
 const OFF_LIST='Espesor fuera de la ficha';
 /** Una placa sin problemas ni bloqueo exporta su TXT. */
 export const boardReady=(board:Pick<ProjectBoard,'problems'|'blocker'>)=>!board.problems.length&&!board.blocker;
@@ -144,18 +165,21 @@ function SheetThumb({material,group}:{material:MaterialOptimization;group:Layout
  return <svg className="workshop-thumb-svg" viewBox={`0 0 ${L} ${W}`} aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet"><rect width={L} height={W} fill="#ece6d7" stroke="#8f866f" strokeWidth={Math.max(L,W)/120}/>{group.layout.placements.map(p=><rect key={p.id} x={p.x} y={p.y} width={p.w} height={p.h} fill={pieceColor(material.legend,material.keys[p.id]||'?')} stroke="#1f3a33" strokeWidth={Math.max(L,W)/300}/>)}</svg>;
 }
 
-type BoardProps={material:MaterialOptimization;board:ProjectBoard;busy:boolean;exporting:boolean;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void};
+type BoardProps={material:MaterialOptimization;board:ProjectBoard;busy:boolean;exporting:boolean;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void};
 /** Una placa del proyecto: cifras, su TXT, avisos, el visor de placas con la leyenda y sus cantos. */
-function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOpenMaterial}:BoardProps){
+function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOpenMaterial,onEditMaterial,onShowPiece}:BoardProps){
  const [layoutIndex,setLayoutIndex]=useState(0),[zoom,setZoom]=useState(1),[picked,setPicked]=useState<string|null>(null),[hover,setHover]=useState<string|null>(null);
  const activeIndex=Math.min(layoutIndex,Math.max(0,m.layouts.length-1)),current=m.layouts[activeIndex],active=hover??picked;
  const lastNote=lastSheetNotice(m),id=domId(board.key),label=boardLabel(board),ready=boardReady(board)&&!(m.method==='experto'&&m.status!=='ok'),{length,width}=usableOf(m);
  const reviews=board.edgeReview||[],unplaced=unplacedCount(m);
+ // 0.8.50: lo que ya está como problema de la pieza o de la ficha no se repite como aviso.
+ const fichas=board.fichas||[],problems=pieceProblems(board),listed=new Set(problems.map(problem=>problem.id)),oversize=m.oversize.filter(p=>!listed.has(p.id));
+ const turnable=m.grain?oversize.filter(p=>p.height<=length+.01&&p.base<=width+.01):[];
  const notes=[
-  ...(m.errors||[]),...(m.warnings||[]),
-  ...(m.status==='no_format'?['Falta el formato de la placa (largo y ancho) en Materiales: no se optimiza.']:[]),
+  ...(m.errors||[]).filter(text=>!problems.some(problem=>text.startsWith(`${problem.detail||problem.id}:`))),...(m.warnings||[]),
+  ...(m.status==='no_format'&&!fichas.some(ficha=>ficha.kind==='sheet')?['Falta el formato de la placa (largo y ancho) en Materiales: no se optimiza.']:[]),
   ...(m.status==='no_usable'?[`El refilado de ${mm(m.trimMm)} mm ${m.trimMode==='total'?'total por eje':'por lado'} no deja medida útil en esta placa.`]:[]),
-  ...(m.oversize.length?[`${plural(m.oversize.length,'pieza no entra','piezas no entran')} en la medida útil de ${mm(length)} × ${mm(width)} mm (después del refilado): ${m.oversize.slice(0,4).map(p=>`${p.detail.trim()||'Sin detalle'} ${mm(p.base)} × ${mm(p.height)} mm`).join('; ')}${m.oversize.length>4?` y ${m.oversize.length-4} más`:''}. Confirmalo con la maderera.`]:[]),
+  ...(oversize.length?[`${plural(oversize.length,'pieza no entra','piezas no entran')} en la medida útil de ${mm(length)} × ${mm(width)} mm (después del refilado): ${oversize.slice(0,4).map(p=>`${p.detail.trim()||'Sin detalle'} ${mm(p.base)} × ${mm(p.height)} mm`).join('; ')}${oversize.length>4?` y ${oversize.length-4} más`:''}. Confirmalo con la maderera.`]:[]),
   ...(m.unsized?[`${plural(m.unsized,'pieza no tiene','piezas no tienen')} base y altura: no se optimiza${m.unsized===1?'':'n'}.`]:[]),
   ...(board.edgeNotes&&!reviews.length?[`${plural(board.edgeNotes,'pieza tiene','piezas tienen')} algún lado con canto que no se pudo leer: va sin canto en el TXT.`]:[]),
   ...(lastNote?[lastNote]:[]),
@@ -176,9 +200,11 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
    {m.status==='ok'&&m.method==='experto'&&m.sawMetres!==undefined&&<div><dt>Recorrido de sierra estimado</dt><dd>{formatMetres(m.sawMetres)} m<small>{m.estimatedSawSteps!==undefined?`${m.estimatedSawSteps} pasos estimados`:''} · confirmar con la maderera</small></dd></div>}
   </dl>
   {board.blocker&&<p className="warning workshop-board-blocker">{board.blocker}</p>}
-  {!!board.problems.length&&<div className="workshop-blocked"><p className="warning">{plural(board.problems.length,'pieza impide','piezas impiden')} exportar esta placa. Corregilas y tocá «Actualizar desde el modelo».</p>
-   <ul aria-label={`Problemas de ${label}`}>{board.problems.map(problem=><li key={problem.id}><div><strong>{problem.detail||'Sin detalle'} · {problem.id}</strong><ul className="workshop-reasons">{problem.reasons.map(reason=><li key={reason} className="workshop-reason">{reason}</li>)}</ul></div><div className="workshop-blocked-actions"><button disabled={busy} aria-label={`Ver en el modelo ${problem.detail} · ${problem.id}`} onClick={()=>onHighlight(problem.id)}>Ver en el modelo</button></div></li>)}</ul></div>}
-  {(!!notes.length||!!reviews.length)&&<ul className="workshop-optim-warnings" aria-label={`Avisos de ${label}`}>{notes.map(text=><li key={text}>{text}</li>)}
+  {!!fichas.length&&<ul className="workshop-blocked workshop-fichas" aria-label={`Fichas incompletas de ${label}`}>{fichas.map(ficha=><li key={ficha.catalogId}><span>{fichaText(ficha)}</span>{onEditMaterial&&<button disabled={busy} aria-label={`Completar la ficha de ${ficha.name}`} onClick={()=>onEditMaterial(ficha.catalogId)}>Completar la ficha</button>}</li>)}</ul>}
+  {!!problems.length&&<div className="workshop-blocked"><p className="warning">{plural(problems.length,'pieza impide','piezas impiden')} exportar esta placa. Corregilas y tocá «Actualizar desde el modelo».</p>
+   <ul aria-label={`Problemas de ${label}`}>{problems.map(problem=><li key={problem.id}><div><strong>{problem.detail||'Sin detalle'} · {problem.id}</strong><ul className="workshop-reasons">{problem.reasons.map(reason=><li key={reason} className="workshop-reason">{reason}</li>)}</ul></div><div className="workshop-blocked-actions">{problem.turnGrain&&onShowPiece&&<button disabled={busy} aria-label={`Girar la veta en Piezas ${problem.detail} · ${problem.id}`} onClick={()=>onShowPiece(problem.id)}>Girar la veta en Piezas</button>}<button disabled={busy} aria-label={`Ver en el modelo ${problem.detail} · ${problem.id}`} onClick={()=>onHighlight(problem.id)}>Ver en el modelo</button></div></li>)}</ul></div>}
+  {(!!notes.length||!!reviews.length||!!turnable.length)&&<ul className="workshop-optim-warnings" aria-label={`Avisos de ${label}`}>{notes.map(text=><li key={text}>{text}</li>)}
+   {!!turnable.length&&<li className="workshop-edge-review"><span>{names(turnable.map(p=>p.detail),3)}: {turnable.length===1?'girada sí entra. Girá su veta':'giradas sí entran. Girá su veta'} en Piezas.</span> {onShowPiece&&<button disabled={busy} aria-label={`Girar la veta en Piezas ${turnable[0].detail} · ${turnable[0].id}`} onClick={()=>onShowPiece(turnable[0].id)}>Girar la veta en Piezas</button>}</li>}
    {reviews.map(review=><li key={`${review.reason}|${review.materialId}|${review.name}`} className="workshop-edge-review"><span>{edgeReviewText(review)}</span> {toMaterials(review)?onOpenMaterial&&<button disabled={busy} aria-label={`Abrir en Materiales ${review.name}`} onClick={()=>onOpenMaterial(review.materialId!)}>Abrir en Materiales</button>:<button disabled={busy} aria-label={`Ver en el modelo ${review.pieces[0].detail} · ${review.pieces[0].id}`} onClick={()=>onHighlight(review.pieces[0].id)}>Ver en el modelo</button>}</li>)}</ul>}
   {m.status==='ok'&&!!m.sheets.length&&current&&<div className="workshop-viewer">
    <div className="workshop-diagram-tools" role="group" aria-label="Navegar placas">
@@ -204,31 +230,36 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
  </section>;
 }
 
-type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number};children?:ReactNode};
+type Props={result:OrderOptimization;boards:ProjectBoard[];busy:boolean;exporting:string;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;/** Se abrió el detalle de esta placa. */onOpen?:(key:string)=>void;/** Hay una lectura en curso; sin este dato vale `busy`. */refreshing?:boolean;renderSettings?:(materialKey:string)=>ReactNode;methodLabel?:string;outsideCount?:number;target?:{catalogId:string;thicknessMm:number;sequence:number};children?:ReactNode};
 /** Resumen por material y espesor; solo se abre el despiece elegido. `children` (cantos y piezas fuera) va solo en la lista. */
-export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,onOpenMaterial,renderSettings,methodLabel='General',outsideCount=0,target,children}:Props){
+export default function SheetOptimizationView({result,boards,busy,exporting,onExport,onHighlight,onOpenMaterial,onEditMaterial,onShowPiece,onOpen,refreshing,renderSettings,methodLabel='General',outsideCount=0,target,children}:Props){
  const [query,setQuery]=useState(''),[targetNotice,setTargetNotice]=useState('');
  const handledTarget=useRef<number|undefined>(undefined);
  const [selected,setSelected]=useState<string|null>(null),back=useRef<HTMLButtonElement>(null),cards=useRef(new Map<string,HTMLButtonElement>());
  const byKey=new Map(boards.map(board=>[board.key,board])),materials=result.materials.filter(m=>byKey.has(m.key)),ok=materials.filter(m=>m.status==='ok');
- const visibleMaterials=materials.filter(m=>`${m.name} ${m.sku} ${m.thicknessMm}`.toLocaleLowerCase('es').includes(query.trim().toLocaleLowerCase('es')));
+ const visibleMaterials=materials.filter(m=>matchesMaterial(m,query));
  const current=materials.find(m=>m.key===selected),sheets=ok.reduce((sum,m)=>sum+m.sheets.length,0),net=ok.reduce((sum,m)=>sum+placedM2(m),0),bought=ok.reduce((sum,m)=>sum+m.boughtM2,0);
  const unplaced=materials.reduce((sum,m)=>sum+unplacedCount(m),0),partial=outsideCount>0||unplaced>0||materials.some(m=>m.status!=='ok');
+ const notifyOpen=useRef(onOpen);notifyOpen.current=onOpen;
  useEffect(()=>{
   if(!target||busy||handledTarget.current===target.sequence)return;
   const match=result.materials.find(m=>m.materialId===target.catalogId&&Math.abs(m.thicknessMm-target.thicknessMm)<0.01);
   handledTarget.current=target.sequence;
-  if(match){setSelected(match.key);requestAnimationFrame(()=>back.current?.focus());setTargetNotice('');}
+  if(match){setSelected(match.key);notifyOpen.current?.(match.key);requestAnimationFrame(()=>back.current?.focus());setTargetNotice('');}
   else setTargetNotice('Ese material y espesor todavía no tiene una optimización. Actualizá desde el modelo y revisá su ficha.');
  },[target,busy,result]);
- function open(key:string){setSelected(key);requestAnimationFrame(()=>back.current?.focus());}
+ // 0.8.50: al releer el modelo el material abierto sigue abierto; si ya no tiene piezas se vuelve a la lista y se dice.
+ const openLabel=useRef('');if(current)openLabel.current=boardLabel(current);
+ const gone=selected!==null&&!current&&!busy;
+ useEffect(()=>{if(!gone)return;setSelected(null);setTargetNotice(`${openLabel.current||'El material abierto'} ya no tiene piezas en el proyecto.`);},[gone]);
+ function open(key:string){setTargetNotice('');onOpen?.(key);setSelected(key);requestAnimationFrame(()=>back.current?.focus());}
  function close(){const key=selected;setSelected(null);requestAnimationFrame(()=>key&&cards.current.get(key)?.focus());}
  return <><section className="workshop-optim" aria-labelledby="workshop-optim-title" aria-busy={busy}>
   <div className="workshop-optim-heading"><h3 id="workshop-optim-title">Placas del proyecto</h3><span className="workshop-badge">{methodLabel}</span>
    <HelpPopover title="Cómo leer esta estimación"><p><strong>Optimización estimada · {methodLabel}.</strong> El cálculo respeta la veta y la configuración del material. La maderera puede optimizar distinto: confirmá con ella la cantidad de placas.</p><p>El TXT lleva las medidas de las piezas, no las del diagrama. Cada material y espesor se optimiza por separado, juntando todos los muebles; el formato de la placa sale de su ficha en Materiales.</p></HelpPopover></div>
   {targetNotice&&<p role="status">{targetNotice}</p>}
-  {busy&&<p className="workshop-loading" role="status">Actualizando medidas y validaciones…</p>}
-  {current?<><button ref={back} className="workshop-back" onClick={close}><span aria-hidden="true">←</span> Volver a materiales</button>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight} onOpenMaterial={onOpenMaterial}/></>:<>
+  {(refreshing??busy)&&<p className="workshop-loading" role="status">Actualizando medidas y validaciones…</p>}
+  {current?<><button ref={back} className="workshop-back" onClick={close}><span aria-hidden="true">←</span> Volver a materiales</button>{renderSettings?.(current.key)}<BoardSection key={current.key} material={current} board={byKey.get(current.key)!} busy={busy} exporting={exporting===current.key} onExport={onExport} onHighlight={onHighlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece}/></>:<>
    {!!materials.length&&<dl className="workshop-figures workshop-project-totals" aria-label="Totales del proyecto">
     <div><dt>Placas a comprar</dt><dd>{sheets}<Unplaced count={unplaced}/><small>{partial?`Total parcial${unplaced?'':' · hay piezas sin ubicar'}`:`${plural(materials.length,'material y espesor','materiales y espesores')}`}</small></dd></div>
     <div><dt>Superficie</dt><dd>{area.format(net)} m²<small>netos de {area.format(bought)} m² comprados</small></dd></div>
@@ -242,7 +273,7 @@ export default function SheetOptimizationView({result,boards,busy,exporting,onEx
     <span className="workshop-hint">{m.sku||'Sin SKU'} · {m.grain?'con veta':m.grain===false?'sin veta':'veta sin cargar'} · <span className="workshop-material-format">{m.lengthMm&&m.widthMm?`${mm(m.lengthMm)} × ${mm(m.widthMm)} mm`:'Falta el formato de placa'}</span></span>
     <span className="workshop-material-metrics"><span className={unplacedHere?'has-unplaced':undefined}><strong>{m.status==='ok'?m.sheets.length:'—'}</strong> {m.status==='ok'?unitWord(m.sheets.length,'placa','placas'):'placas'}{!!unplacedHere&&` + ${unplacedText(unplacedHere)}`}</span><span><strong>{m.pieces+m.unsized}</strong> {unitWord(m.pieces+m.unsized,'pieza','piezas')}</span><span><strong>{m.utilization===null?"—":whole.format(m.utilization)}</strong> aprovechado</span></span>
     <Meter value={m.utilization}/>
-    {(!ready||pending)?<span className="workshop-material-reason">{board.blocker||m.errors?.[0]||(m.status==='no_format'?'Completá largo y ancho en Materiales':m.status==='no_usable'?'Revisá el refilado':m.unsized?`${plural(m.unsized,'pieza sin medidas','piezas sin medidas')}`:board.problems.length?`${plural(board.problems.length,'pieza requiere','piezas requieren')} corrección`:m.oversize.length?'No entra en la medida útil después del refilado':'Revisá los avisos de la optimización')}</span>:badge.warning&&<span className="workshop-material-reason">{reviewSummary(board.edgeReview||[])}</span>}
+    {(!ready||pending)?<span className="workshop-material-reason">{board.blocker||(board.fichas?.length?`Falta completar la ficha ${board.fichas[0].kind==='sheet'?'de la placa':`del canto «${board.fichas[0].name}»`}`:'')||m.errors?.[0]||(m.status==='no_format'?'Completá largo y ancho en Materiales':m.status==='no_usable'?'Revisá el refilado':m.unsized?`${plural(m.unsized,'pieza sin medidas','piezas sin medidas')}`:board.problems.length?`${plural(board.problems.length,'pieza requiere','piezas requieren')} corrección`:m.oversize.length?'No entra en la medida útil después del refilado':'Revisá los avisos de la optimización')}</span>:badge.warning&&<span className="workshop-material-reason">{reviewSummary(board.edgeReview||[])}</span>}
     {board.thicknessInList===false&&<span className="workshop-material-reason">{OFF_LIST}</span>}
    </button></li>;})}</ul>:<p className="workshop-hint">Todavía no hay piezas pintadas con placas de Materiales. Pintalas y tocá «Actualizar desde el modelo».</p>}
   </>}

@@ -135,6 +135,9 @@ STDIN.each_line do |line|
     id=msg.fetch('data',{}).fetch('persistentId')
     remove=lambda { |entities| entities.delete_if { |e| e.respond_to?(:persistent_id) && e.persistent_id==id };entities.each { |e| remove.call(e.definition.entities) if e.respond_to?(:definition) } }
     remove.call(model.entities);controller.reply(msg['id'],result:true)
+  when '__lay_furniture'
+    # 0.8.50: el primer mueble acostado: la veta automática de sus piezas queda en duda («Está bien» en Piezas).
+    model.entities[0].transformation=Geom::Transformation.new([1,0,0,0, 0,0,1,0, 0,-1,0,0, 0,0,0,1]);controller.reply(msg['id'],result:true)
   when '__names_geometry'
     model.entities[0].transformation=Geom::Transformation.translation(3,2,1);controller.reply(msg['id'],result:true)
   else

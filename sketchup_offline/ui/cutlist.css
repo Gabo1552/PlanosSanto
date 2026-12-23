@@ -160,6 +160,8 @@
 .cutlist-grain-error{color:var(--danger-ink)}
 .cutlist-grain-status{color:var(--cl-muted)}
 
+.cutlist-group-notice{padding:2px 8px 6px}
+@media(max-width:560px){.cutlist-summary{display:block;overflow-x:auto}}
 @media(max-width:760px){.cutlist{padding:12px}.cutlist-field select,.cutlist-field input{min-width:0;width:100%}.cutlist-totals{margin-left:0}.cutlist-table th.num{width:auto}}
 
 /* Imprimir: solo el listado visible, sin botones ni filtros. */
@@ -167,7 +169,7 @@
   body.cutlist-printing .ux-rail,body.cutlist-printing .ux-topbar,body.cutlist-printing .ux-skip{display:none!important}
   body.cutlist-printing .offline-app:before{content:none!important;display:none!important}
   body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff}
-  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-warning>button,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
+  body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-group-notice,.cutlist-warning>button,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
   body.cutlist-printing .cutlist-group,body.cutlist-printing .cutlist-summary tr{break-inside:avoid}
   body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.cutlist-flag,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
