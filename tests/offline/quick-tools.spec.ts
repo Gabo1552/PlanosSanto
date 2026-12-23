@@ -58,8 +58,9 @@ test('cuentagotas conserva UUID exacto y pasa a pintar pieza sin permiso compart
  await boot(page,info.outputDir,{sequence:1,action:'sample'});const palette=page.locator('.smart-paint-palette');
  await expect.poll(()=>calls.filter(call=>call.action==='smart_sample_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_sample_start')!.data).toEqual({side:'front'});expect(starts()).toHaveLength(0);
  await state(page,{active:true,mode:'sample',sampleSequence:1,sample:{selectable:true,catalogId:'sheet-a',kind:'sheet',materialUuid:'uuid-sheet-second',name:'Placa nativa muestreada'}});
- await expect(palette.getByRole('button',{name:'Melamina de prueba',exact:true})).toHaveAttribute('aria-pressed','true');expect(calls.filter(call=>call.action==='smart_quick_start')).toHaveLength(0);
- await palette.getByRole('button',{name:'Pintar pieza',exact:true}).click();await expect.poll(()=>calls.filter(call=>call.action==='smart_quick_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_quick_start')?.data).toMatchObject({catalogId:'sheet-a',materialUuid:'uuid-sheet-second',immediatePiece:true});await expect(palette.getByRole('checkbox')).toHaveCount(0);
+ await expect(palette.getByRole('button',{name:'Melamina de prueba',exact:true})).toHaveAttribute('aria-pressed','true');
+ // 0.8.50: al tomarlo empieza a pintar con ese material, sin otro clic en la paleta.
+ await expect.poll(()=>calls.filter(call=>call.action==='smart_quick_start').length).toBe(1);expect(calls.find(call=>call.action==='smart_quick_start')?.data).toMatchObject({catalogId:'sheet-a',materialUuid:'uuid-sheet-second',immediatePiece:true});await expect(palette.getByText('● Pintando',{exact:true})).toBeVisible();await expect(palette.getByRole('checkbox')).toHaveCount(0);
 });
 
 test('cuentagotas rápido usa lado frontal seguro y material ambiguo no se convierte en permiso de pintura',async({page},info)=>{

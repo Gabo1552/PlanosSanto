@@ -46,11 +46,13 @@ const starts=()=>requests('smart_quick_start');
 async function push(page:Page,state:Tool){await page.evaluate(async state=>{const w=window as unknown as {avanzadoSetTool:(state:unknown)=>Promise<void>};await w.avanzadoSetTool(state);window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:state}));},state);}
 const viewGroup=(page:Page)=>page.getByRole('group',{name:'Vista del modelo'});
 const keyGroup=(page:Page)=>page.getByRole('group',{name:'Tecla del cuentagotas'});
+// 0.8.50: vista y tecla del cuentagotas viven en el menú «···».
+const openMenu=(page:Page)=>page.getByLabel('Más herramientas de pintura',{exact:true}).click();
 const scopeGroup=(page:Page)=>page.getByRole('group',{name:'Alcance del clic'});
 
 test('avanzado: «Resaltar lo que falta» envía smart_tool_view y muestra «Sin placa: N piezas»',async({page},info)=>{
  await boot(page,info.outputDir,{active:sheetOptions});
- const missing=viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true});
+ await openMenu(page);const missing=viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true});
  await expect(missing).toHaveAttribute('aria-pressed','false');await expect(missing).toBeEnabled();
  await missing.click();await expect.poll(()=>requests('smart_tool_view').length).toBe(1);
  expect(requests('smart_tool_view')[0].data).toEqual({highlightMissing:true});
@@ -69,14 +71,14 @@ test('avanzado: «Resaltar lo que falta» envía smart_tool_view y muestra «Sin
 
 test('avanzado: «Resaltar lo que falta» solo se habilita con la herramienta activa',async({page},info)=>{
  await boot(page,info.outputDir);
- await expect(viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true})).toBeDisabled();
- await page.getByRole('region',{name:'Materiales disponibles para pintar'}).getByRole('button',{name:'Placa QA',exact:true}).click();await expect.poll(()=>starts().length).toBe(1);
- await expect(viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true})).toBeEnabled();
+ await openMenu(page);await expect(viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true})).toBeDisabled();
+ await openMenu(page);await page.getByRole('region',{name:'Materiales disponibles para pintar'}).getByRole('button',{name:'Placa QA',exact:true}).click();await expect.poll(()=>starts().length).toBe(1);
+ await openMenu(page);await expect(viewGroup(page).getByRole('button',{name:'Resaltar lo que falta',exact:true})).toBeEnabled();
 });
 
 test('avanzado: «Transparencia» envía smart_toggle_transparency y refleja el valor de Ruby',async({page},info)=>{
  await boot(page,info.outputDir,{active:sheetOptions});
- const xray=viewGroup(page).getByRole('button',{name:'Transparencia',exact:true});
+ await openMenu(page);const xray=viewGroup(page).getByRole('button',{name:'Transparencia',exact:true});
  await expect(xray).toHaveAttribute('aria-pressed','false');
  await xray.click();await expect.poll(()=>requests('smart_toggle_transparency').length).toBe(1);await expect(xray).toHaveAttribute('aria-pressed','true');
  await xray.click();await expect.poll(()=>requests('smart_toggle_transparency').length).toBe(2);await expect(xray).toHaveAttribute('aria-pressed','false');
@@ -87,7 +89,7 @@ test('avanzado: «Transparencia» envía smart_toggle_transparency y refleja el 
 
 test('avanzado: selector de tecla del cuentagotas toma settings.eyedropperKey y envía smart_eyedropper_key',async({page},info)=>{
  await boot(page,info.outputDir,{initial:{eyedropperKey:'shift'},active:sheetOptions});
- const alt=keyGroup(page).getByRole('button',{name:'Alt',exact:true}),shift=keyGroup(page).getByRole('button',{name:'Mayús',exact:true});
+ await openMenu(page);const alt=keyGroup(page).getByRole('button',{name:'Alt',exact:true}),shift=keyGroup(page).getByRole('button',{name:'Mayús',exact:true});
  await expect(shift).toHaveAttribute('aria-pressed','true');await expect(alt).toHaveAttribute('aria-pressed','false');
  await alt.click();await expect.poll(()=>requests('smart_eyedropper_key').length).toBe(1);
  expect(requests('smart_eyedropper_key')[0].data).toEqual({key:'alt'});
@@ -99,13 +101,13 @@ test('avanzado: selector de tecla del cuentagotas toma settings.eyedropperKey y 
 
 test('avanzado: sin preferencia el cuentagotas usa Alt',async({page},info)=>{
  await boot(page,info.outputDir);
- await expect(keyGroup(page).getByRole('button',{name:'Alt',exact:true})).toHaveAttribute('aria-pressed','true');
+ await openMenu(page);await expect(keyGroup(page).getByRole('button',{name:'Alt',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(keyGroup(page).getByRole('button',{name:'Mayús',exact:true})).toHaveAttribute('aria-pressed','false');
 });
 
 test('avanzado: aviso de muestreo y pie con la profundidad bajo el cursor',async({page},info)=>{
  await boot(page,info.outputDir,{active:sheetOptions});
- const notice=page.getByText('Cuentagotas activo: hacé clic en una cara para tomar su material.',{exact:true});
+ await openMenu(page);const notice=page.getByText('Cuentagotas activo: hacé clic en una cara para tomar su material.',{exact:true});
  await expect(notice).toHaveCount(0);
  // Ruby informa mode:'sample' y sin hover mientras se sostiene la tecla.
  await push(page,{active:true,mode:'sample',queuedCount:0,options:sheetOptions,sampling:true,hover:null});await expect(notice).toBeVisible();
