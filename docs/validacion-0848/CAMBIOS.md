@@ -37,6 +37,7 @@ La captura no permite saber cuál de los cuatro fue.
 ## Qué se conserva
 
 - El estado de cada lado, las tiras de canto, el CSV, el paquete de obra y las reglas del TXT. Un lado en «Revisar» sigue saliendo sin canto en el TXT.
+- Única diferencia en las filas de Piezas: dos copias del mismo componente con distinta pintura en lados sin leer ahora van en filas separadas.
 
 ## Límites y pendientes
 
