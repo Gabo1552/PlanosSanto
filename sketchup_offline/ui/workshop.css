@@ -24,6 +24,7 @@
 .material-review-count{font-size:13px;color:var(--ws-muted);margin:0 0 8px}.material-review-empty{padding:16px;text-align:center}.material-review-empty p{margin:0 0 8px}.workshop-review tr.is-conflict{background:var(--ws-danger-bg)}.workshop-review .material-review-pieces{display:block;margin-top:6px;font-size:12px;padding:4px 10px}.material-review-piece-filter{margin:16px 0 0;padding:8px 12px;border-radius:6px;background:var(--ws-soft);color:var(--color-primary,#000028)}
 /* UX2: región de estado siempre montada, errores distintos de advertencias, avisos por campo y bloques del pedido. */
 .workshop-live:empty{margin:0;padding:0}
+.workshop-export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 6px}.workshop-export-actions .export-open-actions{margin:0}
 .workshop-panel .workshop-error,.workshop-review .workshop-error{margin:8px 0;padding:10px 12px;border-left:4px solid #b54848;border-radius:4px;background:var(--ws-danger-bg);color:var(--ws-danger-ink);overflow-wrap:anywhere}
 .workshop-error-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.workshop-error-row .workshop-error{flex:1 1 320px}
 .workshop-form label>.workshop-field-error{display:block;margin-top:4px!important;font-weight:400}.workshop-form [aria-invalid=true]{border-color:#af3939;box-shadow:0 0 0 1px #af3939}

@@ -1,0 +1,22 @@
+/* 0.8.53: muebles del modelo fuera de la guía y control de piezas de Maderera. */
+.model-missing{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;margin:12px 24px 0;padding:8px 12px;border:1px solid var(--warning-line);border-radius:var(--radius-md);background:var(--warning-bg);color:var(--warning-ink);font-size:var(--fs-sm);line-height:1.45}
+.model-missing>span:first-child{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.model-missing-actions{display:flex;flex:none;gap:6px}
+.model-missing-actions button{min-height:var(--control-sm);padding:2px 12px;font-size:var(--fs-sm)}
+.piece-control{margin:10px 0;font-size:var(--fs-md);color:var(--text-muted)}
+.piece-control.is-short{padding:8px 12px;border:1px solid var(--warning-line);border-radius:var(--radius-md);background:var(--warning-bg);color:var(--warning-ink)}
+.piece-control-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0}
+.workshop-panel .piece-control-line button{min-height:var(--control-sm);padding:2px 12px;font-size:var(--fs-sm)}
+.piece-control-list{max-height:260px;margin-top:8px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text)}
+.piece-control-list[hidden]{display:none}
+.piece-control-list table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.piece-control-list :is(th,td){padding:5px 10px;border-bottom:1px solid var(--border-soft);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.piece-control-list thead th{position:sticky;top:0;background:var(--surface-2);font-weight:var(--fw-semibold)}
+.ux-shell .workshop-panel .piece-control-list tbody th{background:none;color:inherit;font-weight:var(--fw-regular)}
+@media(max-width:560px){
+  .model-missing{margin:12px 12px 0}
+  .piece-control-list thead{display:none}.piece-control-list tr{display:block;padding:5px 10px;border-bottom:1px solid var(--border-soft)}
+  .ux-shell .workshop-panel .piece-control-list tbody :is(th,td){display:block;padding:1px 0;border:0}.ux-shell .workshop-panel .piece-control-list tbody th{font-weight:var(--fw-semibold)}
+  .piece-control-list td:before{content:attr(data-label) ': ';color:var(--text-muted)}
+}
+@media print{.model-missing{display:none}}

@@ -245,7 +245,7 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  await expect.poll(()=>replies.has('cutlist_csv')?replies.get('cutlist_csv')!.error:'pendiente').toBeNull();
  const saved=replies.get('cutlist_csv')!.result as {path:string;bytes:number};
  expect(saved.path).toBe(resolve(info.outputDir,'piezas-exportadas.csv'));
- await expect(view.locator('.cutlist-notice')).toHaveText('CSV guardado: piezas-exportadas.csv.');
+ await expect(view.locator('.cutlist-notice')).toHaveText('CSV guardado: piezas-exportadas.csv. Listado parcial: sin Canto secundario de prueba.');
  // UX-09: el aviso muestra solo el nombre y ofrece abrir el archivo o su carpeta.
  await expect(view.getByRole('group',{name:'Abrir piezas-exportadas.csv'}).getByRole('button')).toHaveText(['Abrir','Abrir carpeta']);
  const bytes=await readFile(saved.path);expect([...bytes.subarray(0,3)]).toEqual([0xef,0xbb,0xbf]);

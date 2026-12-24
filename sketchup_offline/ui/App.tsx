@@ -38,6 +38,9 @@ import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {frontFromPick,proposeOrientation,type NameSuggestion,type NamingOrientation} from '../../lib/nameSuggestions';
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,SOURCE_TEXT,startProposals,withRow,type InlineProposals} from './inlineNames';
 import {FULL_NAME_LIMIT} from './names';
+import {discardKept,forgetReturned,goneText,isGoneNotice,rememberLost,unsavedLostText,withKept,withReturned,type Lost} from './lostFurniture';
+import {outsideModel} from './modelControl';
+import {MissingFurniture} from './PieceControlView';
 import {chooserLists,chosenIn,furnitureToOpen,sameBranch,type ChooserList,type ChooserNode,type FurnitureChoice} from './chooserLists';
 import {edgeOutline,edgesByPiece} from './edgeOutline';
 import {checksSummary,exportChecks,blockingWarnings,needsSavedGuide,noteNotices,viewWarnings} from './exportChecks';
@@ -140,6 +143,9 @@ export default function App(){
   // 0.8.52: los TXT guardados se recuerdan mientras la ventana siga con el mismo modelo, para avisar cuáles quedaron viejos.
   // No se compara el GUID ni la ruta: cambian al guardar el SKP. `otherModel` lo marca el aviso de SketchUp.
   const [savedTxt,setSavedTxt]=useState<SavedTxt>({}),otherModel=useRef(false);
+  // 0.8.53: muebles de la guía que ya no están en el modelo (vuelven con Deshacer) y los que la persona dejó afuera del aviso.
+  // Las dos cosas valen para este modelo mientras la ventana siga abierta.
+  const lost=useRef<Lost>(new Map()),[leftOut,setLeftOut]=useState<string[]>([]);
   const materialTrigger=useRef<HTMLButtonElement>(null);
   const [showMaterials,setShowMaterials]=useState(false);
   const [showPaint,setShowPaint]=useState(false),[paintPieceId,setPaintPieceId]=useState<string>();
@@ -287,6 +293,10 @@ export default function App(){
   const chooser=useMemo(()=>chooserLists(scan?.tree.roots||[],pinned),[scan,pinned]),restChosen=chosenIn(chooser.rest,ids);
   // Piece counts of the analyzed tree: a group of the rest keeps its full count although a child is listed above.
   const pieceCounts=useMemo(()=>{const counts=new Map<string,number>();(function visit(nodes:readonly RawNode[]){for(const node of nodes){counts.set(node.id,countPieces(node));visit(node.children);}})(scan?.tree.roots||[]);return counts;},[scan]);
+  // 0.8.53: lo que el modelo tiene y la guía no, y todo lo que hace falta para contar las piezas en Maderera.
+  const modelRoots=(scan||heldScan.current)?.tree.roots;
+  const controlModel=useMemo(()=>({roots:modelRoots||[],furniture:(windowFurniture||[]).map(f=>({id:f.id,name:f.groupName??f.name,pieces:f.pieces}))}),[modelRoots,windowFurniture]);
+  const missingFurniture=useMemo(()=>outsideModel(controlModel.roots,new Set(controlModel.furniture.flatMap(f=>f.pieces.map(p=>p.id))),new Set(controlModel.furniture.map(f=>f.id))).filter(node=>node.kind!=='inside'&&!leftOut.some(id=>node.id===id||node.id.startsWith(id+'/'))),[controlModel,leftOut]);
   const selectionChanged=!!project&&JSON.stringify([...ids].sort())!==JSON.stringify(project.furniture.map(f=>f.id).sort());
   useEffect(()=>{if(noteId&&!picking)noteInput.current?.focus();},[noteId,picking]);
   useEffect(()=>{
@@ -318,10 +328,11 @@ export default function App(){
   const refreshed=useCallback(()=>{autoTries.current=0;setAutoFailed(false);setAutoPaused(false);},[]);
   const idsNow=useRef(ids);idsNow.current=ids;
   const acceptScan=useCallback((result:Scan,mode?:'all'|'selected')=>{
-    heldScan.current=undefined;editSnapshot.current=undefined;userEdited.current=false;setNameWarnings({});setContextChanged(false);setModelAnalysisStale(false);refreshed();if(otherModel.current){otherModel.current=false;setSavedTxt({});}// The obra typed for this model survives the automatic re-analysis; another model brings its own.
+    heldScan.current=undefined;editSnapshot.current=undefined;userEdited.current=false;setNameWarnings({});setContextChanged(false);setModelAnalysisStale(false);refreshed();if(otherModel.current){otherModel.current=false;setSavedTxt({});lost.current.clear();setLeftOut([]);}// The obra typed for this model survives the automatic re-analysis; another model brings its own.
     const keepCode=workCodeTyped.current&&currentScan.current?.path===result.path;workCodeTyped.current=keepCode;if(!keepCode)setWorkCodeInput(result.guide.workCode||'');setPieceQuery('');setOnlySelected(false);setEditingPieceId('');setScan(result);setProject(undefined);setOrphans({});setRenumbered(new Set());setRenamedPieces({});setDirty(false);setPicking(undefined);
     const available=new Set(allIds(result.tree.roots));
     const stored=result.guide.selection.filter(id=>available.has(id));
+    forgetReturned(lost.current,available);if(!mode)rememberLost(lost.current,result.guide.selection,available,{orphans:{},edited:false,names:{},renumbered:new Set()},[]);
     const roots=result.tree.roots.filter(n=>n.children.length>0&&countPieces(n)>0).map(n=>n.id);
     const kept=idsNow.current.filter(id=>available.has(id));
     const chosenIds=mode==='selected'?result.selected.length?result.selected:kept:mode==='all'?roots:stored.length?stored:result.selected.length?result.selected:roots;
@@ -347,7 +358,7 @@ export default function App(){
     if(userEdited.current&&!confirmed){if(project&&!contextChanged)askUpdate(mode);else askDiscard('Descartar cambios y actualizar desde el modelo','Descartar y actualizar',()=>void analyze(mode,true));return;}
     // 0.8.50: with guides open and nothing edited there is nothing to ask and nothing to close: they are read again in place.
     // Discarding (`confirmed`) reads them again without the edits; if that fails, the edits are still there.
-    if(project&&!contextChanged){const edited=userEdited.current;userEdited.current=false;if(await updateKeepingNow.current(mode))setHardwareEdited(false);else userEdited.current=edited;return;}
+    if(project&&!contextChanged){const edited=userEdited.current,before=new Map(lost.current);userEdited.current=false;discardKept(lost.current);if(await updateKeepingNow.current(mode))setHardwareEdited(false);else{userEdited.current=edited;lost.current=before;}return;}
     await run('Analizando modelo…',async()=>{
       await ensureRuntime();
       acceptScan(await request<Scan>('scan'),mode);
@@ -367,12 +378,16 @@ export default function App(){
     if(!stale)refreshed();else{autoTries.current=autoFailedNow.current?AUTO_TRIES-1:0;setAutoPaused(false);}
     setModelAnalysisStale(stale);
   },[refreshed]);
+  const guideGone=useRef(false);
   const autoRefresh=useRef<()=>Promise<void>>(async()=>{});
   autoRefresh.current=async()=>{
     const started=Date.now(),marked=ids,markedBy=choice.current;
     const done=project?await updateKeeping(undefined,true):await run('Analizando modelo…',async()=>{
       await ensureRuntime();
       const fresh=await request<Scan>('scan'),available=new Set(allIds(fresh.tree.roots)),kept=marked.filter(id=>available.has(id));
+      // 0.8.53: todos los muebles de la guía habían desaparecido y alguno volvió: la guía se arma otra vez sola.
+      const {chosen,back}=withReturned(markedBy==='hand'?kept:[],available,lost.current);
+      if(guideGone.current&&back.length&&!otherModel.current){const waiting=new Map(lost.current);acceptScan(fresh);lost.current=waiting;await refreshGuides(chosen,fresh,null,{});choice.current='guide';guideGone.current=false;setPinned(previous=>[...new Set([...previous,...chosen])]);setModelReads(value=>value+1);setMessageText(previous=>isGoneNotice(previous)?'':previous);return;}
       acceptScan(fresh);
       if(kept.length){choice.current=markedBy;setIds(kept);setPinned(previous=>[...new Set([...previous,...kept])]);}
     },true);
@@ -409,7 +424,7 @@ export default function App(){
   const autoSelection=useRef<()=>Promise<void>>(async()=>{}),selectionAttempt=useRef('');
   autoSelection.current=async()=>{
     selectionAttempt.current=JSON.stringify([...ids].sort());
-    await run('Actualizando guías…',async()=>{await ensureRuntime();await refreshGuides(ids,modelAnalysisStale);setMessage('Guías actualizadas con los muebles elegidos.',undefined,'info');});
+    await run('Actualizando guías…',async()=>{await ensureRuntime();const kept=await refreshGuides(ids,modelAnalysisStale);setMessage(`Guías actualizadas con los muebles elegidos.${goneNotice(kept.gone)}`,undefined,kept.gone.length?'warning':'info');});
   };
   useEffect(()=>{
     if(!project||!selectionChanged||!ids.length||busy||contextChanged||draftHidden!==null||!scan||pendingConfirm||selectionAttempt.current===JSON.stringify([...ids].sort()))return;
@@ -459,12 +474,16 @@ export default function App(){
     // 0.8.50: with edits, generating again keeps them (as choosing other furniture does): nothing to ask. Only another
     // active model, where the ids mean something else, asks to discard them.
     if(userEdited.current&&!confirmed){if(project&&!contextChanged)await generateKeeping(selectedIds,target,focus);else askDiscard('Descartar cambios y regenerar las guías','Descartar y regenerar',()=>void generate(selectedIds,target,true,focus));return;}
+    if(confirmed&&userEdited.current)discardKept(lost.current);
+    // 0.8.53: con un mueble que puede haber vuelto, se generan por el camino que conserva lo suyo.
+    if(!confirmed&&modelAnalysisStale&&lost.current.size&&project&&!contextChanged){await generateKeeping(selectedIds,target,focus);return;}
     await run('Generando guías…',async()=>{
       // Out of date (the model changed and the automatic refresh has not run yet): read it first instead of failing.
       if(modelAnalysisStale){
         const fresh=await request<Scan>('scan'),available=new Set(allIds(fresh.tree.roots));
-        selectedIds=selectedIds.filter(id=>available.has(id));
+        const wanted=selectedIds;selectedIds=project?withReturned(wanted,available,lost.current).chosen:wanted.filter(id=>available.has(id));forgetReturned(lost.current,available);
         if(!selectedIds.length)throw new Error('Los muebles elegidos ya no están en el modelo. Elegí otros en Muebles.');
+        rememberLost(lost.current,wanted,available,{project,orphans,edited:false,names:namesRead.current,renumbered},fresh.guide.furniture);
         setScan(fresh);setModelAnalysisStale(false);refreshed();
       }
       const result=await request<Generated>('generate',{ids:selectedIds});
@@ -485,37 +504,44 @@ export default function App(){
       const kept=await refreshGuides(selectedIds,modelAnalysisStale);
       setMarkingFront(false);setPieceQuery('');setOnlySelected(false);setDestination(target);
       const focused=kept.project.furniture.find(f=>focus.some(path=>sameBranch(path,f.id)));if(focused){setFurnitureId(focused.id);setPieceId('');setNoteId('');}
-      setMessage(`Guías listas. Se conservaron los cambios sin guardar.${droppedNotice(kept.dropped)}`,undefined,kept.dropped?'warning':'success');
+      setMessage(`Guías listas.${userEdited.current?' Se conservaron los cambios sin guardar.':''}${goneNotice(kept.gone)}${droppedNotice(kept.dropped)}`,undefined,kept.dropped||kept.gone.length?'warning':'success');
     });
   }
   // Points 18 and 23: rebuilds the guides of `selection` from the live model keeping the unsaved edits by id
   // (keepWindowEdits in guide.ts says exactly what is kept when pieces appeared or are gone).
   // `rescan`: read the model first (true) or use a scan already read (0.8.46, «Actualizar y conservar cambios»).
-  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;missing:number;taken:number};
+  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;/** Muebles que recién dejaron de estar en el modelo. */gone:string[];/** Muebles que volvieron y entraron de nuevo. */back:string[];taken:number};
   async function refreshGuides(selection:string[],rescan:boolean|Scan,source:Project|null|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
-    let chosen=selection;
+    let chosen=selection,back:string[]=[],available:Set<string>|undefined;
     if(rescan){
-      const fresh=rescan===true?await request<Scan>('scan'):rescan,available=new Set(allIds(fresh.tree.roots));
-      chosen=selection.filter(id=>available.has(id));
+      const fresh=rescan===true?await request<Scan>('scan'):rescan;available=new Set(allIds(fresh.tree.roots));
+      ({chosen,back}=withReturned(selection,available,lost.current));
       if(!chosen.length)throw new Error('Los muebles de la guía ya no están en el modelo. Elegilos de nuevo en Muebles.');
       setScan(fresh);setModelAnalysisStale(false);
     }
-    let result:Generated,kept:ReturnType<typeof keepWindowEdits>;
+    let result:Generated,kept:ReturnType<typeof keepWindowEdits>,joined:ReturnType<typeof withKept>;
     try{
       result=await request<Generated>('generate',{ids:chosen});
       const live=onScreen.current;
-      kept=keepWindowEdits(result,chosen,source&&source===project&&live.project?live.project:source??undefined,sourceOrphans===orphans?live.orphans:sourceOrphans,workCodeNow.current,renumbered,namesRead.current);
+      joined=withKept(back,lost.current,{source:source&&source===project&&live.project?live.project:source??undefined,orphans:sourceOrphans===orphans?live.orphans:sourceOrphans,names:namesRead.current,renumbered});
+      kept=keepWindowEdits(result,chosen,joined.source,joined.orphans,workCodeNow.current,joined.renumbered,joined.names);
     // The scan was accepted but the guides on screen are still the old ones (the model can change between the two
     // requests): they stay out of date, so the automatic refresh tries again and the banner can show.
     }catch(error){if(rescan)setModelAnalysisStale(true);throw error;}
     refreshed();
+    // 0.8.53: lo de un mueble que ya no está queda en la ventana; el que volvió trae lo suyo.
+    const gone=available?selection.filter(id=>!available!.has(id)):[],live=onScreen.current;
+    if(available)rememberLost(lost.current,gone.length?selection:[],available,{project:source&&source!==project?source:live.project,orphans:live.orphans,edited:userEdited.current,names:namesRead.current,renumbered},result.guide.furniture);
+    if(available)forgetReturned(lost.current,available);if(joined.restored)userEdited.current=true;
+    // Volvió, pero la guía se guardó sin él: hay que guardarla otra vez para que quede elegido.
+    const changed=kept.changed||(result.guide.revision>0&&back.some(id=>!result.guide.selection.includes(id)))||[...lost.current.values()].some(item=>item.unsaved&&!item.told);
     namesRead.current=kept.names;
     const known=new Set(Object.entries(renamedNow.current).flatMap(([id,list])=>list.map(piece=>JSON.stringify([id,piece.id])))),taken=Object.entries(kept.renamed).flatMap(([id,list])=>list.map(piece=>JSON.stringify([id,piece.id]))).filter(key=>!known.has(key)).length;
     setRenamedPieces(kept.renamed);
-    setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
+    setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous,...joined.renumbered].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
     if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}
-    setDirty(kept.changed);void request('dirty',{value:kept.changed}).catch(()=>{});
-    return {project:kept.project,orphans:kept.orphans,fingerprint:result.fingerprint,revision:result.guide.revision,dropped:kept.dropped,missing:selection.length-chosen.length,taken};
+    setDirty(changed);void request('dirty',{value:changed}).catch(()=>{});
+    return {project:kept.project,orphans:kept.orphans,fingerprint:result.fingerprint,revision:result.guide.revision,dropped:kept.dropped,gone,back,taken};
   }
   // 0.8.46 (UX-04) «Actualizar y conservar cambios»: reads the model again and rebuilds the open guides with the window
   // edits applied by id (keepWindowEdits). «Marcar todos» and «Usar selección» change which furniture, as when analyzing.
@@ -533,15 +559,28 @@ export default function App(){
       const wanted=mode==='selected'&&fresh.selected.length?fresh.selected:mode==='all'&&roots.length?roots:current;
       const edited=userEdited.current,available=new Set(allIds(fresh.tree.roots));
       // Every furniture of an untouched guide was deleted: start again from what the model has now.
-      if(!edited&&!wanted.some(id=>available.has(id))){acceptScan(fresh);setMessage('Los muebles de la guía ya no están en el modelo. Elegí otros en Muebles.',undefined,'warning');return;}
+      if(!edited&&!withReturned(wanted,available,lost.current).chosen.length){rememberLost(lost.current,wanted,available,{project:source,orphans,edited:false,names:namesRead.current,renumbered},fresh.guide.furniture);guideGone.current=true;acceptScan(fresh);setMessage('Los muebles de la guía ya no están en el modelo. Elegí otros en Muebles.',undefined,'warning');return;}
       const kept=await refreshGuides(wanted,fresh,edited?source:null,edited?orphans:{});
       setPinned(previous=>[...new Set([...(automatic?previous:fresh.selected),...kept.project.furniture.map(f=>f.id)])]);freshRead.current=!automatic;setModelReads(value=>value+1);
-      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',kept.missing?` ${plural(kept.missing,'mueble ya no está','muebles ya no están')} en el modelo: no se conservó lo editado ahí.`:'',takenNotice(kept.taken),droppedNotice(kept.dropped)].join('');
+      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',goneNotice(kept.gone),takenNotice(kept.taken),droppedNotice(kept.dropped)].join('');
       if(notes||!automatic)setMessage(`Actualizado desde el modelo.${edited?' Se conservaron los cambios sin guardar.':''}${notes}`,undefined,notes?'warning':'success');
+      else if(kept.back.length){const rest=goneText([...lost.current.values()]);setMessageText(previous=>isGoneNotice(previous)?rest:previous);}
     },automatic);
     // Reading the model clears SketchUp's «unsaved» mark: if the rest failed the edits are still here, so set it again.
     if(!done&&dirty)void request('dirty',{value:true}).catch(()=>{});
     return done;
+  }
+  // 0.8.53: «Sumarlo» agrega a la guía muebles del modelo que no incluía, con lo editado y en la misma sección.
+  async function addFurniture(added:string[]){
+    if(!project)return;
+    const now=selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),names=new Map(missingFurniture.map(node=>[node.id,node.name]));
+    await run(added.length===1?'Sumando el mueble…':'Sumando los muebles…',async()=>{
+      await ensureRuntime();
+      const kept=await refreshGuides([...now,...added],modelAnalysisStale),joined=kept.project.furniture.filter(f=>added.includes(f.id)).length;
+      choice.current='hand';setPinned(previous=>[...new Set([...previous,...added])]);setModelReads(value=>value+1);
+      setDirty(true);void request('dirty',{value:true}).catch(()=>{});
+      setMessage(`${joined===1?`«${names.get(added[0])}» se sumó`:`${joined} muebles se sumaron`} a la guía.${goneNotice(kept.gone)}`,undefined,kept.gone.length?'warning':'success');
+    });
   }
   // 0.8.50: the operator prefers the names the guide had: they go back in the window and SketchUp gets them on saving.
   function keepGuideNames(){
@@ -554,6 +593,7 @@ export default function App(){
   // 0.8.50: «Actualizar desde el modelo» of Piezas, Herrajes and Maderera does the same as in Muebles, keeping the edits.
   const refreshModel=useCallback(()=>updateKeepingNow.current(),[]);
   const takenNotice=(count:number)=>count?` ${count===1?'1 pieza tomó el nombre nuevo':`${count} piezas tomaron el nombre nuevo`} de SketchUp.`:'';
+  const goneNotice=(ids:string[])=>{const text=goneText(ids.flatMap(id=>lost.current.get(id)||[]));return text&&` ${text}`;};
   const droppedNotice=(count:number)=>count?` ${count===1?'Se quitó 1 nota':`Se quitaron ${count} notas`} sin guardar cuya pieza ya no está en el modelo.`:'';
   async function save(closeAfterSave=false,replacement?:Furniture,projectOverride?:Project,saveFile=saveSkp){
     if(contextChanged){setError('Cambió el modelo activo. Volvé al modelo original para guardar esta guía o analizá el nuevo después de conservar tus cambios.');return false;}
@@ -562,7 +602,7 @@ export default function App(){
       await ensureRuntime();
       let source=projectOverride||project;
       if(replacement)source={...source,furniture:source.furniture.map(f=>f.id===replacement.id?replacement:f)};
-      let current={orphans,revision,dropped:0,taken:0};
+      let current={orphans,revision,dropped:0,taken:0,gone:[] as string[]};
       // Point 18: with the analysis out of date the guide is saved anyway: it goes by id, so it is rebuilt on the live model first.
       if(modelAnalysisStale){const fresh=await refreshGuides(source.furniture.map(f=>f.id),true,source);source=fresh.project;current=fresh;}
       const code=workCodeNow.current,prepared={...source,furniture:autoModules(source.furniture.map(f=>ensureGuide(normalizeNaming(f,code))),code)};
@@ -573,10 +613,11 @@ export default function App(){
       // Point 20: a row that could not be renamed keeps its name in SketchUp and shows why on the row.
       const skipped=result.skippedNames||[];setNameWarnings(Object.fromEntries(skipped.map(row=>[row.id,row.reason])));
       setNameNotes(Object.fromEntries((result.definitionNotes||[]).map(row=>[row.id,row.reason])));
+      const notKept=unsavedLostText([...lost.current.values()])||goneNotice(current.gone);lost.current.forEach(item=>{if(item.unsaved)item.told=true;});
       const notRenamed=skipped.length?` ${skipped.length===1?'1 nombre no se cambió':`${skipped.length} nombres no se cambiaron`} en SketchUp: mirá el aviso en ${skipped.length===1?'su fila':'cada fila'}.`:'';
-      if(result.modelSaved&&!notRenamed&&!current.dropped&&!current.taken)setMessage('Guía y archivo SketchUp guardados.');
-      else if(result.modelSaved)setMessage(`Guía y archivo SketchUp guardados.${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,undefined,'warning');
-      else setMessage(`Guía guardada en el modelo abierto. Falta guardar el archivo .skp para conservarla al cerrar.${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,{label:'Guardar SKP',kind:'save'},'warning');
+      if(result.modelSaved&&!notRenamed&&!notKept&&!current.dropped&&!current.taken)setMessage('Guía y archivo SketchUp guardados.');
+      else if(result.modelSaved)setMessage(`Guía y archivo SketchUp guardados.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,undefined,'warning');
+      else setMessage(`Guía guardada en el modelo abierto. Falta guardar el archivo .skp para conservarla al cerrar.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,{label:'Guardar SKP',kind:'save'},'warning');
     });
   }
   // 0.8.50 «Guardar y exportar»: placa y cantos need the saved guide. Asked for from the notice, never by itself. The
@@ -590,9 +631,9 @@ export default function App(){
     let unsaved=false;
     await run('Preparando PDF A4…',async()=>{
       await ensureRuntime();
-      let source=project,print=fingerprint,dropped=0;
+      let source=project,print=fingerprint,dropped=0,left='';
       // Points 18 and 23: an out-of-date analysis or a new choice of furniture regenerates the guides, keeping the edits.
-      if(modelAnalysisStale||(selectionChanged&&ids.length)){const fresh=await refreshGuides(selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),modelAnalysisStale);source=fresh.project;print=fresh.fingerprint;dropped=fresh.dropped;}
+      if(modelAnalysisStale||(selectionChanged&&ids.length)){const fresh=await refreshGuides(selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),modelAnalysisStale);source=fresh.project;print=fresh.fingerprint;dropped=fresh.dropped;left=goneNotice(fresh.gone);}
       source={...source,furniture:autoModules(source.furniture,workCodeNow.current)};
       for(const f of source.furniture){const issues=[...guideIssues(f),...namingIssues(f)];if(issues.length)throw new Error(`${f.name.trim()||'Mueble sin nombre'}: ${issues.join(' ')}`);}
       // F-DESP-B: rows that validate print their order data; the rest print «pendiente en Maderera».
@@ -609,8 +650,8 @@ export default function App(){
       // UX-09: nombre propuesto con la obra (y el mueble si es uno solo) y la fecha, para no pisar el PDF de otra obra.
       const result=await request<ExportReply>('pdf',{fingerprint:print,furniture:editsFor(source,{},renumbered),base64:encode64(bytes),fileName:previewFileName(source)});
       if(result.cancelled){setMessage('Exportación cancelada.',undefined,'info');return;}
-      const notes=noteNotices(pages),text=[`PDF guardado: ${exportedName(result)}.${droppedNotice(dropped)}`,notes,saved?.text].filter(Boolean).join(' '),file=exportedFile(result);
-      setMessage(text,saved?.action,notes||saved?'warning':'success');setExportedNotice(file?{text,file}:undefined);
+      const notes=noteNotices(pages),text=[`PDF guardado: ${exportedName(result)}.${left}${droppedNotice(dropped)}`,notes,saved?.text].filter(Boolean).join(' '),file=exportedFile(result);
+      setMessage(text,saved?.action,notes||saved||left?'warning':'success');setExportedNotice(file?{text,file}:undefined);
     });
     if(unsaved)setError('El PDF no se exportó: para imprimir placa y cantos hay que guardar la guía.',{label:'Guardar y exportar',kind:'saveExport'});
   }
@@ -871,7 +912,7 @@ export default function App(){
 
 
     {showCodePlan&&furniture&&<CodePlanDialog furniture={furniture} unsaved={unsavedCodes[furniture.id]||NO_UNSAVED_CODES} references={previewReferences} loadReferences={()=>request<PartialReferences>('order_references_partial').then(result=>result.references)} onClose={()=>{setShowCodePlan(false);codePlanTrigger.current?.focus();}} onApply={(codes,renumber)=>{changeFurniture(f=>({...f,pieces:f.pieces.map(p=>codes[p.id]?{...p,code:codes[p.id]}:p)}));if(renumber)setRenumbered(old=>new Set([...old,furniture.id]));setShowCodePlan(false);codePlanTrigger.current?.focus();setMessage('Códigos aplicados. Guardá la guía para conservarlos.');}}/>}
-    {showWorkshop&&<WorkshopPanel savedTxt={savedTxt} setSavedTxt={setSavedTxt} initialCatalogId={catalogFocus} initialTab={workshopTab} windowGuide={windowGuide} onDirtyChange={setWorkshopDirty} onClose={()=>{setShowWorkshop(false);setCatalogRefresh(value=>value+1);workshopTrigger.current?.focus();}}/>}
+    {showWorkshop&&<WorkshopPanel savedTxt={savedTxt} setSavedTxt={setSavedTxt} initialCatalogId={catalogFocus} initialTab={workshopTab} windowGuide={windowGuide} modelReads={modelReads} onRefresh={refreshModel} model={controlModel} onDirtyChange={setWorkshopDirty} onClose={()=>{setShowWorkshop(false);setCatalogRefresh(value=>value+1);workshopTrigger.current?.focus();}}/>}
     {showPaint&&<PaintPanel initialPieceId={paintPieceId} onClose={()=>{setShowPaint(false);paintTrigger.current?.focus();}} onApplied={acceptPaintScan}/>}
     {showMaterials&&<MaterialReview onClose={()=>{setShowMaterials(false);materialTrigger.current?.focus();}}/>}
 
@@ -882,8 +923,9 @@ export default function App(){
     {showMessage&&<div role="status" className={`${messageTone==='warning'?'warning':'success'} ux-notice`} data-tone={messageTone} onPointerEnter={()=>setNoticeHold(true)} onPointerLeave={()=>setNoticeHold(false)} onFocus={()=>setNoticeHold(true)} onBlur={()=>setNoticeHold(false)}><span>{message}</span>{messageAction&&<button type="button" className="ux-notice-action" onClick={()=>runNoticeAction(messageAction)}>{messageAction.label}</button>}{exportedNotice&&exportedNotice.text===message&&<ExportOpenActions file={exportedNotice.file} className="ux-notice-action" onError={text=>setError(text)}/>}<button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>{setMessage('');setNoticeHold(false);}}>×</button></div>}</div>
     {toolNotice&&<div role="status" className="ux-toast"><span>{toolNotice}</span><button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>setToolNotice('')}>×</button></div>}
     {materialsVisited&&<div className="ux-materials-content" hidden={destination!=='materials'}><MaterialLibraryPanel tools={<MaterialToolsMenu><button ref={workshopTrigger} disabled={!!toolsBlock} onClick={()=>openWorkshop('catalog')}>Compatibilidades y variantes</button><button ref={materialTrigger} disabled={!!toolsBlock} onClick={()=>setShowMaterials(true)}>Informe de materiales y cantos</button><button ref={paintTrigger} disabled={!!paintBlock} onClick={()=>{setPaintPieceId(piece?.id);setShowPaint(true);}}>Asignar materiales por caras</button><button ref={smartPaintTrigger} disabled={!!paintBlock} onClick={()=>openPalette(false)}>Ajustes avanzados de pintura</button></MaterialToolsMenu>} initialModelMaterialId={libraryRequest?.kind==='model'?libraryRequest.id:undefined} initialCatalogId={libraryRequest?.kind==='catalog'?libraryRequest.id:undefined} navigationRequestKey={libraryRequest?.sequence} refreshKey={catalogRefresh} onApplied={acceptPaintScan} onEdit={id=>{setCatalogFocus(id);setWorkshopTab('catalog');setShowWorkshop(true);}} onPaint={(id,autoStart)=>openPalette(true,id,autoStart)} onDirtyChange={setLibraryDirty} onChanged={text=>setMessage(text||'',undefined,text?'warning':undefined)}/></div>}
+    {project&&!contextChanged&&['order','pieces','hardware','guides'].includes(destination)&&<MissingFurniture nodes={missingFurniture} busy={!!busy||draftHidden!==null} onAdd={ids=>void addFurniture(ids)} onLeave={ids=>setLeftOut(old=>[...old,...ids])} onChoose={()=>navigateModule('furniture')}/>}
     {destination==='order'&&!project&&<section className="cutlist cutlist-empty ux-order-empty" aria-labelledby="ux-order-empty-title"><span className="eyebrow">MADERERA</span><h2 id="ux-order-empty-title">Primero generá las guías en Muebles</h2><p>La maderera optimiza las placas de los muebles generados.</p><div className="empty-actions">{scan&&ids.length?<button type="button" className="primary" disabled={!!busy||contextChanged} onClick={()=>void generate(ids,'order')}>Generar {plural(ids.length,'guía','guías')}</button>:!scan&&!contextChanged?<button type="button" className="primary" disabled={!!busy} onClick={()=>void analyze()}>Analizar el modelo</button>:null}<button type="button" onClick={()=>navigateModule('furniture')}>Ir a Muebles</button></div></section>}
-    {destination==='order'&&project&&<section className="ux-order-content" aria-label="Maderera"><PageHeader quiet className="ux-module-intro" title="Placas del proyecto para la maderera"/><WorkshopPanel savedTxt={savedTxt} setSavedTxt={setSavedTxt} modelReads={modelReads} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onShowPiece={pieceId=>{if(navigateModule('pieces'))setPieceTarget(previous=>({pieceId,sequence:(previous?.sequence??0)+1}));}} embedded initialTab="order" onRefresh={refreshModel} windowGuide={windowGuide} optimizationTarget={optimizationTarget} onOpenMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}} onDirtyChange={setWorkshopDirty} onClose={()=>{setWorkshopDirty(false);setDestination('home');}}/></section>}
+    {destination==='order'&&project&&<section className="ux-order-content" aria-label="Maderera"><PageHeader quiet className="ux-module-intro" title="Placas del proyecto para la maderera"/><WorkshopPanel savedTxt={savedTxt} setSavedTxt={setSavedTxt} modelReads={modelReads} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onShowPiece={pieceId=>{if(navigateModule('pieces'))setPieceTarget(previous=>({pieceId,sequence:(previous?.sequence??0)+1}));}} embedded initialTab="order" onRefresh={refreshModel} model={controlModel} windowGuide={windowGuide} optimizationTarget={optimizationTarget} onOpenMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}} onDirtyChange={setWorkshopDirty} onClose={()=>{setWorkshopDirty(false);setDestination('home');}}/></section>}
     {destination==='hardware'&&<HardwarePanel ready={!!project} load={loadCutlist} onRefresh={refreshModel} furniture={project?.furniture} unsaved={dirty&&hardwareEdited} onGoToFurniture={()=>navigateModule('furniture')} onChangeManual={(id,hardware)=>{setProject(previous=>previous&&{...previous,furniture:previous.furniture.map(f=>f.id===id?{...f,hardware}:f)});setHardwareEdited(true);markDirty();}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}}/>}
     {destination==='pieces'&&<CutlistView target={pieceTarget} onTargetShown={()=>setPieceTarget(undefined)} load={loadCutlist} onRefresh={refreshModel} saveObra={saveObra} onGoToHardware={()=>navigateModule('hardware')} onOpenMaterials={openEdgeMaterial} obraFurniture={project?.furniture} onOptimizeMaterial={(catalogId,thicknessMm)=>{if(navigateModule('order'))setOptimizationTarget(previous=>({catalogId,thicknessMm,sequence:(previous?.sequence??0)+1}));}} ready={!!project} onGoToFurniture={id=>{if(navigateModule('furniture')&&id&&project?.furniture.some(f=>f.id===id)){setFurnitureId(id);setPieceId('');setNoteId('');}}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onCreateMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}}/>}
     <main hidden={destination==='materials'||destination==='order'||destination==='pieces'||destination==='hardware'} className={`editor-main ${planos&&project?'furniture-hidden':''} ${destination==='furniture'&&project?'chooser-collapsible':''}`}>
