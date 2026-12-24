@@ -23,6 +23,10 @@ Origen: dos faltas de la revisión de la 0.8.52. Cuando el cliente cambiaba de c
 12. Si no hay certeza de que es la misma obra, no compara y lo dice.
 13. Reemplaza al aviso «El TXT guardado quedó viejo», que se perdía al cerrar la ventana.
 
+## Pintar
+
+14. Tocar Tab justo cuando la paleta terminaba de aplicar un material ya no se pierde.
+
 ## Límites conocidos
 
 - Renombrar o mover el SKP, o «Guardar como», corta la comparación hasta el próximo TXT.

@@ -105,6 +105,15 @@ test('H5: elegir una muestra devuelve el teclado al modelo; Esc y Tab responden 
  const stops=requests('smart_tool_stop').length;await page.keyboard.press('Escape');await expect(current(page)).toContainText('○ Detenido');expect(requests('smart_tool_stop')).toHaveLength(stops+1);
  await page.keyboard.press('Escape');await page.waitForTimeout(150);expect(requests('smart_tool_stop')).toHaveLength(stops+1);
 });
+test('H5 (0.8.56): un Tab en el instante en que termina de aplicar no se pierde',async({page},info)=>{
+ await boot(page,info.outputDir);
+ await card(page,'Roble Kendal 18').click();await expect.poll(()=>requests('smart_quick_start').length).toBe(1);await expect(card(page,'Roble Kendal 18')).toBeEnabled();
+ await page.getByRole('button',{name:'Pintar canto',exact:true}).click();await expect(card(page,'Canto Blanco 22')).toBeEnabled();
+ // El observador corre apenas la muestra se vuelve a habilitar, antes de que la ventana haga otra cosa.
+ await card(page,'Canto Blanco 22').evaluate(node=>{let off=false;const watch=new MutationObserver(()=>{const now=(node as HTMLButtonElement).disabled;if(off&&!now){watch.disconnect();node.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));}off=now;});watch.observe(node,{attributes:true,attributeFilter:['disabled']});});
+ await card(page,'Canto Blanco 22').click();
+ await expect.poll(()=>requests('smart_quick_start').map(call=>call.data.mode)).toEqual(['sheet','edge','sheet']);await expect(current(page)).toContainText('Roble Kendal 18');
+});
 test('H5: con el teclado solo, Tab y Mayús+Tab siguen recorriendo los botones',async({page},info)=>{
  await boot(page,info.outputDir);
  await card(page,'Blanco Nature 18').focus();await page.keyboard.press('Enter');await expect(current(page)).toContainText('● Pintando');await expect(card(page,'Blanco Nature 18')).toBeEnabled();
