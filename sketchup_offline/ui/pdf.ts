@@ -697,7 +697,9 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   if(list.some(r=>r.place))for(const placing of ['rows','notes'] as const){
     // The heights never cost a sheet, nor block one that printed without them.
     const attempt=listFor(placing);if(attempt.detailMode!==plain.detailMode||(attempt.detailSheets?.length||0)>(plain.detailSheets?.length||0))continue;
-    try{sheet=draw(attempt.rows,placing==='notes'?placeEntries(list,reference):[]);column=attempt;break;}catch(error){if(!(error instanceof A4FitError))throw error;}
+    try{sheet=draw(attempt.rows,placing==='notes'?placeEntries(list,reference):[]);column=attempt;break;}
+    // The notes only make the drawing smaller: what did not fit with the heights in the rows does not fit there either.
+    catch(error){if(!(error instanceof A4FitError))throw error;if(error.kind==='view'||error.kind==='scale')break;}
   }
   if(!sheet){column=plain;sheet=draw(plain.rows,[]);if(list.some(r=>r.place))sheet.notices.push(PLACES_NOTICE);}
   if(column.detailSheets&&column.detailSheets.length>DETAIL_PAGES)fail(`El despiece completo necesita ${column.detailSheets.length} hojas; el máximo es ${DETAIL_PAGES} hojas por mueble.`,'size','Separá el mueble en dos grupos de SketchUp para imprimir cada uno con su despiece.');

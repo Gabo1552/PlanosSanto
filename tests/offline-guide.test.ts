@@ -89,7 +89,7 @@ describe('Guías locales; fixtures sintéticos, sin ejecutar SketchUp',()=>{
     f.presentation={...f.presentation,hideIds:false,guide:{mode:'both',hiddenPieceIds:[],sharedCamera:true,observations:''}};
     await expect(createOfflinePdf(project,fonts[0],fonts[1])).rejects.toThrow(/listado|etiquetas/);
     expect(f.pieces).toHaveLength(90);
-  });
+  },20000);// Cuatro PDF, dos de ellos de 90 piezas: con toda la serie corriendo a la vez supera los 5 s por defecto.
   it('rechaza una leyenda de notas que excede el espacio junto a las dos vistas, sin omitirlas',async()=>{
     const project=createDemo();project.furniture=project.furniture.slice(0,1);const f=project.furniture[0];
     f.notes=Array.from({length:6},(_,i)=>({id:crypto.randomUUID(),pieceId:f.pieces[0].id,anchor:[0,0,0] as [number,number,number],position:[718,32+i*80] as [number,number],text:`Indicación ${i+1} ${'Revisar unión y colocar herraje antes de montar. '.repeat(5)}`}));
