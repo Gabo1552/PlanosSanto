@@ -53,6 +53,8 @@ module UI
     return File.join(ARGV.fetch(0),'piezas-exportadas') if title.include?('CSV')
     # 0.8.35: el paquete de obra se guarda con el nombre que propone el diálogo («<modelo>.obra.json»).
     return File.join(ARGV.fetch(0),_args[1].to_s) if title.include?('paquete de obra')
+    # 0.8.55: la lista de compra de Herrajes, también con el nombre propuesto («Compra-<modelo>.csv»).
+    return File.join(ARGV.fetch(0),_args[1].to_s) if title.include?('lista de compra')
     # Maderera (0.8.20): el TXT de una placa se guarda con el nombre que propone el diálogo.
     return File.join(ARGV.fetch(0),_args[1].to_s) if title.include?('TXT')
     title.include?('PDF') ? File.join(ARGV.fetch(0), 'PlanosSanto-A4.pdf') : nil

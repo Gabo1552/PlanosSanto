@@ -70,7 +70,24 @@
 .hardware-card .cutlist-hinge-side input{margin:0}
 /* 0.8.50: en la ventana plegada (440 px) el origen va debajo del nombre, sin correr la tabla de costado. */
 .hardware .cutlist-table-wrap{position:relative}
+/* 0.8.55: «Por mueble» o «Lista de compra». */
+.hardware .hardware-views{display:inline-flex;border:1px solid var(--border-input);border-radius:var(--radius-md);overflow:hidden}
+.hardware .hardware-views button{min-height:var(--control-sm);margin:0;padding:2px 12px;border:0;border-radius:0;background:#fff;color:var(--cl-muted);font-size:13px}
+.hardware .hardware-views button+button{border-left:1px solid var(--border-input)}
+.hardware .hardware-views button[aria-pressed=true]{background:var(--info-bg);color:var(--info-ink);font-weight:600}
+.hardware .hardware-views button:focus-visible{outline-offset:-3px}
+.hardware-shopping .cutlist-link-button{margin-left:0;padding-left:0;white-space:nowrap}
+.hardware-shopping-detail ul{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;list-style:none;font-size:12px}
+.hardware-shopping-detail li{white-space:nowrap}
+.hardware-orphans{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.hardware-orphans p{flex:1 1 280px;margin:0}
+.hardware-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.hardware .hardware-danger{border-color:var(--danger-line);color:var(--danger-ink)}
 @media screen and (max-width:560px){
+  .hardware .hardware-shopping tr{grid-template-columns:minmax(0,1fr) auto}
+  .hardware .hardware-shopping td:nth-child(3),.hardware .hardware-shopping td:nth-child(4){grid-row:auto;grid-column:1/-1;padding-top:0;font-size:12px}
+  .hardware .hardware-shopping td:nth-child(5){grid-column:1/-1;padding-top:0}
+  .hardware .hardware-shopping .hardware-shopping-detail td{grid-column:1/-1}
   .hardware-table,.hardware-table tbody{display:block}
   .hardware-table thead{display:none}
   .hardware .hardware-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;align-items:center;border-bottom:1px solid var(--cl-line-soft)}

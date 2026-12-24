@@ -61,7 +61,7 @@ module Sketchup
     def instances; group_instances || []; end
   end
   class ComponentInstance < Entity
-    attr_accessor :name, :layer
+    attr_accessor :name, :layer, :persistent_id
     attr_reader :definition, :transformation
     def initialize(model, definition, transformation = nil); super(model); @definition = definition; @transformation = transformation; @name = ''; end
   end
@@ -115,6 +115,11 @@ class HardwareModelTest < Minitest::Test
     @document = { 'furniture' => [
       { 'id' => '101', 'name' => 'M01 Bajo mesada', 'children' => [leaf.call('101/1'), leaf.call('101/3')] },
       { 'id' => '202', 'name' => 'Placard', 'children' => [leaf.call('202/2')] }] }
+    # 0.8.55: los muebles también están en el modelo: sin ellos, sus herrajes quedan huérfanos.
+    @bajo, @placard = [101, 202].map { |pid| furniture_at(@model.entities, pid) }
+  end
+  def furniture_at(entities, pid)
+    entities.add(Sketchup::ComponentInstance.new(@model, Sketchup::ComponentDefinition.new(@model, "Mueble #{pid}"))).tap { |entity| entity.persistent_id = pid }
   end
   def hinge_at(piece, side, z); { 'pieceId' => piece, 'kind' => 'hinge', 'side' => side, 'lengthMm' => nil, 'matrix' => IDENTITY + [3018.0, 0.0, z, 1] }; end
   def runner_at(piece, side, x); { 'pieceId' => piece, 'kind' => 'runner', 'side' => side, 'lengthMm' => 500, 'matrix' => [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, x, 0, 30, 1] }; end
@@ -193,7 +198,7 @@ class HardwareModelTest < Minitest::Test
       assert_raises(PlanosSanto::ExportError, label) { H.place(@model, @document, value) }
     end
     assert_empty @model.operations
-    assert_empty @model.entities.items
+    assert_equal [@bajo, @placard], @model.entities.items
     assert_raises(PlanosSanto::ExportError) { H.place(@model, nil, request) }
   end
 
@@ -219,6 +224,29 @@ class HardwareModelTest < Minitest::Test
     assert_equal({ 'removed' => 0, 'status' => [] }, H.remove(@model))
     assert_equal count, @model.operations.length
     assert_raises(PlanosSanto::ExportError) { H.remove(@model, '202') }
+  end
+
+  # 0.8.55: herrajes dibujados de un mueble que ya no está: el estado lo dice y se quitan solos esos, de una vez.
+  def test_hardware_of_a_deleted_furniture_is_marked_and_removed_in_one_operation
+    H.place(@model, @document, request)
+    refute H.status(@model).any? { |row| row.key?('orphan') }
+    @placard.erase!
+    assert_equal [['202', true], ['101', nil]], H.status(@model).map { |row| [row['furnitureId'], row['orphan']] }
+    @model.operations.clear
+    result = H.remove(@model, ['202'])
+    assert_equal 2, result['removed']
+    assert_equal ['101'], result['status'].map { |row| row['furnitureId'] }
+    assert_equal [[:start, 'Quitar herrajes'], [:commit]], @model.operations
+  end
+
+  def test_a_furniture_inside_another_group_is_found_by_its_whole_path
+    group = furniture_at(@model.entities, 7)
+    inside = furniture_at(group.definition.entities, 303)
+    assert H.furniture?(@model, '7/303')
+    refute H.furniture?(@model, '303')
+    refute H.furniture?(@model, '7/101')
+    inside.erase!
+    refute H.furniture?(@model, '7/303')
   end
 
   def test_the_exporter_skips_hardware_groups_but_keeps_furniture

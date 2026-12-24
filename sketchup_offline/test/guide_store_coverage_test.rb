@@ -241,6 +241,30 @@ class GuideStoreCoverageTest < Minitest::Test
     @model.attributes.clear
     f=edit;f['hardware']=manual+Array.new(28) { |i| {'id'=>"x#{i}",'name'=>'Tornillo','quantity'=>1} };assert_equal 30,@store.save(@document,[f],0)['furniture'][0]['hardware'].length
   end
+  # --- Puertas y frentes sin tirador (0.8.55) ---------------------------------------------------------
+  # Campos que acepta la lectura de 0.8.53 y 0.8.54.
+  PRE_0855_FURNITURE_KEYS=(PRE_0841_FURNITURE_KEYS+%w[hardware lastCode]).freeze
+  def test_without_handle_is_stored_inherited_and_cleared_without_leaving_the_field
+    f=edit;f['withoutHandle']=['1/11'];saved=@store.save(@document,[f],0)['furniture'][0]
+    assert_equal ['1/11'],saved['withoutHandle'];assert_equal saved,@store.read['furniture'][0]
+    assert_equal ['withoutHandle'],saved.keys-PRE_0855_FURNITURE_KEYS,'Solo una guía que lo usa lleva el campo nuevo'
+    assert_equal ['1/11'],@store.save(@document,[edit],1)['furniture'][0]['withoutHandle'],'Una edición sin el campo conserva lo guardado'
+    f=edit;f['withoutHandle']=[];cleared=@store.save(@document,[f],2)['furniture'][0]
+    assert_empty cleared.keys-PRE_0855_FURNITURE_KEYS,'Vacío no se guarda: la guía vuelve a abrirse en versiones anteriores'
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('withoutHandle')
+  end
+  def test_without_handle_of_a_deleted_piece_leaves_with_it_and_an_old_guide_does_not_change
+    old=edit;old['pieces'] << {'id'=>'1/99','name'=>'Puerta','code'=>'P03'};old['withoutHandle']=['1/99'];stored(guide([old]))
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('withoutHandle')
+    stored(guide);assert_equal edit,@store.save(@document,[edit],3)['furniture'][0]
+  end
+  def test_without_handle_validation_on_save_and_read
+    ['1/11',{},[7],['1/99'],['1/11','1/11'],nil].each do |bad|
+      f=edit;f['withoutHandle']=bad;refuse_save([f],/sin tirador inválido/)
+      stored(guide([f]));before=@model.attributes.dup;refuse_read(/sin tirador inválido/);assert_equal before,@model.attributes
+      @model.attributes.clear
+    end
+  end
   def test_naming_reference_reviews_module_and_bases
     naming={'moduleCode'=>'M01','bases'=>[{'id'=>'1/11','base'=>'Lateral'},{'id'=>'1/13/12','base'=>'Base'}],
             'reference'=>{'upAxis'=>2,'frontAxis'=>1,'frontSign'=>-1,'confirmed'=>true,'upSign'=>1},

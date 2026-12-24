@@ -351,6 +351,7 @@ class CutlistTest < Minitest::Test
     assert_equal 'Piezas-Cocina Ana.csv',PlanosSanto::Cutlist.csv_file_name('Cocina: Ana?')
     assert_equal 'Piezas.csv',PlanosSanto::Cutlist.csv_file_name(' / ')
     assert_equal 'Piezas.csv',PlanosSanto::Cutlist.csv_file_name(nil)
+    assert_equal 'Compra-Cocina Ana.csv',PlanosSanto::Cutlist.csv_file_name('Cocina: Ana?','Compra')
   end
 
   def test_read_only_entry_point_requires_generated_guides

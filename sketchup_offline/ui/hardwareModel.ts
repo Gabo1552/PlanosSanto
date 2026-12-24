@@ -14,6 +14,10 @@ export const HARDWARE_RULES={
   hinges:[{upTo:900,count:2},{upTo:1500,count:3},{upTo:2000,count:4},{upTo:Infinity,count:5}],
   runnerLengthsMm:[300,350,400,450,500],
   runnerMarginMm:50,
+  /** 0.8.55: lo que tiene que sobrar entre la cara interior del frente y el fondo (o el final de los laterales). Es lo que
+   * queda de los 50 mm con frente y fondo de 18: en un mueble común no cambia nada, solo cuando sobresale una mesada,
+   * hay puertas por delante o el fondo va corrido hacia adentro. */
+  runnerBodyMarginMm:14,
   /** Laterales de la caja del cajón: tableros finos en el ancho que arrancan detrás del frente. */
   boxSideMaxMm:40,boxGapMm:60,
 } as const;
@@ -21,7 +25,7 @@ export const HARDWARE_RULES={
 export type HardwareKind='hinge'|'runner'|'handle';
 export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
-export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;lengthMm?:number|null;favorite?:boolean};
+export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean};
 export type HardwareFicha={id:string;name:string;sku:string|null};
 /** Una fila del listado que lleva este herraje: `ids`, sus piezas físicas que lo llevan; `perPiece` por pieza, `quantity` en total.
  * `parts` (0.8.53): si la puerta está hecha de varias piezas, todas las que la forman, por la pieza de `ids` que la representa. */
@@ -32,7 +36,8 @@ export type HardwareChoice=HardwareRole|'none';
 export type HardwareRoles=Record<string,HardwareChoice>;
 export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par';lengthMm:number|null;quantity:number;
   ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[]};
-export type HardwareResult={lines:HardwareLine[];notes:string[]};
+/** `withoutHandle` (0.8.55): puertas y frentes a los que se les sacó solo el tirador (Furniture.withoutHandle). */
+export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[]};
 
 const word=(text:string)=>new RegExp(`(?<![\\p{L}\\p{N}])(?:${text})(?![\\p{L}\\p{N}])`,'iu');
 const DOOR=word('Puertas?');
@@ -149,17 +154,23 @@ function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string
   items.forEach((item,i)=>{const key=root(i);found.set(key,[...(found.get(key)||[]),item.id]);});
   return [...found.values()].filter(ids=>ids.length>1);
 }
+type RangesOf=(id:string)=>Ranges|null;
+/** Mide cada pieza una sola vez. */
+function measurer(f:Furniture):RangesOf{
+  const envelope=furnitureEnvelope(f),known=new Map<string,Ranges|null>();
+  return id=>{if(!known.has(id))known.set(id,pieceRanges(f,id,envelope));return known.get(id)!;};
+}
 // Piezas de la caja del cajón por su nombre: «Lateral cajón», «Lat Caj», «Del Caj».
 export const DRAWER_BOX=/caj(?:[oó]n(?:es)?)?(?![\p{L}\p{N}])/iu;
 /** Largo de la caja de un cajón, medido en sus dos laterales: tableros finos en el ancho, dentro del alto y el ancho del
  * frente, que arrancan detrás de él y están en su mismo grupo. Sueltos en el mueble se reconocen solo por el nombre: sin
  * un grupo del cajón podrían ser otra cosa. null si no se ven los dos costados. */
-function drawerBoxLength(f:Furniture,id:string,nameOf:(id:string)=>string):number|null{
-  const front=pieceRanges(f,id),group=id.slice(0,id.lastIndexOf('/')+1);
+function drawerBoxLength(f:Furniture,id:string,nameOf:(id:string)=>string,rangesOf:RangesOf):number|null{
+  const front=rangesOf(id),group=id.slice(0,id.lastIndexOf('/')+1);
   if(!front)return null;
   const {boxSideMaxMm:thin,boxGapMm:gap}=HARDWARE_RULES,size=([from,to]:number[])=>to-from,middle=([from,to]:number[])=>(from+to)/2;
   const sides=f.pieces.filter(p=>p.id!==id&&p.id.startsWith(group)).flatMap(p=>{
-    const r=pieceRanges(f,p.id);
+    const r=rangesOf(p.id);
     if(!r||size(r.ancho)>thin||size(r.profundidad)<100||r.profundidad[1]>front.profundidad[1]+1||r.profundidad[1]<front.profundidad[0]-gap)return [];
     if(Math.min(front.alto[1],r.alto[1])-Math.max(front.alto[0],r.alto[0])<size(r.alto)*.6)return [];
     if(r.ancho[0]<front.ancho[0]-thin||r.ancho[1]>front.ancho[1]+thin)return [];
@@ -168,6 +179,30 @@ function drawerBoxLength(f:Furniture,id:string,nameOf:(id:string)=>string):numbe
   // De cada lado, el más largo (un separador adentro del cajón es más corto que su lateral).
   const measure=(found:typeof sides)=>{const [left,right]=[true,false].map(side=>Math.max(0,...found.filter(s=>s.left===side).map(s=>s.length)));return left&&right?Math.min(left,right):null;};
   return measure(sides.filter(side=>side.named))??(group.length>f.id.length+1?measure(sides):null);
+}
+/** 0.8.55: lugar para la corredera, de la cara interior de ese frente hasta el fondo o, sin él, hasta donde terminan los
+ * laterales. Los laterales (o divisores) son los tableros finos al borde del frente que llegan hasta él; no los de la caja
+ * del cajón, que quedan más bajos que el frente o tienen otro tablero por fuera. El fondo va de lateral a lateral, a
+ * diferencia de la trasera del cajón. null si no se ven los dos laterales: ahí decide la profundidad total. */
+function bodyRoom(f:Furniture,id:string,nameOf:(id:string)=>string,rangesOf:RangesOf):number|null{
+  const front=rangesOf(id);if(!front)return null;
+  const {boxSideMaxMm:thin,boxGapMm:gap}=HARDWARE_RULES,size=([from,to]:number[])=>to-from,inner=front.profundidad[0],middle=(front.ancho[0]+front.ancho[1])/2;
+  const beside=(r:Ranges)=>Math.min(front.alto[1],r.alto[1])-Math.max(front.alto[0],r.alto[0]);
+  const body=f.pieces.filter(p=>p.id!==id&&!DRAWER_BOX.test(plain(nameOf(p.id)))).flatMap(p=>{const r=rangesOf(p.id);return r?[r]:[];});
+  const upright=body.filter(r=>size(r.ancho)<=thin&&beside(r)>=size(front.alto)*.6);
+  /** Un costado: `face`, a qué distancia del medio del frente está su cara interior; `end`, dónde termina atrás. */
+  const side=(sign:1|-1)=>{
+    const near=(r:Ranges)=>sign>0?r.ancho[0]-middle:middle-r.ancho[1],far=(r:Ranges)=>near(r)+size(r.ancho),edge=size(front.ancho)/2;
+    const found=upright.filter(r=>size(r.profundidad)>=100&&r.profundidad[1]>=inner-gap&&r.profundidad[0]<=inner-100&&near(r)>=edge-45&&near(r)<=edge+gap
+      &&!(r.alto[0]>=front.alto[0]+3&&r.alto[1]<=front.alto[1]-3)).sort((a,b)=>near(a)-near(b));
+    let own=found[0];if(!own)return null;
+    // Un tablero más afuera, sin tocarlo y todavía al borde del frente: el de adentro es de la caja.
+    for(const r of found)if(near(r)>far(own)+2.5&&near(r)<=edge+4)own=r;
+    return {face:near(own),end:Math.min(...upright.filter(r=>Math.abs(near(r)-near(own))<=3).map(r=>r.profundidad[0]))};
+  };
+  const left=side(-1),right=side(1);if(!left||!right)return null;
+  const backs=body.filter(r=>size(r.profundidad)<=thin&&r.profundidad[1]<=inner-100&&beside(r)>=size(front.alto)*.5&&r.ancho[0]<=middle-left.face+2&&r.ancho[1]>=middle+right.face-2);
+  return inner-Math.max(left.end,right.end,...backs.map(r=>r.profundidad[1]));
 }
 /** `front` tapa buena parte de `piece` mirando el mueble de frente, y `piece` está detrás. Una puerta por delante de un
  * cajón interior no es parte de ese cajón. */
@@ -221,7 +256,8 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
  * queda sin largo.
  */
 export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={}):HardwareResult{
-  const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[];
+  const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[],bare:HardwareSource[]=[];
+  const measurers=new Map<string,RangesOf>(),rangesOf=(f:Furniture)=>{if(!measurers.has(f.id))measurers.set(f.id,measurer(f));return measurers.get(f.id)!;};
   // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza que no es una «Del Caj»
   // elegida como frente de cajón (en Piezas o por la forma, FUN-03), la «Del Caj» es la delantera de la caja. Una
   // «Del Caj» elegida a mano como cajón no es un frente aparte: no deja sin contar a las otras «Del Caj».
@@ -256,6 +292,12 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);if(same.parts||partsOf(ids).parts)same.parts={...same.parts,...partsOf(ids).parts};}
     else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length,...(kind==='runner'?{}:partsOf(ids))});
   };
+  // 0.8.55: sin tirador (uñero, push): lleva sus bisagras o correderas igual.
+  const addHandles=(piece:CutlistPiece,ids:string[])=>{
+    const off=byId.get(piece.furnitureId)?.withoutHandle||[],without=ids.filter(id=>(sets.get(id)?.ids||[id]).some(part=>off.includes(part))),rest=ids.filter(id=>!without.includes(id));
+    if(rest.length)add('handle',null,piece,1,rest);
+    if(without.length)bare.push({piece,ids:without,perPiece:1,quantity:without.length,...partsOf(without)});
+  };
   for(const piece of data.pieces){
     // Cada pieza física: lo elegido en Piezas o, si no, el nombre («Del Caj» no suma si el mueble tiene otro frente).
     const doors:string[]=[],drawers:string[]=[];
@@ -279,25 +321,28 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const [count,ids] of counts)add('hinge',null,piece,count,ids);
     }
-    if(doors.length)add('handle',null,piece,1,doors);
+    if(doors.length)addHandles(piece,doors);
     if(drawers.length){
       const depth=f?furnitureEnvelope(f)?.size.profundidad:undefined,length=depth==null?null:runnerLength(depth);
       // 0.8.50: cada cajón mide su caja (piezas iguales de una fila pueden ser de cajones distintos). El par se cuenta igual.
       const lengths=new Map<number|null,string[]>();
       for(const id of drawers){
-        const box=f&&length!=null?drawerBoxLength(f,id,other=>names.get(other)??f.pieces.find(p=>p.id===other)?.name??''):null;
-        const own=box==null?length:runnerLength(Math.min(depth!,box+HARDWARE_RULES.runnerMarginMm));
-        if(own==null&&box!=null)notes.push(`${piece.name} (${piece.furnitureName}): la caja mide ${Math.round(box)} mm de largo y no entra una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
+        const nameOf=(other:string)=>names.get(other)??f?.pieces.find(p=>p.id===other)?.name??'';
+        const box=f&&length!=null?drawerBoxLength(f,id,nameOf,rangesOf(f)):null,room=f&&length!=null?bodyRoom(f,id,nameOf,rangesOf(f)):null;
+        const {runnerMarginMm:margin,runnerBodyMarginMm:spare}=HARDWARE_RULES,byBox=box==null?Infinity:box+margin,byRoom=room==null?Infinity:room-spare+margin;
+        const own=length==null?null:runnerLength(Math.min(depth!,byBox,byRoom));
+        if(own==null&&byRoom<byBox)notes.push(`${piece.name} (${piece.furnitureName}): detrás del frente quedan ${Math.round(room!)} mm y hacen falta ${HARDWARE_RULES.runnerLengthsMm[0]+spare} para una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
+        else if(own==null&&box!=null)notes.push(`${piece.name} (${piece.furnitureName}): la caja mide ${Math.round(box)} mm de largo y no entra una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
         lengths.set(own,[...(lengths.get(own)||[]),id]);
       }
       if(depth==null)notes.push(`${piece.name} (${piece.furnitureName}): sin la profundidad del mueble no se elige el largo de la corredera.`);
       else if(length==null)notes.push(`${piece.furnitureName}: ${Math.round(depth)} mm de profundidad no alcanzan para una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
       for(const [own,ids] of lengths)add('runner',own,piece,1,ids,own==null&&depth!=null);
-      add('handle',null,piece,1,drawers);
+      addHandles(piece,drawers);
     }
   }
   const order:HardwareKind[]=['hinge','runner','handle'];
-  return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)]};
+  return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{})};
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano

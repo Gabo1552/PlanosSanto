@@ -75,9 +75,9 @@ module PlanosSanto
     end
 
     # Nombre sugerido del archivo: «Piezas-<modelo>.csv» sin caracteres que Windows no acepta.
-    def self.csv_file_name(name)
+    def self.csv_file_name(name,prefix='Piezas')
       clean=name.to_s.gsub(/[\\\/:*?"<>|\x00-\x1f]/,' ').strip.squeeze(' ')[0,80].to_s.strip
-      clean.empty? ? 'Piezas.csv' : "Piezas-#{clean}.csv"
+      clean.empty? ? "#{prefix}.csv" : "#{prefix}-#{clean}.csv"
     end
 
     # Borrador del pedido guardado en el modelo, si se puede leer. Sirve para respetar la placa elegida

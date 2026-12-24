@@ -8,8 +8,8 @@ import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
 
-/** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>};
+/** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>;orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles};
 
 export const validRoles=(value:unknown):HardwareRoles=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,role])=>role==='door'||role==='drawer'||role==='none')) as HardwareRoles:{};
@@ -35,8 +35,13 @@ export type HardwareDraft={choice:string;name:string;quantity:string};
 const sessionDrafts=new Map<string,HardwareDraft>();
 export const hardwareDraft=(furnitureId:string)=>sessionDrafts.get(furnitureId);
 export const keepHardwareDraft=(furnitureId:string,draft?:HardwareDraft)=>{if(draft)sessionDrafts.set(furnitureId,draft);else sessionDrafts.delete(furnitureId);};
+/** 0.8.55: «Por mueble» o «Lista de compra», para volver a la misma vista después de cargar una ficha en Materiales. */
+export type HardwareView='furniture'|'shopping';
+let sessionView:HardwareView='furniture';
+export const hardwareView=()=>sessionView;
+export const keepHardwareView=(view:HardwareView)=>{sessionView=view;};
 /** Solo para pruebas: olvida los lados elegidos en la sesión. */
-export const resetSessionSides=()=>{sessionSides={};sessionDrafts.clear();sessionModel=undefined;};
+export const resetSessionSides=()=>{sessionSides={};sessionDrafts.clear();sessionModel=undefined;sessionView='furniture';};
 /** Los ids de pieza son del modelo analizado: al analizar otro modelo (otro GUID) se olvidan los lados elegidos. */
 export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined){sessionSides={};sessionDrafts.clear();}sessionModel=modelGuid;};
 /** Solo para pruebas: los lados elegidos en la sesión. */
