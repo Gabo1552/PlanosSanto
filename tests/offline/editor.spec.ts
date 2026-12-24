@@ -7,7 +7,7 @@ import {resolve} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
 import {execFileSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
-import {showIds} from './ids';
+import {idsBox,showIds} from './ids';
 
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 // Enterprise Chromium policy blocks file:// in this host. Serve the exact packaged bytes
@@ -59,8 +59,9 @@ test('assets empaquetados sin red: Ruby valida nombres/notas, reapertura del diÃ
   await expect(page.locator('[data-dimension]')).toHaveCount(3);await expect(page.locator('[data-dimension][data-total]')).toHaveCount(3);
   await expect(page.locator('[data-dimension][data-role=espesor]')).toHaveCount(0);
   await expect(page.locator('tbody tr')).toHaveCount(2);
-  // IDs are hidden by default in the A4 and therefore in the viewer; the guide can show them.
-  await expect(page.locator('[data-label]')).toHaveCount(0);await showIds(page);await expect(page.locator('[data-label]')).toHaveCount(2);
+  // 0.8.55: the interior shows the codes by itself when all of them fit outside the drawing; the checkbox says so and the guide decides.
+  await expect(page.locator('[data-label]')).toHaveCount(2);const ids=await idsBox(page);await expect(ids).toBeChecked();
+  await ids.uncheck();await expect(page.locator('[data-label]')).toHaveCount(0);await page.locator('details.view-adjustments > summary').click();await showIds(page);await expect(page.locator('[data-label]')).toHaveCount(2);
   // 0.8.47: the guide opens in the interior; with both views the button next to the selector turns to the other one.
   await page.getByRole('radio',{name:'Exterior + interior',exact:true}).click();await expect(page.locator('.planos-panel-adjust .diagram')).toHaveAttribute('data-view','front');
   const originalPoints=await page.locator('[data-piece]').first().getAttribute('points');

@@ -145,6 +145,8 @@ export function importDocument(raw: unknown, source: Project['source']): Project
         const warnings: string[] = [];
         if(node.metadata){
           warnings.push(...node.metadata.warnings.filter(w=>!(w.startsWith('Instancia sin nombre:')&&node.metadata!.definitionName.trim())));
+          // 0.8.55: the same notice twice, one from Ruby (exporter.rb) and the one below: only one is printed.
+          if(node.metadata.rectangular===false)warnings.splice(0,warnings.length,...warnings.filter(w=>!w.startsWith('No es un sólido rectangular')));
           if(!node.metadata.effectiveVisible)warnings.push('Pieza oculta o en etiqueta no visible: incluida para revisión.');
           if(node.metadata.dimensionsMm?.some((n,i)=>Math.abs(n-size[i])>0.1))throw new ModelValidationError('Las medidas declaradas por la extensión difieren de la geometría.');
           if(node.metadata.rectangular===false)warnings.push('Forma no rectangular: medidas de caja local; verificar en SketchUp.');
