@@ -78,6 +78,14 @@ STDIN.each_line do |line|
   when '__delete' then change.call { item=root.call(data.fetch('id'));list.delete_if { |e| e.equal?(item) };true }
   when '__copy' then change.call { list << (made=base_cabinet(4000));made.name=data.fetch('name');made.persistent_id }
   when '__add_piece' then change.call { root.call(data.fetch('id')).definition.entities << piece(data.fetch('name'),[300,300,18],WHITE);true }
+  # Achica o agranda una pieza de un mueble (mm), como Escalar dentro del grupo.
+  when '__resize' then item=root.call(data.fetch('id')).definition.entities.find { |e| e.name==data.fetch('name') };item.definition.entities.replace(GrainDouble.box(item.name,data.fetch('dims'),GrainDouble::KEYS.to_h { |key| [key,WHITE] }).entities.to_a);true
+  when '__two_boards' then GrainDouble.face(root.call(data.fetch('id')).definition.entities.find { |e| e.name==data.fetch('name') }.definition,'+z').material=OAK;true
+  # Agrega una nota a la guía guardada.
+  when '__note'
+    raw=JSON.parse(MODEL_DOUBLE.get_attribute('PlanosSanto','guide_v1'));mueble=raw['furniture'].find { |f| f['id']==data.fetch('id') };target=mueble['pieces'].find { |p| p['name'].include?(data.fetch('name')) }
+    mueble['notes'] << {'id'=>'11111111-2222-4333-8444-555555555555','pieceId'=>target['id'],'anchor'=>data.fetch('anchor'),'position'=>[718,32],'text'=>data.fetch('text')}
+    MODEL_DOUBLE.set_attribute('PlanosSanto','guide_v1',JSON.generate(raw));true
   when '__undo' then list.replace(UNDO.pop);true
   when '__ids' then list.map { |e| [e.name,e.persistent_id.to_s] }.to_h
   when '__guide' then (raw=MODEL_DOUBLE.get_attribute('PlanosSanto','guide_v1')) && JSON.parse(raw)

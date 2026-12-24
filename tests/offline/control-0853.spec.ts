@@ -170,3 +170,26 @@ test('la Maderera abierta desde Planos se relee cuando cambia el modelo',async({
  await inModel(page,'__add_piece',{id:ids['Alacena M02'],name:'Estante nuevo'});
  await expect(dialog.locator('.piece-control')).toContainText('16 piezas en el modelo: 10 en el TXT y 6 afuera.');
 });
+
+test('achicar una pieza con nota: la nota va al borde, se dice cuál y se puede guardar y ver Piezas',async({page},info)=>{
+ await boot(page,info.outputDir,'uno');await rail(page,'Muebles').click();await generate(page);
+ const save=page.getByRole('button',{name:'Guardar guía',exact:true}),saved=page.getByText('Guía guardada en el modelo abierto.',{exact:false}),id=ids['Bajo M01'];
+ await save.click();await expect(saved).toBeVisible();
+ await send('__note',{id,name:'Estante',anchor:[700,200,18],text:'Perforar acá'});await inModel(page,'__resize',{id,name:'Estante',dims:[600,500,18]});
+ const notice=page.getByText('Una nota quedó fuera de su pieza porque se achicó: se llevó al borde. Revisá P04 ',{exact:false});await expect(notice).toBeVisible();await idle(page);
+ // Cerrado el aviso, otro cambio del modelo no lo repite.
+ await page.getByRole('button',{name:'Cerrar aviso',exact:true}).click();await expect(notice).toHaveCount(0);
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Costado editado');await page.getByLabel('Nombre P01',{exact:true}).blur();
+ const before=calls.filter(call=>call==='generate').length;await inModel(page,'__resize',{id,name:'Piso',dims:[764,540,18]});await expect.poll(()=>calls.filter(call=>call==='generate').length).toBeGreaterThan(before);await idle(page);await expect(notice).toHaveCount(0);
+ await rail(page,'Piezas').click();await expect(page.locator('.cutlist')).toContainText('600');await expect(page.getByText('quedó fuera de',{exact:false})).toHaveCount(0);
+ await rail(page,'Muebles').click();await save.click();await expect(saved).toBeVisible();
+ const guide=await send<{furniture:{id:string;notes:{anchor:number[]}[]}[]}>('__guide');expect(guide.furniture.find(f=>f.id===id)!.notes[0].anchor.map(Math.round)).toEqual([600,200,18]);
+});
+
+test('Maderera: una pieza que muestra dos placas cuenta afuera con ese motivo',async({page},info)=>{
+ await boot(page,info.outputDir,'uno');await inModel(page,'__two_boards',{id:ids['Bajo M01'],name:'Estante'});
+ await rail(page,'Muebles').click();await generate(page);await rail(page,'Maderera').click();
+ await expect(control(page)).toContainText('7 piezas en el modelo: 6 en el TXT y 1 afuera.');await page.getByRole('button',{name:'Ver cuál',exact:true}).click();
+ await expect(page.getByRole('group',{name:'Piezas afuera'}).getByRole('row').nth(1)).toHaveText(/Estante.*Bajo M01.*Muestra placas distintas/);
+ await expect(page.getByText('TXT listo · 1 pieza sin placa',{exact:true}).first()).toBeVisible();
+});

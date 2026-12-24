@@ -13,7 +13,7 @@ import { request } from './bridge';
 import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor,type QuickIntent} from './quickActions';
 import {ensureRuntime,fitWindowOnce,setWindowFolded} from './runtime';
 import { loadA4Hardware, scopeSessionSides, useA4Hardware } from './hardwareState';
-import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, mergeGuide, modelGuidOf, readNames, withoutCodeHistory, type ReadNames, type RenamedPiece, type Generated, type Guide, type GuideFurniture } from './guide';
+import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, mergeGuide,movedNotesNotice, modelGuidOf, readNames, withoutCodeHistory, type ReadNames, type RenamedPiece, type Generated, type Guide, type GuideFurniture } from './guide';
 import { A4FitError, a4Furniture, createOfflinePdfPages, decode64, encode64, previewFileName, type OrderReferences, type PartialReferences } from './pdf';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
@@ -378,7 +378,7 @@ export default function App(){
     if(!stale)refreshed();else{autoTries.current=autoFailedNow.current?AUTO_TRIES-1:0;setAutoPaused(false);}
     setModelAnalysisStale(stale);
   },[refreshed]);
-  const guideGone=useRef(false);
+  const guideGone=useRef(false),movedTold=useRef(new Set<string>());
   const autoRefresh=useRef<()=>Promise<void>>(async()=>{});
   autoRefresh.current=async()=>{
     const started=Date.now(),marked=ids,markedBy=choice.current;
@@ -424,7 +424,7 @@ export default function App(){
   const autoSelection=useRef<()=>Promise<void>>(async()=>{}),selectionAttempt=useRef('');
   autoSelection.current=async()=>{
     selectionAttempt.current=JSON.stringify([...ids].sort());
-    await run('Actualizando guías…',async()=>{await ensureRuntime();const kept=await refreshGuides(ids,modelAnalysisStale);setMessage(`Guías actualizadas con los muebles elegidos.${goneNotice(kept.gone)}`,undefined,kept.gone.length?'warning':'info');});
+    await run('Actualizando guías…',async()=>{await ensureRuntime();const kept=await refreshGuides(ids,modelAnalysisStale);setMessage(`Guías actualizadas con los muebles elegidos.${goneNotice(kept.gone)}${kept.moved}`,undefined,kept.gone.length||kept.moved?'warning':'info');});
   };
   useEffect(()=>{
     if(!project||!selectionChanged||!ids.length||busy||contextChanged||draftHidden!==null||!scan||pendingConfirm||selectionAttempt.current===JSON.stringify([...ids].sort()))return;
@@ -495,7 +495,8 @@ export default function App(){
       await request('dirty',{value:unsaved});
       // 0.8.44 (SAL-02, SAL-17): nombres repetidos o de SketchUp y muebles de tamaño imposible; avisa sin frenar.
       const checks=exportChecks(merged.project.furniture,merged.project.furniture);
-      setMessage(`Guías listas. Guardalas con Ctrl+S.${checks.length?` ${checksSummary(checks)}`:''}`,undefined,checks.length?'warning':'success');
+      const moved=movedNotice(merged.project,merged.movedNotes);
+      setMessage(`Guías listas. Guardalas con Ctrl+S.${moved}${checks.length?` ${checksSummary(checks)}`:''}`,undefined,moved||checks.length?'warning':'success');
     });
   }
   async function generateKeeping(selectedIds:string[],target:Module,focus:string[]){
@@ -504,13 +505,13 @@ export default function App(){
       const kept=await refreshGuides(selectedIds,modelAnalysisStale);
       setMarkingFront(false);setPieceQuery('');setOnlySelected(false);setDestination(target);
       const focused=kept.project.furniture.find(f=>focus.some(path=>sameBranch(path,f.id)));if(focused){setFurnitureId(focused.id);setPieceId('');setNoteId('');}
-      setMessage(`Guías listas.${userEdited.current?' Se conservaron los cambios sin guardar.':''}${goneNotice(kept.gone)}${droppedNotice(kept.dropped)}`,undefined,kept.dropped||kept.gone.length?'warning':'success');
+      setMessage(`Guías listas.${userEdited.current?' Se conservaron los cambios sin guardar.':''}${goneNotice(kept.gone)}${droppedNotice(kept.dropped)}${kept.moved}`,undefined,kept.dropped||kept.gone.length||kept.moved?'warning':'success');
     });
   }
   // Points 18 and 23: rebuilds the guides of `selection` from the live model keeping the unsaved edits by id
   // (keepWindowEdits in guide.ts says exactly what is kept when pieces appeared or are gone).
   // `rescan`: read the model first (true) or use a scan already read (0.8.46, «Actualizar y conservar cambios»).
-  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;/** Muebles que recién dejaron de estar en el modelo. */gone:string[];/** Muebles que volvieron y entraron de nuevo. */back:string[];taken:number};
+  type Fresh={project:Project;orphans:Record<string,Note[]>;fingerprint:string;revision:number;dropped:number;/** Muebles que recién dejaron de estar en el modelo. */gone:string[];/** Muebles que volvieron y entraron de nuevo. */back:string[];taken:number;/** Aviso de las notas que se llevaron al borde de su pieza. */moved:string};
   async function refreshGuides(selection:string[],rescan:boolean|Scan,source:Project|null|undefined=project,sourceOrphans=orphans):Promise<Fresh>{
     let chosen=selection,back:string[]=[],available:Set<string>|undefined;
     if(rescan){
@@ -541,7 +542,7 @@ export default function App(){
     setIds(chosen);setProject(kept.project);setOrphans(kept.orphans);setUnsavedCodes(kept.unsaved);setRenumbered(previous=>new Set([...previous,...joined.renumbered].filter(id=>chosen.includes(id))));setRevision(result.guide.revision);setFingerprint(result.fingerprint);setNameWarnings({});
     if(!kept.project.furniture.some(f=>f.id===furniture?.id)){setFurnitureId(kept.project.furniture[0].id);setPieceId('');setNoteId('');}
     setDirty(changed);void request('dirty',{value:changed}).catch(()=>{});
-    return {project:kept.project,orphans:kept.orphans,fingerprint:result.fingerprint,revision:result.guide.revision,dropped:kept.dropped,gone,back,taken};
+    return {project:kept.project,orphans:kept.orphans,fingerprint:result.fingerprint,revision:result.guide.revision,dropped:kept.dropped,gone,back,taken,moved:movedNotice(kept.project,kept.movedNotes)};
   }
   // 0.8.46 (UX-04) «Actualizar y conservar cambios»: reads the model again and rebuilds the open guides with the window
   // edits applied by id (keepWindowEdits). «Marcar todos» and «Usar selección» change which furniture, as when analyzing.
@@ -562,7 +563,7 @@ export default function App(){
       if(!edited&&!withReturned(wanted,available,lost.current).chosen.length){rememberLost(lost.current,wanted,available,{project:source,orphans,edited:false,names:namesRead.current,renumbered},fresh.guide.furniture);guideGone.current=true;acceptScan(fresh);setMessage('Los muebles de la guía ya no están en el modelo. Elegí otros en Muebles.',undefined,'warning');return;}
       const kept=await refreshGuides(wanted,fresh,edited?source:null,edited?orphans:{});
       setPinned(previous=>[...new Set([...(automatic?previous:fresh.selected),...kept.project.furniture.map(f=>f.id)])]);freshRead.current=!automatic;setModelReads(value=>value+1);
-      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',goneNotice(kept.gone),takenNotice(kept.taken),droppedNotice(kept.dropped)].join('');
+      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',goneNotice(kept.gone),takenNotice(kept.taken),droppedNotice(kept.dropped),kept.moved].join('');
       if(notes||!automatic)setMessage(`Actualizado desde el modelo.${edited?' Se conservaron los cambios sin guardar.':''}${notes}`,undefined,notes?'warning':'success');
       else if(kept.back.length){const rest=goneText([...lost.current.values()]);setMessageText(previous=>isGoneNotice(previous)?rest:previous);}
     },automatic);
@@ -579,7 +580,7 @@ export default function App(){
       const kept=await refreshGuides([...now,...added],modelAnalysisStale),joined=kept.project.furniture.filter(f=>added.includes(f.id)).length;
       choice.current='hand';setPinned(previous=>[...new Set([...previous,...added])]);setModelReads(value=>value+1);
       setDirty(true);void request('dirty',{value:true}).catch(()=>{});
-      setMessage(`${joined===1?`«${names.get(added[0])}» se sumó`:`${joined} muebles se sumaron`} a la guía.${goneNotice(kept.gone)}`,undefined,kept.gone.length?'warning':'success');
+      setMessage(`${joined===1?`«${names.get(added[0])}» se sumó`:`${joined} muebles se sumaron`} a la guía.${goneNotice(kept.gone)}${kept.moved}`,undefined,kept.gone.length||kept.moved?'warning':'success');
     });
   }
   // 0.8.50: the operator prefers the names the guide had: they go back in the window and SketchUp gets them on saving.
@@ -594,6 +595,11 @@ export default function App(){
   const refreshModel=useCallback(()=>updateKeepingNow.current(),[]);
   const takenNotice=(count:number)=>count?` ${count===1?'1 pieza tomó el nombre nuevo':`${count} piezas tomaron el nombre nuevo`} de SketchUp.`:'';
   const goneNotice=(ids:string[])=>{const text=goneText(ids.flatMap(id=>lost.current.get(id)||[]));return text&&` ${text}`;};
+  // 0.8.53: cada nota corrida se avisa una vez; sin guardar, cada lectura del modelo la vuelve a correr al mismo lugar.
+  const movedNotice=(source:Project,moved:Parameters<typeof movedNotesNotice>[1])=>{
+    const fresh=Object.fromEntries(Object.entries(moved).map(([id,list])=>[id,list.filter(item=>{const key=JSON.stringify([item.id,source.furniture.find(f=>f.id===id)?.notes.find(n=>n.id===item.id)?.anchor]);if(movedTold.current.has(key))return false;movedTold.current.add(key);return true;})]));
+    return movedNotesNotice(source,fresh);
+  };
   const droppedNotice=(count:number)=>count?` ${count===1?'Se quitó 1 nota':`Se quitaron ${count} notas`} sin guardar cuya pieza ya no está en el modelo.`:'';
   async function save(closeAfterSave=false,replacement?:Furniture,projectOverride?:Project,saveFile=saveSkp){
     if(contextChanged){setError('Cambió el modelo activo. Volvé al modelo original para guardar esta guía o analizá el nuevo después de conservar tus cambios.');return false;}
@@ -602,7 +608,7 @@ export default function App(){
       await ensureRuntime();
       let source=projectOverride||project;
       if(replacement)source={...source,furniture:source.furniture.map(f=>f.id===replacement.id?replacement:f)};
-      let current={orphans,revision,dropped:0,taken:0,gone:[] as string[]};
+      let current={orphans,revision,dropped:0,taken:0,gone:[] as string[],moved:''};
       // Point 18: with the analysis out of date the guide is saved anyway: it goes by id, so it is rebuilt on the live model first.
       if(modelAnalysisStale){const fresh=await refreshGuides(source.furniture.map(f=>f.id),true,source);source=fresh.project;current=fresh;}
       const code=workCodeNow.current,prepared={...source,furniture:autoModules(source.furniture.map(f=>ensureGuide(normalizeNaming(f,code))),code)};
@@ -615,9 +621,9 @@ export default function App(){
       setNameNotes(Object.fromEntries((result.definitionNotes||[]).map(row=>[row.id,row.reason])));
       const notKept=unsavedLostText([...lost.current.values()])||goneNotice(current.gone);lost.current.forEach(item=>{if(item.unsaved)item.told=true;});
       const notRenamed=skipped.length?` ${skipped.length===1?'1 nombre no se cambió':`${skipped.length} nombres no se cambiaron`} en SketchUp: mirá el aviso en ${skipped.length===1?'su fila':'cada fila'}.`:'';
-      if(result.modelSaved&&!notRenamed&&!notKept&&!current.dropped&&!current.taken)setMessage('Guía y archivo SketchUp guardados.');
-      else if(result.modelSaved)setMessage(`Guía y archivo SketchUp guardados.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,undefined,'warning');
-      else setMessage(`Guía guardada en el modelo abierto. Falta guardar el archivo .skp para conservarla al cerrar.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}`,{label:'Guardar SKP',kind:'save'},'warning');
+      if(result.modelSaved&&!notRenamed&&!notKept&&!current.dropped&&!current.taken&&!current.moved)setMessage('Guía y archivo SketchUp guardados.');
+      else if(result.modelSaved)setMessage(`Guía y archivo SketchUp guardados.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}${current.moved}`,undefined,'warning');
+      else setMessage(`Guía guardada en el modelo abierto. Falta guardar el archivo .skp para conservarla al cerrar.${notKept}${takenNotice(current.taken)}${notRenamed}${droppedNotice(current.dropped)}${current.moved}`,{label:'Guardar SKP',kind:'save'},'warning');
     });
   }
   // 0.8.50 «Guardar y exportar»: placa y cantos need the saved guide. Asked for from the notice, never by itself. The
@@ -633,7 +639,7 @@ export default function App(){
       await ensureRuntime();
       let source=project,print=fingerprint,dropped=0,left='';
       // Points 18 and 23: an out-of-date analysis or a new choice of furniture regenerates the guides, keeping the edits.
-      if(modelAnalysisStale||(selectionChanged&&ids.length)){const fresh=await refreshGuides(selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),modelAnalysisStale);source=fresh.project;print=fresh.fingerprint;dropped=fresh.dropped;left=goneNotice(fresh.gone);}
+      if(modelAnalysisStale||(selectionChanged&&ids.length)){const fresh=await refreshGuides(selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),modelAnalysisStale);source=fresh.project;print=fresh.fingerprint;dropped=fresh.dropped;left=goneNotice(fresh.gone)+fresh.moved;}
       source={...source,furniture:autoModules(source.furniture,workCodeNow.current)};
       for(const f of source.furniture){const issues=[...guideIssues(f),...namingIssues(f)];if(issues.length)throw new Error(`${f.name.trim()||'Mueble sin nombre'}: ${issues.join(' ')}`);}
       // F-DESP-B: rows that validate print their order data; the rest print «pendiente en Maderera».

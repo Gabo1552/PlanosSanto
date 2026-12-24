@@ -124,7 +124,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  const optimization=useMemo(()=>data?optimizeBoards(data.plan,data.catalog,data.boards,effectiveCut):undefined,[data,effectiveCut]);
  // 0.8.53: todas las piezas del modelo, en un TXT o afuera con su motivo. La cuenta sale de lo mismo que se exporta.
  const control=useMemo(()=>data?pieceControl({rows:data.plan.rows,boards:data.boards,outside:data.outside},model??{roots:[],furniture:[]}):undefined,[data,model]);
- const unassigned=useMemo(()=>data?.outside.filter(item=>item.reason==='no_board').length??0,[data]);
+ const unassigned=useMemo(()=>data?.outside.filter(item=>item.reason==='no_board'||item.reason==='two_boards').length??0,[data]);
  const validating=validatedRotation!==signature;
  const ready=validating?[]:data?.boards.filter(boardReady)||[];
  // Si el modelo cambió entre la lista y la exportación, Ruby frena: la lista se vuelve a leer para mostrar lo vigente.

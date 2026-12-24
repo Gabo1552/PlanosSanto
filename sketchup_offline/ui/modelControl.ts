@@ -44,7 +44,7 @@ export type OutPiece={id:string;name:string;furniture:string;reason:string};
 export type PieceControl={total:number;inTxt:number;out:OutPiece[]};
 type Boards={rows:readonly {id:string;detail:string}[];boards:readonly Pick<ProjectBoard,'rowIds'|'problems'|'blocker'|'fichas'>[];outside:readonly Pick<OutsidePiece,'id'|'reason'>[]};
 export type ControlModel={roots:readonly RawNode[];furniture:readonly {id:string;name:string;pieces:readonly NamedPiece[]}[]};
-const REASONS:Record<OutsidePiece['reason'],string>={no_board:'Sin placa',not_rectangular:'No rectangular',no_axes:'Sin base ni altura',excluded:'Excluida'};
+const REASONS:Record<OutsidePiece['reason'],string>={no_board:'Sin placa',two_boards:'Muestra placas distintas',not_rectangular:'No rectangular',no_axes:'Sin base ni altura',excluded:'Excluida'};
 const OUTSIDE:Record<OutsideNode['kind'],string>={furniture:'Mueble fuera de la guía',loose:'Pieza suelta',inside:'Falta actualizar desde el modelo'};
 
 /** Por qué una pieza de una placa que no se exporta queda afuera: lo suyo primero, después lo que frena a la placa. */
