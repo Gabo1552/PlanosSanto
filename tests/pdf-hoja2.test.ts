@@ -42,7 +42,7 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   expect(first).toContain('El despiece completo de 45 piezas sigue en la hoja 1b.');
   expect(first).toContain('NOTAS Y OBSERVACIONES DE ARMADO');
   // SAL-10: «de N» counts the PDF pages, in the header and in the footer (it counted furniture: «Hoja 1b de 1»).
-  const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Corte');expect(value).toContain('Cantos');return value;}).join(' ');
+  const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Cant.');expect(value).not.toContain('Corte');expect(value).not.toContain('Cantos');return value;}).join(' ');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);
   expect(codes.sort()).toEqual(f.pieces.map(p=>p.code).sort());
   expect(detail).toContain('Placa, corte y cantos: no se imprimen · 45 piezas');expect(detail).toContain('Pieza 45');

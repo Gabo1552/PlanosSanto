@@ -57,6 +57,12 @@ describe('Importación: medidas que llegan al plano y al pedido',()=>{
   expect(w).toEqual(['Aviso de Ruby','Pieza oculta o en etiqueta no visible: incluida para revisión.','Forma no rectangular: medidas de caja local; verificar en SketchUp.',
    'Confirmar orientación: la geometría no parece un tablón fino.','Largo y ancho equivalentes; se informan ejes locales ordenados.','Grupo con geometría propia y subgrupos: revisar clasificación.']);
  });
+ it('la forma no rectangular se avisa una sola vez, aunque Ruby mande el suyo (0.8.55)',()=>{
+  const warnings=['No es un sólido rectangular en sus ejes locales: medidas de caja, verificar orientación.'];
+  const read=(rectangular:boolean)=>importDocument(doc([node('p',[600,300,18],{metadata:meta({rectangular,warnings})})]),'demo').furniture[0].pieces[0].warnings;
+  expect(read(false)).toEqual(['Forma no rectangular: medidas de caja local; verificar en SketchUp.']);
+  expect(read(true)).toEqual(warnings);
+ });
  it('descarta el aviso «Instancia sin nombre» solo si la definición tiene nombre',()=>{
   const warning='Instancia sin nombre: se usa la definición.';
   const named=importDocument(doc([lateral('a',{metadata:meta({definitionName:'Lateral',warnings:[warning]})})]),'demo').furniture[0].pieces[0];

@@ -4,10 +4,10 @@ import {Matrix4,Vector3} from 'three';
 import {PDFDocument} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import {box} from '../lib/demo';
-import {createA4Demo} from '../lib/a4Demo';
 import {identity,importDocument,type Furniture,type RawDocument,type RawNode} from '../lib/model';
 import {makeScene,sheetView} from '../lib/scene';
 import {dimensionChoices,dimensionMarkHitsRect,dimensionRef,dimensionText,isDimensionNotice,setDimensionVisible,type Dimension,type PieceRole} from '../lib/dimensions';
+import {jobOf,vestidor} from './fixtures/armadoFixture';
 import {pieceDimensionsOnly} from './helpers/cotas';
 import {a4Furniture,a4ViewScene,composeA4,createOfflinePdfPages,metricFont} from '../sketchup_offline/ui/pdf';
 
@@ -81,15 +81,13 @@ describe('Solapes de cotas resueltos solos',()=>{
     expect(Math.hypot(updated.label.center.x-target.x,updated.label.center.y-target.y)).toBeLessThan(Math.hypot(moved.label.center.x-target.x,moved.label.center.y-target.y));
   });
   it('sin ningún lugar libre la cota se imprime igual, marcada, con un aviso que no bloquea la hoja',async()=>{
-    // 17 piezas SINTÉTICAS con los IDs a la vista y cinco notas: una cota no tiene lugar libre en esta cámara.
-    // 0.8.29: las vistas son más grandes; sin notas todas las cotas encuentran lugar, por eso se agregan.
-    const project=createA4Demo(),f=project.furniture[0];f.zoom=1;f.presentation!.hideIds=false;f.presentation!.cameras={front:{yaw:-35,pitch:45}};f.dimensionDisplay=pieceDimensionsOnly(f);
-    // 0.8.54: las cotas de lo que tapan las puertas ya no van en Exterior: el caso denso es Interior, con cinco notas.
-    f.presentation!.guide!.observations='';f.notes=f.pieces.slice(0,5).map((piece,i)=>({id:`n${i}`,pieceId:piece.id,anchor:[9,100,100],position:[0,0],text:'Encolar'}));
+    // 0.8.55: los códigos van fuera del dibujo y el bajo mesada de antes ya encuentra lugar para todas sus cotas. El caso
+    // denso es un vestidor SINTÉTICO de 53 piezas, todas con medidas distintas y todas sus cotas prendidas.
+    const f=vestidor(),project=jobOf(f);f.presentation={hideIds:true};f.dimensionDisplay=pieceDimensionsOnly(f);
     const {bytes,pages}=await createOfflinePdfPages(project,regular,mono);
     expect(bytes.length).toBeGreaterThan(0);
     expect(pages[0].notices?.join(' ')).toMatch(/^Vista interior: Cotas sin lugar libre: P\d+ (largo|ancho): queda superpuesta.*Se imprimen igual/);
-    const printed=composeA4(project,f,{regular:metricFont(regular),mono:metricFont(mono)}),scene=printed.scenes[1].scene;
+    const printed=composeA4(project,f,{regular:metricFont(regular),mono:metricFont(mono)}),scene=printed.scenes[0].scene;
     const flagged=scene.dimensions.filter(d=>d.issue);
     expect(flagged.length).toBeGreaterThan(0);
     expect(scene.warnings.filter(w=>!isDimensionNotice(w))).toEqual([]);
@@ -117,8 +115,10 @@ describe('Visor del editor igual a la hoja A4',()=>{
       expect([viewer.width,viewer.height]).toEqual([scene.width,scene.height]);
       expect(viewer.height).not.toBe(sheetView(a4Furniture(f)).height);
       expect(JSON.stringify({d:viewer.dimensions,l:viewer.labels,n:viewer.notes,f:viewer.faces})).toBe(JSON.stringify({d:scene.dimensions,l:scene.labels,n:scene.notes,f:scene.faces}));
-      // IDs ocultos por defecto en la hoja y en el visor.
-      expect(scene.labels).toEqual([]);
+      // 0.8.55: sin elegir, los códigos salen solo en el interior y solo si entran todos fuera del dibujo; ocultos por la guía, nunca.
+      if(view==='front')expect(scene.labels).toEqual([]);
+      const hidden={...f,presentation:{...f.presentation,hideIds:true}};
+      expect(composeA4({name:'Banco'},hidden,embedded).scenes.find(s=>s.view===view)!.scene.labels).toEqual([]);expect(a4ViewScene(hidden,view,metrics).labels).toEqual([]);
     }
     f.presentation!.hideIds=false;
     expect(composeA4({name:'Banco'},f,embedded).scenes[0].scene.labels.length).toBeGreaterThan(0);

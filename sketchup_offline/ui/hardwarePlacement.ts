@@ -10,7 +10,7 @@ import {DRAWER_BOX,computeHardware,doorOf,hingeCount,unionRanges,type HardwareRo
 
 /** Bisagra codo 0 (puerta que tapa el lateral entero): cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
-export const PLACEMENT_RULES={cupCenterFromEdgeMm:22,endMarginMm:100,runnerAboveFrontBottomMm:30,runnerHeightMm:35,runnerThicknessMm:12.5,sidePanelMaxMm:40} as const;
+export const PLACEMENT_RULES={cupCenterFromEdgeMm:22,endMarginMm:100,runnerAboveFrontBottomMm:30,runnerHeightMm:35,runnerThicknessMm:12.5,sidePanelMaxMm:40,hingeReachMm:10,hingeSetbackMm:30} as const;
 
 export type HingeSide='left'|'right';
 /** `matrix`: local → mundo, column-major, mm (como el paquete de obra). Bisagra: origen en el canto de la bisagra,
@@ -53,7 +53,8 @@ export function hingeHeights(bottom:number,top:number,count:number):number[]{
 
 /**
  * Herrajes de un mueble: `rows`, sus filas de Piezas; `sides`, el lado de las bisagras elegido por puerta (si no,
- * el sugerido: del lado del costado más cercano del mueble). Sin frente confirmado o sin geometría, no hay nada que colocar.
+ * el sugerido: del lado del costado más cercano del mueble o, si ahí no hay un lateral o divisor detrás del canto y del
+ * otro sí, 0.8.55, del otro). Sin frente confirmado o sin geometría, no hay nada que colocar.
  */
 export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<string,HingeSide>={},roles:HardwareRoles={}):FurniturePlan{
   const plan:FurniturePlan={furnitureId:f.id,furnitureName:rows[0]?.furnitureName||f.name,placements:[],doors:[],notes:[]};
@@ -67,12 +68,21 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     if(line.kind==='hinge')line.sources.forEach(source=>source.ids.forEach(id=>doors.set(id,{row:source.piece,parts:source.parts?.[id]})));
     if(line.kind==='runner'&&line.lengthMm)line.sources.forEach(source=>source.ids.forEach(id=>drawers.set(id,{row:source.piece,length:line.lengthMm!})));
   }
+  // Laterales y divisores del cuerpo: piezas finas en el ancho, de alto y profundidad de tablero. Las piezas de la caja
+  // del cajón («Lateral cajón», «Del Caj») quedan afuera: la corredera va entre el cuerpo y la caja.
+  const names=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row.name] as const)));
+  const panels=f.pieces.filter(p=>!DRAWER_BOX.test(names.get(p.id)||p.name)).map(p=>({id:p.id,r:ranges(envelope,f,p.id)!})).filter(({r})=>r.ancho[1]-r.ancho[0]<=PLACEMENT_RULES.sidePanelMaxMm&&r.alto[1]-r.alto[0]>100&&r.profundidad[1]-r.profundidad[0]>100);
+  /** Hay dónde atornillar la bisagra: un lateral o divisor que llega hasta la puerta, a la altura de su canto. */
+  const holds=(door:Record<typeof AXES[number],number[]>,edge:number)=>panels.some(({r:p})=>p.ancho[0]<=edge+PLACEMENT_RULES.hingeReachMm&&p.ancho[1]>=edge-PLACEMENT_RULES.hingeReachMm
+    &&p.profundidad[1]>=door.profundidad[0]-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<door.profundidad[0]-PLACEMENT_RULES.hingeSetbackMm
+    &&Math.min(p.alto[1],door.alto[1])-Math.max(p.alto[0],door.alto[0])>=(door.alto[1]-door.alto[0])/2);
   for(const [id,{row,parts}] of doors){
     const index=row.ids.indexOf(id);
     // 0.8.53: una puerta de varias piezas se mide entera.
     const r=unionRanges((parts||[id]).map(part=>ranges(envelope,f,part)));
     if(!r)continue;
-    const center=(r.ancho[0]+r.ancho[1])/2,suggested:HingeSide=center>middle+1?'right':'left',side=sides[id]||suggested;
+    const center=(r.ancho[0]+r.ancho[1])/2,nearest:HingeSide=center>middle+1?'right':'left',other:HingeSide=nearest==='left'?'right':'left',edgeOf={left:r.ancho[0],right:r.ancho[1]};
+    const suggested=!holds(r,edgeOf[nearest])&&holds(r,edgeOf[other])?other:nearest,side=sides[id]||suggested;
     const count=hingeCount(r.alto[1]-r.alto[0]),code=row.idCodes?.[index]||(row.ids.length===1?row.code:'');
     plan.doors.push({pieceId:id,name:parts?doorOf(parts):row.name,code,suggested,side,hinges:count});
     // Codo 0: la bisagra queda en el canto del lado elegido. Ejes derechos en los dos lados (la bisagra es simétrica en z).
@@ -81,10 +91,6 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     for(const height of hingeHeights(r.alto[0],r.alto[1],count))
       plan.placements.push({pieceId:id,kind:'hinge',side,lengthMm:null,matrix:matrix(x,y,z,point(envelope,height,edge,r.profundidad[0]))});
   }
-  // Laterales y divisores del cuerpo: piezas finas en el ancho, de alto y profundidad de tablero. Las piezas de la caja
-  // del cajón («Lateral cajón», «Del Caj») quedan afuera: la corredera va entre el cuerpo y la caja.
-  const names=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row.name] as const)));
-  const panels=f.pieces.filter(p=>!DRAWER_BOX.test(names.get(p.id)||p.name)).map(p=>({id:p.id,r:ranges(envelope,f,p.id)!})).filter(({r})=>r.ancho[1]-r.ancho[0]<=PLACEMENT_RULES.sidePanelMaxMm&&r.alto[1]-r.alto[0]>100&&r.profundidad[1]-r.profundidad[0]>100);
   for(const [id,{row,length}] of drawers){
     const r=ranges(envelope,f,id);
     if(!r)continue;

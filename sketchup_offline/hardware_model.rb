@@ -55,6 +55,7 @@ module PlanosSanto
 
     # Lo colocado, por mueble: cantidad de bisagras y correderas y el lado de las bisagras de cada puerta.
     # Un mueble con más de un grupo (uno conservado por lo agregado a mano, o uno copiado) suma en una sola fila.
+    # 0.8.55: 'orphan' => true si ese mueble ya no está en el modelo (borrado o metido en otro grupo).
     def status(model)
       rows = {}
       groups(model).each do |group|
@@ -67,7 +68,18 @@ module PlanosSanto
           row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side') if kind == 'hinge'
         end
       end
+      rows.each { |id, row| row['orphan'] = true if id.is_a?(String) && !furniture?(model, id) }
       rows.values
+    end
+
+    # El mueble de esa ruta de persistent_id («101», «7/101»), con los mismos ids que el exportador.
+    def furniture?(model, id)
+      entities = model.entities
+      id.split('/').all? do |pid|
+        found = entities.select { |entity| (entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance)) && live?(entity) && entity.persistent_id.to_s == pid }.first
+        entities = found.definition.entities if found
+        found
+      end
     end
 
     # RB-17: quita lo que dibujó la extensión. Si el operador agregó algo propio al grupo, el grupo queda con eso

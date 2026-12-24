@@ -1241,7 +1241,9 @@ module PlanosSanto
         @session.check_current!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
-        target=with_user_dialog { export_path('Exportar piezas CSV',Cutlist.csv_file_name(data['modelName']),'.csv') }
+        # 0.8.55: la lista de compra de Herrajes sale por acá, con su propio nombre de archivo.
+        shopping=data['kind']=='compra'
+        target=with_user_dialog { export_path(shopping ? 'Exportar lista de compra' : 'Exportar piezas CSV',Cutlist.csv_file_name(data['modelName'],shopping ? 'Compra' : 'Piezas'),'.csv') }
         target ? Cutlist.write_csv(text,target) : {'cancelled'=>true}
       when 'obra_json'
         # 0.8.35 «Paquete de obra» de Piezas para App Santo: la UI arma el JSON; acá se compara con los muebles

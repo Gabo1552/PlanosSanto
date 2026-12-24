@@ -79,8 +79,8 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     <DimensionLayer dimensions={visibleScene.dimensions} phase="lines"/>
     {/* Every line before every box: with many codes a line never crosses another code (same order as the PDF). */}
     <g className="piece-label-lines" pointerEvents="none">{visibleScene.labels.map(label=><g key={label.pieceId}>
-      <path d={`M${label.anchor.x},${label.anchor.y} L${label.x+label.w/2},${label.y+12}`} stroke="#1f4d78" strokeWidth="1"/>
-      <circle cx={label.anchor.x} cy={label.anchor.y} r="2" fill="#1f4d78"/>
+      <path d={`M${label.anchor.x},${label.anchor.y} L${label.x+label.w/2},${label.y+12}`} stroke="#1f4d78" strokeWidth="1" strokeDasharray={label.hidden?'5 4':undefined}/>
+      {!label.hidden&&<circle cx={label.anchor.x} cy={label.anchor.y} r="2" fill="#1f4d78"/>}
     </g>)}</g>
     {scene.notes.filter(n=>n.marker).map(note=><g key={note.id} data-note-marker={note.number}>
       <path d={`M${note.rect.x+12},${note.rect.y+12} L${note.target.x},${note.target.y}`} fill="none" stroke="#1f4d78" strokeWidth="1.8" markerEnd={`url(#arrow-${f.id}-${view})`}/>
@@ -116,6 +116,6 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     </g>)}
     {/* Text and its opaque backing stay above every note/ID leader. */}
     <DimensionLayer dimensions={visibleScene.dimensions} phase="labels" onHide={print?undefined:onHideDimension} onMove={print?undefined:onMoveDimension}/>
-    {!fitted&&caption&&<text x="12" y={scene.height-16} fontFamily="Arial, sans-serif" fontSize="11" fill="#68746a">{f.presentation?.guide&&layout==='sheet'?sheetCaption(f,view,scene.dimensions):f.presentation?.guide?`${view==='front'?'EXTERIOR':'INTERIOR'} · ${dimensionCaption(f)}`:scene.sheet&&view==='back'?(f.presentation?.hideIds?'TRASERA · SIN COTAS':'TRASERA · MISMOS CÓDIGOS · SIN COTAS'):dimensionCaption(f)}</text>}
+    {!fitted&&caption&&<text x="12" y={scene.height-16} fontFamily="Arial, sans-serif" fontSize="11" fill="#68746a">{f.presentation?.guide&&layout==='sheet'?sheetCaption(f,view,scene.dimensions,scene.labels):f.presentation?.guide?`${view==='front'?'EXTERIOR':'INTERIOR'} · ${dimensionCaption(f)}`:scene.sheet&&view==='back'?(f.presentation?.hideIds?'TRASERA · SIN COTAS':'TRASERA · MISMOS CÓDIGOS · SIN COTAS'):dimensionCaption(f)}</text>}
   </svg>;
 }

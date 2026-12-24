@@ -213,7 +213,7 @@ export function parseOptions(raw:string|null|undefined):CutlistOptions{
 
 // CSV para planilla: separador «;» y coma decimal (Excel en español), CRLF y texto protegido contra fórmulas.
 const csvNumber=new Intl.NumberFormat('es-AR',{maximumFractionDigits:3,useGrouping:false});
-function csvCell(value:string|number|null|undefined):string{
+export function csvCell(value:string|number|null|undefined):string{
   if(value==null)return '';
   if(typeof value==='number')return csvNumber.format(value);
   const text=/^[=+\-@\t\r]/.test(value)?`'${value}`:value;
