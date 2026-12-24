@@ -196,6 +196,8 @@
   body.cutlist-printing .offline-app>section.cutlist{display:block!important;padding:0;background:#fff;font-size:12px}
   body.cutlist-printing .cutlist :is(.cutlist-actions,.cutlist-filters,.cutlist-hardware-link,.cutlist-row-tools,.cutlist-group-tools,.cutlist-group-bar>.cutlist-icon-button,.cutlist-notice,.cutlist-group-notice,.cutlist-warning>button,.cutlist-look,.cutlist-grain-tools,.cutlist-grain-status,.cutlist-grain-error){display:none!important}
   body.cutlist-printing .cutlist :is(.cutlist-type,.cutlist-dot,.cutlist-warn,.cutlist-flag,.is-hatched){print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  /* 0.8.52: una sección plegada en pantalla sale entera en el papel; el plegado no cambia. */
+  body.cutlist-printing .cutlist .cutlist-table-wrap[hidden]{display:block!important}
   /* En papel no está la barra de arriba: vuelven el título y el nombre del proyecto. */
   body.cutlist-printing .cutlist-head.page-header{display:block;margin:0 0 8px}
   body.cutlist-printing .cutlist-head.page-header .page-header-title{position:static;display:inline;width:auto;height:auto;margin:0 10px 0 0;overflow:visible;clip:auto;font-size:18px}
