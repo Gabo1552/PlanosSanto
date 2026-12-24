@@ -258,7 +258,7 @@ module PlanosSanto
     # the rule Maderera and Piezas use). Read from the material: its ficha may be
     # missing from this computer's library.
     # broad: the broad faces, when the caller already has them.
-    def boards(node,inherited,data={},broad: nil)
+    def boards(node,inherited,data={},broad=nil)
       shown=lambda { |list| list.map { |face| [face.material || inherited,face.back_material || inherited] } }
       MaterialResolver.boards(shown.call(broad || broad_faces(node,inherited,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
     end

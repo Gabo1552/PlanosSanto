@@ -451,7 +451,7 @@ module PlanosSanto
         broad=@native.broad_faces(node,base)
         sizes=@native.physical_sizes(node,@native.geometry(node)['localBounds'])
         axis=broad.any? ? Grain.face_axis(broad.first) : nil
-        {boards:@native.boards(node,base,broad:broad).map { |material| ref(material) },broad:broad,thickness:axis ? sizes[axis] : sizes.min}
+        {boards:@native.boards(node,base,{},broad).map { |material| ref(material) },broad:broad,thickness:axis ? sizes[axis] : sizes.min}
       end
     end
 
