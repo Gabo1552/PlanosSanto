@@ -6,7 +6,7 @@ import {Matrix4,Vector3} from 'three';
 import {bounds,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
-import {DRAWER_BOX,computeHardware,hingeCount,type HardwareRoles} from './hardwareModel';
+import {DRAWER_BOX,computeHardware,doorOf,hingeCount,unionRanges,type HardwareRoles} from './hardwareModel';
 
 /** Bisagra codo 0 (puerta que tapa el lateral entero): cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
@@ -62,18 +62,19 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
   const {axes}=envelope,middle=(envelope.min.ancho+envelope.max.ancho)/2;
   const {lines}=computeHardware({pieces:rows},[f],[],roles);
   // Piezas físicas con bisagras y con correderas (por nombre o elegidas en Piezas), con su fila del listado.
-  const doors=new Map<string,CutlistPiece>(),drawers=new Map<string,{row:CutlistPiece;length:number}>();
+  const doors=new Map<string,{row:CutlistPiece;parts?:string[]}>(),drawers=new Map<string,{row:CutlistPiece;length:number}>();
   for(const line of lines){
-    if(line.kind==='hinge')line.sources.forEach(source=>source.ids.forEach(id=>doors.set(id,source.piece)));
+    if(line.kind==='hinge')line.sources.forEach(source=>source.ids.forEach(id=>doors.set(id,{row:source.piece,parts:source.parts?.[id]})));
     if(line.kind==='runner'&&line.lengthMm)line.sources.forEach(source=>source.ids.forEach(id=>drawers.set(id,{row:source.piece,length:line.lengthMm!})));
   }
-  for(const [id,row] of doors){
+  for(const [id,{row,parts}] of doors){
     const index=row.ids.indexOf(id);
-    const r=ranges(envelope,f,id);
+    // 0.8.53: una puerta de varias piezas se mide entera.
+    const r=unionRanges((parts||[id]).map(part=>ranges(envelope,f,part)));
     if(!r)continue;
     const center=(r.ancho[0]+r.ancho[1])/2,suggested:HingeSide=center>middle+1?'right':'left',side=sides[id]||suggested;
     const count=hingeCount(r.alto[1]-r.alto[0]),code=row.idCodes?.[index]||(row.ids.length===1?row.code:'');
-    plan.doors.push({pieceId:id,name:row.name,code,suggested,side,hinges:count});
+    plan.doors.push({pieceId:id,name:parts?doorOf(parts):row.name,code,suggested,side,hinges:count});
     // Codo 0: la bisagra queda en el canto del lado elegido. Ejes derechos en los dos lados (la bisagra es simétrica en z).
     const left=side==='left',edge=left?r.ancho[0]:r.ancho[1];
     const x=axes.ancho.clone().multiplyScalar(left?1:-1),y=axes.profundidad.clone().negate(),z=axes.alto.clone().multiplyScalar(left?1:-1);

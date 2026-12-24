@@ -41,7 +41,7 @@ describe('Sugerencias por la forma',()=>{
   it('sugiere las piezas paralelas al frente que no se llaman Puerta ni Fte, con la función que indica su forma',()=>{
     const {suggestions,unconfirmed}=shapeSuggestions(project(),unnamed());
     expect(unconfirmed).toEqual([]);
-    expect(suggestions.map(s=>[s.piece.name,s.ids,s.role])).toEqual([['Tablero 2',['202/2'],'door'],['Tablero 3',['202/3'],'drawer']]);
+    expect(suggestions.map(s=>[s.piece.name,s.ids,s.role])).toEqual([['Tablero 2',['202/2'],'door'],['Tablero 3',['202/3'],'door']]);
     expect(suggestions[0].reason).toBe('Panel paralelo al frente; puerta, frente de cajón o revestimiento son alternativas.');
   });
   it('no sugiere lo que ya tiene nombre de herraje ni lo ya elegido (también «no lleva herrajes»)',()=>{
@@ -68,9 +68,9 @@ describe('Sugerencias por la forma',()=>{
   };
   it('0.8.49: no sugiere el contrafrente ni otra pieza de un cajón que ya tiene su frente; los demás cajones siguen',()=>{
     const suggest=drawers({'7/3/1':'Frente de cajón','7/3/2':'Contrafrente'});
-    // 7/4 (sin nombres) y el frente suelto 7/5 se siguen sugiriendo; el cajón 7/3 ya está resuelto.
-    expect(suggest()).toEqual([['7/4/1','drawer'],['7/4/2','drawer'],['7/5','drawer']]);
-    // Al elegir el frente del otro cajón, su trasera deja de sugerirse.
+    // El frente de 7/4 (sin nombres) y el suelto 7/5 se siguen sugiriendo; el cajón 7/3 ya está resuelto. 0.8.53: la
+    // trasera de 7/4 se reconoce por su lugar y no se sugiere como otro frente.
+    expect(suggest()).toEqual([['7/4/1','drawer'],['7/5','drawer']]);
     expect(suggest({'7/4/1':'drawer'})).toEqual([['7/5','drawer']]);
     // Con otro nombre la pieza de atrás tampoco se sugiere si el frente ya está.
     expect(drawers({'7/3/1':'Fte','7/4/1':'Frente cajón'})()).toEqual([['7/5','drawer']]);
@@ -100,6 +100,6 @@ describe('Sugerencias por la forma',()=>{
   });
   it('0.8.49: una trasera con nombre no se sugiere aunque el cajón no tenga frente reconocido',()=>{
     for(const name of ['Contrafrente','Contra frente cajón','Trasera','Fondo'])
-      expect(drawers({'7/3/2':name})()).toEqual([['7/3/1','drawer'],['7/4/1','drawer'],['7/4/2','drawer'],['7/5','drawer']]);
+      expect(drawers({'7/3/2':name})()).toEqual([['7/3/1','drawer'],['7/4/1','drawer'],['7/5','drawer']]);
   });
 });
