@@ -46,6 +46,7 @@ En el modelo de prueba, los TXT de antes y después salen iguales, salvo la lín
 
 - Nuevas: `tests/offline/control-0853.spec.ts` (12 recorridos con el controlador Ruby), `tests/control-0853.test.ts` y `tests/nombres-herrajes-0853.test.ts`, más casos en placa, pincel, guía, notas y huella del modelo.
 - La autoprueba suma repintar una pieza pintada entera.
+- Resultado local: 879 pruebas unitarias, 396 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. En la primera pasada una de pantalla falló porque leía el color de un botón a mitad de su transición; se corrigió la prueba y se repitió completo ese tercio.
 
 ## Límites
 
