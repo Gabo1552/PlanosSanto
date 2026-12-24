@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.52-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.51 — limpieza visual de todas las secciones, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.51-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.50: cada dato se muestra una sola vez, los botones y buscadores son iguales en todas las secciones y nada se corta en una ventana angosta; el listado de Piezas se imprime en menos hojas y sin cortar filas; en Interior el pie aclara que la profundidad incluye las puertas. El TXT no cambia. **«Quitar canto» ahora también saca la pintura suelta del borde señalado y lo devuelve a su placa, con un solo Deshacer.** El SKU automático de una ficha creada desde el modelo sigue al nombre. Validar con `docs/validacion-0851/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.51-Validacion-Local.zip`).
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.50 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.51 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
