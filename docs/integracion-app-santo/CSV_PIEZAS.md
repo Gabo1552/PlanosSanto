@@ -36,7 +36,7 @@ Las 13 primeras son las de 0.8.43 y anteriores, **en el mismo orden**. Las 8 de 
 | 10 | A (mm) | ancho de corte | ancho de la tira (ancho de la ficha; sin él, el espesor de la pieza) | vacío |
 | 11 | E (mm) | espesor de la pieza | espesor del canto | vacío |
 | 12 | Aproximada | `Sí` si la pieza no es rectangular (L × A es su caja) | `Sí` si la pieza no es rectangular. Desde 0.8.44 **no** marca el ancho estimado | `No` |
-| 13 | Aviso de la ficha | lo que le falta a la ficha (`Veta no definida`, `SKU no definido`…) | ídem; desde 0.8.44 también `A estimado con el espesor de la pieza` | `Sin ficha en la biblioteca` o `2 fichas posibles…` |
+| 13 | Aviso de la ficha | lo que le falta a la ficha (`Veta no definida`, `SKU no definido`…); desde 0.8.52 también el motivo de cada lado `Sin leer` (ver abajo) | ídem; desde 0.8.44 también `A estimado con el espesor de la pieza` | `Sin ficha en la biblioteca` o `2 fichas posibles…` |
 | 14 | **ID mueble** (0.8.44) | ruta de `persistent_id` del mueble (`101`, `7/101`), la misma que `muebles[].id` del paquete | ídem | ídem; en lo agregado a mano, el del mueble |
 | 15 | **SKU** (0.8.44) | SKU de la ficha de placa; vacío sin ficha | SKU de la ficha de canto | SKU de la ficha de herraje |
 | 16 | **Unidad** (0.8.44) | `u` | `u` (tiras) | `par` en correderas (un par por cajón); `u` en el resto |
@@ -49,6 +49,24 @@ Las 13 primeras son las de 0.8.43 y anteriores, **en el mismo orden**. Las 8 de 
 ### Lados de canto
 
 Desde 0.8.44 los lados se llaman como en la tabla de Muebles (contorno de cantos de cada pieza) y como el TXT de la maderera (Arr·Aba·Izq·Der): **Largo superior**, **Largo inferior**, **Ancho izquierdo**, **Ancho derecho**. Los largos corren a lo largo de L y los anchos a lo largo de A. Hasta 0.8.43 eran «Longitud del borde 1/2» y «Ancho del borde 1/2» (mismo orden: superior = borde 1).
+
+### Motivo de «Sin leer»
+
+Desde 0.8.52, si un lado sale `Sin leer`, «Aviso de la ficha» dice por qué, después de lo que le falte a la ficha y separado con `, `: `Sin leer largo superior / ancho derecho: Retazo (no es de tipo canto)`. Va un aviso por motivo y material, con sus lados separados por ` / ` (`los 4 lados` si son todos). Las columnas, su orden y el texto `Sin leer` de las 18 a 21 no cambian.
+
+| Motivo | Qué pasó |
+|---|---|
+| `sin pintar` | el lado no tiene material |
+| `mismo material que la placa` | pintado igual que las caras grandes |
+| `X (no es de tipo canto)` | el material pintado no tiene tipo canto |
+| `X (es otra placa)` | pintado con una placa distinta de la de la pieza |
+| `X (canto en una parte del lado o más de uno)` | canto solo en una parte, o más de un canto |
+| `X (no se pudo tomar para Maderera)` | tiene canto, pero el pedido no lo resolvió |
+| `X (la pieza no es rectangular)` | tiene canto, pero una pieza no rectangular no va al pedido |
+| `no hay una cara plana en ese lado` | la forma de la pieza no deja leer el lado |
+| `no se pudo leer la pieza` | la lectura del modelo no llegó a la pieza |
+
+`X` es el nombre del material pintado (`Material sin nombre` si no tiene).
 
 ### Unidad
 

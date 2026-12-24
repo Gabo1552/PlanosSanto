@@ -74,6 +74,28 @@ test('Piezas impresa: unas 34 piezas entran en 3 hojas, sin perder filas, con el
  await page.evaluate(()=>document.body.classList.remove('cutlist-printing'));
 });
 
+test('0.8.52 · Piezas impresa con secciones plegadas: salen con todas sus filas, lo oculto no sale y la pantalla queda igual',async({page},info)=>{
+ await boot(page,info.outputDir);const view=await open(page),data=kitchen();
+ const toggle=(name:string)=>view.getByRole('button',{name,exact:true}),wraps=()=>view.locator('.cutlist-table-wrap').evaluateAll(list=>list.map(item=>getComputedStyle(item).display));
+ await toggle('Plegar Blanco 18 / 18 mm').click();await toggle('Plegar Canto Roble 22').click();await toggle('Mostrar la sección Fondo 3 / 18 mm').click();
+ expect(await wraps()).toEqual(['none','block','block','none']);
+ // Imprimir desde el menú no despliega nada en pantalla, ni durante ni después.
+ await page.evaluate(()=>{window.print=()=>{(window as unknown as {__folded:number}).__folded=document.querySelectorAll('.cutlist-table-wrap[hidden]').length;};});
+ await view.getByRole('button',{name:'Más',exact:true}).click();await view.getByRole('menuitem',{name:'Imprimir',exact:true}).click();
+ expect(await page.evaluate(()=>(window as unknown as {__folded:number}).__folded)).toBe(2);await expect(page.locator('body')).not.toHaveClass(/cutlist-printing/);
+ await page.evaluate(()=>document.body.classList.add('cutlist-printing'));const file=info.outputPath('piezas-plegadas-SINTETICO.pdf');
+ await writeFile(file,await page.pdf({format:'A4',margin:{top:'10mm',bottom:'10mm',left:'10mm',right:'10mm'}}));await page.evaluate(()=>document.body.classList.remove('cutlist-printing'));
+ const lines=execFileSync('pdftotext',['-layout',file,'-'],{encoding:'utf8'}).split('\n');
+ for(const piece of data.pieces as {name:string;sectionKey:string;strips:{label:string}[]}[]){
+  expect(lines.filter(line=>line.includes(`${piece.name} (`)),piece.name).toHaveLength(piece.sectionKey==='fondo|3.0'?0:1);
+  for(const strip of piece.strips)expect(lines.filter(line=>line.includes(`${piece.name} – ${strip.label} (`)),`${piece.name} ${strip.label}`).toHaveLength(1);
+ }
+ // El papel dice que falta una sección; en pantalla no aparece.
+ expect(lines.join(' ')).toMatch(/Listado parcial:\s+sin Fondo 3 \/ 18 mm\./);await expect(view.locator('.cutlist-print-partial')).toBeHidden();
+ await toggle('Mostrar la sección Fondo 3 / 18 mm').click();await expect(view.locator('.cutlist-print-partial')).toHaveCount(0);await toggle('Mostrar la sección Fondo 3 / 18 mm').click();
+ expect(await wraps()).toEqual(['none','block','block','none']);await expect(toggle('Desplegar Blanco 18 / 18 mm')).toHaveAttribute('aria-expanded','false');
+});
+
 test('Piezas: resumen y acciones en un renglón, CSV como botón principal y ningún dato repetido',async({page},info)=>{
  await boot(page,info.outputDir);await page.setViewportSize({width:1536,height:864});const view=await open(page,true),head=view.locator('.page-header');
  // El título queda para lectores de pantalla y no hay solapa con el nombre del proyecto, que ya está en la barra.

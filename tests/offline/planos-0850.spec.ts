@@ -73,6 +73,14 @@ test('4 y 6 · el cartel dice que la opción está apagada y queda claro qué PD
  await shots(page,name=>info.outputPath(name),'hoja-un-mueble');
 });
 
+test('0.8.52: Enter en un nombre pasa a la pieza siguiente, pero no le roba el foco a otro campo',async({page},info)=>{
+ await boot(page,info.outputDir);await toMuebles(page);const name=page.getByLabel('Nombre P01',{exact:true}),next=page.getByLabel('Nombre P02',{exact:true}),furniture=page.getByLabel('Nombre del mueble',{exact:true});
+ await name.focus();await name.press('Enter');await expect(next).toBeFocused();
+ // En el mismo cuadro: Enter y enseguida el nombre del mueble.
+ await name.focus();await furniture.evaluate(node=>{document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));(node as HTMLElement).focus();return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));});
+ await expect(furniture).toBeFocused();
+});
+
 test('5 · «Ir a corregir» lleva a la nota, al nombre de la pieza y al del mueble',async({page},info)=>{
  await boot(page,info.outputDir);const preview=sheet(page),alert=preview.getByRole('alert'),fix=alert.getByRole('button',{name:'Ir a corregir',exact:true});
  await planosTab(page,'Ajustar vistas');await page.getByRole('radio',{name:'Exterior',exact:true}).click();

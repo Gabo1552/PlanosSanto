@@ -167,6 +167,26 @@ describe('listado de piezas: opciones y CSV',()=>{
     // Una tira de Ruby anterior (rótulo viejo) se nombra igual por su lado.
     expect(stripDesignation(data.pieces[0],{...data.pieces[0].strips[0],label:'Longitud del borde 1'})).toBe('Lateral – Largo superior');
   });
+  it('0.8.52: cada «Sin leer» del CSV dice el motivo en «Aviso de la ficha», sin tocar las otras columnas',()=>{
+    const row=(edges:CutlistEdge[],extra:Partial<CutlistPiece>={},missing:string[]=[])=>{
+      const sections=buildSections({...data,pieces:[{...data.pieces[0],strips:[],edges,...extra}]}).map(section=>({...section,info:{...section.info,missing}}));
+      return cutlistCsv(sections,[]).split('\r\n')[1].split(';');};
+    const unknown=(side:CutlistEdge['side'],reason?:CutlistEdge['reason'],paintedNames?:string[])=>edge(side,700,{status:'unknown',reason,paintedNames});
+    const clean=row([edge('arr',700),edge('aba',700),edge('izq',450),edge('der',450)]);expect(clean[12]).toBe('');
+    // Un motivo por grupo de lados, después de lo que le falta a la ficha.
+    const mixed=row([unknown('arr','untyped',['Retazo']),unknown('aba','untyped',['Retazo']),unknown('izq','partial',['ABS']),edge('der',450)],{},['veta']);
+    expect(mixed[12]).toBe('Veta no definida, Sin leer largo superior / largo inferior: Retazo (no es de tipo canto), Sin leer ancho izquierdo: ABS (canto en una parte del lado o más de uno)');
+    expect(mixed.slice(17)).toEqual(['Sin leer','Sin leer','Sin leer','']);
+    expect([...mixed.slice(0,12),...mixed.slice(13,17)]).toEqual([...clean.slice(0,12),...clean.slice(13,17)]);
+    // Todos los motivos que manda Ruby (Cutlist.side_paint) tienen texto.
+    const why=(reason:CutlistEdge['reason'],names?:string[],extra?:Partial<CutlistPiece>)=>row([unknown('arr',reason,names)],extra)[12];
+    expect([why('scan'),why('shape'),why('unpainted'),why('same'),why('painted',['ABS']),why('painted',['ABS'],{rectangular:false}),why('board',['Roble']),why('untyped',[' '])]).toEqual([
+      'Sin leer largo superior: no se pudo leer la pieza','Sin leer largo superior: no hay una cara plana en ese lado','Sin leer largo superior: sin pintar','Sin leer largo superior: mismo material que la placa',
+      'Sin leer largo superior: ABS (no se pudo tomar para Maderera)','Sin leer largo superior: ABS (la pieza no es rectangular)','Sin leer largo superior: Roble (es otra placa)','Sin leer largo superior: Material sin nombre (no es de tipo canto)']);
+    expect(row(SIDES.map(side=>unknown(side,'scan')))[12]).toBe('Sin leer los 4 lados: no se pudo leer la pieza');
+    // Un canto leído no lleva motivo; sin motivo (respuesta vieja) no se inventa uno.
+    expect(row([edge('arr',700,{reason:'board',paintedNames:['Roble']}),unknown('aba')])[12]).toBe('');
+  });
   it('0.8.50: el CSV filtrado lleva los herrajes de las piezas que incluye y nada más',()=>{
     const [lateral,estante]=data.pieces,line=(name:string,...pieces:CutlistPiece[])=>({name,lengthMm:null,ficha:null,warning:null,sources:pieces.map(source=>({piece:source,quantity:2}))});
     const lines=[line('Bisagra',lateral,estante),line('Corredera',estante)],only=buildSections(data,{query:'lateral'}),ids=new Set(only.flatMap(section=>section.pieces.map(item=>item.id)));

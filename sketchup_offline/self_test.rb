@@ -1,0 +1,815 @@
+# frozen_string_literal: true
+require 'json'
+require 'digest'
+require 'fileutils'
+require 'tmpdir'
+require_relative 'release'
+require_relative 'session'
+require_relative 'workshop'
+require_relative 'paint_materials'
+require_relative 'photo_material'
+require_relative 'smart_paint'
+require_relative 'draw_component_tool'
+require_relative 'piece_grain'
+require_relative 'hardware_model'
+require_relative 'model_watch'
+
+module PlanosSanto
+  # «Probar en este SketchUp» (0.8.52). Las pruebas del repositorio corren con dobles de la API; esto corre las mismas
+  # funciones contra el SketchUp real del taller y deja un informe de texto para mandar.
+  #
+  # Reglas: solo en un modelo nuevo y vacío (sin guardar, con la figura de escala como mucho); nunca abre, cierra ni
+  # guarda un modelo; usa una biblioteca de materiales temporal, nunca la del taller; al terminar borra lo que dibujó.
+  # El informe no lleva rutas, nombre de usuario ni datos de la biblioteca.
+  #
+  # Cada comprobación es una lista de pasos que corren de a uno con UI.start_timer: Deshacer y los observadores de
+  # SketchUp trabajan entre un paso y otro. Un paso que devuelve :again se repite hasta PATIENCE segundos.
+  class SelfTest
+    class Failure < StandardError; end
+    class Skip < StandardError; end
+
+    TITLE='Planos Santo · Probar en este SketchUp'
+    MM=1/25.4
+    PAUSE=0.15
+    PATIENCE=4.0
+    OPERATION='Prueba de Planos Santo'
+    DICTIONARIES=[GuideStore::DICTIONARY,HardwareModel::DICTIONARY,Workshop::DICT,ProjectMaterials::DICTIONARY].freeze
+    # El mueble de prueba queda lejos del origen, donde las plantillas ponen la figura de escala.
+    ORIGIN=[5000.0,5000.0,0.0].freeze
+    FURNITURE='Mueble de prueba'
+    # id => [nombre, medidas de la caja en x, y, z (mm), posición dentro del mueble]. Los dos laterales son copias.
+    PIECES={
+      'left'=>['Lateral',[18.0,560.0,720.0],[0.0,0.0,0.0]],
+      'right'=>['Lateral',[18.0,560.0,720.0],[582.0,0.0,0.0]],
+      'shelf'=>['Estante',[564.0,540.0,18.0],[18.0,0.0,300.0]],
+      'plinth'=>['Zócalo',[564.0,18.0,100.0],[18.0,40.0,0.0]]
+    }.freeze
+    # Lo que la maderera tiene que recibir de ese mueble con la placa con veta y un canto al frente (dirección -y) de
+    # laterales y estante. Laterales: veta a lo alto (720) y canto en ese lado. Estante y zócalo: veta a lo largo.
+    # cant, base, altura, detalle, rota, arriba, abajo, izquierda, derecha.
+    EXPECTED_TXT=[
+      %w[2 720 560 Lateral 0],
+      %w[1 564 540 Estante 0],
+      %w[1 564 100 Zócalo 0]
+    ].freeze
+
+    Check=Struct.new(:id,:title,:needs,:steps)
+    Result=Struct.new(:id,:title,:status,:detail,:seconds,:notes)
+    STATUS={'pass'=>'PASA','fail'=>'FALLA','skip'=>'NO SE PUDO PROBAR'}.freeze
+
+    class << self
+      attr_reader :running
+
+      # Desde el menú. `blocked`: motivo del controlador para no empezar (ventana abierta, herramienta activa…).
+      def launch(blocked: nil)
+        return tell('La prueba ya está corriendo. Esperá el informe.') if @running
+        model=Sketchup.active_model
+        reason=blocked || block_reason(model)
+        return tell(reason) if reason
+        return nil unless accept?
+        @running=new(model)
+        @running.start { |test| @running=nil;deliver(test) }
+        @running
+      rescue StandardError => error
+        @running=nil
+        tell("No se pudo empezar la prueba (#{error.class}). No se tocó nada.")
+      end
+
+      NEW_MODEL='Abrí un modelo nuevo (Archivo > Nuevo) y volvé a elegir «Probar en este SketchUp».'
+      # Solo un modelo recién creado: sin archivo, sin nada dibujado (salvo la figura de escala) y sin datos nuestros.
+      def block_reason(model)
+        return "No hay un modelo abierto. #{NEW_MODEL}" unless model
+        return "La prueba dibuja y borra un mueble: no corre en un modelo guardado. #{NEW_MODEL}" unless model.path.to_s.empty?
+        entities=model.entities.to_a
+        figure=entities.length==1 && entities.first.is_a?(Sketchup::ComponentInstance) && !entities.first.is_a?(Sketchup::Group)
+        return "Este modelo ya tiene algo dibujado. #{NEW_MODEL}" unless entities.empty? || figure
+        open=model.respond_to?(:active_path) ? model.active_path.to_a : []
+        return "Hay un grupo o componente abierto. #{NEW_MODEL}" unless open.empty?
+        return "Este modelo ya tiene datos de Planos Santo. #{NEW_MODEL}" unless dictionaries(model).empty?
+        nil
+      end
+
+      def dictionaries(model)
+        found=model.respond_to?(:attribute_dictionaries) ? model.attribute_dictionaries : nil
+        found ? found.map(&:name) & DICTIONARIES : []
+      end
+
+      private
+
+      def accept?
+        text="Va a dibujar un mueble de prueba en este modelo vacío, pintarlo, renombrarlo, deshacer y exportar un TXT. " \
+          "Tarda alrededor de un minuto.\n\nNo usa ni cambia tu biblioteca de materiales. Al terminar borra lo que dibujó " \
+          "y te pide dónde guardar el informe.\n\nMientras corre, no toques SketchUp."
+        UI.messagebox(text,constant(:MB_OKCANCEL,1),TITLE)==constant(:IDOK,1)
+      end
+
+      def constant(name,fallback);Object.const_defined?(name) ? Object.const_get(name) : fallback;end
+      def tell(text);UI.messagebox(text,constant(:MB_OK,0),TITLE);nil;end
+
+      def deliver(test)
+        report=test.report
+        saved=save(report)
+        ending=saved ? 'Mandame ese archivo.' : 'No se guardó el informe: quedó en la consola de Ruby (Extensiones > Desarrollador > Consola Ruby).'
+        puts(report) unless saved
+        UI.messagebox("#{test.summary}\n\n#{ending}\n\nCerrá este modelo sin guardar.",constant(:MB_MULTILINE,constant(:MB_OK,0)),TITLE)
+      rescue StandardError => error
+        puts(report.to_s)
+        tell("La prueba terminó, pero no se pudo guardar el informe (#{error.message}). Quedó en la consola de Ruby.")
+      end
+
+      def save(report)
+        name="prueba-planos-santo-#{Release::VERSION}-#{Time.now.strftime('%Y%m%d-%H%M')}.txt"
+        chosen=UI.savepanel('Guardar el informe de la prueba',nil,name)
+        return nil unless chosen
+        target=LocalFiles.export_target(chosen,'.txt')
+        return nil unless target
+        # BOM: el Bloc de notas de cualquier Windows lo abre con los acentos bien.
+        LocalFiles.write_atomic("\uFEFF#{report}".gsub(/\r?\n/,"\r\n").encode('UTF-8').b,target,'.txt')
+      end
+    end
+
+    attr_reader :results
+
+    def initialize(model,timers: UI,folder: __dir__)
+      @model=model;@timers=timers;@folder=folder;@results=[];@notes=[];@info={}
+    end
+
+    def start(&done)
+      @done=done;@started=clock
+      @first_entities=@model.entities.to_a;@first_materials=@model.materials.to_a
+      @first_definitions=@model.definitions.to_a;@first_layers=@model.layers.map(&:name)
+      @directory=LocalFiles.utf8(Dir.mktmpdir('planos-santo-prueba-',LocalFiles.tmpdir))
+      @library=File.join(@directory,'Biblioteca ñandú');FileUtils.mkdir_p(@library)
+      @info=environment
+      @queue=checks
+      next_check
+      self
+    end
+
+    def finished?;@finished==true;end
+
+    # --- Motor -----------------------------------------------------------------------------------------------
+
+    def next_check
+      @check=@queue.shift
+      return finish unless @check
+      @steps=@check.steps.dup;@notes=[];@begun=clock;@waiting_since=nil
+      missing=Array(@check.needs).reject { |id| passed?(id) }
+      return record('skip',"Depende de «#{title_of(missing.first)}», que no pasó.") unless missing.empty?
+      later { step }
+    end
+
+    def step
+      raise Failure,CHANGED unless same_model?
+      current=@steps.first
+      return record('pass',nil) unless current
+      if current.call==:again
+        @waiting_since||=clock
+        raise Failure,(@expected || 'SketchUp no respondió a tiempo.') if clock-@waiting_since>PATIENCE
+      else
+        @steps.shift;@waiting_since=nil;@expected=nil
+      end
+      later { step }
+    rescue Skip => reason
+      record('skip',reason.message)
+    rescue Failure => failure
+      record('fail',failure.message)
+    rescue StandardError,NotImplementedError => error
+      record('fail',"#{error.class}: #{error.message}#{place(error)}")
+    end
+
+    def record(status,detail)
+      @results << Result.new(@check.id,@check.title,status,detail && clean(detail),clock-@begun,@notes.map { |note| clean(note) })
+      return stop(CHANGED) unless same_model?
+      begin
+        clear
+      rescue StandardError => error
+        return stop("No se pudo limpiar el modelo de prueba (#{error.class}: #{error.message}).")
+      end
+      later { next_check }
+    end
+
+    CHANGED='Se cambió, abrió o guardó un modelo durante la prueba: no se tocó nada más.'
+    # En Windows, abrir otro archivo puede reusar el mismo objeto Model: también se mira que siga sin guardar y que lo que
+    # había al empezar siga ahí. Sin eso, la limpieza podría borrar un modelo ajeno.
+    def same_model?
+      Sketchup.active_model.equal?(@model) && @model.path.to_s.empty? && @first_entities.all?(&:valid?)
+    end
+
+    def stop(reason)
+      @queue.each { |check| @results << Result.new(check.id,check.title,'skip',clean(reason),0.0,[]) }
+      @queue=[];finish
+    end
+
+    def finish
+      close
+    rescue StandardError => error
+      @info['Limpieza final']=clean("incompleta (#{error.class}: #{error.message})")
+    ensure
+      FileUtils.remove_entry(@directory,true) if @directory
+      @seconds=clock-@started;@finished=true
+      @done&.call(self)
+    end
+
+    def later(&block);@timers.start_timer(PAUSE,false,&block);end
+    def clock;Process.clock_gettime(Process::CLOCK_MONOTONIC);end
+    def passed?(id);@results.any? { |row| row.id==id && row.status=='pass' };end
+    def title_of(id);(@results.find { |row| row.id==id } || checks.find { |row| row.id==id })&.title || id;end
+    def note(text);@notes << text;end
+    def verify(condition,message);condition ? true : raise(Failure,message);end
+    # Un paso que se repite hasta que se cumpla; `message` es lo que falló si nunca se cumple.
+    def eventually(message=nil)
+      lambda do
+        answer=yield
+        next nil if answer==true
+        @expected=answer.is_a?(String) ? answer : message
+        :again
+      end
+    end
+
+    def place(error)
+      line=Array(error.backtrace).find { |entry| entry.include?(@folder) && !entry.include?('self_test.rb') } || Array(error.backtrace).first
+      line ? " (#{File.basename(line.to_s.split(':in ').first)})" : ''
+    end
+
+    # Nada del informe identifica la computadora ni al operador.
+    def clean(text)
+      result=text.to_s.encode('UTF-8',invalid: :replace,undef: :replace).scrub
+      [[@directory,'<prueba>'],[@folder,'<planos_santo>'],[LocalFiles.tmpdir,'<temporales>'],[home,'<usuario>']].each do |path,label|
+        next if path.to_s.length<4
+        [path.to_s,path.to_s.tr('/','\\')].uniq.each { |form| result=result.gsub(form,label) }
+      end
+      result
+    end
+    def home
+      LocalFiles.utf8(Dir.home)
+    rescue StandardError
+      nil
+    end
+
+    # --- Limpieza --------------------------------------------------------------------------------------------
+
+    # Después de cada comprobación: cierra el grupo abierto, suelta la herramienta y borra lo que se dibujó.
+    def clear
+      @watch&.detach;@watch=nil
+      @model.active_path=nil if @model.respond_to?(:active_path=) && !@model.active_path.to_a.empty?
+      @model.select_tool(nil) if @tool
+      @tool=nil
+      restore_camera
+      @model.selection.clear
+      drawn=@model.entities.to_a-@first_entities
+      made=@model.definitions.to_a-@first_definitions
+      names=self.class.dictionaries(@model)
+      @furniture=@ids=nil
+      return if drawn.empty? && made.empty? && names.empty?
+      operation do
+        drawn.each { |entity| entity.erase! if entity.valid? }
+        made.each { |definition| forget(definition) } if @model.definitions.respond_to?(:remove)
+        names.each { |name| @model.attribute_dictionaries.delete(name) }
+      end
+    end
+
+    # Una definición que SketchUp no deja quitar queda sin uso en un modelo que se cierra sin guardar: no corta la prueba.
+    def forget(definition)
+      @model.definitions.remove(definition) if definition.valid?
+    rescue ArgumentError
+      nil
+    end
+
+    def close
+      @watch&.detach
+      return unless same_model?
+      clear
+      materials=@model.materials.to_a-@first_materials
+      tags=@model.layers.reject { |layer| @first_layers.include?(layer.name) }
+      return if materials.empty? && tags.empty?
+      operation do
+        materials.each { |material| @model.materials.remove(material) }
+        tags.each { |layer| @model.layers.remove(layer) } if @model.layers.respond_to?(:remove)
+      end
+    end
+
+    def operation(name=OPERATION)
+      raise Failure,'SketchUp no pudo iniciar la operación.' unless @model.start_operation(name,true)
+      done=false
+      begin
+        value=yield
+        raise Failure,'SketchUp no pudo confirmar la operación.' unless @model.commit_operation
+        done=true
+        value
+      ensure
+        @model.abort_operation unless done
+      end
+    end
+
+    # --- Comprobaciones --------------------------------------------------------------------------------------
+
+    def checks
+      [
+        Check.new('files','Archivos de la extensión',nil,[method(:check_files)]),
+        Check.new('units','Lectura de medidas escritas',nil,[method(:check_units)]),
+        Check.new('draw','Dibujar pieza: clic, medidas, corrección y Deshacer',nil,draw_steps),
+        Check.new('mirror','Dibujar pieza dentro de un grupo espejado',nil,mirror_steps),
+        Check.new('materials','Crear e instalar materiales (color y foto)',nil,[method(:create_materials),method(:install_materials)]),
+        Check.new('sheet','Pintar una placa y Deshacer','materials',sheet_steps),
+        Check.new('edges','Pintar 1, 2 y 4 cantos y Deshacer','materials',[1,2,4].flat_map { |count| edge_steps(count) }),
+        Check.new('remove','Quitar canto: con ficha y pintura suelta','materials',remove_steps),
+        Check.new('copy','Pintar «solo esta» en una pieza copiada','materials',copy_steps),
+        Check.new('names','Nombres en instancia y definición y Deshacer',nil,name_steps),
+        Check.new('grain','Girar la veta de una pieza y Deshacer','materials',grain_steps),
+        Check.new('txt','Análisis y TXT de la maderera','materials',[method(:paint_furniture),method(:check_txt)]),
+        Check.new('hardware','Colocar y quitar herrajes y Deshacer',nil,hardware_steps),
+        Check.new('watch','Avisos de cambio del modelo (actualizar solo)',nil,watch_steps)
+      ]
+    end
+
+    def check_files
+      path=File.join(@folder,'manifest.json')
+      raise Skip,'No es una instalación desde el RBZ (falta manifest.json).' unless File.file?(path)
+      manifest=JSON.parse(LocalFiles.read_utf8(path));root=File.dirname(@folder)
+      wrong=manifest.fetch('files').reject do |name,hash|
+        file=File.join(root,name);File.file?(file) && Digest::SHA256.file(file).hexdigest==hash
+      end
+      extra=Dir.glob('*.rb',base:@folder).sort.reject { |name| manifest['files'].key?("planos_santo/#{name}") }
+      note("Sobran archivos de otra versión: #{extra.join(', ')}.") unless extra.empty?
+      verify(manifest['version']==Release::VERSION,"El manifiesto dice #{manifest['version']} y corre la #{Release::VERSION}.")
+      verify(wrong.empty?,"Faltan o cambiaron #{wrong.length} archivos: #{wrong.keys.first(6).map { |name| File.basename(name) }.join(', ')}. Reinstalá el RBZ.")
+      note("#{manifest['files'].length} archivos iguales al RBZ.")
+      nil
+    end
+
+    UNIT_SAMPLES=['600','600mm','60cm','600,5','600.5','1.200','1200'].freeze
+    # Informa cómo lee SketchUp lo que se escribe: depende de la unidad del modelo y de la configuración de Windows.
+    def check_units
+      read=UNIT_SAMPLES.to_h { |text| [text,millimeters(text)] }
+      note(read.map { |text,value| "«#{text}» = #{value ? "#{number(value)} mm" : 'no lo entiende'}" }.join(' · '))
+      verify(near?(read['600mm'],600),'SketchUp no lee «600mm» como 600 mm.')
+      verify(near?(read['60cm'],600),'SketchUp no lee «60cm» como 600 mm.')
+      note('Sin unidad, «600» no son 600 mm en este modelo: la unidad de la plantilla no es milímetros.') unless near?(read['600'],600)
+      note('«1.200» no se lee como 1200 mm: escribí las medidas sin punto de miles.') unless near?(read['1.200'],1200)
+      nil
+    end
+
+    def millimeters(text)
+      text.to_l.to_f/MM
+    rescue ArgumentError
+      nil
+    end
+    def near?(value,expected,tolerance=0.01);value.is_a?(Numeric) && (value-expected).abs<=tolerance;end
+    def number(value);value.round(3).to_s.sub(/\.0+\z/,'').tr('.',',');end
+
+    # --- Dibujar pieza ---
+
+    def draw_steps
+      point=ORIGIN
+      [
+        lambda { @before=state;look_at(point);use_draw_tool },
+        lambda { click(point) },
+        lambda { type('600mm;400mm;18mm');expect_piece([600,400,18]) },
+        lambda do
+          unless near?(millimeters('500'),500)
+            note('No se probó escribir «500x400» sin unidad: el modelo no está en milímetros.')
+            next
+          end
+          type('500x400');expect_piece([500,400,18])
+        end,
+        undo_step,
+        undone('Un solo Deshacer no quitó la pieza dibujada y corregida.')
+      ]
+    end
+
+    def mirror_steps
+      point=[ORIGIN[0]-300.0,ORIGIN[1]+300.0,0.0]
+      [
+        lambda do
+          raise Skip,'Esta versión de SketchUp no deja abrir un grupo desde la extensión (hace falta 2020).' unless @model.respond_to?(:active_path=)
+          @group=operation do
+            group=@model.entities.add_group
+            box(group.entities,'Base',[100.0,100.0,18.0],[0.0,0.0,0.0])
+            group.transformation=placed(ORIGIN,mirror:true);group
+          end
+          look_at(point);@model.active_path=[@group];nil
+        end,
+        eventually('El grupo espejado no se abrió.') { @model.active_path.to_a==[@group] },
+        lambda { use_draw_tool },
+        lambda { click(point) },
+        lambda { type('600mm;400mm;18mm') },
+        lambda do
+          @drawn_message=tool_says;@model.select_tool(nil);@tool=nil;@model.active_path=nil
+        end,
+        eventually('El grupo espejado no se cerró.') { @model.active_path.to_a.empty? },
+        lambda do
+          pieces=instances(@group.definition.entities)
+          verify(pieces.length==2,"Dentro del grupo hay #{pieces.length-1} piezas nuevas; tenía que haber 1. #{@drawn_message}")
+          low,high=world_box(pieces.find { |piece| piece.name.to_s!='Base' },@group.transformation)
+          size=low.zip(high).map { |a,b| (b-a) }
+          verify(near?(size[2],18),"La pieza mide #{size.map { |v| number(v) }.join(' × ')} mm; el espesor tenía que ir en el eje azul.")
+          verify(near?(low[2],0,0.5) && near?(high[2],18,0.5),"La pieza quedó entre z=#{number(low[2])} y z=#{number(high[2])} mm: tenía que ir hacia arriba.")
+          nil
+        end
+      ]
+    end
+
+    def look_at(point)
+      view=@model.active_view;camera=view.camera
+      @camera||=Sketchup::Camera.new(camera.eye,camera.target,camera.up,camera.perspective?).tap do |copy|
+        camera.perspective? ? copy.fov=camera.fov : copy.height=camera.height
+      end
+      target=point3d(point)
+      eye=point3d([point[0]-1200.0,point[1]-1800.0,point[2]+1800.0])
+      view.camera=Sketchup::Camera.new(eye,target,Geom::Vector3d.new(0,0,1))
+      nil
+    end
+    def restore_camera
+      return unless @camera
+      @model.active_view.camera=@camera;@camera=nil
+    end
+
+    def use_draw_tool
+      @tool=DrawComponentTool.new(@model);@model.select_tool(@tool)
+      nil
+    end
+
+    # Un clic de verdad: el punto del modelo pasa a la pantalla y la herramienta lo busca con su InputPoint.
+    def click(point)
+      verify(@tool.active?,'SketchUp no activó la herramienta de dibujo.')
+      view=@model.active_view;screen=view.screen_coords(point3d(point))
+      verify(screen,'SketchUp no ubicó el punto en la pantalla.')
+      @tool.onLButtonDown(0,screen.x.round,screen.y.round,view)
+      verify(@tool.phase==:rectangle,"El clic no marcó la primera esquina: #{tool_says}")
+      @corner=@tool.origin.to_a.map { |value| value/MM }
+      verify(near?(@corner[2],point[2],0.5),"El clic en el piso cayó a #{number(@corner[2])} mm de altura.")
+      # Con la pantalla escalada (125 %, 150 %) el píxel pedido y el del clic pueden no coincidir: importa que caiga en el piso.
+      away=Math.sqrt(@corner.zip(point).sum { |a,b| (a-b)**2 })
+      note("El clic cayó a #{number(away)} mm del punto pedido (escala de pantalla).") if away>15
+      nil
+    end
+    # La herramienta informa sus errores en la barra de estado, que la API no deja leer: se toma su último mensaje.
+    def tool_says;@tool.instance_variable_get(:@message).to_s;end
+    def type(text);@tool.onUserText(text,@model.active_view);nil;end
+
+    def expect_piece(size)
+      made=@model.entities.to_a-@first_entities
+      verify(made.length==1 && made.first.is_a?(Sketchup::ComponentInstance),"Se esperaba 1 componente nuevo y hay #{made.length}. #{tool_says}")
+      low,high=world_box(made.first);real=low.zip(high).map { |a,b| b-a }
+      verify(real.sort.zip(size.sort).all? { |a,b| near?(a,b) },"La pieza mide #{real.map { |v| number(v) }.join(' × ')} mm; tenía que medir #{size.join(' × ')}.")
+      verify(near?(low[2],@corner[2],0.5) && near?(high[2]-low[2],size[2]),'La pieza no quedó apoyada en el piso con el espesor hacia arriba.')
+      verify(made.first.definition.entities.grep(Sketchup::Face).length==6,'La pieza no tiene 6 caras.')
+      nil
+    end
+
+    # --- Materiales ---
+
+    BOARD={'sku'=>'PRUEBA-1','thicknessMm'=>18,'thicknessesMm'=>[18],'lengthMm'=>2750,'widthMm'=>1830}.freeze
+    TEXTURE=[600.0,300.0].freeze
+
+    def create_materials
+      @catalog=CatalogStore.new(directory:@library)
+      photo=File.join(@directory,'Roble de prueba.png');FileUtils.cp(File.join(@folder,'icons','main-32.png'),photo)
+      photos=PhotoMaterial.new(@model,catalog:@catalog,directory:@library);picked=photos.pick(photo)
+      made=photos.create(picked['token'],'revision'=>picked['revision'],'name'=>'Prueba roble','kind'=>'sheet','thicknessMm'=>18,'action'=>'new',
+        'confirmed'=>true,'textureWidthMm'=>TEXTURE[0],'textureHeightMm'=>TEXTURE[1])
+      current=@catalog.read
+      items=current['items'].map { |item| item['id']==made['catalogId'] ? item.merge(BOARD).merge('grain'=>true) : item }
+      items << @catalog.new_item('Prueba blanco','sheet').merge(BOARD).merge('sku'=>'PRUEBA-2','grain'=>false)
+      items << @catalog.new_item('Prueba canto','edge').merge('sku'=>'PRUEBA-3','thicknessMm'=>0.45,'widthMm'=>22,'widthsMm'=>[22])
+      saved=@catalog.save(items,current['revision'])
+      @cards=saved['items'].to_h { |item| [{'Prueba roble'=>'wood','Prueba blanco'=>'white','Prueba canto'=>'edge'}[item['name']],item['id']] }
+      paints=paint_materials
+      paints.assign_color(@cards['white'],[240,240,235]);paints.assign_color(@cards['edge'],[180,60,40])
+      nil
+    end
+
+    def install_materials
+      @uuids=@cards.to_h { |key,id| [key,paint_materials.prepare(id,key=='edge' ? 'edge' : 'sheet').fetch('materialUuid')] }
+      verify(@uuids.values.uniq.length==3,'Los materiales instalados comparten vínculo.')
+      texture=material('wood').texture
+      verify(texture,'El material de la foto quedó sin textura.')
+      size=[texture.width,texture.height].map { |value| value.to_f/MM }
+      verify(size.zip(TEXTURE).all? { |a,b| near?(a,b,0.5) },"La textura mide #{size.map { |v| number(v) }.join(' × ')} mm; tenía que medir #{TEXTURE.map { |v| number(v) }.join(' × ')}.")
+      nil
+    end
+
+    def paint_materials;PaintMaterials.new(@model,catalog:@catalog,directory:@library);end
+    def material(key)
+      @model.materials.to_a.find { |row| MaterialResolver.observe_binding(row).dig('binding','uuid')==@uuids[key] } || raise(Failure,'Falta un material de la prueba en el modelo.')
+    end
+
+    # --- Pintura ---
+
+    def paint(key,mode,piece,direction,options={})
+      face=face_of(piece,direction)
+      request={'mode'=>mode,'scope'=>'unique','allowShared'=>false,'targets'=>[{'pieceId'=>@ids[piece],'faceIds'=>[face.persistent_id.to_s]}]}
+      request.merge!('catalogId'=>@cards[key],'materialUuid'=>@uuids[key]) if key
+      result=SmartPaint.new(@model,catalog:@catalog).apply_immediate(request.merge(options))
+      verify(result['changed'],'La pintura no cambió nada.')
+      result
+    end
+
+    def sheet_steps
+      [
+        lambda { furniture;@before=state;paint('wood','sheet','shelf','+z');nil },
+        lambda do
+          painted=painted_directions('shelf',material('wood'))
+          verify(painted==%w[+z -z],"Quedaron pintadas las caras #{painted.join(', ')}; tenían que ser las dos anchas.")
+          verify(back_too?('shelf',%w[+z -z]),'El dorso de las caras no quedó pintado.')
+          nil
+        end,
+        undo_step,undone('Un solo Deshacer no despintó la placa.')
+      ]
+    end
+
+    EDGE_FACES={1=>%w[-y],2=>%w[+y -y],4=>%w[+x +y -x -y]}.freeze
+    def edge_steps(count)
+      [
+        lambda { furniture unless @furniture;@before=state;paint('edge','edge','shelf','-y','edgeCount'=>count);nil },
+        lambda do
+          painted=painted_directions('shelf',material('edge'))
+          verify(painted==EDGE_FACES[count],"Con #{count} se pintaron los cantos #{painted.join(', ')}; tenían que ser #{EDGE_FACES[count].join(', ')}.")
+          nil
+        end,
+        undo_step,undone("Un solo Deshacer no quitó la pintura de #{count} #{count==1 ? 'canto' : 'cantos'}.")
+      ]
+    end
+
+    REMOVE={'edgeCount'=>1,'removeFinish'=>true}.freeze
+    def remove_steps
+      removed=lambda do |what|
+        verify(painted_directions('shelf',material('wood')).include?('-y'),"Quitar canto no dejó la placa donde estaba #{what}.");nil
+      end
+      [
+        lambda { furniture;paint('wood','sheet','shelf','+z');paint('edge','edge','shelf','-y','edgeCount'=>1);nil },
+        lambda { @before=state;paint(nil,'remove_edge','shelf','-y',REMOVE);removed.call('el canto') },
+        undo_step,undone('Un solo Deshacer no devolvió el canto quitado.'),
+        lambda do
+          operation do
+            loose=@model.materials.add('Prueba pintura suelta');loose.color=Sketchup::Color.new(90,140,200)
+            face_of('shelf','-y').material=loose
+          end
+          @before=state;paint(nil,'remove_edge','shelf','-y',REMOVE);removed.call('la pintura suelta')
+        end,
+        undo_step,undone('Un solo Deshacer no devolvió la pintura suelta.')
+      ]
+    end
+
+    def copy_steps
+      [
+        lambda do
+          furniture;verify(entity('left').definition.equal?(entity('right').definition),'Las copias de la prueba no comparten definición.')
+          @before=state;paint('white','sheet','left','-x');nil
+        end,
+        lambda do
+          white=material('white')
+          verify(painted_directions('left',white)==%w[+x -x],'La pieza elegida no quedó pintada.')
+          verify(painted_directions('right',white).empty?,'También se pintó la copia: «solo esta» tenía que separarla.')
+          verify(!entity('left').definition.equal?(entity('right').definition),'La pieza pintada no quedó como componente único.')
+          nil
+        end,
+        undo_step,undone('Un solo Deshacer no volvió a unir la pieza con su copia.')
+      ]
+    end
+
+    # --- Nombres, veta y TXT ---
+
+    def name_steps
+      [
+        lambda do
+          furniture;session=analyze;@before=state
+          pieces=nodes(session).each_with_index.map { |node,i| {'id'=>node['id'],'name'=>"Prueba #{node['name']} #{i+1}",'code'=>format('P%02d',i+1)} }
+          @named=pieces.to_h { |piece| [piece['id'],piece['name']] }
+          session.save([{'id'=>root_id,'explosion'=>0,'zoom'=>1,'pieces'=>pieces,'notes'=>[]}],0,sync_names:true)
+          nil
+        end,
+        lambda do
+          @ids.each do |key,id|
+            piece=entity(key);want=@named.fetch(id)
+            verify(piece.name.to_s==want,"La instancia dice «#{piece.name}» y tenía que decir «#{want}».")
+            verify(piece.definition.name.to_s==want,"La definición dice «#{piece.definition.name}» y tenía que decir «#{want}».")
+          end
+          nil
+        end,
+        undo_step,undone('Un solo Deshacer no volvió a los nombres anteriores.')
+      ]
+    end
+
+    def grain_steps
+      [
+        lambda do
+          furniture;paint_all('wood');@before=state
+          axis=grain_axis('plinth');verify(axis==0,'La veta automática del zócalo no va a lo largo.')
+          PieceGrain.new(@model,catalog:@catalog).change([@ids['plinth']],'rotate');nil
+        end,
+        lambda do
+          verify(grain_axis('plinth')==2,'Girar no cambió la veta del zócalo.')
+          turn=texture_turn(face_of('plinth','-y'),2)
+          verify(near?(turn[0].abs,100/TEXTURE[0],0.01) && near?(turn[1],0,0.01),
+            "La textura no acompañó el giro: en 100 mm a lo alto avanza #{turn.map { |v| number(v) }.join(' y ')} de foto.")
+          nil
+        end,
+        undo_step,undone('Un solo Deshacer no volvió la veta atrás.')
+      ]
+    end
+
+    # Cuánto avanza la foto (u, v) en 100 mm por ese eje local.
+    def texture_turn(face,axis)
+      helper=face.get_UVHelper(true,false,Sketchup.create_texture_writer)
+      from=face.vertices.map(&:position).min_by { |point| point.to_a[axis] };to=from.to_a.dup;to[axis]+=100*MM
+      first,second=[from,Geom::Point3d.new(*to)].map { |point| uvq=helper.get_front_UVQ(point).to_a;[uvq[0]/uvq[2],uvq[1]/uvq[2]] }
+      [second[0]-first[0],second[1]-first[1]]
+    end
+
+    def paint_furniture
+      furniture;paint_all('wood')
+      %w[left right shelf].each { |piece| paint('edge','edge',piece,'-y','edgeCount'=>1) }
+      nil
+    end
+
+    def check_txt
+      session=analyze;workshop=Workshop.new(@model,session,directory:@library)
+      boards=workshop.boards['boards']
+      verify(boards.length==1,"Maderera armó #{boards.length} placas; tenía que ser 1. #{boards.map { |board| board['name'] }.join(', ')}")
+      prepared=workshop.board_export(boards.first['key'],false)
+      # Una carpeta y un archivo con acentos y raya, como los nombres de las obras.
+      target=Workshop.write_txt(prepared['content'],File.join(@library,'Cocina Ñandú – prueba.txt'))
+      text=File.binread(target).force_encoding(Encoding::UTF_8)
+      verify(text.valid_encoding? && text.end_with?("\r\n"),'El TXT no quedó en UTF-8 con saltos de Windows.')
+      rows=text.split("\r\n").map { |line| line.split("\t") }
+      note("TXT: #{rows.map { |row| row.join(' ') }.join(' | ')}")
+      verify(rows.all? { |row| row.length==9 },'El TXT no tiene 9 columnas.')
+      verify(rows.map { |row| row.first(5) }.sort==EXPECTED_TXT.sort,'Las cantidades, medidas o nombres del TXT no son los del mueble de prueba.')
+      rows.each do |row|
+        edges=row.last(4);long=edges.first(2).sort;short=edges.last(2).sort
+        want=row[3]=='Zócalo' ? %w[0 0] : %w[0 1]
+        verify(long==want && short==%w[0 0],"Los cantos de «#{row[3]}» salieron #{edges.join(' ')}: tenía que llevar #{want.include?('1') ? 'uno solo, en un lado largo' : 'ninguno'}.")
+      end
+      nil
+    end
+
+    # --- Herrajes y avisos ---
+
+    # Bisagra en la cara interior del lateral izquierdo: x hacia el fondo, z hacia arriba.
+    def hinge
+      origin=ORIGIN.zip([18.0,0.0,100.0]).map { |a,b| a+b }
+      {'pieceId'=>@ids['left'],'kind'=>'hinge','side'=>'left','lengthMm'=>nil,'matrix'=>[0.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,*origin,1.0]}
+    end
+
+    def hardware_steps
+      place=lambda { HardwareModel.place(@model,@session.document,[{'id'=>root_id,'placements'=>[hinge]}])['placed'] }
+      hinges=lambda { HardwareModel.status(@model).sum { |row| row['hinges'] } }
+      [
+        lambda { furniture;analyze;@before=state;verify(place.call==1 && hinges.call==1,'La bisagra no quedó colocada.');nil },
+        lambda do
+          verify(NativeSession.new(@model).scan['tree']['roots'].none? { |root| root['name'].include?('Herrajes') },'El grupo de herrajes aparece como mueble.');nil
+        end,
+        undo_step,undone('Un solo Deshacer no quitó los herrajes.'),
+        lambda do
+          place.call;removed=HardwareModel.remove(@model)['removed']
+          verify(removed==1 && hinges.call==0,'Quitar herrajes no los sacó.');nil
+        end
+      ]
+    end
+
+    def watch_steps
+      seen=nil
+      hear=lambda { |kind,what| eventually("SketchUp no avisó #{what}.") { seen.include?(kind) } }
+      [
+        lambda { furniture;seen=[];@watch=ModelWatch.new(@model,on_change:lambda { |kinds| seen.concat(kinds) },timers:@timers).attach;nil },
+        lambda { seen.clear;@moved=clock;operation { entity('shelf').name='Estante movido' };nil },
+        hear.call('model','que cambió una pieza'),
+        lambda { note("El aviso llegó en #{number((clock-@moved).round(1))} s.");seen.clear;@model.selection.add(@furniture);nil },
+        hear.call('selection','que cambió la selección'),
+        lambda { seen.clear;nil },
+        undo_step,
+        hear.call('undo','que se usó Deshacer')
+      ]
+    end
+
+    # --- El mueble de prueba ---
+
+    def furniture
+      @furniture=operation do
+        group=@model.entities.add_group;group.name=FURNITURE;made={}
+        @ids=PIECES.to_h do |key,(name,size,at)|
+          made[name]=piece=box(group.entities,name,size,at,made[name]&.definition)
+          [key,piece.persistent_id.to_s]
+        end
+        group.transformation=placed(ORIGIN);group
+      end
+      @ids=@ids.transform_values { |id| "#{root_id}/#{id}" }
+      nil
+    end
+    def root_id;@furniture.persistent_id.to_s;end
+
+    def box(entities,name,size,at,definition=nil)
+      unless definition
+        definition=@model.definitions.add(name);w,h,t=size.map { |value| value*MM }
+        face=definition.entities.add_face([0,0,0],[w,0,0],[w,h,0],[0,h,0])
+        face.reverse! if face.normal.z<0
+        face.pushpull(t)
+      end
+      piece=entities.add_instance(definition,placed(at));piece.name=name;piece
+    end
+
+    def placed(at,mirror: false)
+      Geom::Transformation.new([mirror ? -1.0 : 1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, *at.map { |value| value*MM },1.0])
+    end
+    def point3d(at);Geom::Point3d.new(*at.map { |value| value*MM });end
+    def instances(entities);entities.grep(Sketchup::ComponentInstance);end
+
+    # Deshacer puede dejar objetos viejos: la pieza se busca siempre por su identificador.
+    def entity(key)
+      group=@model.entities.to_a.find { |row| row.respond_to?(:persistent_id) && row.persistent_id.to_s==@ids[key].split('/').first }
+      id=@ids[key].split('/').last
+      (group && instances(group.definition.entities).find { |row| row.persistent_id.to_s==id }) || raise(Failure,"No se encontró la pieza «#{PIECES[key].first}» del mueble de prueba.")
+    end
+
+    DIRECTIONS={'+x'=>[1,0,0],'-x'=>[-1,0,0],'+y'=>[0,1,0],'-y'=>[0,-1,0],'+z'=>[0,0,1],'-z'=>[0,0,-1]}.freeze
+    def direction(face);DIRECTIONS.find { |_name,axis| face.normal.to_a.zip(axis).all? { |a,b| (a-b).abs<1e-6 } }&.first;end
+    def faces(key);entity(key).definition.entities.grep(Sketchup::Face);end
+    def face_of(key,name);faces(key).find { |face| direction(face)==name } || raise(Failure,"La pieza no tiene cara #{name}.");end
+    def painted_directions(key,paint);faces(key).select { |face| face.material==paint }.map { |face| direction(face) }.sort;end
+    def back_too?(key,names);names.all? { |name| face=face_of(key,name);face.back_material==face.material };end
+    def paint_all(key);{'left'=>'-x','right'=>'-x','shelf'=>'+z','plinth'=>'-y'}.each { |piece,side| paint(key,'sheet',piece,side) };end
+
+    def analyze
+      @session=NativeSession.new(@model);@session.scan;@session.generate([root_id]);@session
+    end
+    def nodes(session);list=[];Exporter.each_node(session.document['furniture']) { |node| list << node if node['mesh'] };list;end
+    def grain_axis(key);nodes(analyze).find { |node| node['id']==@ids[key] }.dig('metadata','grainAxis');end
+
+    # Caja en mm en el modelo; `parent`: la transformación del grupo que la contiene, ya cerrado.
+    def world_box(piece,parent=nil)
+      world=parent ? parent*piece.transformation : piece.transformation
+      points=piece.definition.entities.grep(Sketchup::Face).flat_map { |face| face.vertices.map { |vertex| (world*vertex.position).to_a.map { |value| value/MM } } }
+      raise Failure,'La pieza no tiene geometría.' if points.empty?
+      [points.transpose.map(&:min),points.transpose.map(&:max)]
+    end
+
+    # --- Deshacer ---
+
+    def undo_step;lambda { Sketchup.undo;nil };end
+    def undone(message)
+      eventually do
+        now=state
+        next true if now==@before
+        extra=(now-@before).first(2);lost=(@before-now).first(2)
+        "#{message}#{" Quedó: #{extra.join('; ')}." unless extra.empty?}#{" Falta: #{lost.join('; ')}." unless lost.empty?}"
+      end
+    end
+
+    # Todo lo que la extensión puede cambiar, en líneas comparables: geometría, nombres, pintura y atributos.
+    def state
+      lines=[]
+      walk=lambda do |entities,path|
+        entities.each do |item|
+          case item
+          when Sketchup::Face
+            corners=item.vertices.map { |vertex| vertex.position.to_a.map { |value| (value/MM).round(2)+0.0 } }.sort
+            lines << "#{path} cara #{direction(item)} #{corners.first.join(',')}..#{corners.last.join(',')} frente=#{paint_name(item.material)} dorso=#{paint_name(item.back_material)}"
+          when Sketchup::ComponentInstance,Sketchup::Group
+            label="#{path}/#{item.name}"
+            lines << "#{label} definición=#{item.definition.name} compartida=#{item.definition.instances.length} material=#{paint_name(item.material)} veta=#{item.get_attribute(Grain::DICT,Grain::KEY)} " \
+              "en=#{item.transformation.to_a.map { |value| value.round(4)+0.0 }.join(',')}"
+            walk.call(item.definition.entities,label)
+          end
+        end
+      end
+      walk.call(@model.entities.to_a-@first_entities,'')
+      lines << "guía=#{Digest::SHA256.hexdigest(@model.get_attribute(GuideStore::DICTIONARY,GuideStore::KEY).to_s)[0,8]}"
+      lines.sort
+    end
+    def paint_name(value);value ? value.display_name.to_s : '-';end
+
+    # --- Informe ---
+
+    def environment
+      ocl=P1Diagnostics::Scanner.new(@model).ocl_status
+      region=defined?(Sketchup::RegionalSettings) ? Sketchup::RegionalSettings : nil
+      view=@model.active_view
+      {'Planos Santo'=>Release::VERSION,'SketchUp'=>Sketchup.version.to_s,'Sistema'=>Sketchup.respond_to?(:platform) ? Sketchup.platform.to_s : RUBY_PLATFORM,
+       'Ruby'=>RUBY_VERSION,'600 sin unidad'=>(value=millimeters('600')) ? "#{number(value)} mm" : 'no se entiende',
+       'Separador decimal'=>region.respond_to?(:decimal_separator) ? region.decimal_separator : 'sin dato',
+       'Escala de pantalla'=>UI.respond_to?(:scale_factor) ? UI.scale_factor.to_s : 'sin dato',
+       'Vista'=>view.respond_to?(:vpwidth) ? "#{view.vpwidth} × #{view.vpheight} px" : 'sin dato',
+       'OpenCutList'=>ocl['namespace_present'] ? "instalado #{ocl['version']}" : 'no está cargado'}
+    end
+
+    def count(status);@results.count { |row| row.status==status };end
+    def summary
+      bad=@results.select { |row| row.status!='pass' }
+      ["#{count('pass')} de #{@results.length} comprobaciones pasaron.",*bad.first(8).map { |row| "#{STATUS[row.status]}: #{row.title}" }].join("\n")
+    end
+
+    def report
+      lines=["PRUEBA DE PLANOS SANTO #{Release::VERSION} DENTRO DE SKETCHUP",Time.now.strftime('%d/%m/%Y %H:%M'),
+        "#{count('pass')} pasan · #{count('fail')} fallan · #{count('skip')} no se pudieron probar · #{number((@seconds || 0).round(1))} s",'']
+      lines.concat(@info.map { |key,value| "#{key}: #{value}" }) << ''
+      @results.each do |row|
+        lines << "[#{STATUS[row.status]}] #{row.title} (#{number(row.seconds.round(1))} s)"
+        lines << "    #{row.detail}" if row.detail
+        row.notes.each { |text| lines << "    · #{text}" }
+      end
+      (lines+['','Este informe no incluye rutas, nombres de usuario ni datos de tu biblioteca.']).join("\n")+"\n"
+    end
+  end
+end

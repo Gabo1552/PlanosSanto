@@ -206,6 +206,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const csvHardware=hardwareOf(hardware.lines,shownIds),csvManual=manual.filter(line=>whole.has(line.furnitureId));
   // Un listado que se está releyendo o que no se pudo releer puede tener piezas que ya no están: no sale en el CSV ni en el paquete.
   const outdated=loading||updating||failed;
+  // 0.8.52: el papel sale del taller sin la pantalla al lado: si no está todo, lo dice.
+  const offSections=groups.filter(group=>hidden.has(group.row.key)).map(({row})=>row.kind==='edge'?row.name:sectionTitle(row));
+  const partial=[furnitureId&&`mueble ${data?.furniture.find(f=>f.id===furnitureId)?.name||''}`,query.trim()&&`búsqueda «${query.trim()}»`,offSections.length&&`sin ${offSections.join(', ')}`].filter(Boolean).join(' · ');
   const totals=listTotals(shownSheets),edgeMetres=shownEdges.reduce((sum,section)=>sum+section.totals.lengthM,0);
   const allKeys=shown.map(group=>group.row.key);
   const anyOpen=allKeys.some(key=>!collapsed.has(key));
@@ -400,7 +403,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         <button type="button" className="primary" disabled={!data||outdated||!shown.length||exporting||!rolesSettled} title={data&&!shown.length?'No hay piezas a la vista para exportar':'Guardar un CSV con las piezas que se ven y sus herrajes'} onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
         <button type="button" disabled={loading||updating} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void update()}><Icon name="refresh"/>Actualizar desde el modelo</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
-          {label:'Imprimir',disabled:!data,onSelect:print},
+          {label:'Imprimir',disabled:!data||outdated,onSelect:print},
           {label:'Paquete de obra',disabled:!data||outdated||!obraFurniture?.length||exporting||!rolesSettled,onSelect:()=>void exportObra()},
         ]}/>
         {canRestore&&!lookVisible&&restoreButton}
@@ -427,6 +430,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       {!inGroup(errorAt.key)&&errorBox}
       {!inGroup(noticeKey)&&noticeBox}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+      {partial&&<p className="cutlist-print-partial"><strong>Listado parcial:</strong> {partial}.</p>}
       {data&&!data.complete&&<p className="cutlist-warning" role="note">Lectura incompleta: pueden faltar piezas o materiales.</p>}
       {checks.length>0&&<div className="cutlist-warning cutlist-checks" role="note" aria-labelledby={`${uid}-checks`}>
         <p id={`${uid}-checks`}><strong>Revisá antes de exportar</strong>{naming?': App Santo empareja los muebles por nombre.':'.'}</p>

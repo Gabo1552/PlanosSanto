@@ -82,7 +82,7 @@ class QuickToolbarTest < Minitest::Test
     end
     assert_equal %w[main materials sheet edge remove_edge sample component furniture order guides],registry[:commands].keys
     assert_equal 'Planos Santo',registry[:menu].name
-    assert_equal 15,registry[:menu].items.length
+    assert_equal 16,registry[:menu].items.length
     registry[:commands].each do |key,command|
       assert_includes registry[:menu].items.map(&:first),command
       refute_empty command.tooltip
@@ -151,7 +151,7 @@ class QuickToolbarTest < Minitest::Test
     assert_same first,install
     assert_equal 1,UI.toolbars.length
     assert_equal 1,UI.menu('Extensions').submenus.length
-    assert_equal 15,first[:menu].items.length
+    assert_equal 16,first[:menu].items.length
   end
   def test_operator_hidden_toolbar_is_never_forced_visible
     UI.toolbar_states={'Planos Santo'=>TB_VISIBLE,'Planos Santo - Herramientas'=>TB_HIDDEN}
@@ -244,6 +244,13 @@ class QuickToolbarTest < Minitest::Test
     diagnose.last.call;open.last.call
     assert_equal 1,PlanosSanto::P1Diagnostics.runs
     assert_equal 'openDocument:',Sketchup.sent_action
+  end
+  def test_menu_ofrece_la_autoprueba_y_la_corre_el_controlador
+    item=install[:menu].items.find { |label,_| label=='Probar en este SketchUp…' }
+    refute_nil item
+    item[1].call # un controlador anterior no la tiene: no falla
+    runs=0;@controller.define_singleton_method(:self_test) { runs+=1 };item[1].call
+    assert_equal 1,runs
   end
   def test_menu_offers_reset_windows_without_requiring_it_from_older_controllers
     registry=install

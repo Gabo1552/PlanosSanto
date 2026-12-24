@@ -29,6 +29,7 @@ require_relative 'draw_component_tool'
 require_relative 'piece_grain'
 require_relative 'hardware_model'
 require_relative 'texture_images'
+require_relative 'self_test'
 
 module PlanosSanto
   if defined?(Sketchup::AppObserver)
@@ -180,6 +181,20 @@ module PlanosSanto
       path=model.respond_to?(:active_path) ? model.active_path.to_a : []
       return 'El grupo o componente abierto está bloqueado. Desbloquealo o salí de él para dibujar.' if path.any? { |entity| entity.respond_to?(:locked?) && entity.locked? }
       nil
+    end
+
+    # «Probar en este SketchUp» (0.8.52): la prueba usa sus propios servicios sobre el modelo, sin la ventana abierta.
+    def self_test_block_reason
+      return 'Cerrá la ventana de Planos Santo y volvé a elegir «Probar en este SketchUp».' if @dialog || @palette_dialog
+      return 'Terminá o cancelá la vista previa de importación antes de probar.' if @skm_preview_active || @photo_preview_active
+      return 'Esperá a que termine la operación actual.' if @busy
+      nil
+    end
+
+    def self_test
+      reason=self_test_block_reason
+      stop_smart_tool(refresh:false) unless reason
+      SelfTest.launch(blocked:reason)
     end
 
     def component_active?

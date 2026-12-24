@@ -243,6 +243,19 @@ export function edgeCells(piece:CutlistPiece):string[]{
     if(edge.status==='catalog'||edge.status==='observed')return edge.name||edge.sku||'Canto';
     return edge.status==='unknown'?'Sin leer':'';});
 }
+/** 0.8.52: por qué un lado salió «Sin leer», para «Aviso de la ficha». Todos los motivos de Cutlist.side_paint; sin comas,
+ * porque los avisos van separados por comas. */
+const UNREAD_TEXT:Record<CutlistEdgeReason,string>={scan:'no se pudo leer la pieza',shape:'no hay una cara plana en ese lado',unpainted:'sin pintar',same:'mismo material que la placa',
+  untyped:'no es de tipo canto',board:'es otra placa',partial:'canto en una parte del lado o más de uno',painted:'no se pudo tomar para Maderera'};
+const NAMELESS:CutlistEdgeReason[]=['scan','shape','unpainted','same'];
+/** Un aviso por motivo y material con sus lados: «Sin leer largo superior / ancho derecho: Retazo (no es de tipo canto)». */
+export function unreadNotes(piece:CutlistPiece):string[]{
+  const found=new Map<string,CutlistSide[]>();
+  for(const side of SIDES){const edge=(piece.edges||[]).find(item=>item.side===side);if(edge?.status!=='unknown'||!edge.reason)continue;
+    const why=edge.reason==='painted'&&!piece.rectangular?'la pieza no es rectangular':UNREAD_TEXT[edge.reason],names=(edge.paintedNames||[]).map(name=>name.trim()).filter(Boolean).join(' · ');
+    const text=NAMELESS.includes(edge.reason)?why:`${names||'Material sin nombre'} (${why})`;found.set(text,[...(found.get(text)||[]),side]);}
+  return [...found].map(([text,sides])=>`Sin leer ${sides.length===SIDES.length?'los 4 lados':sides.map(side=>SIDE_NAMES[side].toLowerCase()).join(' / ')}: ${text}`);
+}
 /** 0.8.50: herrajes de las piezas que van en el CSV. Se calculan con el mueble entero (`lines`) y acá quedan solo los de `ids`. */
 export function hardwareOf<T extends {sources:{piece:{id:string}}[]}>(lines:T[],ids:ReadonlySet<string>):T[]{
   return lines.map(line=>({...line,sources:line.sources.filter(source=>ids.has(source.piece.id))})).filter(line=>line.sources.length);
@@ -263,14 +276,14 @@ export function listTotals(sections:CutlistSection[]):{pieces:number;materials:n
 const WIDTH_APPROX='A estimado con el espesor de la pieza';
 /** CSV de lo que se ve: una fila por pieza de cada placa, una por tira de cada canto, (0.8.36) una por herraje de cada
  * pieza y (0.8.41) una por herraje agregado a mano. 0.8.44: «Aproximada» es solo la medida de una pieza no rectangular;
- * el ancho de canto estimado (ficha sin ancho) va como aviso. Los herrajes usan el nombre de la ficha en Material y Designación. */
+ * el ancho de canto estimado (ficha sin ancho) va como aviso; 0.8.52: también el motivo de cada lado «Sin leer». Los herrajes usan el nombre de la ficha en Material y Designación. */
 export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],hardware:CsvHardwareLine[]=[],manual:CsvManualLine[]=[]):string{
   const lines:(string|number|null)[][]=[CSV_HEADER];
   const none=['','','',''];
   const sheets=[...sections.filter(s=>s.info.kind==='sheet'),...sections.filter(s=>s.info.kind!=='sheet')];
-  for(const {info,pieces} of sheets){const warning=missingLabels(info.missing).join(', ');
+  for(const {info,pieces} of sheets){const missing=missingLabels(info.missing);
     pieces.forEach((piece,index)=>lines.push([info.kind==='sheet'?'Placa':'Sin tipo',info.name,info.thicknessMm,rowLetter(index),piece.name,piece.furnitureName,codeText(piece,99),piece.quantity,
-      piece.lengthMm,piece.widthMm,piece.thicknessMm,piece.rectangular?'No':'Sí',warning,
+      piece.lengthMm,piece.widthMm,piece.thicknessMm,piece.rectangular?'No':'Sí',[...missing,...unreadNotes(piece)].join(', '),
       piece.furnitureId,info.sku||piece.material?.sku||'','u',grainText(piece),...edgeCells(piece)]));}
   for(const {info,rows} of edges){const missing=missingLabels(info.missing);
     for(const {letter,piece,strip} of rows)lines.push(['Canto',info.name,info.thicknessMm,letter,stripDesignation(piece,strip),piece.furnitureName,codeText(piece,99),piece.quantity,
