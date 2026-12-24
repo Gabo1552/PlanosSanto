@@ -202,5 +202,17 @@ class QuickControllerTest < Minitest::Test
     @controller.dispatch('scan',{});@controller.active!
     assert_equal 0,@controller.quick_validation('guides')
   end
+  # 0.8.52: con la ventana abierta no empieza; sin ella, la autoprueba decide según el modelo.
+  def test_autoprueba_pide_cerrar_la_ventana
+    calls=[];launch=lambda { |blocked:| calls << blocked }
+    PlanosSanto::SelfTest.stub(:launch,launch) do
+      @controller.self_test;@controller.show;@controller.self_test;dialog.close
+      @controller.quick_action('sheet');@controller.self_test;palette.close
+      @controller.instance_variable_set(:@busy,true);@controller.self_test
+    end
+    assert_nil calls[0]
+    assert_match(/Cerrá la ventana/,calls[1]);assert_match(/Cerrá la ventana/,calls[2]);assert_match(/Esperá/,calls[3])
+    assert_empty @model.operations
+  end
 
 end

@@ -83,6 +83,8 @@ module PlanosSanto
         # ARQ-06: recover a window left off-screen or too small.
         menu.add_item('Restablecer ventanas') { @controller.reset_windows if @controller.respond_to?(:reset_windows) }
         menu.add_item('Diagnóstico de integración (solo lectura)…') { P1Diagnostics.run }
+        # 0.8.52: comprueba la extensión contra este SketchUp, solo en un modelo nuevo y vacío.
+        menu.add_item('Probar en este SketchUp…') { @controller.self_test if @controller.respond_to?(:self_test) }
         menu.add_item('Abrir archivo .skp…') { Sketchup.send_action('openDocument:') }
         restore_if_visible(main_toolbar)
         @registry = { main_toolbar: main_toolbar, tools_toolbar: main_toolbar, menu: menu, commands: commands }
