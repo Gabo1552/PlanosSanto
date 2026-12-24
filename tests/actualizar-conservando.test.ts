@@ -2,7 +2,8 @@ import {describe,it,expect} from 'vitest';
 import {createDemo,demoDocument} from '../lib/demo';
 import {withNaming} from '../lib/naming';
 import type {Project,RawDocument,RawNode} from '../lib/model';
-import {editsFor,keepWindowEdits,mergeGuide,type Generated,type Guide} from '../sketchup_offline/ui/guide';
+import {rememberLost,withKept,withReturned,type Lost} from '../sketchup_offline/ui/lostFurniture';
+import {editsFor,keepWindowEdits,mergeGuide,readNames,type Generated,type Guide} from '../sketchup_offline/ui/guide';
 
 // 0.8.46 (UX-04) «Actualizar y conservar cambios»: qué se conserva de lo editado en la ventana cuando el modelo cambió
 // (piezas agregadas y borradas). Fixtures sintéticos de la demo; no ejecuta SketchUp.
@@ -91,6 +92,21 @@ describe('Actualizar y conservar cambios (UX-04)',()=>{
     const kept=keepWindowEdits(generated(document,guide),['mesa'],source,{},'');
     expect(kept.project.furniture.map(f=>f.id)).toEqual(['mesa']);
     expect(kept.changed).toBe(false);
+  });
+
+  it('0.8.53: el mueble que vuelve trae todo lo que tenía sin guardar, aunque la guía se haya guardado sin él',()=>{
+    const guide=saved(),source=windowProject(guide),baseline=readNames(mergeGuide(demoDocument,guide).project),lost:Lost=new Map();
+    rememberLost(lost,['modulo','mesa'],new Set(['mesa']),{project:source,orphans:{},edited:true,names:baseline,renumbered:new Set()},guide.furniture);
+    expect([lost.get('modulo')!.name,lost.get('modulo')!.unsaved]).toEqual(['M04 Bajo mesada corregido',true]);
+    const without:Guide={...guide,revision:4,selection:['mesa']},rest={...source,furniture:source.furniture.filter(f=>f.id==='mesa')};
+    const {chosen,back}=withReturned(['mesa'],new Set(['modulo','mesa']),lost),joined=withKept(back,lost,{source:rest,orphans:{},names:readNames(rest),renumbered:new Set()});
+    expect(chosen).toEqual(['modulo','mesa']);
+    const kept=keepWindowEdits(generated(demoDocument,without),chosen,joined.source,joined.orphans,'',joined.renumbered,joined.names);
+    // Nombres, códigos, notas, vistas, frente y herrajes: igual que si nunca hubiera faltado.
+    const always=keepWindowEdits(generated(demoDocument,guide),['modulo','mesa'],source,{},'',undefined,baseline);
+    expect(editsFor(kept.project,kept.orphans)).toEqual(editsFor(always.project,always.orphans));
+    const modulo=kept.project.furniture[0];expect(modulo.pieces.find(p=>p.id==='m-base')!.name).toBe('Base corregida');expect(modulo.notes).toHaveLength(2);expect(modulo.hardware).toHaveLength(1);
+    expect(modulo.presentation?.guide?.hiddenPieceIds).toEqual(['m-fondo','m-tapa']);expect(modulo.naming?.reference?.confirmed).toBe(true);
   });
 
   it('con la obra escrita, los nombres llevan obra y módulo como al generar',()=>{
