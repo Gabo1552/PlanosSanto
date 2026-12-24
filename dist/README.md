@@ -10,12 +10,6 @@ Instalar `PlanosSanto-0.8.53-candidata.rbz` sin descomprimirlo y comprobar el `.
 
 ---
 
-# Entrega 0.8.52 — autoprueba dentro de SketchUp, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.52-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. **Lo primero: en un modelo nuevo y vacío, Extensiones > Planos Santo > «Probar en este SketchUp…» y mandar el informe.** Sobre la 0.8.51: el aviso de TXT viejo no se pierde al salir de Maderera y tiene en cuenta la veta de la placa; una sección plegada de Piezas se imprime entera y la hoja dice si el listado es parcial; el CSV dice por qué un canto quedó «Sin leer». El TXT no cambia. Validar con `docs/validacion-0852/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.52-Validacion-Local.zip`).
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.51 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.52 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.

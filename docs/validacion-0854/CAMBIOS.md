@@ -43,7 +43,7 @@ Igual que en la 0.8.53 en los modelos de prueba. La única diferencia posible es
 - Nuevas: `archivos_0854_test.rb`, `materiales-archivos-0854.spec.ts`, `volver-modelo-0854.spec.ts`, `exterior-visible-0854.test.ts` y `nombres-largos-0854.test.ts`, más casos en pincel, dibujo, veta, cierre de la ventana y autoprueba.
 - Se corrigieron dobles que tapaban errores: vista en píxeles lógicos, coordenadas con un grupo abierto, cierre en 2026.2, teclas modificadoras, temporizador que se repite y operación encadenada.
 - Pruebas anteriores que cambiaron: las que pedían códigos o cotas de piezas tapadas en Exterior, las que fijaban que un archivo no se reemplaza y las de una corrección fallida en «Dibujar pieza».
-- Resultado local: pendiente.
+- Resultado local: 903 pruebas unitarias, 411 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. En las dos primeras pasadas falló una de pantalla cada vez, y las dos eran de la prueba: una exigía que el informe de materiales no reemplazara un archivo anterior, y otra apretaba Tab mientras la paleta aplicaba un material. Se corrigieron y se repitió la serie completa.
 
 ## Límites
 
