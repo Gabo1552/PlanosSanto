@@ -85,11 +85,11 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
 type Run=(operation:()=>Promise<void>,label?:string,action?:string,keep?:boolean)=>Promise<void>;
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile)=>void};
 
-/** Lo que un TXT dice de cada pieza (medidas, nombre, código, lados y sus cantos), en texto para comparar. El giro elegido en
- * Ajustes queda afuera: no es un cambio del modelo. */
+/** Lo que un TXT dice de cada pieza (medidas, nombre, código, lados y sus cantos) y si la placa tiene veta, que decide si se puede girar
+ * (0.8.52), en texto para comparar. El giro elegido en Ajustes queda afuera: no es un cambio del modelo. */
 function txtContent(data:BoardsResult,board:ProjectBoard):string{
  const rows=new Map(data.plan.rows.map(row=>[row.id,row]));
- return JSON.stringify([board.edges.map(edge=>[edge.code,edge.catalogId]),board.rowIds.map(id=>{const row=rows.get(id),geometry=data.plan.geometry[id];if(!row)return '';
+ return JSON.stringify([board.grain===false,board.edges.map(edge=>[edge.code,edge.catalogId]),board.rowIds.map(id=>{const row=rows.get(id),geometry=data.plan.geometry[id];if(!row)return '';
   return JSON.stringify([row.detail,data.plan.codes?.[id]||'',geometry?rowDimensions(row,geometry):null,row.edgeMap.map(role=>role===1?row.principalId:role===2?row.secondaryId:0),row.flipX,row.flipY,row.frontSign]);}).sort()]);
 }
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */

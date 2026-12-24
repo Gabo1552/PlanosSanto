@@ -46,7 +46,7 @@
 .cutlist-totals{margin:0 0 0 auto;align-self:center;color:var(--cl-muted);font-variant-numeric:tabular-nums}
 .cutlist-head .cutlist-totals{flex:1 1 240px;margin:0}
 .cutlist-totals-loose{color:var(--cl-warn-ink);font-weight:600}
-.cutlist-print-model{display:none}
+.cutlist-print-model,.cutlist-print-partial{display:none}
 .cutlist-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border:1px solid var(--danger-line);border-radius:6px;background:var(--danger-bg);color:var(--danger-ink)}
 .cutlist-notice{margin:6px 0;padding:8px 12px;border-left:4px solid var(--success-solid);background:var(--success-bg);color:var(--success-ink)}
 .cutlist-warning{margin:8px 0;padding:8px 12px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
@@ -201,6 +201,7 @@
   /* En papel no está la barra de arriba: vuelven el título y el nombre del proyecto. */
   body.cutlist-printing .cutlist-head.page-header{display:block;margin:0 0 8px}
   body.cutlist-printing .cutlist-head.page-header .page-header-title{position:static;display:inline;width:auto;height:auto;margin:0 10px 0 0;overflow:visible;clip:auto;font-size:18px}
+  body.cutlist-printing .cutlist-print-partial{display:block;margin:0 0 8px}
   body.cutlist-printing .cutlist-print-model{display:inline;font-size:14px;font-weight:600}
   body.cutlist-printing .cutlist-head .cutlist-totals{margin:2px 0 0}
   body.cutlist-printing .cutlist-sheet{padding:0 1px 0 0;border:0}

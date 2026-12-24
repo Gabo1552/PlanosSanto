@@ -90,6 +90,9 @@ test('0.8.52 · Piezas impresa con secciones plegadas: salen con todas sus filas
   expect(lines.filter(line=>line.includes(`${piece.name} (`)),piece.name).toHaveLength(piece.sectionKey==='fondo|3.0'?0:1);
   for(const strip of piece.strips)expect(lines.filter(line=>line.includes(`${piece.name} – ${strip.label} (`)),`${piece.name} ${strip.label}`).toHaveLength(1);
  }
+ // El papel dice que falta una sección; en pantalla no aparece.
+ expect(lines.join(' ')).toMatch(/Listado parcial:\s+sin Fondo 3 \/ 18 mm\./);await expect(view.locator('.cutlist-print-partial')).toBeHidden();
+ await toggle('Mostrar la sección Fondo 3 / 18 mm').click();await expect(view.locator('.cutlist-print-partial')).toHaveCount(0);await toggle('Mostrar la sección Fondo 3 / 18 mm').click();
  expect(await wraps()).toEqual(['none','block','block','none']);await expect(toggle('Desplegar Blanco 18 / 18 mm')).toHaveAttribute('aria-expanded','false');
 });
 

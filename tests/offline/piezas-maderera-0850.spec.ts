@@ -143,6 +143,9 @@ test('0.8.52: el aviso de TXT viejo sigue al ir a otra sección y volver, y se b
  // Un nombre cambiado en Muebles va en el TXT: avisa, y deja de avisar si vuelve el nombre exportado.
  const name=page.getByLabel('Nombre P01',{exact:true});await visit('Muebles');const before=await name.inputValue();await name.fill('Lateral cambiado');await back();await expect(old).toHaveText(text);
  await visit('Muebles');await name.fill(before);await back();await expect(old).toHaveCount(0);
+ // La veta de la ficha decide si se puede girar: exportado con veta y ahora sin veta, avisa.
+ const grain=async(value:boolean)=>{const {catalog}=await send('catalog_load') as {catalog:{revision:number;items:Item[]}};await send('catalog_save',{revision:catalog.revision,items:catalog.items.map(item=>item.name==='Roble Jade'?{...item,grain:value}:item)});};
+ await visit('Muebles');await grain(false);await back();await expect(old).toHaveText(text);await visit('Muebles');await grain(true);await back();await expect(old).toHaveCount(0);
  // Se borra una pieza en SketchUp con la ventana en Muebles.
  await visit('Muebles');const reads=count('generate');await send('__names_remove_piece',{persistentId:12});await invalidate(page);await expect.poll(()=>count('generate')).toBeGreaterThan(reads);await expect(page.locator('.ux-busy')).toHaveCount(0);
  await back();await expect(old).toHaveText(text);
@@ -199,5 +202,7 @@ test('Piezas: el CSV lleva los herrajes de las piezas que incluye y no sale con 
  await expect.poll(()=>count('cutlist_csv')).toBe(written+1);await expect(view.getByRole('alert').first()).toBeVisible();await expect(view.locator('.cutlist-notice')).toHaveCount(0);
  // Si releer falla, el CSV queda apagado hasta que el listado sea el del modelo.
  scanFails=true;await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();await expect(page.getByRole('alert').first()).toContainText('No se pudo leer el modelo (prueba).');await expect(csvButton).toBeDisabled();
+ // 0.8.52: tampoco se imprime un listado viejo.
+ await view.getByRole('button',{name:'Más',exact:true}).click();await expect(view.getByRole('menuitem',{name:'Imprimir',exact:true})).toBeDisabled();await page.keyboard.press('Escape');
  scanFails=false;await invalidate(page);await expect(csvButton).toBeEnabled();
 });
