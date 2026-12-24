@@ -597,7 +597,7 @@ module PlanosSanto
     DATA_FILES=%w[catalog.json material-assets.json material-states.json maderera-profiles.json].freeze
     def outside_data!(target,directory)
       folder=File.realpath(File.dirname(target)).downcase;data=File.realpath(directory).downcase
-      return target unless "#{folder}/".start_with?("#{data}/backups/") || folder==data && DATA_FILES.include?(File.basename(target).downcase)
+      return target unless "#{folder}/".start_with?("#{data}/backups/","#{data}/pedidos/") || folder==data && DATA_FILES.include?(File.basename(target).downcase)
       raise ExportError,'Esa es la carpeta de datos de Planos Santo. Elegí otra para no pisar la biblioteca.'
     rescue SystemCallError
       target

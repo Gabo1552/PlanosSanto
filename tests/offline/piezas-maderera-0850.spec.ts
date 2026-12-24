@@ -100,12 +100,14 @@ test('una pieza que solo entra girada: lo dicen Piezas y Maderera, el botón lle
  await expect(problems).toHaveCount(0);await expect(exportTxt).toBeEnabled();
 });
 
-test('Maderera se actualiza sola sin cerrar el material ni borrar «TXT guardado», y avisa si el TXT quedó viejo',async({page},info)=>{
+// 0.8.56 (cambio a propósito): en vez de «quedó viejo», Maderera dice qué cambió desde el TXT, y «Igual…» cuando nada cambió.
+const EQUAL=/^Igual al TXT del \d\d\/\d\d\.$/,changedText=(what:string)=>new RegExp(`^Cambió desde el TXT del \\d\\d/\\d\\d: ${what}\\.$`);
+test('Maderera se actualiza sola sin cerrar el material ni borrar «TXT guardado», y dice qué cambió desde el TXT',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist');const {gray}=await library({});
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
  await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  await rail(page,'Maderera').click();
- const region=page.getByRole('region',{name:'Optimización de placas'}),optim=region.getByRole('region',{name:'Placas del proyecto'}),old=region.locator('.workshop-txt-old');
+ const region=page.getByRole('region',{name:'Optimización de placas'}),optim=region.getByRole('region',{name:'Placas del proyecto'}),since=region.locator('.sent-changes'),line=since.locator('strong').first();
  await optim.getByRole('button',{name:/^Roble Jade · 19,05 mm/}).click();
  const board=optim.getByRole('region',{name:'Roble Jade · 19,05 mm'}),status=region.getByRole('status').filter({hasText:'TXT guardado'}),folder=region.getByRole('button',{name:'Abrir carpeta',exact:true});
  await board.getByRole('button',{name:'Exportar TXT de Roble Jade · 19,05 mm',exact:true}).click();
@@ -113,55 +115,55 @@ test('Maderera se actualiza sola sin cerrar el material ni borrar «TXT guardado
  // El modelo avisó un cambio que no toca las piezas: todo sigue igual.
  let reads=count('maderera_boards');await invalidate(page);await expect.poll(()=>count('maderera_boards')).toBeGreaterThan(reads);
  await expect(region.locator('.workshop-loading')).toHaveCount(0);
- await expect(board).toBeVisible();await expect(status).toBeVisible();await expect(folder).toBeVisible();await expect(old).toHaveCount(0);
- // Se borra una pieza de esa placa: sigue abierta, el aviso y la carpeta siguen, y se dice que ese TXT quedó viejo.
+ await expect(board).toBeVisible();await expect(status).toBeVisible();await expect(folder).toBeVisible();await expect(line).toHaveText(EQUAL);await expect(since.getByRole('button')).toHaveCount(0);
+ // Se borra una pieza de esa placa: sigue abierta, el aviso y la carpeta siguen, y se dice qué falta de ese TXT.
  await send('__names_remove_piece',{persistentId:12});reads=count('maderera_boards');await invalidate(page);await expect.poll(()=>count('maderera_boards')).toBeGreaterThan(reads);
- await expect(old).toHaveText('El TXT guardado de Roble Jade · 19,05 mm quedó viejo: el modelo cambió después. Volvé a exportar.');
+ await expect(line).toHaveText(changedText('1 sacada'));
  await expect(board).toBeVisible();await expect(folder).toBeVisible();
  await shots(page,'maderera-txt-viejo',file=>info.outputPath(file));expect(await axe(page)).toEqual([]);
- // Al exportar de nuevo deja de estar viejo.
- await board.getByRole('button',{name:'Exportar TXT de Roble Jade · 19,05 mm',exact:true}).click();await expect.poll(()=>count('maderera_txt')).toBe(2);await expect(old).toHaveCount(0);
+ // Al exportar de nuevo vuelve a estar igual.
+ await board.getByRole('button',{name:'Exportar TXT de Roble Jade · 19,05 mm',exact:true}).click();await expect.poll(()=>count('maderera_txt')).toBe(2);await expect(line).toHaveText(EQUAL);
  // Sin piezas de ese material se vuelve a la lista y se dice.
  await send('__bind_material',{materialName:'Jade synthetic',catalogId:gray.id});reads=count('maderera_boards');await invalidate(page);await expect.poll(()=>count('maderera_boards')).toBeGreaterThan(reads);
  await expect(optim.getByText('Roble Jade · 19,05 mm ya no tiene piezas en el proyecto.')).toBeVisible();await expect(board).toHaveCount(0);
- await expect(old).toContainText('Roble Jade · 19,05 mm');
+ await expect(line).toHaveText(changedText('\\d+ pas(ó|aron) a otra placa'));await since.getByRole('button',{name:'Ver qué cambió'}).click();await expect(since.getByRole('table')).toContainText('Pasó a Placa gris · 19,05 mm');
 });
 
-test('0.8.52: el aviso de TXT viejo sigue al ir a otra sección y volver, y se borra al cambiar de modelo',async({page},info)=>{
+test('0.8.52 y 0.8.56: los cambios desde el TXT siguen al ir a otra sección, volver y analizar de nuevo; un nombre no alarma',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist');await library({});
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
  await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
- const region=page.getByRole('region',{name:'Optimización de placas'}),optim=region.getByRole('region',{name:'Placas del proyecto'}),old=region.locator('.workshop-txt-old');
- const board=optim.getByRole('button',{name:/^Roble Jade · 19,05 mm/}),text='El TXT guardado de Roble Jade · 19,05 mm quedó viejo: el modelo cambió después. Volvé a exportar.';
+ const region=page.getByRole('region',{name:'Optimización de placas'}),optim=region.getByRole('region',{name:'Placas del proyecto'}),since=region.locator('.sent-changes'),line=since.locator('strong').first();
+ const board=optim.getByRole('button',{name:/^Roble Jade · 19,05 mm/}),removed=changedText('1 sacada');
  // Va a otra sección y vuelve: Maderera ya leyó las placas cuando están en la lista.
  const visit=async(name:string)=>{await rail(page,name).click();await expect(rail(page,name)).toHaveAttribute('aria-current','page');};
  const back=async()=>{await visit('Maderera');await expect(board).toBeVisible();await expect(region.locator('.workshop-live')).not.toHaveClass(/workshop-busy/);};
  await back();await board.click();await optim.getByRole('button',{name:'Exportar TXT de Roble Jade · 19,05 mm',exact:true}).click();
  await expect(region.getByRole('status').filter({hasText:'TXT guardado'})).toBeVisible();
  // Ida y vuelta sin cambios: no hay falsa alarma.
- await visit('Muebles');await back();await expect(old).toHaveCount(0);
- // Un nombre cambiado en Muebles va en el TXT: avisa, y deja de avisar si vuelve el nombre exportado.
- const name=page.getByLabel('Nombre P01',{exact:true});await visit('Muebles');const before=await name.inputValue();await name.fill('Lateral cambiado');await back();await expect(old).toHaveText(text);
- await visit('Muebles');await name.fill(before);await back();await expect(old).toHaveCount(0);
+ await visit('Muebles');await back();await expect(line).toHaveText(EQUAL);
+ // Un nombre cambiado en Muebles no cambia el pedido: se dice aparte, sin alarma, y deja de decirse si vuelve el exportado.
+ const name=page.getByLabel('Nombre P01',{exact:true});await visit('Muebles');const before=await name.inputValue();await name.fill('Lateral cambiado');await back();await expect(line).toHaveText(EQUAL);await expect(since).toContainText('1 nombre o código cambió: no cambia el pedido.');
+ await visit('Muebles');await name.fill(before);await back();await expect(line).toHaveText(EQUAL);await expect(since).not.toContainText('no cambia el pedido');
  // La veta de la ficha decide si se puede girar: exportado con veta y ahora sin veta, avisa.
  const grain=async(value:boolean)=>{const {catalog}=await send('catalog_load') as {catalog:{revision:number;items:Item[]}};await send('catalog_save',{revision:catalog.revision,items:catalog.items.map(item=>item.name==='Roble Jade'?{...item,grain:value}:item)});};
- await visit('Muebles');await grain(false);await back();await expect(old).toHaveText(text);await visit('Muebles');await grain(true);await back();await expect(old).toHaveCount(0);
+ await visit('Muebles');await grain(false);await back();await expect(line).toHaveText(changedText('la veta de Roble Jade · 19,05 mm'));await visit('Muebles');await grain(true);await back();await expect(line).toHaveText(EQUAL);
  // Se borra una pieza en SketchUp con la ventana en Muebles.
  await visit('Muebles');const reads=count('generate');await send('__names_remove_piece',{persistentId:12});await invalidate(page);await expect.poll(()=>count('generate')).toBeGreaterThan(reads);await expect(page.locator('.ux-busy')).toHaveCount(0);
- await back();await expect(old).toHaveText(text);
- const size=page.viewportSize()!;await page.setViewportSize({width:1100,height:700});await old.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('maderera-txt-viejo-al-volver-1100-SINTETICO.png')});await page.setViewportSize(size);
- await visit('Piezas');await back();await expect(old).toHaveText(text);
- // Mirar otro modelo y volver al de la guía no lo borra; analizar el otro, sí.
+ await back();await expect(line).toHaveText(removed);
+ const size=page.viewportSize()!;await page.setViewportSize({width:1100,height:700});await line.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('maderera-txt-viejo-al-volver-1100-SINTETICO.png')});await page.setViewportSize(size);
+ await visit('Piezas');await back();await expect(line).toHaveText(removed);
+ // Mirar otro modelo y volver no lo borra; volver a analizar el mismo archivo tampoco (otro archivo: cambios-txt-0856.spec.ts).
  const context=(detail:Record<string,unknown>)=>page.evaluate(value=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:value})),detail);
  await visit('Muebles');await context({active:false,contextChanged:true,error:'Cambió el modelo activo.'});await expect(page.getByText('Modelo cambiado',{exact:true})).toBeVisible();
  await context({active:false,contextChanged:false,contextRestored:true});await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
- await back();await expect(old).toHaveText(text);
+ await back();await expect(line).toHaveText(removed);
  await visit('Muebles');await context({active:false,contextChanged:true,error:'Cambió el modelo activo.'});
  const scans=count('scan');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();
  await page.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await expect.poll(()=>count('scan')).toBeGreaterThan(scans);await expect(page.locator('.ux-busy')).toHaveCount(0);
- await back();await expect(old).toHaveCount(0);
- // Solo en la ventana: nada en el almacenamiento del navegador.
+ await back();await expect(line).toHaveText(removed);
+ // Nada en el almacenamiento del navegador.
  expect(await page.evaluate(()=>JSON.stringify({...localStorage}))).not.toContain('Roble Jade');
 });
 

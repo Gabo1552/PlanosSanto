@@ -483,3 +483,143 @@ class MadereraWorkshopTest < Minitest::Test
     assert_equal 'Cocina Pérez 1 2',PlanosSanto::Workshop.file_part("Cocina: Pérez 1/2.")
   end
 end
+
+# 0.8.56: qué se mandó en el último TXT de cada placa (SentOrders): se recuerda en los datos de la extensión, por archivo
+# SKP, solo si el TXT se guardó. Dobles sintéticos: «reabrir» es otro objeto modelo con la misma ruta, como en Windows.
+class MadereraSentOrdersTest < Minitest::Test
+  def setup
+    require_relative 'names_double'
+    require_relative 'ocl_read_double'
+    require_relative '../session'
+    @dir=Dir.mktmpdir;@out=Dir.mktmpdir;@store=PlanosSanto::CatalogStore.new(directory:@dir)
+    size={'supplier'=>'Prueba','widthMm'=>1830,'lengthMm'=>2750,'grain'=>true}
+    jade=@store.new_item('Melamina Jade','sheet').merge(size,'sku'=>'JADE-SINT');roble=@store.new_item('Roble','sheet').merge(size,'sku'=>'ROBLE-SINT')
+    edge=@store.new_item('Canto Jade','edge').merge('sku'=>'CJ-SINT','supplier'=>'Prueba','thicknessMm'=>0.8,'widthMm'=>22)
+    @jade,@roble,@edge=@store.save([jade,roble,edge],0)['items']
+    @memory={};open_model('C:\Obras\Cocina.skp')
+  end
+  def teardown;[@dir,@out].each { |dir| FileUtils.remove_entry(dir) };end
+  def paint(item);@model.materials[0].planos_binding=JSON.generate(PlanosSanto::MaterialResolver.binding_for(item));end
+  def path(value);@model.define_singleton_method(:path) { value };end
+  def open_model(at,offset: 0)
+    @model=NamesFixture.model;OclReadFixture.prepare(@model);path(at)
+    @model.entities.each { |entity| entity.persistent_id+=offset }
+    paint(@jade);@model.materials[1].planos_binding=JSON.generate(PlanosSanto::MaterialResolver.binding_for(@edge))
+    @model.all_instances.map(&:definition).uniq.each { |definition| face=definition.entities.grep(Sketchup::Face)[3];face.material=@model.materials[1] if face } # un canto de 609,6
+    analyze(*@model.entities.map { |entity| entity.persistent_id.to_s })
+  end
+  def analyze(*ids);@session=PlanosSanto::NativeSession.new(@model);@session.scan;@session.generate(ids);end
+  def workshop;PlanosSanto::Workshop.new(@model,@session,directory:@dir,sent_memory:@memory);end
+  def export(target=File.join(@out,'placa.txt'));shop=workshop;shop.write_board(shop.board_export(shop.boards['boards'][0]['key'],false),target);end
+  def sent;workshop.boards['sent'];end
+  def files;Dir.children(File.join(@dir,'pedidos')).grep(/\.json\z/).sort;end
+  def record;File.join(@dir,'pedidos',files.first);end
+  def rename_all(word);@model.all_instances.each { |entity| entity.name="#{word} #{entity.persistent_id}" };end
+
+  def test_a_saved_txt_is_remembered_with_its_pieces_and_the_model_is_never_written
+    assert_equal({'status'=>'none','boards'=>[]},sent);refute File.exist?(File.join(@dir,'pedidos')),'Mirar Maderera no escribe nada'
+    assert_raises(PlanosSanto::ExportError) { export(File.join(@out,'no-existe','placa.txt')) }
+    assert_equal 'none',sent['status'],'Si el TXT no se guardó, no se recuerda'
+    before=[Marshal.dump(@model.attributes),@model.operations.length]
+    result=export;board=sent['boards'].first
+    assert_equal 'ok',result['sent']['status'];assert_equal result['sent'],sent
+    assert_equal ['Melamina Jade','JADE-SINT',19.05,true],board.values_at('name','sku','thicknessMm','grain')
+    assert_in_delta Time.now.to_f,Time.iso8601(board['savedAt']).to_f,60
+    rows=workshop.boards['plan']['rows'];assert_equal rows.map { |row| row['id'] }.sort,board['pieces'].map { |piece| piece['id'] }.sort
+    txt=File.binread(result['path']).force_encoding('UTF-8').split("\r\n").map { |line| line.split("\t") }
+    assert_equal txt.flat_map { |line| [[line[1].to_f,line[2].to_f,line[3]]]*line[0].to_i }.sort,board['pieces'].map { |piece| piece.values_at('base','height','name') }.sort
+    assert_equal txt.sum { |line| line[0].to_i*line[5,4].count { |code| code!='0' } },board['pieces'].sum { |piece| piece['edges'].compact.length }
+    assert_equal({@edge['id']=>'Canto Jade'},board['edgeNames'])
+    assert_equal before,[Marshal.dump(@model.attributes),@model.operations.length]
+  end
+  def test_it_is_still_there_after_closing_and_reopening_the_same_file
+    export;kept=sent
+    @memory={};open_model('c:/obras/COCINA.skp');@model.guid='otro-guid-despues-de-guardar'
+    assert_equal kept,sent
+  end
+  # «Guardar como» o copiar el archivo: es otro archivo, no se sabe si es la misma obra. Se dice y no se compara.
+  def test_another_file_with_the_same_furniture_is_never_compared
+    export;first=File.binread(record)
+    path('C:\Obras\Cocina López.skp')
+    assert_equal({'status'=>'other_file','boards'=>[],'file'=>'Cocina.skp'},sent)
+    export;assert_equal 'ok',sent['status'];assert_equal 2,files.length
+    assert_equal first,File.binread(File.join(@dir,'pedidos',files.find { |name| File.binread(File.join(@dir,'pedidos',name))==first }))
+    # Un modelo sin nada en común no dice nada.
+    open_model('C:\Obras\Placard.skp',offset:500);assert_equal 'none',sent['status']
+  end
+  def test_the_same_path_with_another_work_is_not_compared_nor_mixed
+    export
+    open_model('C:\Obras\Cocina.skp',offset:500);@model.all_instances.each { |entity| entity.persistent_id+=5000 };rename_all('Otra');analyze(*@model.entities.map { |e| e.persistent_id.to_s })
+    assert_equal({'status'=>'different','boards'=>[]},sent)
+    paint(@roble);export
+    assert_equal ['Roble'],sent['boards'].map { |board| board['name'] },'El pedido de la otra obra no queda mezclado'
+  end
+  # Los mismos ids no alcanzan: dos modelos hechos desde la misma plantilla los repiten.
+  def test_repeated_ids_with_other_names_and_sizes_are_another_work
+    export;head,boards=File.read(record,encoding:'UTF-8').lines
+    data=JSON.parse(boards);data[0]['pieces'].each { |piece| piece.merge!('name'=>'Zócalo','base'=>99,'height'=>88) }
+    head=JSON.parse(head);head['roots'].each { |root| root[1]='Placard viejo' }
+    File.write(record,"#{JSON.generate(head)}\n#{JSON.generate(data)}\n")
+    assert_equal 'different',sent['status']
+    rename_all('X');analyze('1','2');assert_equal 'different',sent['status']
+  end
+  def test_a_damaged_record_blocks_nothing_and_is_set_aside_not_overwritten
+    export;good=File.binread(record)
+    ['',good[0,good.length/2],good.lines[0],good.sub('"pieces":[','"pieces":["x",'),good.sub('"schema":1','"schema":"1"'),"\xFF\xFE".b].each do |bytes|
+      File.binwrite(record,bytes);assert_equal 'damaged',sent['status'];assert_equal 1,workshop.boards['boards'].length
+    end
+    File.binwrite(record,'cortado');result=export
+    assert_equal true,result['sent']['setAside'];assert_equal 'ok',sent['status']
+    aside=files.grep(/danado/);assert_equal 1,aside.length;assert_equal 'cortado',File.binread(File.join(@dir,'pedidos',aside.first))
+  end
+  def test_a_newer_record_is_not_touched_and_the_txt_is_exported_anyway
+    export;bytes=File.binread(record).sub('"schema":1','"schema":2');File.binwrite(record,bytes)
+    assert_equal 'newer',sent['status'];_out,err=capture_io { @result=export }
+    assert File.file?(@result['path']);assert_match(/No se pudo recordar/,@result['sentNotice']);assert_equal bytes,File.binread(record);assert_match(/Newer/,err)
+  end
+  def test_failing_to_remember_never_fails_the_export
+    File.write(File.join(@dir,'pedidos'),'no es una carpeta');result=nil
+    capture_io { result=export };assert File.file?(result['path']);assert result['sentNotice']
+    capture_io { assert_equal 1,workshop.boards['boards'].length }
+  end
+  # Sin archivo no hay con qué reconocer la obra: vale mientras siga abierto y pasa a su archivo al guardar el SKP.
+  def test_an_unsaved_model_is_remembered_in_memory_and_moves_to_its_file_when_saved
+    path('');export;refute File.exist?(File.join(@dir,'pedidos'))
+    assert_equal ['ok',true],sent.values_at('status','unsaved');kept=sent['boards']
+    path('C:\Obras\Nueva.skp');assert_equal ['ok',nil,kept],sent.values_at('status','unsaved','boards')
+    assert_equal 1,files.length;assert_empty @memory
+    path('');assert_equal({'status'=>'other_file','boards'=>[],'file'=>'Nueva.skp'},sent,'Otro modelo sin guardar no hereda el pedido')
+  end
+
+  def test_each_board_keeps_its_own_last_txt_and_a_replaced_board_is_forgotten
+    export;first=sent['boards'].first
+    paint(@roble) # toda la obra pasa a otra placa
+    assert_equal [first],sent['boards'],'Pintar no borra lo mandado'
+    export;assert_equal ['Roble'],sent['boards'].map { |board| board['name'] },'Las mismas piezas salieron en Roble'
+    paint(@jade);all=workshop.export_boards(false,@out)
+    assert_equal ['Melamina Jade'],all['sent']['boards'].map { |board| board['name'] }
+  end
+  # Un pedido por mueble: exportar el 2 no olvida lo que se mandó del 1, que sigue en el modelo. Si se borró, sí.
+  def test_pieces_of_furniture_out_of_the_guide_stay_remembered_while_they_exist
+    all=workshop.boards['plan']['rows'].map { |row| row['id'] }.sort
+    analyze('1');export;first=sent['boards'].first['pieces'].map { |piece| piece['id'] };at=sent['boards'].first['savedAt'];refute_equal all,first.sort;assert_empty sent['outside']
+    analyze('2');assert_equal ['ok',first.sort],[sent['status'],sent['outside'].sort],'Fuera de la guía: se dice, no se da por sacada';export
+    pieces=sent['boards'].first['pieces'];assert_equal all,pieces.map { |piece| piece['id'] }.sort
+    assert_equal first.sort,pieces.select { |piece| piece['at']==at }.map { |piece| piece['id'] }.sort
+    @model.entities.delete(@model.entities.find { |entity| entity.persistent_id==1 });analyze('2');export
+    assert_equal all-first,sent['boards'].first['pieces'].map { |piece| piece['id'] }.sort
+  end
+  def test_old_and_extra_records_are_pruned_and_expire
+    export;folder=File.join(@dir,'pedidos');own=files.first;kind=PlanosSanto::SentOrders
+    105.times { |i| name=File.join(folder,format('%032x.json',i));File.write(name,'x');File.utime(Time.now-i*60,Time.now-i*60,name) }
+    old=File.join(folder,'f'*32+'.json');File.write(old,'x');File.utime(Time.now-400*86_400,Time.now-400*86_400,old)
+    foreign=File.join(folder,'notas.json');File.write(foreign,'x');export
+    assert_equal kind::MAX_FILES,files.grep(kind::NAME).length;assert_includes files,own;refute File.exist?(old);assert File.exist?(foreign)
+    lines=File.read(File.join(folder,own),encoding:'UTF-8').lines;boards=JSON.parse(lines[1]);boards[0]['savedAt']=(Time.now-366*86_400).iso8601
+    File.write(File.join(folder,own),"#{lines[0]}#{JSON.generate(boards)}\n");assert_empty sent['boards']
+  end
+  def test_the_orders_folder_is_not_an_export_target
+    export
+    assert_raises(PlanosSanto::ExportError) { PlanosSanto::LocalFiles.outside_data!(record,@dir) }
+  end
+end

@@ -62,6 +62,7 @@ module PlanosSanto
         smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>true,'error'=>nil)
         return
       end
+      @unsaved_orders=nil if replaced && @model.equal?(model) # 0.8.56: el mismo objeto con otro modelo adentro.
       @context_invalid=true if replaced && @model.equal?(model)
       unwatch_model!
       stop_smart_tool(refresh:false)
@@ -89,7 +90,7 @@ module PlanosSanto
       @guide_model['path']=guide_path(@model) if @guide_model && @model && !@context_invalid && Sketchup.active_model.equal?(@model)
     end
 
-    def guide_path(model);model.respond_to?(:path) ? model.path.to_s.tr('\\','/').unicode_normalize(:nfc).downcase : '';end
+    def guide_path(model);SentOrders.path(model);end
 
     # Un mueble que falta no impide reconocerlo (la ventana avisa cuál). Uno con el mismo id y otras piezas, sí: es otro.
     def guide_model?(model)
@@ -1173,7 +1174,7 @@ module PlanosSanto
         rescue ExportError
           nil
         end
-        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window)
+        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window,sent_memory:@unsaved_orders ||= {})
         case action
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
