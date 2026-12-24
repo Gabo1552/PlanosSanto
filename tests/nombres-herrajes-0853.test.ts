@@ -198,6 +198,28 @@ describe('0.8.53 · puerta hecha de varias piezas',()=>{
   expect(totals(count([...framed(2,716,2),...framed(2,716,718)],{},450,1436).lines)).toEqual([4,2]);
   for(const name of ['Puerta','Puerta vidrio','Puerta panel'])expect(totals(count([p(name,[446,18,716],[2,-18,2]),p(name,[446,18,716],[448,-18,2])]).lines)).toEqual([4,2]);
  });
+ // Los travesaños tapan la punta de los largueros; `mixed`: el de arriba los tapa y el de abajo va entre ellos.
+ const capped=(x:number,H=716,z=2,mixed=false):Board[]=>{const low=mixed?0:60;return [p('Puerta travesaño sup',[446,18,60],[x,-18,z+H-60]),p('Puerta travesaño inf',mixed?[326,18,60]:[446,18,60],[mixed?x+60:x,-18,z]),p('Puerta larguero izq',[60,18,H-60-low],[x,-18,z+low]),p('Puerta larguero der',[60,18,H-60-low],[x+386,-18,z+low]),p('Puerta panel',[326,6,H-120],[x+60,-12,z+60])];};
+ it('dos puertas vecinas con encuentros distintos siguen siendo dos, al lado o una sobre otra',()=>{
+  const makes={framed,capped,mixed:(x:number,H?:number,z?:number)=>capped(x,H,z,true)};
+  for(const make of Object.values(makes))expect(totals(count(make(2),{},450).lines)).toEqual([2,1]);
+  for(const [a,first] of Object.entries(makes))for(const [b,second] of Object.entries(makes))for(const gap of [0,2]){
+   expect([a,b,gap,'al lado',totals(count([...first(2),...second(448+gap)]).lines)]).toEqual([a,b,gap,'al lado',[4,2]]);
+   expect([a,b,gap,'más alta',totals(count([...first(2,716),...second(448+gap,500)]).lines)]).toEqual([a,b,gap,'más alta',[4,2]]);
+   expect([a,b,gap,'encima',totals(count([...first(2),...second(2,716,718+gap)],{},450,1438).lines)]).toEqual([a,b,gap,'encima',[4,2]]);
+  }
+  // Dos abajo y una ancha arriba: el travesaño ancho pasa por encima de los largueros de las otras.
+  const wide=[p('Puerta larguero izq',[60,18,400],[2,-18,720]),p('Puerta larguero der',[60,18,400],[836,-18,720]),p('Puerta travesaño sup',[774,18,60],[62,-18,1060]),p('Puerta travesaño inf',[774,18,60],[62,-18,720]),p('Puerta panel',[774,6,280],[62,-12,780])];
+  expect(totals(count([...framed(2),...framed(450),...wide],{},900,1122).lines)).toEqual([6,3]);
+ });
+ it('una puerta de vidrio sin marco al lado de una con marco es otra puerta',()=>{
+  const glass=(x:number,z=2)=>p('Puerta vidrio',[446,6,716],[x,-12,z]);
+  for(const make of [framed,capped]){
+   expect(totals(count([...make(2),glass(450)]).lines)).toEqual([4,2]);expect(totals(count([glass(2),...make(450)]).lines)).toEqual([4,2]);
+   expect(totals(count([...make(2),glass(450),...make(898)],{},1346).lines)).toEqual([6,3]);
+   expect(totals(count([...make(2),glass(2,720)],{},450,1438).lines)).toEqual([4,2]);
+  }
+ });
  it('molduras sobre la hoja y dos placas pegadas son una puerta; dos hojas corredizas, dos',()=>{
   expect(totals(count([p('Puerta',[446,18,716],[2,-18,2]),p('Puerta moldura izq',[40,9,716],[2,-27,2]),p('Puerta moldura sup',[446,9,40],[2,-27,678])],{},450).lines)).toEqual([2,1]);
   expect(totals(count([p('Puerta',[446,18,716],[2,-18,2]),p('Puerta',[446,18,716],[2,-36,2])],{},450).lines)).toEqual([2,1]);

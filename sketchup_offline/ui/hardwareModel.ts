@@ -96,8 +96,9 @@ export function unionRanges(list:readonly (Ranges|null)[]):Ranges|null{
   return found.length?Object.fromEntries(AXES.map(axis=>[axis,[Math.min(...found.map(r=>r[axis][0])),Math.max(...found.map(r=>r[axis][1]))]])) as Ranges:null;
 }
 /** 0.8.53: puertas hechas de varias piezas (largueros, travesaños, panel, vidrio, molduras, dos placas pegadas). Junta las
- * que se tocan o se tapan; dos puertas vecinas siguen siendo dos: sus largueros van lado a lado y no se unen, y dos hojas
- * enteras solo son una si están pegadas cara con cara. Devuelve los conjuntos de más de una pieza. */
+ * que se tocan o se tapan; dos puertas vecinas siguen siendo dos: sus largueros van lado a lado y no se unen, un travesaño
+ * no se une al larguero de al lado si su punta ya encuentra el propio, y dos hojas enteras solo son una si están pegadas
+ * cara con cara. Devuelve los conjuntos de más de una pieza. */
 function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string):string[][]{
   if(doors.length<2)return [];
   const envelope=furnitureEnvelope(f);
@@ -107,8 +108,26 @@ function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string
     return [{id,r,area:size('alto')*size('ancho'),group:id.slice(0,id.lastIndexOf('/')),kind:frame?'frame' as const:FILL_PART.test(name)?'fill' as const:'leaf' as const,upright:size('alto')>size('ancho')}];
   });
   type Item=typeof items[number];
+  const overlap=(a:Item,b:Item)=>AXES.map(axis=>Math.min(a.r[axis][1],b.r[axis][1])-Math.max(a.r[axis][0],b.r[axis][0]));
+  const middle=(item:Item,axis:'alto'|'ancho')=>item.r[axis][0]+item.r[axis][1];
+  /** Cómo se encuentran un travesaño y un larguero: le tapa la punta (`cap`), le llega de costado (`butt`) o se cruzan. */
+  function joint(rail:Item,stile:Item):'cap'|'butt'|'cross'|null{
+    const [z,x,y]=overlap(rail,stile);
+    return y<1?null:x>5&&z>5?'cross':x>5&&z>=-2?'cap':z>5&&x>=-2?'butt':null;
+  }
+  const frames=items.filter(item=>item.kind==='frame');
+  /** `item` termina en la misma punta que `other`, del lado en que `other` está. */
+  const flush=(item:Item,other:Item,axis:'alto'|'ancho')=>{const end=middle(other,axis)<middle(item,axis)?0:1;return Math.abs(item.r[axis][end]-other.r[axis][end])<=5;};
+  // En las esquinas de una puerta pasa el travesaño o pasa el larguero, no los dos: si la punta ya tiene su encuentro, el
+  // otro es la puerta de al lado (`butt`) o la de arriba o abajo (`cap`).
+  function joined(rail:Item,stile:Item){
+    const kind=joint(rail,stile);
+    if(kind==='butt'){const end=middle(stile,'ancho')<middle(rail,'ancho');return !frames.some(own=>own.upright&&joint(rail,own)==='cap'&&flush(rail,own,'ancho')&&middle(own,'ancho')<middle(rail,'ancho')===end);}
+    if(kind==='cap'){const end=middle(rail,'alto')<middle(stile,'alto');return !frames.some(own=>!own.upright&&joint(own,stile)==='butt'&&flush(stile,own,'alto')&&middle(own,'alto')<middle(stile,'alto')===end);}
+    return kind==='cross';
+  }
   function same(a:Item,b:Item){
-    const [z,x,y]=AXES.map(axis=>Math.min(a.r[axis][1],b.r[axis][1])-Math.max(a.r[axis][0],b.r[axis][0]));
+    const [z,x,y]=overlap(a,b);
     const shared=x>0&&z>0?x*z:0;
     // Dos placas de la misma puerta, pegadas cara con cara; si se atraviesan están mal ubicadas y siguen siendo dos.
     if(Math.abs(y)<=1&&shared>=Math.max(a.area,b.area)*.9)return true;
@@ -116,9 +135,13 @@ function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string
     // Una encima de la otra: un vidrio en su marco, una moldura sobre la hoja.
     if(y>=-10&&shared>=Math.min(a.area,b.area)*.5)return true;
     if(a.kind==='leaf'||b.kind==='leaf'||(a.kind===b.kind&&a.upright===b.upright))return false;
-    // Un vidrio puede entrar con juego en su marco si están en el mismo grupo.
-    const play=a.kind!==b.kind&&a.group===b.group&&a.group!==f.id?5:2;
-    return y>=1&&((x>5&&z>=-play)||(z>5&&x>=-play));
+    if(a.kind===b.kind)return a.upright?joined(b,a):joined(a,b);
+    // Un vidrio puede entrar con juego en su marco si están en el mismo grupo. El marco lo sostiene a los costados y arriba
+    // o abajo; uno que solo toca de un lado es otra puerta.
+    const fill=a.kind==='fill'?a:b,play=a.group===b.group&&a.group!==f.id?5:2;
+    if(y<1||!((x>5&&z>=-play)||(z>5&&x>=-play)))return false;
+    const around=frames.map(own=>overlap(fill,own)).filter(([oz,ox,oy])=>oy>=1&&oz>=-5&&ox>=-5);
+    return around.some(([oz,ox])=>ox>5&&oz<=5)&&around.some(([oz,ox])=>oz>5&&ox<=5);
   }
   const set=items.map((_,i)=>i),root=(i:number):number=>set[i]===i?i:(set[i]=root(set[i]));
   items.forEach((a,i)=>items.slice(0,i).forEach((b,j)=>{if(same(a,b))set[root(i)]=root(j);}));
