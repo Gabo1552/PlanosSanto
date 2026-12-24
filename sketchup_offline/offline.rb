@@ -1171,6 +1171,7 @@ module PlanosSanto
         light_scan(result)
       when 'catalog_load','catalog_save','catalog_add','catalog_import','catalog_import_model','catalog_export','order_plan','order_save','order_check','order_export','order_references','order_references_partial','order_edges','order_audit','order_propose','order_confirm_bulk','order_apply','ocl_open','maderera_boards','maderera_txt'
         active!
+        generated! if %w[maderera_boards maderera_txt].include?(action)
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
         # 0.8.42: la maderera (lista de placas y TXT) nombra las piezas con la guía de la ventana si llega (`furniture`).
         # La optimización no depende de los nombres: una guía de la ventana que no valida no la frena (queda la guardada
