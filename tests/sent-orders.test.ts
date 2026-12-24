@@ -87,6 +87,19 @@ describe('qué cambió',()=>{
     // Dos candidatas distintas para la misma: no se adivina.
     expect(lines(sent(board(roble,[piece('1/11')])),now({of:roble,pieces:[piece('2/11',undefined,700),piece('3/11',undefined,650)]}))).toEqual(['Nueva: Lateral · 650 × 300','Nueva: Lateral · 700 × 300','Sacada: Lateral · 720 × 300']);
   });
+  it('dos copias mandadas en placas distintas no son la misma pieza de hoy',()=>{
+    const a=sent(board(roble,[piece('1/11')]),board(blanco,[piece('2/11')])),b=now({of:roble,pieces:[]},{of:blanco,pieces:[piece('3/11')]}),{counts}=compareSent(a,b);
+    // Se mandaron dos y hoy hay una: falta una, y ninguna «pasó a otra placa».
+    expect(counts).toEqual({added:0,changed:0,moved:0,removed:1});expect(lines(a,b)).toEqual(['Sacada: Lateral · 720 × 300']);
+  });
+  it('la misma pieza mandada en dos TXT, uno viejo, sigue siendo una',()=>{
+    const a=sent(board(roble,[piece('1/11')]),board(blanco,[piece('1/11')])),b=now({of:roble,pieces:[]},{of:blanco,pieces:[piece('9/1/11')]});
+    expect(compareSent(a,b).counts).toEqual({added:0,changed:0,moved:1,removed:0});
+  });
+  it('la copia de un mueble que sigue en el modelo, fuera de la guía, es una pieza nueva',()=>{
+    const a={...sent(board(roble,[piece('1/11')])),outside:['1/11']},result=compareSent(a,now({of:roble,pieces:[piece('2/11')]}));
+    expect([result.counts,result.outside]).toEqual([{added:1,changed:0,moved:0,removed:0},1]);
+  });
   it('cuando no hay certeza, no compara',()=>{
     for(const status of ['none','other_file','different','damaged','newer','unreadable'] as const)expect(compareSent({status,boards:[]},now({of:roble,pieces:[piece('1/1')]})).boards).toEqual([]);
   });

@@ -58,17 +58,18 @@ function content(piece:SentPiece,noGrain:boolean):string{
 }
 type Placed={piece:SentPiece;board?:NowBoard;reason?:string};
 
-/** Empareja las piezas de un TXT con las de hoy por identidad: el mismo id; el mismo id adentro de otro grupo o fuera del que tenía; o la
- * misma pieza en otra copia del mueble. Siempre una con una: si hay dos candidatas, ninguna. */
-function matchPieces(pieces:readonly SentPiece[],now:ReadonlyMap<string,Placed>,taken:ReadonlySet<string>):Map<SentPiece,Placed>{
-  const found=new Map<SentPiece,Placed>(),used=new Set<string>();
-  for(const piece of pieces){const hit=now.get(piece.id);if(hit){found.set(piece,hit);used.add(piece.id);}}
+/** Empareja lo mandado con las piezas de hoy por identidad: el mismo id; el mismo id adentro de otro grupo o fuera del que tenía; o la
+ * misma pieza en otra copia del mueble. Se resuelve el pedido entero de una vez, siempre una con una: si hay dos candidatas, ninguna.
+ * `away`: siguen en el modelo, fuera de la guía. Ninguna pieza de hoy ocupa su lugar. */
+function matchPieces(sentIds:readonly string[],now:ReadonlyMap<string,Placed>,away:ReadonlySet<string>):Map<string,Placed>{
+  const found=new Map<string,Placed>(),used=new Set<string>();
+  for(const id of sentIds){const hit=now.get(id);if(hit){found.set(id,hit);used.add(id);}}
   for(const fits of [(a:string,b:string)=>inside(a,b)||inside(b,a),()=>true]){
-    const left=pieces.filter(piece=>!found.has(piece)),byLeaf=new Map<string,string[]>(),wanted=new Map<string,SentPiece[]>();
-    for(const id of now.keys())if(!used.has(id)&&!taken.has(id)){const key=leaf(id),list=byLeaf.get(key);if(list)list.push(id);else byLeaf.set(key,[id]);}
-    const options=left.map(piece=>({piece,ids:(byLeaf.get(leaf(piece.id))||[]).filter(id=>fits(id,piece.id))}));
-    for(const {piece,ids} of options)for(const id of ids){const list=wanted.get(id);if(list)list.push(piece);else wanted.set(id,[piece]);}
-    for(const {piece,ids} of options)if(ids.length===1&&wanted.get(ids[0])!.length===1){found.set(piece,now.get(ids[0])!);used.add(ids[0]);}
+    const byLeaf=new Map<string,string[]>(),wanted=new Map<string,number>();
+    for(const id of now.keys())if(!used.has(id)){const key=leaf(id),list=byLeaf.get(key);if(list)list.push(id);else byLeaf.set(key,[id]);}
+    const options=sentIds.filter(id=>!found.has(id)&&!away.has(id)).map(sentId=>({sentId,ids:(byLeaf.get(leaf(sentId))||[]).filter(id=>fits(id,sentId))}));
+    for(const {ids} of options)for(const id of ids)wanted.set(id,(wanted.get(id)||0)+1);
+    for(const {sentId,ids} of options)if(ids.length===1&&wanted.get(ids[0])===1){found.set(sentId,now.get(ids[0])!);used.add(ids[0]);}
   }
   return found;
 }
@@ -86,8 +87,9 @@ export function compareSent(sent:Sent,now:NowOrder):SentComparison{
   const byKey=new Map(now.boards.map(board=>[board.key,board])),sentKeys=new Set(sent.boards.map(board=>board.key));
   const alike=(a:BoardId,b:BoardId)=>a.name===b.name&&a.sku===b.sku&&a.thicknessMm===b.thicknessMm;
   const pairs=sent.boards.map(board=>({board:{...board,pieces:board.pieces.map(piece=>({...piece,edges:piece.edges.map(edgeNow)}))},today:byKey.get(board.key)||now.boards.find(item=>!sentKeys.has(item.key)&&alike(item,board))}));
-  const exact=new Set(sent.boards.flatMap(board=>board.pieces.filter(piece=>places.has(piece.id)).map(piece=>piece.id)));
-  const away=new Set(sent.outside),matches=pairs.map(({board})=>matchPieces(board.pieces,places,exact));
+  // Una pieza puede figurar en dos TXT (salió en una placa y después en otra): es una sola.
+  const away=new Set(sent.outside),all=matchPieces([...new Set(sent.boards.flatMap(board=>board.pieces.map(piece=>piece.id)))],places,away);
+  const matches=pairs.map(({board})=>new Map(board.pieces.flatMap(piece=>{const hit=all.get(piece.id);return hit?[[piece,hit] as const]:[];})));
   const origin=new Map<string,SentBoard[]>();
   matches.forEach((found,index)=>{for(const {piece} of found.values()){const list=origin.get(piece.id);if(list)list.push(pairs[index].board);else origin.set(piece.id,[pairs[index].board]);}});
   const moved=new Set<string>(),renamed=new Set<string>(),outside=new Set<string>(),paired=new Set<NowBoard>();

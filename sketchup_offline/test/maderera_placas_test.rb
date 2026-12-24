@@ -609,6 +609,25 @@ class MadereraSentOrdersTest < Minitest::Test
     @model.entities.delete(@model.entities.find { |entity| entity.persistent_id==1 });analyze('2');export
     assert_equal all-first,sent['boards'].first['pieces'].map { |piece| piece['id'] }.sort
   end
+  # Dos copias del mismo mueble repiten el id de sus piezas: que una esté en la guía no dice nada de la otra.
+  def test_a_copy_in_the_guide_does_not_stand_for_the_one_left_out
+    @model.entities << Sketchup::Group.new(3,'Bajo Mesada copia',@model.entities.find { |entity| entity.persistent_id==1 }.definition)
+    analyze('1','3');export;both=sent['boards'].first['pieces'].map { |piece| piece['id'] }.sort;first=both.grep(%r{\A1/})
+    refute_empty first;assert_equal first.map { |id| id.sub('1/','3/') },both-first
+    analyze('3');assert_equal first,sent['outside'].sort
+    export;assert_equal both,sent['boards'].first['pieces'].map { |piece| piece['id'] }.sort,'Exportar una copia no olvida la otra'
+    paint(@roble);export;assert_equal({'Roble'=>both-first,'Melamina Jade'=>first},sent['boards'].to_h { |board| [board['name'],board['pieces'].map { |piece| piece['id'] }.sort] })
+  end
+  # La placa vieja ya no está y se volvió a mandar una sola de las dos copias: la otra sigue anotada donde salió.
+  def test_sending_one_copy_again_does_not_forget_the_other_one
+    @model.entities << Sketchup::Group.new(3,'Bajo Mesada copia',@model.entities.find { |entity| entity.persistent_id==1 }.definition)
+    analyze('1','3');piece=->(id) { {'id'=>id,'code'=>'','name'=>'Lateral','base'=>700,'height'=>300,'edges'=>[nil]*4} }
+    board=->(key,*ids) { {'key'=>key,'savedAt'=>Time.now.iso8601,'edgeNames'=>{},'pieces'=>ids.map(&piece)} }
+    old={'header'=>{'roots'=>[]},'boards'=>[board.call('vieja','1/11','3/11','9/1/11')]}
+    work={'roots'=>[['1','A',3],['3','B',3]],'pieces'=>%w[1/11 3/11].map { |id| {'id'=>id,'name'=>'Lateral','size'=>[700,300]} }}
+    merged=PlanosSanto::SentOrders.new(@model,@dir,{}).send(:merge,old,[board.call('nueva','1/11')],work,%w[nueva otra],false)
+    assert_equal [['nueva',['1/11']],['vieja',['3/11']]],merged.map { |item| [item['key'],item['pieces'].map { |one| one['id'] }] },'9/1/11 es la misma 1/11, desagrupada'
+  end
   def test_old_and_extra_records_are_pruned_and_expire
     export;folder=File.join(@dir,'pedidos');own=files.first;kind=PlanosSanto::SentOrders
     105.times { |i| name=File.join(folder,format('%032x.json',i));File.write(name,'x');File.utime(Time.now-i*60,Time.now-i*60,name) }

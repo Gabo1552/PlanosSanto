@@ -482,7 +482,9 @@ module PlanosSanto
     end
     def merge(old,fresh,work,listed,all)
       return fresh unless old && same_work?(old,work)
-      again=fresh.flat_map { |board| board['pieces'] }.to_h { |piece| [leaf(piece['id']),true] }
+      again=fresh.flat_map { |board| board['pieces'] }.flat_map { |piece| [piece['id'],leaf(piece['id'])] }.to_h { |id| [id,true] }
+      # Volvió a salir: con su misma ruta o, si ya no está ahí, con otra (se agrupó, se copió).
+      resent=->(piece) { again.key?(piece['id']) || (again.key?(leaf(piece['id'])) && entity(piece['id']).nil?) }
       outside=beyond_guide(work)
       kept=old['boards'].filter_map do |board|
         current=fresh.find { |entry| entry['key']==board['key'] }
@@ -492,15 +494,16 @@ module PlanosSanto
           next
         end
         next board if listed.include?(board['key'])
-        pieces=board['pieces'].select { |piece| all ? outside.call(piece) : !again.key?(leaf(piece['id'])) }
+        pieces=board['pieces'].select { |piece| outside.call(piece) || (!all && !resent.call(piece)) }
         board.merge('pieces'=>pieces) unless pieces.empty?
       end
       fresh+kept
     end
     # Piezas de muebles que siguen en el modelo y hoy no están en la guía: no se sabe si cambiaron.
     def beyond_guide(work)
-      now=work['pieces'].to_h { |piece| [leaf(piece['id']),true] };roots=work['roots'].map { |id,*| "#{id}/" }
-      ->(piece) { !now.key?(leaf(piece['id'])) && !"#{piece['id']}/".start_with?(*roots) && !entity(piece['id']).nil? }
+      # Por la ruta entera: las copias de un mueble repiten el id de sus piezas.
+      roots=work['roots'].map { |id,*| "#{id}/" }
+      ->(piece) { !"#{piece['id']}/".start_with?(*roots) && !entity(piece['id']).nil? }
     end
     # La misma obra: al menos un cuarto de lo mandado sigue con su id y el mismo nombre o medida, o la mitad de los muebles
     # sigue en el modelo con su nombre. Un id solo no alcanza: dos modelos hechos desde la misma plantilla los repiten.
