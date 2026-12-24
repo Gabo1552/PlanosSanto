@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require_relative 'grain_double'
 require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../piece_grain'
+require_relative 'open_group_double'
 
 class PieceGrainTest < Minitest::Test
   G=PlanosSanto::Grain
@@ -42,6 +43,18 @@ class PieceGrainTest < Minitest::Test
   def info(id)
     snapshot=PlanosSanto::NameManager.new(@model).inventory;node=snapshot[:index].fetch(id)
     @grain.send(:info,node)
+  end
+
+  # 0.8.54: con el mueble abierto SketchUp informa sus piezas en coordenadas del mundo; multiplicar otra vez por el
+  # mueble lo giraba dos veces (acostado 90° en X quedaba de cabeza y el criterio elegía otra veta).
+  def test_open_furniture_keeps_the_same_automatic_grain
+    @root.transformation=T.new([1,0,0,0, 0,0,1,0, 0,-1,0,0, 5,7,9,1])
+    pick=lambda { %w[1/11 1/12 1/13 1/15].map { |id| info(id).values_at('axis','direction','review') } }
+    closed=pick.call
+    OpenGroupDouble.open(@model,[@root])
+    assert_equal closed,pick.call
+  ensure
+    OpenGroupDouble.close(@model)
   end
 
   # --- Criterio automático ---------------------------------------------------------------------------
