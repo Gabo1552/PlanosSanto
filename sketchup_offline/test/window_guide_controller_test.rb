@@ -118,4 +118,24 @@ class WindowGuideControllerTest < Minitest::Test
     broken=edits;broken.first['pieces'].pop
     assert dispatch('maderera_boards','furniture'=>broken)['guideUnsaved'],'Una guía de la ventana inválida no frena la optimización'
   end
+
+  # 0.8.56: lo mandado se recuerda solo si se guardó el TXT. Sin archivo SKP vale mientras el modelo siga abierto, pasa a su
+  # archivo al guardarlo y no llega a otro modelo.
+  def test_a_txt_is_remembered_only_when_saved_and_an_unsaved_model_keeps_it_until_it_has_a_file
+    store=PlanosSanto::CatalogStore.new(directory:@dir)
+    sheet=store.save([store.new_item('Melamina','sheet').merge('sku'=>'M','supplier'=>'Prueba','widthMm'=>1830,'lengthMm'=>2750,'grain'=>true)],0)['items'].first
+    @model.materials[0].planos_binding=JSON.generate(PlanosSanto::MaterialResolver.binding_for(sheet));dispatch('scan');dispatch('generate','ids'=>%w[1 2])
+    before=[Marshal.dump(@model.attributes),@model.operations.length];key=dispatch('maderera_boards')['boards'].first['key']
+    export=->(target) { UI.stub(:savepanel,->(*_args) { target }) { dispatch('maderera_txt','key'=>key,'rotate'=>false) } }
+    assert export.call(nil)['cancelled'];assert_equal 'none',dispatch('maderera_boards')['sent']['status'],'Cancelar no recuerda nada'
+    assert_equal ['ok',true],export.call(File.join(@dir,'placa.txt'))['sent'].values_at('status','unsaved')
+    kept=dispatch('maderera_boards')['sent'];assert_equal ['ok',true,1],[kept['status'],kept['unsaved'],kept['boards'].length]
+    refute File.exist?(File.join(@dir,'pedidos'))
+    @model.define_singleton_method(:path) { 'C:\\Obras\\Nueva.skp' }
+    saved=dispatch('maderera_boards')['sent'];assert_equal ['ok',nil,kept['boards']],saved.values_at('status','unsaved','boards')
+    assert_equal 1,Dir[File.join(@dir,'pedidos','*.json')].length
+    assert_equal before,[Marshal.dump(@model.attributes),@model.operations.length],'Exportar no toca el modelo'
+    @controller.instance_variable_set(:@unsaved_orders,{'model'=>@model,'record'=>{}});@controller.context_changed(@model,replaced:true)
+    assert_nil @controller.instance_variable_get(:@unsaved_orders),'El mismo objeto con otro modelo adentro empieza de nuevo'
+  end
 end

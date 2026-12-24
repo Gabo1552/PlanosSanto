@@ -1,7 +1,7 @@
-import {useCallback,useEffect,useMemo,useRef,useState,type Dispatch,type KeyboardEvent as ReactKeyboardEvent,type SetStateAction} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {request} from './bridge';
 import {mm} from '../../lib/model';
-import {catalogComplete,completeness,cutFields,cutText,parseCut,plural,readCutText,rowDimensions,type CutField,type MaderaCut} from './workshopRules';
+import {catalogComplete,completeness,cutFields,cutText,parseCut,plural,readCutText,type CutField,type MaderaCut} from './workshopRules';
 import CatalogV2Tools,{CompatibleEdges,ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type MaterialOptimization,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,unplacedCount,unplacedText,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
@@ -12,6 +12,8 @@ import type {GuideFurniture} from './guide';
 import {missingPieces,pieceControl,type ControlModel} from './modelControl';
 import {matchesSearch} from './materialLibraryModel';
 import {CONTROL_LIST,PieceControlView} from './PieceControlView';
+import SentChanges from './SentChanges';
+import type {Sent} from './sentOrders';
 import './tokens.css';
 import './workshop.css';
 
@@ -25,10 +27,11 @@ export type OrderRow={id:string;include:boolean;excludeReason:string;detail:stri
 export type Geometry={lengths:number[];bounds:{min:number[];max:number[]};scales:number[];mirrored:boolean;rectangular:boolean;vertices:number[][];triangles:number[][]};
 export type OrderPlan={schema:1;fingerprint:string;catalogRevision:number;profile:{encoding:string;decimal:string;header:boolean};rows:OrderRow[];geometry:Record<string,Geometry>;detailCode?:'none'|'module_piece'|'module_piece_if_any';codes?:Record<string,string>};
 /** 0.8.20 «Maderera»: todas las piezas de los muebles analizados, por placa (Workshop#boards). */
-type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];unlinkedEdges?:UnlinkedEdges;guideUnsaved?:boolean};
+type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];unlinkedEdges?:UnlinkedEdges;guideUnsaved?:boolean;/** 0.8.56: lo mandado en el último TXT de cada placa. */sent?:Sent};
+type SentReply={sent?:Sent;/** El TXT se guardó y no se pudo recordar. */sentNotice?:string};
 type TxtFile={key:string;name:string;sku:string;thicknessMm:number;edges:BoardEdge[];pieces:number;textRows:number;rotated:number};
-type TxtResult={cancelled?:boolean;path:string;guideUnsaved?:boolean;openId?:string;fileName?:string}&TxtFile;
-type AllResult={cancelled?:boolean;guideUnsaved?:boolean;directory:string;openId?:string;fileName?:string;files:(TxtFile&{file:string})[];skipped:{key:string;name:string;thicknessMm:number;reason:string}[]};
+type TxtResult=SentReply&{cancelled?:boolean;path:string;guideUnsaved?:boolean;openId?:string;fileName?:string}&TxtFile;
+type AllResult=SentReply&{cancelled?:boolean;guideUnsaved?:boolean;directory:string;openId?:string;fileName?:string;files:(TxtFile&{file:string})[];skipped:{key:string;name:string;thicknessMm:number;reason:string}[]};
 const kinds:Record<string,string>={hardware:'Herraje',unknown:'Sin resolver',sheet:'Placa',edge:'Canto',solid_wood:'Madera maciza',dimensional:'Listón / perfil',veneer:'Lámina'};
 const n=(value:string)=>value.trim()===''?null:Number(value);
 /** 0.8.50: «Traer materiales del modelo» suma solo los que no tienen ficha. */
@@ -48,12 +51,8 @@ const portalHint=(file:Pick<TxtFile,'name'|'thicknessMm'|'edges'>)=>`En el porta
 /** windowGuide (0.8.42): la guía que muestra la ventana (ediciones sin guardar incluidas). Con ella la maderera nombra las
  * piezas igual que el PDF; si falta o tiene un nombre incompleto, Ruby usa la última guía guardada y lo avisa. */
 type WindowGuide=()=>GuideFurniture[]|undefined;
-/** TXT guardados mientras la ventana está abierta, por placa, y con qué piezas salieron. 0.8.52: viven en App, para que el aviso de
- * TXT viejo no se pierda al ir a otra sección y volver. */
-export type SavedTxt=Record<string,{label:string;content:string}>;
-type SavedTxtProps={savedTxt:SavedTxt;setSavedTxt:Dispatch<SetStateAction<SavedTxt>>};
 const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
-export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads=0,onRefresh,model,savedTxt,setSavedTxt}:SavedTxtProps&{onRefresh?:()=>Promise<boolean>;/** 0.8.53: el modelo analizado y los muebles de la guía, para contar todas las piezas. */model?:ControlModel;onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void;/** 0.8.50: ficha de la biblioteca en Materiales. */onEditMaterial?:(catalogId:string)=>void;/** Fila de la pieza en Piezas. */onShowPiece?:(id:string)=>void;/** Cambia cuando la ventana releyó el modelo: Maderera vuelve a pedir sus datos sin cerrar lo que se mira. */modelReads?:number}){
+export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads=0,onRefresh,model}:{onRefresh?:()=>Promise<boolean>;/** 0.8.53: el modelo analizado y los muebles de la guía, para contar todas las piezas. */model?:ControlModel;onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void;/** 0.8.50: ficha de la biblioteca en Materiales. */onEditMaterial?:(catalogId:string)=>void;/** Fila de la pieza en Piezas. */onShowPiece?:(id:string)=>void;/** Cambia cuando la ventana releyó el modelo: Maderera vuelve a pedir sus datos sin cerrar lo que se mira. */modelReads?:number}){
  const boards=initialTab==='order';
  const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file?:ExportedFile;missing?:boolean}>(),[listOpen,setListOpen]=useState(false);
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
@@ -82,22 +81,15 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
    {!busy&&exported&&exported.text===notice&&<div className="workshop-export-actions">{exported.missing&&<button type="button" onClick={showList}>Ver qué falta</button>}{exported.file&&<ExportOpenActions file={exported.file} onError={setError}/>}</div>}
-   {boards?<BoardsSection savedTxt={savedTxt} setSavedTxt={setSavedTxt} onRefresh={onRefresh} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} modelReads={modelReads} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file,missing)=>{setNotice(text);setExported(file||missing?{text,file,missing}:undefined);}} model={model} listOpen={listOpen} setListOpen={setListOpen} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {boards?<BoardsSection onRefresh={onRefresh} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} modelReads={modelReads} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file,missing)=>{setNotice(text);setExported(file||missing?{text,file,missing}:undefined);}} model={model} listOpen={listOpen} setListOpen={setListOpen} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
 type Run=(operation:()=>Promise<void>,label?:string,action?:string,keep?:boolean)=>Promise<void>;
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile,missing?:boolean)=>void};
 
-/** Lo que un TXT dice de cada pieza (medidas, nombre, código, lados y sus cantos) y si la placa tiene veta, que decide si se puede girar
- * (0.8.52), en texto para comparar. El giro elegido en Ajustes queda afuera: no es un cambio del modelo. */
-function txtContent(data:BoardsResult,board:ProjectBoard):string{
- const rows=new Map(data.plan.rows.map(row=>[row.id,row]));
- return JSON.stringify([board.grain===false,board.edges.map(edge=>[edge.code,edge.catalogId]),board.rowIds.map(id=>{const row=rows.get(id),geometry=data.plan.geometry[id];if(!row)return '';
-  return JSON.stringify([row.detail,data.plan.codes?.[id]||'',geometry?rowDimensions(row,geometry):null,row.edgeMap.map(role=>role===1?row.principalId:role===2?row.secondaryId:0),row.flipX,row.flipY,row.frontSign]);}).sort()]);
-}
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
-function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads,onRefresh,model,listOpen,setListOpen,savedTxt,setSavedTxt}:SectionProps&SavedTxtProps&{model?:ControlModel;listOpen:boolean;setListOpen:(open:boolean)=>void;onRefresh?:()=>Promise<boolean>;modelReads:number;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
+function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads,onRefresh,model,listOpen,setListOpen}:SectionProps&{model?:ControlModel;listOpen:boolean;setListOpen:(open:boolean)=>void;onRefresh?:()=>Promise<boolean>;modelReads:number;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen),[detail,setDetail]=useState(false);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
@@ -108,10 +100,9 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  // 0.8.50: si lo que cambió fue el modelo, se releen los datos sin cerrar el material abierto ni borrar el último aviso.
  const seenReads=useRef(modelReads);
  useEffect(()=>{const keep=seenReads.current!==modelReads;seenReads.current=modelReads;void run(load,'Leyendo las piezas de los muebles analizados…','refresh',keep);},[run,load,modelReads]);
- // Si el modelo cambió después de guardar un TXT, se dice cuáles quedaron viejos.
  const lastExport=useRef('');
- const remember=(keys:string[])=>{if(!data)return;const next=Object.fromEntries(data.boards.filter(board=>keys.includes(board.key)).map(board=>[board.key,{label:boardLabel(board),content:txtContent(data,board)}]));setSavedTxt(current=>({...current,...next}));};
- const oldTxt=useMemo(()=>data?Object.entries(savedTxt).flatMap(([key,saved])=>{const board=data.boards.find(item=>item.key===key);return !board?[`${saved.label} (ya no está en el proyecto)`]:txtContent(data,board)!==saved.content?[saved.label]:[];}):[],[data,savedTxt]);
+ // 0.8.56: lo que Ruby recordó de este TXT reemplaza a lo anterior, sin volver a pedir las placas.
+ const remembered=({sent,sentNotice}:SentReply)=>{if(sent)setData(current=>current&&{...current,sent});return sentNotice?` ${sentNotice}`:sent?.setAside?' El registro del TXT anterior estaba dañado: quedó aparte.':'';};
  // 0.8.50: vuelve a leer el modelo y rehace la guía, como en Muebles; App cambia la lectura y las placas se piden de nuevo.
  const update=async()=>{if(onRefresh){keepFocus();await onRefresh();}else await run(load,'Leyendo las piezas de los muebles analizados…','refresh');};
  const choose=(next:MaderaCut)=>{rotation.current=`${method}:${method==='experto'?true:next.allowRotate}`;setCut(next);storeCut(next);};
@@ -139,18 +130,18 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
   const result=await request<TxtResult>('maderera_txt',{key:board.key,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   // UX-09: el nombre del archivo, no la ruta; «líneas» solo si no coinciden con las piezas. «Abrir carpeta» va al lado.
   if(result.cancelled){notify('Exportación cancelada.');return;}
-  remember([board.key]);lastExport.current=board.key;
+  const memory=remembered(result);lastExport.current=board.key;
   const missing=control?.out.length??0,rows=result.textRows!==result.pieces?` en ${plural(result.textRows,'línea','líneas')}`:'';
-  notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}).${unplacedNote(optimization?.materials.find(m=>m.key===board.key))}${missingNote(missing)} ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true),missing>0);
+  notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}).${unplacedNote(optimization?.materials.find(m=>m.key===board.key))}${missingNote(missing)} ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}${memory}`,exportedFile(result,true),missing>0);
  }),`Exportando el TXT de ${boardLabel(board)}…`,board.key);};
  const exportAll=()=>void run(()=>refreshAfter(async()=>{
   const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   if(result.cancelled){notify('Exportación cancelada.');return;}
-  remember(result.files.map(file=>file.key));lastExport.current='';
+  const memory=remembered(result);lastExport.current='';
   // Lo que salió de verdad: si Ruby saltea una placa, sus piezas también faltan.
   const missing=control?Math.max(0,control.total-result.files.reduce((sum,file)=>sum+file.pieces,0)):0;
   const short=result.files.filter(file=>unplacedOf(file.key)>0);
-  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}: ${result.files.map(file=>file.file).join(', ')}.${short.length?` Atención, sin ubicar en placas: ${short.map(file=>`${boardLabel(file)} (${plural(unplacedOf(file.key),'pieza','piezas')})`).join(', ')}. Confirmá con la maderera cuántas placas comprar.`:''}${missingNote(missing)}${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}`,exportedFile(result,true),missing>0);
+  notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}: ${result.files.map(file=>file.file).join(', ')}.${short.length?` Atención, sin ubicar en placas: ${short.map(file=>`${boardLabel(file)} (${plural(unplacedOf(file.key),'pieza','piezas')})`).join(', ')}. Confirmá con la maderera cuántas placas comprar.`:''}${missingNote(missing)}${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}${memory}`,exportedFile(result,true),missing>0);
  }),'Exportando un TXT por placa…','all');
  const unsavedNote=' La guía tiene cambios sin guardar: los nombres y códigos del TXT son los de la última guía guardada.';
  const highlight=(id:string)=>{keepFocus();void run(async()=>{await request('piece_highlight',{pieceId:id});notify('Pieza resaltada en SketchUp. Volvé a esta ventana para seguir.');},'Resaltando en SketchUp…','highlight');};
@@ -173,7 +164,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
    </fieldset>}
   </div>}
   {control&&<PieceControlView control={control} open={listOpen} onToggle={setListOpen}/>}
-  {oldTxt.length>0&&<p className="warning workshop-txt-old" role="status">{oldTxt.length===1?`El TXT guardado de ${oldTxt[0]} quedó viejo: el modelo cambió después. Volvé a exportar.`:`Quedaron viejos ${oldTxt.length} TXT guardados (${oldTxt.join(', ')}): el modelo cambió después. Volvé a exportar.`}</p>}
+  {data?.sent&&<SentChanges sent={data.sent} data={data}/>}
   {data?.guideUnsaved&&<p className="workshop-hint workshop-note" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; el TXT usa los nombres de la última guía guardada.</p>}
   {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} unassigned={unassigned} counted methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} refreshing={busy} exporting={current} onExport={exportBoard} onHighlight={highlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} onOpen={opened} onDetail={setDetail}>
    <EdgeTotalsView plan={data.plan} catalog={data.catalog} boards={data.boards} busy={busy||validating} onOpenMaterial={onOpenMaterial} unlinked={data.unlinkedEdges} allowance={method==='experto'?{kind:'percent',factor:1.15}:{kind:'strip',mm:cut.edgeExtraMm}}/>
