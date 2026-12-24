@@ -185,6 +185,12 @@ class CutlistTest < Minitest::Test
     refute_equal 'catalog',find(result,'Dos placas')['material']['source']
     assert_equal 'same',side(find(result,'Lado gemelo'),'arr')['reason']||'same';assert_empty find(result,'Lado gemelo')['edges'].filter_map { |e| e['paintedNames'] }
   end
+  # 0.8.53: un listón de 10 cortado de una placa de 18, con canto en sus dos caras de 18.
+  def test_a_strip_banded_on_its_wide_sides_shows_its_board_and_both_edges
+    piece('1/1',[700,18,10],{'+z'=>'edge-a','-z'=>'edge-a'},name:'Listón');row=find(build,'Listón')
+    assert_equal ['Melamina Blanca 18','catalog',18.0,700.0,10.0],[*row['material'].values_at('name','source'),*row.values_at('thicknessMm','lengthMm','widthMm')]
+    assert_equal [700.0,700.0],row['strips'].map { |s| s['lengthMm'] };assert_empty row['notes'].grep(/placa/)
+  end
   # 0.8.53: el mismo redondeo que Maderera (décimos): una sección acá es una placa allá.
   def test_sections_round_the_thickness_like_the_supplier_boards
     [15.05,15,14.96,14.95].each_with_index { |mm,i| piece("1/#{i+1}",[700,450,mm],name:"Pieza #{mm}") }

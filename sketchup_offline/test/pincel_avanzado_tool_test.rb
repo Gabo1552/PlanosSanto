@@ -1766,6 +1766,16 @@ class PavPincelEnVista0843Test < Minitest::Test
     assert_equal true,hover['verdict']['ok'];click_on(@doors[0],2)
     refute @board.entities[2].material.equal?(@edge)
   end
+  # 0.8.53: un listón más angosto que su placa, con canto en sus dos caras más anchas: el canto de la punta vuelve a la placa.
+  def test_a_strip_banded_on_its_wide_sides_still_knows_its_board
+    fixture!(doors:1);native=@smart.native;node={'_entity'=>@doors[0],'_parents'=>[@root],'id'=>'1/11'}
+    sizes=native.physical_sizes(node,native.geometry(node)['localBounds'])
+    @board.entities.each { |face| face.material=face.back_material=face.normal.to_a[2].abs>0.9 || face.normal.to_a[0].abs>0.9 ? @edge : @sheet }
+    [[18.0,[@sheet]],[60.0,[]]].each do |wide,found|
+      @doors[0].transformation=Geom::Transformation.scale(*[700.0,wide,10.0].zip(sizes).map { |to,from| to/from })
+      assert_equal found,native.boards(node,nil),"Ancho #{wide}"
+    end
+  end
   # 0.8.53: la ficha del canto o de la placa no está en esta computadora: el clic hace lo que dice el globo.
   def test_remove_edge_without_the_fichas_in_this_library_does_what_the_tooltip_says
     [[SHEET],[EDGE],[]].each do |items|

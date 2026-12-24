@@ -48,22 +48,28 @@ module PlanosSanto
     def self.sheet_key(material)
       material && material['category']=='sheet' && material['native_status']=='valid' ? material.dig('native_binding','catalogId') : nil
     end
-    # Las caras grandes de una pieza del recorrido: las de los dos planos del lado más chico, sin fondos de ranuras ni de
-    # agujeros. Una pieza que no es una caja no tiene caras justo ahí: se toman las paralelas.
-    def self.big_faces(piece)
+    # Las caras grandes de una pieza del recorrido: las de los dos planos del lado más chico (MaterialResolver.broad_axis),
+    # sin fondos de ranuras ni de agujeros. Una pieza que no es una caja no tiene caras justo ahí: se toman las paralelas.
+    def self.big_faces(piece,materials)
       faces=piece ? piece['faces'] : [];points=faces.flat_map { |face| Array(face['vertices_mm']) }
       return [] if points.empty?
       low,high=points.transpose.map(&:min),points.transpose.map(&:max);lengths=piece['axis_lengths_mm'] || high.zip(low).map { |a,b| a-b }
-      axis=(0..2).min_by { |i| [lengths[i],i] }
-      flat=faces.select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][axis].to_f.abs>0.999 }
-      outer=flat.select { |face| [low,high].any? { |side| Array(face['vertices_mm']).all? { |point| (point[axis]-side[axis]).abs<=0.01 } } }
-      outer.empty? ? flat : outer
+      on=lambda do |axis|
+        flat=faces.select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][axis].to_f.abs>0.999 }
+        outer=flat.select { |face| [low,high].any? { |side| Array(face['vertices_mm']).all? { |point| (point[axis]-side[axis]).abs<=0.01 } } }
+        outer.empty? ? flat : outer
+      end
+      on.call(MaterialResolver.broad_axis(lengths) { |axis| edges_only?(on.call(axis),materials) })
+    end
+    def self.edges_only?(faces,materials)
+      shown=MaterialResolver.shown_materials(face_ids(faces))
+      shown.any? && shown.all? { |id| materials[id] && materials[id]['category']=='edge' }
     end
     def self.face_ids(faces);faces.map { |face| [face['front_material_id'],face['back_material_id']] };end
     # Placas de la pieza (MaterialResolver.boards) como materiales del recorrido. materials: id → material.
     def self.boards(piece,materials)
       return [] unless piece
-      MaterialResolver.boards(face_ids(big_faces(piece)),face_ids(piece['faces'])) { |id| sheet_key(materials[id]) }.map { |id| materials[id] }
+      MaterialResolver.boards(face_ids(big_faces(piece,materials)),face_ids(piece['faces'])) { |id| sheet_key(materials[id]) }.map { |id| materials[id] }
     end
 
     # Campos opcionales del borrador (no de las filas): vínculos de cantos, código en el detalle y línea de base.
@@ -399,7 +405,7 @@ module PlanosSanto
     # Los lados en 0 que no se sabe si llevan canto, con la misma lectura que Muebles y Piezas (Cutlist.side_paint).
     def print_review_sides(row,observation,sides,unlinked)
       require_relative 'cutlist' unless defined?(Cutlist)
-      piece=piece(row['id']);big=self.class.big_faces(piece);context={'materials'=>known}
+      piece=piece(row['id']);big=self.class.big_faces(piece,known);context={'materials'=>known}
       sides.each_index.filter_map do |index|
         next unless sides[index]==0
         found=unlinked.find { |entry| entry['side']==index }
@@ -412,7 +418,7 @@ module PlanosSanto
     def unread_review(id,stage)
       return [] if stage['unread'].empty?
       require_relative 'cutlist'
-      observed=piece(id);big=self.class.big_faces(observed)
+      observed=piece(id);big=self.class.big_faces(observed,known)
       stage['unread'].flat_map do |index,side|
         paint=Cutlist.side_paint(side,observed,big,{'materials'=>known})
         used=side['faceMaterials'].flat_map { |face| [face['front_material_id'],face['back_material_id']] }.compact.uniq
@@ -431,9 +437,8 @@ module PlanosSanto
     # espesor en el lado que sí está en la ficha; si las caras de ese lado llevan canto, el canto dice que no es el espesor.
     def thickness_axis(lengths,board,observed)
       list=board ? SupplierOrder.thicknesses(board) : []
-      by_size=(0..2).sort_by { |i| [lengths[i],i] };found=by_size.find { |i| CatalogStore.in_list?(list,lengths[i]) }
-      return by_size.first if found.nil? || found==by_size.first || edge_on?(observed,found)
-      found
+      by_size=(0..2).sort_by { |i| [lengths[i],i] }
+      by_size.find { |i| CatalogStore.in_list?(list,lengths[i]) && !edge_on?(observed,i) } || by_size.first
     end
     def edge_on?(observed,axis)
       observed && observed['faces'].any? do |face|

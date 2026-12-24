@@ -13,7 +13,7 @@ Origen: seis recorridos de punta a punta sobre la 0.8.52. El problema de fondo e
 5. **Una obra con un pedido guardado antes de la 0.8.20** ya no pide la placa vieja: manda la que está pintada. El pedido guardado no se borra ni se cambia.
 6. «Quitar canto» funciona aunque la ficha del canto o de la placa no esté en esta computadora.
 7. Piezas agrupa los espesores con el mismo redondeo que Maderera.
-8. Un listón más angosto que el espesor de su placa (700 × 18 × 10 en placa de 18) sale como placa de 18.
+8. Un listón más angosto que el espesor de su placa (700 × 18 × 10 en placa de 18) sale como placa de 18. También con canto en sus dos caras de 18.
 
 ## Control antes de exportar
 
@@ -55,6 +55,7 @@ En el modelo de prueba, los TXT de antes y después salen iguales, salvo la lín
 - Si se guarda la guía mientras falta un mueble, lo que se le editó sin guardar queda solo en la ventana, y se avisa.
 - Una nota corrida al borde no vuelve a su lugar si después se deshace el achique y ya había otros cambios sin guardar.
 - Los cantos elegidos a mano en un pedido viejo siguen valiendo.
+- Una pieza de más de 50 mm de ancho con las dos caras grandes pintadas de canto queda «sin placa»: se toma como mal pintada.
 - Se siguen proponiendo como «Puerta», en «Revisar»: el panel ciego de un esquinero, el esquinero en L y la mesa de luz de un cajón sin la caja dibujada.
 - Una puerta de varias piezas se junta solo si sus nombres empiezan con «Puerta».
 - Pendiente para la próxima: tamaño de las barras del pincel con la pantalla de Windows al 125 % o más, el resaltado con un grupo abierto y las notas de piezas tapadas en Exterior.

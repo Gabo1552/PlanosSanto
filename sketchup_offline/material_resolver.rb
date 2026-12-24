@@ -83,6 +83,16 @@ module PlanosSanto
       shown.select(&sheet).uniq(&sheet)
     end
 
+    # Eje que cruza las caras grandes: el del lado más chico. En un listón más angosto que el espesor de su placa ese lado
+    # es el ancho y sus caras llevan canto: ahí las caras de la placa son las del lado que sigue. Un ancho mayor a STRIP_MM
+    # es un panel: con canto en sus dos caras está mal pintado y no se le adivina la placa.
+    # El bloque dice si las caras de un eje muestran solo cantos.
+    STRIP_MM = 50.0
+    def self.broad_axis(lengths)
+      first, second = (0..2).sort_by { |i| [lengths[i], i] }
+      lengths[second] <= STRIP_MM && yield(first) ? second : first
+    end
+
     def self.shown_materials(faces)
       faces.filter_map { |front, back| front || back }.uniq
     end

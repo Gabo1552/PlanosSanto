@@ -208,10 +208,16 @@ module PlanosSanto
     end
 
     # The two broad sides of the piece (every planar face on them), or [] when
-    # they cannot be told. data: axes, and the hover's memo.
-    def broad_faces(node,data={})
+    # they cannot be told. data: axes, and the hover's memo. A strip with both
+    # smallest sides edge banded shows its board on the next ones (broad_axis).
+    def broad_faces(node,inherited,data={})
       frame=boundary_frame(node,data['axes'] ? data : data.merge('axes'=>automatic_axes(node)))
-      %w[min max].flat_map { |side| frame[:groups][[frame[:thickness],side]] }
+      on=lambda { |axis| %w[min max].flat_map { |side| frame[:groups][[axis,side]] } }
+      axis=MaterialResolver.broad_axis(frame[:sizes]) do |smallest|
+        shown=on.call(smallest).filter_map { |face| face.material || inherited || face.back_material }
+        shown.any? && shown.all? { |material| edge_material?(material) }
+      end
+      on.call(axis)
     rescue ExportError
       []
     end
@@ -220,7 +226,7 @@ module PlanosSanto
     # missing from this computer's library.
     def boards(node,inherited,data={})
       shown=lambda { |list| list.map { |face| [face.material || inherited,face.back_material || inherited] } }
-      MaterialResolver.boards(shown.call(broad_faces(node,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
+      MaterialResolver.boards(shown.call(broad_faces(node,inherited,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
     end
     # 0.8.53: what «Pintar pieza» also repaints: the other faces that show the
     # board the broad ones have now (same ficha or same material, own or

@@ -120,6 +120,21 @@ class OrderProposalTest < Minitest::Test
     assert_equal [10,[1,0,0,0]],[@service.row_thickness(row(plan,'1/4')),row(plan,'1/4')['edgeMap']],'El canto no se pierde'
     assert_empty @service.validate(plan,collect_errors:true)
   end
+  # 0.8.53: con canto en sus dos caras más anchas, la placa se lee en las otras dos: nadie le pone canto a la cara de la placa.
+  def test_a_strip_with_both_wide_sides_banded_keeps_its_board_and_its_edges
+    piece('1/1',[700,18,10],'+z'=>'edge-a','-z'=>'edge-a');piece('1/2',[700,10,18],'+y'=>'edge-a','-y'=>'edge-a')
+    piece('1/3',[700,18,18],'+y'=>'edge-a','-y'=>'edge-a');piece('1/4',[700,18,18],'+z'=>'edge-a','-z'=>'edge-a');piece('1/5',[700,18,10],'+z'=>'edge-a','-z'=>nil)
+    plan=proposed;ids=%w[1/1 1/2 1/3 1/4 1/5]
+    assert_equal [@sheet['id']]*5,ids.map { |id| row(plan,id)['materialId'] }
+    assert_equal [[18,700,10],[18,700,10],[18,700,18],[18,700,18],[18,700,10]],ids.map { |id| [@service.row_thickness(row(plan,id)),*@service.dimensions(row(plan,id))] }
+    assert_equal [[1,1,0,0]]*4+[[1,0,0,0]],ids.map { |id| row(plan,id)['edgeMap'].sort.reverse }
+    assert_empty @service.validate(plan,collect_errors:true)
+  end
+  # Un panel con las dos caras pintadas de canto está mal pintado: no se le adivina la placa por los lados.
+  def test_a_panel_with_both_faces_painted_as_edge_is_not_given_a_board
+    piece('1/1',[700,450,18],'+z'=>'edge-a','-z'=>'edge-a')
+    assert_empty row(proposed,'1/1')['materialId'].to_s
+  end
   def test_grained_board_puts_u_along_the_grain_and_the_grain_follows_the_board
     items=Marshal.load(Marshal.dump(@catalog['items']));items[0]['grain']=true;catalog=@store.save(items,@catalog['revision'])
     @sheet=catalog['items'][0];@a,@b,@c=catalog['items'].drop(1)

@@ -143,7 +143,7 @@ module PlanosSanto
       u,v=stage ? stage['orientation']['axes'] : (0..2).sort_by { |i| [-lengths[i],i] }.first(2)
       w=([0,1,2]-[u,v]).first
       observed=context['pieces'][id]
-      big=OrderProposal.big_faces(observed)
+      big=OrderProposal.big_faces(observed,context['materials'])
       # Dos materiales de la misma ficha son la misma placa (0.8.53).
       big_ids=MaterialResolver.shown_materials(OrderProposal.face_ids(big)).uniq { |id| paint_key(id,context) }
       board=stage ? stage['board'] : unrectangular_board(observed,context)
