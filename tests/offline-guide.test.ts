@@ -4,10 +4,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {PDFDocument} from 'pdf-lib';
-import {Matrix4} from 'three';
+import {Matrix4,Vector3} from 'three';
+import {bounds} from '../lib/model';
 import {makeScene} from '../lib/scene';
 import {createDemo,demoDocument} from '../lib/demo';
-import {editsFor,mergeGuide,guideIssues,guideNotices,type Guide} from '../sketchup_offline/ui/guide';
+import {editsFor,mergeGuide,guideIssues,guideNotices,keepWindowEdits,movedNotesNotice,withoutCodeHistory,type Guide} from '../sketchup_offline/ui/guide';
 import {createOfflinePdf,createOfflinePdfPages} from '../sketchup_offline/ui/pdf';
 import {pieceDimensionsOnly} from './helpers/cotas';
 
@@ -30,6 +31,31 @@ describe('Guías locales; fixtures sintéticos, sin ejecutar SketchUp',()=>{
     expect(merged.project.furniture[0].notes).toEqual([]);expect(merged.orphans.modulo).toEqual([note]);
     expect(guideIssues(merged.project.furniture[0])).toEqual([]);expect(guideNotices(merged.orphans.modulo).join()).toMatch(/sin pieza/);
     expect(editsFor(merged.project,merged.orphans)[0].notes).toEqual([note]);
+  });
+  it('0.8.53: la nota de una pieza que se achicó va al borde, se avisa cuál y las demás no se mueven',()=>{
+    const guide=savedGuide(),f=guide.furniture[0],piece=createDemo().furniture[0].pieces[0];
+    const box=bounds(piece.mesh),inside=box.getCenter(new Vector3()).toArray(),outside=[box.max.x+162,inside[1],inside[2]] as [number,number,number];
+    const note=(anchor:[number,number,number],text:string)=>({id:crypto.randomUUID(),pieceId:piece.id,anchor,position:[718,32] as [number,number],text});
+    f.notes=[note(outside,'Quedó afuera'),note(inside,'Sigue adentro')];
+    const merged=mergeGuide(demoDocument,guide),[moved,kept]=merged.project.furniture[0].notes;
+    expect(moved.anchor).toEqual([box.max.x,inside[1],inside[2]]);expect(moved.text).toBe('Quedó afuera');expect(kept.anchor).toEqual(inside);
+    expect(merged.movedNotes).toEqual({modulo:[{id:moved.id,pieceId:piece.id}]});
+    expect(movedNotesNotice(merged.project,merged.movedNotes)).toBe(` Una nota quedó fuera de su pieza porque se achicó: se llevó al borde. Revisá P01 ${piece.name} en Planos.`);
+    expect(f.notes[0].anchor).toEqual(outside);expect(movedNotesNotice(merged.project,{})).toBe('');
+    // Con la ventana abierta es un cambio sin guardar, y no se vuelve a avisar en la lectura siguiente.
+    const fresh=keepWindowEdits({document:demoDocument,guide,fingerprint:'x'},['modulo','mesa'],undefined,{},'');
+    expect(fresh.changed).toBe(true);expect(fresh.movedNotes.modulo).toHaveLength(1);
+    expect(keepWindowEdits({document:demoDocument,guide,fingerprint:'x'},['modulo','mesa'],fresh.project,fresh.orphans,'').movedNotes).toEqual({});
+  });
+  it('0.8.53: una pieza nueva no recibe el código de una que se borró, con o sin cambios en la ventana',()=>{
+    const guide=savedGuide();guide.furniture[0].lastCode='P09';
+    const doc=structuredClone(demoDocument);doc.furniture[0].children.push({...structuredClone(doc.furniture[0].children[0]),id:'new-instance'});
+    const codeOf=(project:{furniture:{pieces:{id:string;code:string}[]}[]})=>project.furniture[0].pieces.find(p=>p.id==='new-instance')!.code;
+    expect(codeOf(mergeGuide(doc,guide).project)).toBe('P10');
+    const open=keepWindowEdits({document:demoDocument,guide,fingerprint:'x'},['modulo','mesa'],undefined,{},'');
+    expect(codeOf(keepWindowEdits({document:doc,guide,fingerprint:'x'},['modulo','mesa'],open.project,open.orphans,'').project)).toBe('P10');
+    // El dato es del guardado: no se manda ni cuenta como cambio de la ventana.
+    expect(editsFor(open.project,open.orphans)[0]).not.toHaveProperty('lastCode');expect(withoutCodeHistory(guide.furniture[0])).not.toHaveProperty('lastCode');
   });
   it('produce PDF vectorial exacto con todas las piezas y notas, sin servidor',async()=>{
     const project=createDemo(),before=JSON.stringify(project.furniture.map(f=>f.pieces));

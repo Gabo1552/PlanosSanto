@@ -200,6 +200,15 @@ class ModelWatchFingerprintTest < Minitest::Test
     @a.attrs[%w[PlanosSantoNombres piece_v1]]='{"name":"x"}'
     refute_equal m,fp
   end
+  # 0.8.53: el giro de veta a mano entra en la huella; deshacerlo en SketchUp vuelve a la de antes.
+  def test_changes_with_the_grain_turned_by_hand_and_undo_restores
+    before=fp;@a.attrs[%w[PlanosSantoGrain axis_v1]]=1;turned=fp
+    refute_equal before,turned
+    @a.attrs[%w[PlanosSantoGrain axis_v1]]=0
+    refute_equal turned,fp
+    @a.attrs.delete(%w[PlanosSantoGrain axis_v1])
+    assert_equal before,fp
+  end
   def test_changes_with_guide_and_material_color
     @f1.back_material=@edge
     before=fp;@model.attrs[%w[PlanosSanto guide_v1]]='{"revision":1}';g=fp

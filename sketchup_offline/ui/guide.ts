@@ -1,7 +1,8 @@
+import {Vector3} from 'three';
 import {withNaming,moduleFromName,autoModules} from '../../lib/naming';
 import type {PieceNaming} from '../../lib/naming';
 import type {Presentation} from '../../lib/presentation';
-import { importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
+import { bounds, importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
 
 export type GuideFurniture = {
   groupIdentical?:boolean;groupName?:string;id:string; explosion:number; zoom:number; hiddenDimensions?:HiddenDimension[];
@@ -13,13 +14,17 @@ export type GuideFurniture = {
   // 0.8.41: herrajes agregados a mano (módulo Herrajes). Sent once defined (also empty, to clear them); guide_store.rb
   // never stores an empty list, so a guide without them still opens in versions before 0.8.41.
   hardware?:ManualHardware[];
+  // 0.8.53: el código más alto que ya usó una pieza borrada, para no dárselo a otra. Lo lleva guide_store.rb; nunca se envía.
+  lastCode?:string;
 };
 export type Guide = {workCode?:string;version:1;revision:number;selection:string[];furniture:GuideFurniture[]};
 export type Generated = {document:RawDocument;guide:Guide;fingerprint:string};
 // unsaved: piece ids per furniture that have no code in the saved guide yet («sin código»).
 // renamed (0.8.50): pieces renamed in SketchUp after the guide wrote their name, per furniture, with the guide's base name.
 export type RenamedPiece={id:string;base:string};
-export type LocalGuide = {project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;renamed:Record<string,RenamedPiece[]>};
+// movedNotes (0.8.53): notes that fell outside their piece (it got smaller) and were taken to its nearest edge.
+export type MovedNote={id:string;pieceId:string};
+export type LocalGuide = {movedNotes:Record<string,MovedNote[]>;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;renamed:Record<string,RenamedPiece[]>};
 
 // «Agrupar por medidas» is a per-workstation convenience until guide_store.rb accepts the field: never sent to SketchUp.
 // Instance paths such as '1/13/12' repeat between models, so the preference is keyed by the model GUID as well;
@@ -49,7 +54,7 @@ function currentMode(presentation:Presentation|undefined):Presentation|undefined
  * back on the next save. `ownNames`: furniture whose names in `guide` come from the window or were just saved: they win. */
 export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|ReadonlySet<string>=new Set()):LocalGuide {
   const project=importDocument(document,'sketchup-ruby');
-  const orphans:Record<string,Note[]>={},unsaved:Record<string,string[]>={},renamed:Record<string,RenamedPiece[]>={};
+  const orphans:Record<string,Note[]>={},unsaved:Record<string,string[]>={},renamed:Record<string,RenamedPiece[]>={},movedNotes:Record<string,MovedNote[]>={};
   for(const furniture of project.furniture){
     const previous=guide.furniture.find(f=>f.id===furniture.id);
     if(!previous){unsaved[furniture.id]=furniture.pieces.map(p=>p.id);continue;}
@@ -65,7 +70,7 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
     furniture.explosion=previous.explosion;furniture.zoom=previous.zoom;
     if(Array.isArray(previous.hardware))furniture.hardware=structuredClone(previous.hardware);
     const codes=new Set(previous.pieces.map(p=>p.code));
-    let next=Math.max(0,...previous.pieces.map(p=>Number(p.code.slice(1))||0))+1;
+    let next=Math.max(0,Number(previous.lastCode?.slice(1))||0,...previous.pieces.map(p=>Number(p.code.slice(1))||0))+1;
     unsaved[furniture.id]=[];
     for(const piece of furniture.pieces){
       const saved=previous.pieces.find(p=>p.id===piece.id);
@@ -86,13 +91,19 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
     }
     const pieceIds=new Set(furniture.pieces.map(p=>p.id));
     furniture.notes=structuredClone(previous.notes.filter(n=>pieceIds.has(n.pieceId)));
+    // 0.8.53: a note left outside its piece blocked saving, the PDF and Piezas for the whole job.
+    for(const note of furniture.notes){
+      const box=bounds(furniture.pieces.find(p=>p.id===note.pieceId)!.mesh),anchor=box.clampPoint(new Vector3(...note.anchor),new Vector3());
+      if(anchor.distanceTo(new Vector3(...note.anchor))<=.05)continue;
+      note.anchor=anchor.toArray();(movedNotes[furniture.id]||=[]).push({id:note.id,pieceId:note.pieceId});
+    }
     orphans[furniture.id]=structuredClone(previous.notes.filter(n=>!pieceIds.has(n.pieceId)));
   }
   const modelGuid=document.exporter?.modelGuid,folds=modelGuid?foldPreferences():{};
   // A remembered fold applies even when the saved guide has no options yet for that furniture.
   if(modelGuid)for(const furniture of project.furniture)if(folds[foldId(modelGuid,furniture.id)])furniture.presentation={...furniture.presentation,guide:{...(furniture.presentation?.guide||DEFAULT_GUIDE),foldTable:true}};
   project.furniture=project.furniture.map(f=>withNaming({...f,naming:f.naming?{...f.naming,moduleCode:moduleFromName(f.name)||f.naming.moduleCode}:undefined},guide.workCode||''));
-  return {project,orphans,unsaved,renamed};
+  return {project,orphans,unsaved,renamed,movedNotes};
 }
 
 export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbered?:ReadonlySet<string>):GuideFurniture[]{
@@ -111,7 +122,7 @@ export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbere
 /** The name (without obra or módulo) of each piece as it was read, before any edit: `names[furniture][piece]`. */
 export type ReadNames=Record<string,Record<string,string>>;
 export const readNames=(project?:Project):ReadNames=>Object.fromEntries((project?.furniture||[]).map(f=>[f.id,Object.fromEntries(f.pieces.map(p=>[p.id,f.naming?.bases.find(b=>b.id===p.id)?.base??p.name]))]));
-export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean;renamed:Record<string,RenamedPiece[]>};
+export type KeptGuide={names:ReadNames;project:Project;orphans:Record<string,Note[]>;unsaved:Record<string,string[]>;dropped:number;changed:boolean;renamed:Record<string,RenamedPiece[]>;movedNotes:Record<string,MovedNote[]>};
 type Typed={name?:string;module?:string};
 /** The furniture name typed in the window and its module. A module typed by hand (0.8.49) wins over the one mergeGuide
  * reads in the SketchUp name; one that comes from that name (or was numbered by itself) keeps following it. */
@@ -125,7 +136,7 @@ export function keepWindowEdits(result:Generated,chosen:readonly string[],source
   // one that was read, `baseline`) follows them: a piece renamed in SketchUp is not turned back to its old name.
   const read=mergeGuide(result.document,result.guide);read.project.furniture=finish(read);
   const names=readNames(read.project);
-  const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)).map(f=>followRenamed(f,baseline?.[f.id],names[f.id])):[];
+  const local=source?editsFor(source,sourceOrphans,renumbered).filter(f=>chosen.includes(f.id)).map(f=>({...followRenamed(f,baseline?.[f.id],names[f.id]),lastCode:result.guide.furniture.find(saved=>saved.id===f.id)?.lastCode})):[];
   const merged=mergeGuide(result.document,{...result.guide,furniture:[...result.guide.furniture.filter(f=>!local.some(edit=>edit.id===f.id)),...local]},new Set(local.map(f=>f.id)));
   const pending=new Map(source?.furniture.map(f=>[f.id,typedNaming(f)])||[]);
   merged.project.furniture=finish(merged,pending);
@@ -135,7 +146,7 @@ export function keepWindowEdits(result:Generated,chosen:readonly string[],source
   const changed=editsFor(merged.project,orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
   // Only the ones that ended with the name of SketchUp: a name typed in the window won over it.
   const now=readNames(merged.project),renamed=Object.fromEntries(Object.entries(read.renamed).map(([id,list])=>[id,list.filter(piece=>now[id]?.[piece.id]===names[id]?.[piece.id])]));
-  return {names,project:merged.project,orphans,unsaved,dropped,changed,renamed};
+  return {names,project:merged.project,orphans,unsaved,dropped,changed,renamed,movedNotes:merged.movedNotes};
 }
 function followRenamed(f:GuideFurniture,before?:Record<string,string>,now?:Record<string,string>):GuideFurniture{
   if(!before||!now||!f.naming)return f;
@@ -149,7 +160,15 @@ function withGuide(f:Furniture):Furniture{return f.presentation?.guide?f:{...f,p
 
 // Stored code history (previousCode) is owned by guide_store.rb and never sent back: compare without it. The old initial
 // «both» compares as the interior it opens as, so opening an old guide is not an unsaved change.
-export function withoutCodeHistory(f?:GuideFurniture){return f&&{...f,...(f.presentation?{presentation:currentMode(f.presentation)}:{}),pieces:f.pieces.map(({previousCode:_omit,...p})=>{void _omit;return p;})};}
+export function withoutCodeHistory(f?:GuideFurniture){if(!f)return f;const {lastCode:_last,...rest}=f;void _last;return {...rest,...(f.presentation?{presentation:currentMode(f.presentation)}:{}),pieces:f.pieces.map(({previousCode:_omit,...p})=>{void _omit;return p;})};}
+
+/** 0.8.53: which notes were taken to the edge of a piece that got smaller, to look at them again. */
+export function movedNotesNotice(project:Project,moved:Record<string,MovedNote[]>):string{
+  const rows=project.furniture.flatMap(f=>(moved[f.id]||[]).map(note=>f.pieces.find(p=>p.id===note.pieceId)).filter(p=>!!p).map(p=>`${p.code} ${p.name}`));
+  if(!rows.length)return '';
+  const names=[...new Set(rows)],shown=names.slice(0,2).join(' y '),more=names.length-2;
+  return ` ${rows.length===1?'Una nota quedó':`${rows.length} notas quedaron`} fuera de su pieza porque se achicó: se ${rows.length===1?'llevó':'llevaron'} al borde. Revisá ${shown}${more>0?` y ${more} más`:''} en Planos.`;
+}
 
 export function countPieces(node:{mesh?:unknown;children:typeof node[]}):number{
   return (node.mesh?1:0)+node.children.reduce((sum,n)=>sum+countPieces(n),0);
