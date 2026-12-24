@@ -1,0 +1,60 @@
+// Lista de compra de herrajes de toda la obra (0.8.55): un renglón por artículo (ficha, largo y unidad), con lo calculado
+// y lo agregado a mano de todos los muebles. Lógica pura sobre las mismas líneas que muestra cada tarjeta de Herrajes:
+// cada unidad de una tarjeta va en un renglón y en uno solo.
+import {csvCell} from './cutlistModel';
+import {NO_FICHA,runnerName,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
+
+export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[]};
+export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
+  /** Lo que falta para poder pedirlo: «Sin ficha», «Definir largo», «Elegir ficha»… Vacío si está todo. */
+  pending:string[];furniture:{id:string;name:string;quantity:number}[]};
+
+const same=(name:string)=>name.normalize('NFC').toLocaleLowerCase('es');
+/** El único largo escrito en el nombre («Corredera telescópica 450 mm»); null si no hay o hay varios. */
+function lengthIn(name:string):number|null{
+  const found=[...new Set((name.match(/(?<![\d.,])\d{3,4}(?![\d.,]*\d)/g)||[]).map(Number))];
+  return found.length===1?found[0]:null;
+}
+const ORDER:HardwareKind[]=['hinge','runner','handle'];
+
+export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[]):ShoppingItem[]{
+  const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind}>();
+  // El largo de una ficha: el de sus renglones calculados; si no hay uno solo, el de la ficha o el de su nombre.
+  const computed=new Map<string,Set<number>>();
+  for(const line of cards.flatMap(card=>card.lines))if(line.ficha&&line.lengthMm!=null)computed.set(line.ficha.id,(computed.get(line.ficha.id)||new Set()).add(line.lengthMm));
+  const lengthOf=(id:string,name:string)=>{const own=computed.get(id);return own?.size===1?[...own][0]:byId.get(id)?.lengthMm??(runnerName(name)?lengthIn(name):null);};
+  const add=(card:ShoppingFurniture,key:string,quantity:number,make:()=>Omit<ShoppingItem,'key'|'quantity'|'furniture'>&{kind?:HardwareKind})=>{
+    let item=items.get(key);
+    if(!item){item={key,quantity:0,furniture:[],...make()};items.set(key,item);}
+    item.quantity+=quantity;
+    const row=item.furniture.find(entry=>entry.id===card.id);
+    if(row)row.quantity+=quantity;else item.furniture.push({id:card.id,name:card.name,quantity});
+  };
+  const fromFicha=(card:ShoppingFurniture,ficha:{id:string;name:string;sku:string|null},unit:'u'|'par',quantity:number,length:number|null,kind?:HardwareKind)=>
+    add(card,`ficha:${ficha.id}:${unit}:${length??''}`,quantity,()=>({name:ficha.name,unit,lengthMm:length,sku:ficha.sku,supplier:byId.get(ficha.id)?.supplier?.trim()||null,catalogId:ficha.id,
+      pending:unit==='par'&&length==null?['Definir largo']:[],kind}));
+  // Primero lo calculado de todos los muebles: da el orden del renglón y lo que falta definir, esté donde esté lo de a mano.
+  for(const card of cards)for(const line of card.lines)if(line.ficha)fromFicha(card,line.ficha,line.unit,line.quantity,line.lengthMm??lengthOf(line.ficha.id,line.ficha.name),line.kind);
+  for(const card of cards)for(const line of card.manual)if(line.ficha)fromFicha(card,line.ficha,line.unit,line.quantity,lengthOf(line.ficha.id,line.ficha.name));
+  // Un nombre escrito igual que una sola ficha es ese artículo, como en el renglón de la tarjeta (sameHardware).
+  const named=new Map<string,string[]>();
+  for(const item of items.values()){const key=`${item.unit}:${same(item.name)}`;named.set(key,[...(named.get(key)||[]),item.key]);}
+  for(const card of cards)for(const line of card.lines)if(!line.ficha)add(card,`nombre:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:line.lengthMm,sku:null,supplier:null,catalogId:null,kind:line.kind,
+    pending:line.unit==='par'&&line.lengthMm==null?['Definir largo']:[line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
+  for(const card of cards)for(const line of card.manual)if(!line.ficha){
+    const known=line.catalogId?[]:named.get(`${line.unit}:${same(line.name)}`)||[],length=line.unit==='par'?lengthIn(line.name):null;
+    add(card,known.length===1?known[0]:`${line.catalogId?`archivada:${line.catalogId}`:'nombre'}:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:length,sku:null,supplier:null,catalogId:null,
+      pending:[...(line.unit==='par'&&length==null?['Definir largo']:[]),line.catalogId?'Ficha no disponible':'Sin ficha']}));
+  }
+  // Los muebles de cada renglón, en el orden de las tarjetas.
+  const place=new Map(cards.map((card,index)=>[card.id,index]));
+  for(const item of items.values())item.furniture.sort((a,b)=>place.get(a.id)!-place.get(b.id)!);
+  const rank=(item:{kind?:HardwareKind;unit:string})=>item.kind?ORDER.indexOf(item.kind):item.unit==='par'?1:3;
+  return [...items.values()].sort((a,b)=>rank(a)-rank(b)||(a.unit==='par'?(a.lengthMm??Infinity)-(b.lengthMm??Infinity)||0:0)||a.name.localeCompare(b.name,'es',{numeric:true}))
+    .map(({kind:_kind,...item})=>{void _kind;return item;});
+}
+
+export const SHOPPING_HEADER=['Herraje','Cant.','Unidad','Largo (mm)','SKU','Proveedor','Muebles','A definir'];
+/** La lista en CSV, con el mismo formato que el de Piezas (`;`, coma decimal, celdas protegidas). */
+export const shoppingCsv=(items:readonly ShoppingItem[])=>[SHOPPING_HEADER,...items.map(item=>[item.name,item.quantity,item.unit,item.lengthMm,item.sku,item.supplier,
+  item.furniture.map(row=>`${row.name} (${row.quantity})`).join(' / '),item.pending.join(', ')])].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n';

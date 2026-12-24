@@ -29,7 +29,7 @@ module PlanosSanto
       raise ExportError, 'La selección guardada es incompatible.' unless guide['selection'].all? { |id| id.is_a?(String) && id.length.between?(1,1000) }
       validate_work_code!(guide['workCode']) if guide.key?('workCode')
       guide['furniture'].each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware lastCode], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware withoutHandle lastCode], context: 'mueble de la guía')
         raise ExportError, 'Código guardado incompatible.' if f.key?('lastCode') && !piece_code?(f['lastCode'])
         text!(f['id'], 1000); finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
         raise ExportError, 'Listado guardado incompatible.' unless f['pieces'].is_a?(Array) && f['pieces'].length <= 500 && f['notes'].is_a?(Array) && f['notes'].length <= 40
@@ -42,6 +42,7 @@ module PlanosSanto
         validate_dimension_display!(f['dimensionDisplay'], f['pieces'].map { |p| p['id'] }) if f.key?('dimensionDisplay')
         validate_options!(f, f['pieces'].map { |p| p['id'] })
         validate_hardware!(f['hardware']) if f.key?('hardware')
+        validate_without_handle!(f['withoutHandle'], f['pieces'].map { |p| p['id'] }) if f.key?('withoutHandle')
         f['notes'].each { |n| validate_note_format!(n) }
         raise ExportError, 'Notas guardadas repetidas.' unless f['notes'].map { |n| n['id'] }.uniq.length == f['notes'].length
       end
@@ -155,6 +156,11 @@ module PlanosSanto
       raise ExportError, 'Herrajes agregados repetidos.' unless rows.map { |row| row['id'] }.uniq.length == rows.length
     end
 
+    # 0.8.55: puertas y frentes de cajón sin tirador, por id de pieza.
+    def validate_without_handle!(list, piece_ids)
+      raise ExportError, 'Listado de piezas sin tirador inválido.' unless list.is_a?(Array) && list.length <= 500 && list.uniq.length == list.length && list.all? { |id| id.is_a?(String) && piece_ids.include?(id) }
+    end
+
     def validate_work_code!(value)
       raise ExportError, 'La obra necesita dos letras mayúsculas (por ejemplo VF).' unless value.is_a?(String) && (value.empty? || value.match?(/\A[A-Z]{2}\z/))
     end
@@ -255,7 +261,7 @@ module PlanosSanto
       hidden_by_furniture = {}
       display_by_furniture = {}
       edits.each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware withoutHandle], context: 'mueble de la guía')
         text!(f['groupName'],80) if f.key?('groupName')
         raise ExportError, 'Renumeración inválida.' if f.key?('renumber') && f['renumber'] != true
         finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
@@ -279,6 +285,7 @@ module PlanosSanto
         end
         validate_options!(f, pieces.keys)
         validate_hardware!(f['hardware']) if f.key?('hardware')
+        validate_without_handle!(f['withoutHandle'], pieces.keys) if f.key?('withoutHandle')
         previous_pieces = (previous || {}).fetch('pieces', []).to_h { |p| [p['id'], p] }
         previous_notes = (previous || {}).fetch('notes', []).to_h { |n| [n['id'], n] }
         raise ExportError, 'Listado de piezas inconsistente.' unless f['pieces'].is_a?(Array) && f['pieces'].map { |p| p.is_a?(Hash) && p['id'] }.sort == pieces.keys.sort
@@ -342,6 +349,12 @@ module PlanosSanto
         elsif prior && prior.key?('hardware')
           f['hardware'] = JSON.parse(JSON.generate(prior['hardware']))
         end
+        # 0.8.55: sin tirador, igual que lo agregado a mano: vacío lo borra y nunca se guarda vacío. Las piezas que ya no
+        # están salen de lo heredado.
+        if !f.key?('withoutHandle') && prior && prior.key?('withoutHandle')
+          f['withoutHandle'] = prior['withoutHandle'].select { |id| f['pieces'].any? { |p| p['id']==id } }
+        end
+        f.delete('withoutHandle') if f['withoutHandle'] && f['withoutHandle'].empty?
         %w[presentation naming groupIdentical].each { |key| f[key]=JSON.parse(JSON.generate(prior[key])) if !f.key?(key) && prior && prior.key?(key) }
         # Inherited settings can refer to pieces deleted since the last analysis.
         # Fresh edits were validated above and must never silently accept foreign paths.
