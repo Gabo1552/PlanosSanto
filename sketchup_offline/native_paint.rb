@@ -207,6 +207,42 @@ module PlanosSanto
       type.nil? || type.to_s=='0'
     end
 
+    # The two broad sides of the piece (every planar face on them), or [] when
+    # they cannot be told. data: axes, and the hover's memo.
+    def broad_faces(node,data={})
+      frame=boundary_frame(node,data['axes'] ? data : data.merge('axes'=>automatic_axes(node)))
+      %w[min max].flat_map { |side| frame[:groups][[frame[:thickness],side]] }
+    rescue ExportError
+      []
+    end
+    # 0.8.53: the boards of the piece, one material each (MaterialResolver.boards,
+    # the rule Maderera and Piezas use). Read from the material: its ficha may be
+    # missing from this computer's library.
+    def boards(node,inherited,data={})
+      shown=lambda { |list| list.map { |face| [face.material || inherited,face.back_material || inherited] } }
+      MaterialResolver.boards(shown.call(broad_faces(node,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
+    end
+    # 0.8.53: what «Pintar pieza» also repaints: the other faces that show the
+    # board the broad ones have now (same ficha or same material, own or
+    # inherited), as [face,side] pairs. Edge bands, other materials and unpainted
+    # faces stay. inherited: one material (or nil) per copy that will change; a
+    # face moves only when it matches in all of them. uuid: the new material's.
+    def matching_sides(node,broad,inherited,uuid)
+      key=lambda { |material| MaterialResolver.sheet_id(material) || material.entityID }
+      plain=lambda { |material| material && !edge_material?(material) }
+      bases=inherited.uniq.map { |base| [base,broad.map { |face| face.material || base || face.back_material }.select(&plain).map(&key).uniq] }
+      (faces(node)-broad).flat_map do |face|
+        front,back=face.material,face.back_material
+        next [] if edge_material?(front) || edge_material?(back)
+        next [] unless bases.all? { |base,old| shown=front || base || back;plain.call(shown) && old.include?(key.call(shown)) }
+        [['front',front],['back',back]].filter_map do |side,own|
+          now=bases.map { |base,old| [own || base,old] }
+          next unless now.all? { |material,old| plain.call(material) && old.include?(key.call(material)) }
+          [face,side] unless now.all? { |material,_old| MaterialResolver.observe_binding(material).dig('binding','uuid')==uuid }
+        end
+      end
+    end
+
     def expanded_faces(node,selected,data)
       if %w[edge remove_edge].include?(data['mode'])
         count=data.fetch('edgeCount',1)
@@ -252,7 +288,8 @@ module PlanosSanto
       end
     end
 
-    def preview(data, snapshot: nil)
+    # known: a material of the piece itself (the sheet an edge goes back to); it needs no ficha in this library.
+    def preview(data, snapshot: nil, known: nil)
       @draft=nil
       raise ExportError,'Solicitud de pintado inválida.' unless data.is_a?(Hash) && %w[front back both].include?(data['side']) && %w[sheet edge].include?(data['mode']) && %w[all unique].include?(data['scope'])
       snapshot ||= @manager.inventory
@@ -277,17 +314,18 @@ module PlanosSanto
           raise ExportError,'Hay instancias fuera de la jerarquía activa. Revisalas antes de pintar.' if definition.instances.any? { |e| @manager.valid?(e) && !snapshot[:occurrences].key?(e.persistent_id.to_s) }
         end
       end
-      material,cat_hash,binding=material_for(data)
+      material,cat_hash,binding=known ? [known,Digest::SHA256.hexdigest(JSON.generate(@catalog.read)),MaterialResolver.read_binding(known)] : material_for(data)
+      item=@catalog.read['items'].find { |row| row['id']==data['catalogId'] }
       token=SecureRandom.hex(24)
       @draft={token:token,data:JSON.parse(JSON.generate(data)),signature:snapshot[:signature],catalog:cat_hash,binding:binding,material:material,appearance:material_signature(material),
               affected:data['scope']=='all' ? affected : [node['id']]}
       {'token'=>token,'affectedPaths'=>@draft[:affected],'sharedCount'=>affected.length,'faces'=>selected.map { |f| face_data(f) },
-       'warnings'=>(affected.length>1 ? ['Definición compartida: revisá todas las rutas afectadas antes de confirmar.'] : [])+MaterialPolicy.warnings(@catalog.read['items'].find { |item| item['id']==data['catalogId'] }),'uniqueAvailable'=>unique,
+       'warnings'=>(affected.length>1 ? ['Definición compartida: revisá todas las rutas afectadas antes de confirmar.'] : [])+(item ? MaterialPolicy.warnings(item) : []),'uniqueAvailable'=>unique,
        'material'=>{'catalogId'=>data['catalogId'],'uuid'=>binding['uuid'],'name'=>material.display_name.to_s}}
     end
     # Read-only plan for the atomic multi-target painter. No operation is opened.
-    def prepare_application(data, snapshot: nil)
-      public_result=preview(data, snapshot: snapshot)
+    def prepare_application(data, snapshot: nil, known: nil)
+      public_result=preview(data, snapshot: snapshot, known: known)
       plan=@draft
       @draft=nil
       plan.merge(public:public_result)

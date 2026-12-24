@@ -71,6 +71,28 @@ module PlanosSanto
       { 'status' => 'invalid', 'error' => error.message }
     end
 
+    # 0.8.53: la placa de una pieza la deciden sus caras grandes a la vista, y dos materiales vinculados a la misma ficha
+    # son la misma placa. Es la única regla: la usan Maderera, Piezas, Muebles y el pincel.
+    #   big, all: [frente, dorso] de las caras grandes y de toda la pieza, ya con lo que heredan. El dorso cuenta solo si
+    #   el frente no tiene material. Con las caras grandes sin nada (ni heredado) vale lo que tenga el resto de la pieza.
+    # El bloque da la ficha de placa de un material (sheet_id) o nil. Devuelve un material por placa: uno solo es una placa
+    # clara, más de uno es ambigua y ninguno es sin placa.
+    def self.boards(big, all, &sheet)
+      shown = shown_materials(big)
+      shown = shown_materials(all) if shown.empty?
+      shown.select(&sheet).uniq(&sheet)
+    end
+
+    def self.shown_materials(faces)
+      faces.filter_map { |front, back| front || back }.uniq
+    end
+
+    # Ficha de placa que el propio material dice tener, esté o no en la biblioteca de esta computadora.
+    def self.sheet_id(material)
+      binding = material && observe_binding(material)['binding']
+      binding && binding['kind'] == 'sheet' ? binding['catalogId'] : nil
+    end
+
     def self.resolve(source, ocl_compatible:)
       attrs = source.fetch('opencutlist_observed', {})
       raw_type = attrs['type']

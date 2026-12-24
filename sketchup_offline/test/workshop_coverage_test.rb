@@ -58,7 +58,9 @@ class WorkshopCoverageTest < Minitest::Test
     materials=[native('m-sheet','sheet',sheet),native('m-edge','edge',edge),native('m-edge2','edge',other,status:'conflict'),native('m-x','edge',nil)]
     patch=@workshop.native_proposal(report(materials),'1/11',catalog)
     assert_equal({'materialId'=>sheet['id'],'edgeBindings'=>[{'observedId'=>'m-edge','catalogId'=>edge['id']}]},patch)
-    two_sheets=[native('a','sheet',sheet),native('b','sheet',sheet)]
+    # 0.8.53 (cambio a propósito): dos materiales vinculados a la misma ficha son la misma placa.
+    assert_equal({'materialId'=>sheet['id']},@workshop.native_proposal(report([native('a','sheet',sheet),native('b','sheet',sheet)]),'1/11',catalog))
+    two_sheets=[native('a','sheet',sheet),native('b','sheet',sheet.merge('id'=>SecureRandom.uuid))]
     assert_equal({},@workshop.native_proposal(report(two_sheets),'1/11',catalog),'Dos placas en una pieza: no se adivina')
     assert_equal({},@workshop.native_proposal(report(materials),'1/99',catalog),'Pieza sin recorrido: sin propuesta')
     stale=Marshal.load(Marshal.dump(sheet));stale['thicknessMm']=18

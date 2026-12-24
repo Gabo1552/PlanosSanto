@@ -34,6 +34,14 @@ module PlanosSanto
       @frames_generation=generation
       @cache[key] ||= compute(node_for(target),target['_face'],mode,edge_count,inherited)
     end
+    # 0.8.53: the sides «Pintar pieza» also repaints (NativePaint#matching_sides),
+    # with the verdict's broad faces. copies: the paths the click changes; uuid:
+    # the material it applies. Cached apart: what each copy inherits counts here.
+    def sides(target,verdict,copies:,generation:,uuid:)
+      bases=copies.map { |path| inherited(path) }.uniq
+      key=[:sides,target['_instances'].last.definition.guid.to_s,generation,verdict['axes'],bases.map(&:object_id),uuid]
+      @cache[key] ||= @native.matching_sides(node_for(target),verdict['faces'],bases,uuid).map(&:first).uniq
+    end
     def sheet?(material)
       material && defined?(MaterialResolver) && MaterialResolver.observe_binding(material).dig('binding','kind')=='sheet'
     end
@@ -245,7 +253,11 @@ module PlanosSanto
       refusal=refusal_for(target)
       return {'ok'=>false,'reason'=>refusal,'expandedFaceIds'=>[],'faces'=>[]} if refusal
       verdict=@verdicts.for(target,mode:@options['mode'],edge_count:edge_count,generation:@generation)
-      @options['mode']=='remove_edge' ? remove_edge_verdict(target,verdict) : verdict
+      return remove_edge_verdict(target,verdict) if @options['mode']=='remove_edge'
+      return verdict unless @options['mode']=='sheet' && verdict['ok']
+      copies=effective_scope=='all' ? copies_of(target) : [target['_instances']]
+      sides=@verdicts.sides(target,verdict,copies:copies,generation:@generation,uuid:@options['materialUuid'])
+      sides.empty? ? verdict : verdict.merge('sides'=>sides,'expandedFaceIds'=>verdict['expandedFaceIds']+sides.map { |face| @verdicts.native.face_id(face) })
     end
     # ---- 0.8.43 (HER-08): «Quitar canto» says what the click does. A side
     # without edge band is a neutral «nothing to do» (blocked cursor, no
@@ -295,10 +307,7 @@ module PlanosSanto
         @restore=info ? {'name'=>info['name'],'detail'=>info['detail'],'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']} : {'name'=>'la placa elegida'}
         return verdict
       end
-      sheets=entities_for(target['_instances'].last).grep(Sketchup::Face).flat_map { |face| [face.material || inherited,face.back_material || inherited] }.compact.uniq.select do |material|
-        observation=defined?(MaterialResolver) ? MaterialResolver.observe_binding(material) : {}
-        observation['status']=='valid' && observation.dig('binding','kind')=='sheet'
-      end
+      sheets=@verdicts.native.boards(@verdicts.node_for(target),inherited,'axes'=>verdict['axes'])
       return nothing if finish && sheets.length!=1
       if sheets.length==1
         @finish=nothing['reason'] if finish
@@ -307,7 +316,7 @@ module PlanosSanto
         return verdict
       end
       reason=if sheets.empty? then 'Esta pieza no tiene una placa de la biblioteca: el canto no tiene a qué volver. Pintá primero la placa.'
-             else "Placa ambigua: esta pieza tiene #{sheets.length} placas y no se sabe a cuál vuelve el canto. Pintala con una sola placa primero."
+             else "Placa ambigua: esta pieza muestra #{sheets.length} placas distintas y no se sabe a cuál vuelve el canto. Pintala con una sola primero."
              end
       verdict.merge('ok'=>false,'reason'=>reason)
     end
@@ -813,6 +822,7 @@ module PlanosSanto
       return lines if finish && neutral?
       lines << action_row(sample,current,colors)
       unless sample || blocked?
+        lines << tip_row([[SIDES_TOO,:plain]],colors,:plain) if @hover['sides'] && !material_missing?
         note=separation_note(current)
         lines << tip_row([[note,:note]],colors,:note) if note
         warning=thickness_warning # amber, but the click still paints: the stripe stays green
@@ -847,6 +857,7 @@ module PlanosSanto
       return tip_row([['✓ Ya tiene este material',:good]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']}) if current && current['same']
       tip_row([['→ ',:good],[info['name'],:good],[info['detail'] ? " · #{info['detail']}" : '',:muted]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']})
     end
+    SIDES_TOO='Cambia las caras grandes y los lados del mismo material'.freeze
     # HER-01 (0.8.43): «Solo esta» over a piece with copies separates it (one
     # more definition in the cut list): say so, and how to paint them all.
     def separation_note(current)
@@ -1146,7 +1157,11 @@ module PlanosSanto
           @hover['verdict']['neutral']=true if verdict['neutral']
           @hover['restore']={'name'=>@restore['name']} if @restore && verdict['ok']
           thickness=thickness_check(verdict);@hover['thickness']=thickness if thickness
-          faces=verdict['ok'] ? verdict['faces'] : @options['mode']=='sheet' ? entities_for(target['_instances'].last).grep(Sketchup::Face) : [target['_face']]
+          sides=Array(verdict['sides'])
+          unless sides.empty? # 0.8.53: the click changes them too, even when the broad faces already match
+            @hover['sides']=sides.length;(@hover['current'] || {}).delete('same')
+          end
+          faces=verdict['ok'] ? verdict['faces']+sides : @options['mode']=='sheet' ? entities_for(target['_instances'].last).grep(Sketchup::Face) : [target['_face']]
           overlay_faces(target,faces)
           if verdict['ok'] && effective_scope=='all'
             # «Todas las iguales» (palette, or Ctrl held): every copy filled and outlined.
@@ -1918,7 +1933,7 @@ module PlanosSanto
       return 'Sin material: el pincel no pinta hasta que elijas uno en la tira.' if key=='none'
       return 'Ver más materiales.' if key=='next'
       return 'Ver los materiales anteriores.' if key=='prev'
-      {'sheet'=>'Pintar piezas: pinta las dos caras grandes de la placa (Tab cambia de modo).',
+      {'sheet'=>'Pintar piezas: pinta las dos caras grandes y los lados del mismo material (Tab cambia de modo).',
        'edge'=>'Pintar cantos: pinta los cantos de la pieza (Tab cambia de modo).',
        'remove_edge'=>'Quitar canto: restaura la placa en el canto elegido; no necesita material.'}.fetch(key,'')
     end

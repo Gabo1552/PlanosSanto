@@ -104,12 +104,21 @@ class OrderProposalTest < Minitest::Test
   # Biblioteca v4 (0.8.20): la placa vale para todos sus espesores; el espesor es el eje menor de la pieza
   # y nunca bloquea el pedido (uno fuera de la lista solo se marca en Piezas).
   def test_thickness_is_the_smallest_side_and_never_blocks
+    @catalog=@store.save(@catalog['items'].map { |item| item['id']==@sheet['id'] ? item.merge('thicknessesMm'=>[15,18]) : item },@catalog['revision'])
+    @sheet=@catalog['items'][0]
     piece('1/1',[18,600,15]) # la placa tiene 15 y 18: manda el eje menor
     assert_equal [1,0],row(proposed,'1/1')['axes']
     assert_equal 15,@service.row_thickness(row(proposed,'1/1'))
     piece('1/2',[30,600,27]);plan=proposed # 27 mm no está en la lista de la placa
     assert_equal [1,0],row(plan,'1/2')['axes']
     refute reasons(plan,'1/2').any? { |r| r.include?('espesor no coincide') },'Un espesor fuera de la lista no bloquea'
+  end
+  # 0.8.53: un listón más angosto que su placa. El lado que está en la ficha es el espesor, salvo que lleve el canto.
+  def test_a_strip_narrower_than_its_board_keeps_the_thickness_of_the_board
+    piece('1/1',[700,18,10]);piece('1/2',[700,10,18]);piece('1/3',[700,25,18]);piece('1/4',[700,18,10],'+y'=>'edge-a');plan=proposed
+    assert_equal [[18,700,10],[18,700,10],[18,700,25]],%w[1/1 1/2 1/3].map { |id| [@service.row_thickness(row(plan,id)),*@service.dimensions(row(plan,id))] }
+    assert_equal [10,[1,0,0,0]],[@service.row_thickness(row(plan,'1/4')),row(plan,'1/4')['edgeMap']],'El canto no se pierde'
+    assert_empty @service.validate(plan,collect_errors:true)
   end
   def test_grained_board_puts_u_along_the_grain_and_the_grain_follows_the_board
     items=Marshal.load(Marshal.dump(@catalog['items']));items[0]['grain']=true;catalog=@store.save(items,@catalog['revision'])
@@ -223,6 +232,22 @@ class OrderProposalTest < Minitest::Test
     assert_equal fresh['proposed'],plan['proposed'],'La línea de base pasa a ser la propuesta nueva'
     blocked=@service.validate(plan,collect_errors:true)
     assert_equal ['1/1'],blocked.map { |e| e['id'] };assert_includes blocked[0]['reasons'],'Elegí una placa de la biblioteca.','Después se revalida'
+  end
+  # 0.8.53 (Maderera): la placa pintada manda sobre la guardada; la elegida a mano queda para las piezas sin una.
+  def test_a_clearly_painted_board_wins_over_the_saved_one_and_the_rest_of_the_draft_stays
+    other=@store.new_item('Elegida a mano','sheet').merge('sku'=>'MANO','supplier'=>'Maderera de prueba','thicknessesMm'=>[18],'widthMm'=>1830,'lengthMm'=>2750)
+    @catalog=@store.save([*@catalog['items'],other],@catalog['revision']);other=@catalog['items'].last
+    piece('1/1',[700,450,18]);piece('1/2',[700,450,18]);piece('1/3',[700,450,18])
+    @pieces[1]['faces'].each { |face| face['front_material_id']='edge-b' } # sin placa pintada
+    stored=proposed
+    stored['rows'].each { |r| r['materialId']=other['id'] };row(stored,'1/3').merge!('include'=>false,'excludeReason'=>'No va')
+    old=stored.merge('rows'=>stored['rows'].map(&:dup));old.delete('proposed') # borrador 0.8.15, sin línea de base
+    [stored,old].each do |draft|
+      plan=P.merge(draft,fresh['plan'],painted_board:true)['plan']
+      assert_equal [@sheet['id'],other['id'],@sheet['id']],plan['rows'].sort_by { |r| r['id'] }.map { |r| r['materialId'] }
+      assert_equal [false,'No va'],row(plan,'1/3').values_at('include','excludeReason')
+      assert_equal other['id'],row(P.merge(draft,fresh['plan'])['plan'],'1/1')['materialId'],'El pedido guardado no cambia'
+    end
   end
   def test_a_hand_made_orientation_keeps_its_edges_and_explicit_cut
     piece('1/1',[700,450,18],'+y'=>'edge-a')

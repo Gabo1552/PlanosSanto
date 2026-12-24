@@ -229,7 +229,7 @@ module PlanosSanto
       chosen=axes.is_a?(Array) && axes.length==2 && axes.uniq.length==2 && axes.all? { |n| [0,1,2].include?(n) }
       lengths[chosen ? ([0,1,2]-axes).first : (0..2).min_by { |i| [lengths[i],i] }].round(2)
     end
-    def thickness_key(row);row_thickness(row).round(1);end
+    def thickness_key(row);self.class.thickness_tenths(row_thickness(row))/10.0;end
     def edge_thicknesses(row)
       return [0,0,0,0] unless @maderera && row['edgeMap'].is_a?(Array) && row['edgeMap'].length==4
       @items ||= @catalog['items'].to_h { |item| [item['id'],item] }
@@ -312,8 +312,11 @@ module PlanosSanto
       axes=row['axes'];return nil unless axes.is_a?(Array) && axes.length==2 && axes.uniq.length==2 && axes.all? { |n| n.is_a?(Integer) && n.between?(0,2) }
       geometry(@nodes.fetch(row['id']))['lengths'][([0,1,2]-axes).first].round(2)
     end
+    # 0.8.53: el espesor en décimos de mm que agrupa las piezas, en Maderera y en Piezas. Es el redondeo que ya usaba
+    # Maderera (15,05 sube a 15,1; 14,96 es 15), así ningún TXT cambia: la que se acomoda es la sección de Piezas.
+    def self.thickness_tenths(thickness);(thickness*10).round;end
     # Clave de placa: ficha de la biblioteca y espesor al décimo de mm.
-    def self.board_key(material_id,thickness);"#{material_id}|#{(thickness*10).round}";end
+    def self.board_key(material_id,thickness);"#{material_id}|#{thickness_tenths(thickness)}";end
     # Se permite girar (rota 1) solo en placas sin veta y con cantos simétricos; con veta, nunca.
     def self.rotatable?(board,row);board['grain']==false && row['edgeMap'].is_a?(Array) && row['edgeMap'].uniq.length==1;end
     # The caller selects the method; no saved draft field can loosen validation.
@@ -344,10 +347,10 @@ module PlanosSanto
         board=items[row['materialId']];board=nil unless board && board['kind']=='sheet'
         reason=if !row['include'] then 'excluded'
                elsif !geometry(@nodes.fetch(row['id']))['rectangular'] then 'not_rectangular'
-               elsif !board then 'no_board'
+               elsif !board then painted_boards(draft,row).length>1 ? 'two_boards' : 'no_board'
                elsif !thickness_of(row) then 'no_axes'
                end
-        next outside << {'id'=>row['id'],'detail'=>row['detail'],'reason'=>reason} if reason
+        next outside << {'id'=>row['id'],'detail'=>row['detail'],'reason'=>reason}.merge(reason=='two_boards' ? {'boards'=>painted_boards(draft,row)} : {}) if reason
         thickness=thickness_of(row);key=self.class.board_key(board['id'],thickness)
         # Se muestra el espesor medido de la primera pieza (19,05 mm, no 19,1): la clave solo agrupa al décimo.
         (groups[key] ||= {'key'=>key,'board'=>board,'thicknessMm'=>thickness,'rows'=>[]})['rows'] << row
@@ -379,6 +382,8 @@ module PlanosSanto
       {'boards'=>list.sort_by { |b| [b['name'].downcase,b['thicknessMm'],b['key']] },'outside'=>outside,
        'unlinkedEdges'=>unlinked_edges(draft,draft['rows'].select { |row| row['include'] })}
     end
+    # 0.8.53: las placas distintas que muestra la pieza, si son más de una (OrderProposal#stage).
+    def painted_boards(draft,row);Array(OrderProposal.baseline(draft,row['id'])&.fetch('boards',nil));end
     # 0.8.50: fichas incompletas que frenan esta placa, una vez cada una con el motivo exacto que repite cada pieza
     # (`reasons`): Maderera lo dice una sola vez y lleva a la ficha en Materiales.
     def incomplete_fichas(rows,problems)

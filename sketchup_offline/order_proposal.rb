@@ -44,6 +44,28 @@ module PlanosSanto
       catalog['items'].find { |item| item['id']==binding['catalogId'] && item['kind']==binding['kind'] }
     end
 
+    # 0.8.53: ficha de placa a la que está vinculado un material del recorrido, esté o no en la biblioteca.
+    def self.sheet_key(material)
+      material && material['category']=='sheet' && material['native_status']=='valid' ? material.dig('native_binding','catalogId') : nil
+    end
+    # Las caras grandes de una pieza del recorrido: las de los dos planos del lado más chico, sin fondos de ranuras ni de
+    # agujeros. Una pieza que no es una caja no tiene caras justo ahí: se toman las paralelas.
+    def self.big_faces(piece)
+      faces=piece ? piece['faces'] : [];points=faces.flat_map { |face| Array(face['vertices_mm']) }
+      return [] if points.empty?
+      low,high=points.transpose.map(&:min),points.transpose.map(&:max);lengths=piece['axis_lengths_mm'] || high.zip(low).map { |a,b| a-b }
+      axis=(0..2).min_by { |i| [lengths[i],i] }
+      flat=faces.select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][axis].to_f.abs>0.999 }
+      outer=flat.select { |face| [low,high].any? { |side| Array(face['vertices_mm']).all? { |point| (point[axis]-side[axis]).abs<=0.01 } } }
+      outer.empty? ? flat : outer
+    end
+    def self.face_ids(faces);faces.map { |face| [face['front_material_id'],face['back_material_id']] };end
+    # Placas de la pieza (MaterialResolver.boards) como materiales del recorrido. materials: id → material.
+    def self.boards(piece,materials)
+      return [] unless piece
+      MaterialResolver.boards(face_ids(big_faces(piece)),face_ids(piece['faces'])) { |id| sheet_key(materials[id]) }.map { |id| materials[id] }
+    end
+
     # Campos opcionales del borrador (no de las filas): vínculos de cantos, código en el detalle y línea de base.
     def self.check_extras!(draft)
       links=draft.fetch('edgeLinks',[])
@@ -131,7 +153,9 @@ module PlanosSanto
 
     # Punto 10: cruza un borrador guardado con la propuesta nueva por id de fila. Las filas que siguen
     # existiendo conservan cada grupo editado a mano; las nuevas quedan propuestas; las que desaparecieron se quitan.
-    def self.merge(stored,fresh)
+    # painted_board (0.8.53, Maderera): una placa pintada clara manda sobre la guardada; la elegida a mano queda para las
+    # piezas sin una. La fila propuesta trae placa solo si está pintada clara.
+    def self.merge(stored,fresh,painted_board: false)
       stored=SupplierOrder.normalize(stored)
       plan=JSON.parse(JSON.generate(fresh))
       old_rows=stored['rows'].select { |row| row.is_a?(Hash) && row['id'].is_a?(String) }.to_h { |row| [row['id'],row] }
@@ -146,12 +170,12 @@ module PlanosSanto
         entry=baseline(stored,row['id'])
         # 0.8.26: con veta, la base es el eje de la veta. Una orientación guardada (de antes, o con otra veta)
         # que no lo respete sigue al modelo; los cantos y cortes editados a mano se pasan a la vista nueva.
-        grain=plan.dig('proposed',row['id'],'grainAxis')
-        regrain=grain.is_a?(Integer) && old['axes'].is_a?(Array) && old['axes'].length==2 && old['axes'][0]!=grain && [row['materialId'],'',nil].include?(old['materialId'])
+        grain=plan.dig('proposed',row['id'],'grainAxis');painted=painted_board && !row['materialId'].to_s.empty?
+        regrain=grain.is_a?(Integer) && old['axes'].is_a?(Array) && old['axes'].length==2 && old['axes'][0]!=grain && (painted || [row['materialId'],'',nil].include?(old['materialId']))
         follows_orientation=true;edited=false
         PROPOSED.each do |group,fields|
           mine=entry ? !same_group?(old,entry['values'],group) : !blank_group?(old,group)
-          mine=false if group=='orientation' && regrain
+          mine=false if (group=='orientation' && regrain) || (group=='material' && painted)
           # Edges and explicit cuts are relative to the view: a hand-made orientation keeps them too.
           mine ||= %w[edges dimensions].include?(group) && !follows_orientation
           next unless mine
@@ -259,6 +283,7 @@ module PlanosSanto
         plan['proposed'][row['id']]['grainAxis']=stage['grainAxis'] if stage['grainAxis']
         plan['proposed'][row['id']]['unlinkedEdges']=stage['unlinked'] unless stage['unlinked'].empty?
         plan['proposed'][row['id']]['printReview']=stage['printReview'] unless stage['printReview'].empty?
+        plan['proposed'][row['id']]['boards']=stage['boards'] if stage['boards'].length>1
         review=stage['blocked'] ? [] : stage['review']+unread_review(row['id'],stage)
         plan['proposed'][row['id']]['edgeReview']=review unless review.empty?
         results[row['id']]={'status'=>'proposed','notes'=>stage['notes'].map { |note| note['text'] }}
@@ -309,6 +334,7 @@ module PlanosSanto
     def sheet(id);id.is_a?(String) && !id.empty? ? @catalog['items'].find { |item| item['id']==id && item['kind']=='sheet' } : nil;end
     def edge(id);id.is_a?(String) && !id.empty? ? @catalog['items'].find { |item| item['id']==id && item['kind']=='edge' } : nil;end
     def piece(id);report['pieces'].find { |piece| piece['path'].join('/')==id };end
+    def known;@known ||= report['materials'].to_h { |material| [material['id'],material] };end
     def used_materials(id)
       piece=piece(id);return [] unless piece
       ids=piece['faces'].flat_map { |face| [face['front_material_id'],face['back_material_id']] }.compact.uniq
@@ -325,14 +351,14 @@ module PlanosSanto
 
     def stage(row,links)
       g=@geometry.fetch(row['id']);return nil unless g['rectangular']
-      notes=[];blockers=[];lengths=g['lengths'];materials=used_materials(row['id'])
-      sheets=materials.select { |m| m['category']=='sheet' && m['native_status']=='valid' }
+      notes=[];blockers=[];lengths=g['lengths'];observed=piece(row['id'])
+      sheets=self.class.boards(observed,known);names=sheets.map { |m| (self.class.bound_item(m,@catalog) || m)['name'].to_s }
       board=sheets.size==1 ? self.class.bound_item(sheets.first,@catalog) : nil
-      notes << note('material','Hay más de una placa pintada en la pieza: elegí la placa.') if sheets.size>1
+      notes << note('material',"La pieza muestra placas distintas: #{names.join(' / ')}. Pintala con una sola.") if sheets.size>1
       notes << note('material','La placa pintada ya no está en la biblioteca: elegí la placa.') if sheets.size==1 && !board
       board ||= sheet(row['materialId'])
       notes << note('material','Sin placa pintada: pintá la pieza con una placa de la biblioteca o elegila acá.') if board.nil? && sheets.empty?
-      thickness=thickness_axis(lengths,board,notes)
+      thickness=thickness_axis(lengths,board,observed)
       u,v=([0,1,2]-[thickness]).sort_by { |i| [-lengths[i],i] }
       # 0.8.26: con veta, la base (u) es el eje de la veta de la pieza (Grain: automático o elegido en Piezas),
       # así el largo del TXT y de la optimización va en el sentido de la veta de la placa.
@@ -346,7 +372,7 @@ module PlanosSanto
       notes << note('orientation','Instancia espejada en el modelo: revisá la cara vista en la vista 2D.') if g['mirrored']
       orientation={'axes'=>[u,v],'frontSign'=>[[0,1],[1,2],[2,0]].include?([u,v]) ? 1 : -1,'flipX'=>false,'flipY'=>false}
       observation=OclReader.projected_edges(report,row.merge(orientation),g)
-      names=observation['materials'].to_h { |m| [m['id'],m['name']] };bindings=[];unlinked=[];review=[];unread=[]
+      labels=observation['materials'].to_h { |m| [m['id'],m['name']] };bindings=[];unlinked=[];review=[];unread=[]
       sides=observation['sides'].each_with_index.map do |side,index|
         next 0 if side['status']=='observed_no_edge'
         if side['status']!='observed_edge' || side['materialIds'].size!=1
@@ -356,25 +382,24 @@ module PlanosSanto
         id=side['materialIds'].first;material=report['materials'].find { |m| m['id']==id }
         item,native=edge_for(material,links)
         unless item
-          notes << note('edges',native ? "#{SIDES[index]}: el canto pintado «#{names[id]}» ya no está en la biblioteca; quedó sin canto." : "#{SIDES[index]}: vinculá «#{names[id]}» con un canto en «Cantos pintados sin vínculo»; mientras tanto quedó sin canto.")
-          unlinked << {'side'=>index,'name'=>names[id].to_s}
-          review << {'side'=>index,'reason'=>native ? 'missing' : 'unlinked','materialId'=>id,'name'=>names[id].to_s}
+          notes << note('edges',native ? "#{SIDES[index]}: el canto pintado «#{labels[id]}» ya no está en la biblioteca; quedó sin canto." : "#{SIDES[index]}: vinculá «#{labels[id]}» con un canto en «Cantos pintados sin vínculo»; mientras tanto quedó sin canto.")
+          unlinked << {'side'=>index,'name'=>labels[id].to_s}
+          review << {'side'=>index,'reason'=>native ? 'missing' : 'unlinked','materialId'=>id,'name'=>labels[id].to_s}
           next 0
         end
         bindings << {'observedId'=>id,'catalogId'=>item['id']};item['id']
       end
-      print_review=print_review_sides(row,observation,sides,unlinked,thickness)
+      print_review=print_review_sides(row,observation,sides,unlinked)
       skus=sides.grep(String).uniq
       blocked=skus.length>2
       blockers << "La pieza tiene #{skus.length} cantos distintos pintados (#{skus.map { |id| edge(id)['sku'].to_s.strip.empty? ? edge(id)['name'] : edge(id)['sku'] }.join(', ')}): el TXT de la maderera admite como máximo 2 por pieza (principal y secundario). Repintá la pieza con 2 cantos como máximo." if blocked
-      {'orientation'=>orientation,'board'=>board,'sides'=>blocked ? [0,0,0,0] : sides,'bindings'=>bindings.uniq,'blocked'=>blocked,
+      {'orientation'=>orientation,'board'=>board,'boards'=>names,'sides'=>blocked ? [0,0,0,0] : sides,'bindings'=>bindings.uniq,'blocked'=>blocked,
        'lengths'=>[lengths[u],lengths[v]],'notes'=>notes,'blockers'=>blockers,'grainAxis'=>grain,'unlinked'=>blocked ? [] : unlinked,'printReview'=>blocked ? [] : print_review,'review'=>review,'unread'=>unread}
     end
     # Los lados en 0 que no se sabe si llevan canto, con la misma lectura que Muebles y Piezas (Cutlist.side_paint).
-    def print_review_sides(row,observation,sides,unlinked,thickness)
+    def print_review_sides(row,observation,sides,unlinked)
       require_relative 'cutlist' unless defined?(Cutlist)
-      piece=piece(row['id']);big=piece ? piece['faces'].select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][thickness].to_f.abs>0.999 } : []
-      context=(@paint_context ||= {'materials'=>report['materials'].to_h { |material| [material['id'],material] }})
+      piece=piece(row['id']);big=self.class.big_faces(piece);context={'materials'=>known}
       sides.each_index.filter_map do |index|
         next unless sides[index]==0
         found=unlinked.find { |entry| entry['side']==index }
@@ -387,8 +412,7 @@ module PlanosSanto
     def unread_review(id,stage)
       return [] if stage['unread'].empty?
       require_relative 'cutlist'
-      observed=piece(id);axis=([0,1,2]-stage['orientation']['axes']).first;known=report['materials'].to_h { |m| [m['id'],m] }
-      big=observed ? observed['faces'].select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][axis].to_f.abs>0.999 } : []
+      observed=piece(id);big=self.class.big_faces(observed)
       stage['unread'].flat_map do |index,side|
         paint=Cutlist.side_paint(side,observed,big,{'materials'=>known})
         used=side['faceMaterials'].flat_map { |face| [face['front_material_id'],face['back_material_id']] }.compact.uniq
@@ -403,14 +427,18 @@ module PlanosSanto
       axis=g['grainAxis']
       board && board['grain']==true && axis.is_a?(Integer) && axis!=thickness && axis.between?(0,2) ? axis : nil
     end
-    # Eje del espesor: el único que mide lo que la placa. Sin placa o sin coincidencia, el más chico.
-    def thickness_axis(lengths,board,notes)
-      smallest=(0..2).min_by { |i| [lengths[i],i] }
-      return smallest unless board && board['thicknessMm'].is_a?(Numeric)
-      matches=(0..2).select { |i| (lengths[i]-board['thicknessMm']).abs<=TOLERANCE }
-      return matches.first if matches.size==1
-      notes << note('orientation','Dos ejes miden el espesor de la placa: revisá ejes y cara en la vista 2D.') if matches.size>1
-      matches.empty? ? smallest : matches.min_by { |i| [lengths[i],i] }
+    # Eje del espesor: el lado más chico. 0.8.53: un listón más angosto que su placa (700 × 18 × 10 en una de 18) tiene el
+    # espesor en el lado que sí está en la ficha; si las caras de ese lado llevan canto, el canto dice que no es el espesor.
+    def thickness_axis(lengths,board,observed)
+      list=board ? SupplierOrder.thicknesses(board) : []
+      by_size=(0..2).sort_by { |i| [lengths[i],i] };found=by_size.find { |i| CatalogStore.in_list?(list,lengths[i]) }
+      return by_size.first if found.nil? || found==by_size.first || edge_on?(observed,found)
+      found
+    end
+    def edge_on?(observed,axis)
+      observed && observed['faces'].any? do |face|
+        face['normal_local'].is_a?(Array) && face['normal_local'][axis].to_f.abs>0.999 && face.values_at('front_material_id','back_material_id').any? { |id| known[id] && known[id]['category']=='edge' }
+      end
     end
     def patch(row,stage,ranking)
       roles=stage['sides'].grep(String).uniq.sort_by { |id| [-ranking[id],id] }
