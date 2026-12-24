@@ -41,7 +41,7 @@ class WorkshopTest < Minitest::Test
   first=@store.import(raw,0);assert_equal 2,first['items'].length;assert first['items'].none? { |r| r['approved'] };assert first['items'].all? { |r| r['price'].nil? && r['thicknessMm'].nil? }
   assert_equal 1,@store.conflicts.length
   second=@store.import(raw,1);assert_equal 2,second['items'].length
-  target=File.join(@dir,'copia.json');@store.export(target);assert_raises(PlanosSanto::ExportError){@store.export(target)}
+  target=File.join(@dir,'copia.json');@store.export(target);File.write(target,'x');@store.export(target);assert_equal 2,JSON.parse(File.read(target,encoding:'UTF-8'))['items'].length # 0.8.54: reemplaza, el diálogo ya preguntó
  end
  def test_schema_zero_migrates_without_approving_and_unknown_schema_or_invalid_price_fails
   File.write(File.join(@dir,'catalog.json'),JSON.generate({'schema'=>0,'materials'=>[{'name'=>'Anterior','kind'=>'sheet'}]}))
