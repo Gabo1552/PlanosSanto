@@ -152,10 +152,11 @@ class MaterialPackageTest < Minitest::Test
     assert_equal 3,all['items']
   end
 
-  def test_export_refuses_existing_file_and_wrong_extension
+  # 0.8.54: el diálogo ya preguntó «¿Reemplazar?»; el archivo anterior se cambia entero o queda como estaba.
+  def test_export_replaces_an_existing_file_and_refuses_a_wrong_extension
     path=File.join(@out,'existe.zip');File.binwrite(path,'x')
-    assert_raises(PlanosSanto::ExportError) { @package.export(path) }
-    assert_equal 'x',File.binread(path)
+    @package.export(path)
+    assert File.binread(path).start_with?('PK');assert_equal ['existe.zip'],Dir.children(@out)
     assert_raises(PlanosSanto::ExportError) { @package.export(File.join(@out,'lote.json')) }
   end
 

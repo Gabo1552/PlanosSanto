@@ -735,7 +735,11 @@ module PlanosSanto
       end
     rescue StandardError => e
       warn("Planos Santo #{Release::VERSION}: #{e.class}: #{e.message}")
-      reply(id, error: e.is_a?(ExportError) ? e.message : "No se pudo completar la operación (#{e.class}). Revisá el diagnóstico o la consola Ruby.")
+      reply(id, error: case e
+                       when ExportError then e.message
+                       when SystemCallError then "No se pudo completar la operación: #{LocalFiles.reason(e)}"
+                       else "No se pudo completar la operación (#{e.class}). Revisá el diagnóstico o la consola Ruby."
+                       end)
     ensure
       @request_dialog=previous_dialog
     end
@@ -906,7 +910,7 @@ module PlanosSanto
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
       material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
-      project_materials_set].freeze
+      project_materials_set library_restore].freeze
     def dispatch(action, data)
       # FUN-10: any request that may write the model or the library drops the cached Piezas reading first.
       unless CUTLIST_CACHE_KEEP.include?(action)
@@ -929,7 +933,8 @@ module PlanosSanto
     # RB-15: el archivo elegido con la extensión agregada; nil si se canceló el diálogo o no se quiso reemplazar.
     def export_path(title,name,extension,also: [])
       path=UI.savepanel(title,nil,name)
-      path && LocalFiles.export_target(path,extension,also:also)
+      target=path && LocalFiles.export_target(path,extension,also:also)
+      target && LocalFiles.outside_data!(target,material_management_directory)
     end
 
     def remember_export(result)
@@ -1137,11 +1142,10 @@ module PlanosSanto
           return {'cancelled'=>true} unless path
           raise ExportError,'El archivo supera 8 MiB.' if File.size(path)>CatalogStore::MAX_BYTES
           # RB-16: UTF-8 con o sin BOM, sin depender de la codificación de Windows.
-          workshop.import_catalog(JSON.parse(LocalFiles.read_utf8(path)),data.fetch('revision'))
+          workshop.import_catalog(LocalFiles.read_json(path),data.fetch('revision'))
         when 'catalog_export'
-          path= with_user_dialog { UI.savepanel('Exportar biblioteca del taller',nil,'biblioteca-planos-santo.json') }
+          path=with_user_dialog { export_path('Exportar biblioteca del taller','biblioteca-planos-santo.json','.json') }
           return {'cancelled'=>true} unless path
-          path += '.json' unless path.downcase.end_with?('.json')
           workshop.export_catalog(path)
         when 'ocl_open' then OclGateway.open(data.fetch('tab'))
         else
@@ -1562,15 +1566,11 @@ module PlanosSanto
         read_materials
       when 'materials_report'
         active!
-        target= with_user_dialog { UI.savepanel('Guardar informe local de materiales y cantos', nil, 'modelo.materiales-cantos.json') }
+        target=with_user_dialog { export_path('Guardar informe local de materiales y cantos','modelo.materiales-cantos.json','.json') }
         return {'cancelled'=>true} unless target
-        target += '.json' unless target.downcase.end_with?('.json')
-        report=read_materials
-        begin
-          P1Diagnostics.write(report,target)
-        rescue Errno::EEXIST
-          raise ExportError, 'Ese informe ya existe. Elegí un nombre nuevo; no se sobrescribió.'
-        end
+        bytes=JSON.pretty_generate(read_materials,allow_nan:false)
+        raise ExportError,'El informe es demasiado grande; no se guardó.' if bytes.bytesize>P1Diagnostics::LIMITS[:bytes]
+        LocalFiles.write_atomic(bytes,target,'.json')
         {'cancelled'=>false,'path'=>target,'production_ready'=>false}
       when 'names_catalog', 'names_preview', 'names_apply'
         active!
@@ -2041,8 +2041,8 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
-    MATERIAL_MANAGEMENT_READONLY=%w[material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus library_recovery library_restore].freeze
+    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
     end
@@ -2059,6 +2059,9 @@ module PlanosSanto
       raise ExportError,'Datos de la acción inválidos.' unless data.is_a?(Hash)
       stop_brush_for!(action) unless MATERIAL_MANAGEMENT_READONLY.include?(action)
       case action
+      # 0.8.54: sin active!: una biblioteca dañada se restaura aunque Materiales no abra o no haya modelo analizado.
+      when 'library_recovery' then LibraryRecovery.new(material_management_directory).status
+      when 'library_restore' then LibraryRecovery.new(material_management_directory).restore(data)
       when 'viewport_focus'
         # Best effort (MATERIALES-19): Sketchup.focus exists only in recent APIs.
         if defined?(Sketchup) && Sketchup.respond_to?(:focus)
@@ -2090,9 +2093,8 @@ module PlanosSanto
         active!
         ids=data['catalogIds']
         raise ExportError,'Selección de fichas inválida.' unless ids.nil? || ids.is_a?(Array)
-        target=with_user_dialog { UI.savepanel('Exportar paquete de materiales',nil,'PlanosSanto-materiales.zip') }
+        target=with_user_dialog { export_path('Exportar paquete de materiales','PlanosSanto-materiales.zip','.zip') }
         return {'cancelled'=>true} unless target
-        target+='.zip' unless target.downcase.end_with?('.zip')
         material_package.export(target,catalog_ids:ids,include_archived:data['includeArchived']==true)
       when 'material_package_preview'
         active!;clean_for_paint!

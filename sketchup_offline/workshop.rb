@@ -351,6 +351,8 @@ module PlanosSanto
       raise ExportError,'Ya existe esa carpeta; no se reemplazó.' if File.exist?(target)
       File.rename(staging,target)
       {'directory'=>target,'files'=>ready.map { |entry| entry.reject { |key,_| key=='content' }.merge('file'=>entry['fileName']) },'skipped'=>skipped}
+    rescue SystemCallError,IOError => error
+      raise ExportError,"No se pudieron guardar los TXT: #{LocalFiles.reason(error,target || directory,folder:true)}"
     ensure
       FileUtils.remove_entry(staging) if staging && File.directory?(staging)
     end

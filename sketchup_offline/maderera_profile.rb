@@ -170,7 +170,7 @@ module PlanosSanto
     rescue JSON::ParserError,EncodingError,ArgumentError
       raise ExportError,DAMAGED
     rescue SystemCallError => error
-      raise ExportError,"No se pudieron leer los perfiles de maderera (#{error.class.name.split('::').last})."
+      raise ExportError,"No se pudieron leer los perfiles de maderera: #{LocalFiles.reason(error)}"
     end
     def validate(data)
       raise ExportError,'Versión de perfiles de maderera desconocida; no se modificó.' unless data.is_a?(Hash) && data.keys.sort==%w[activeId profiles revision schema] && data['schema']==1 &&
@@ -257,7 +257,7 @@ module PlanosSanto
         lock.flock(File::LOCK_UN) if lock
       end
     rescue SystemCallError,IOError => error
-      raise ExportError,"No se pudieron guardar los perfiles de maderera (#{error.class.name.split('::').last}); la versión anterior quedó intacta."
+      raise ExportError,"No se pudieron guardar los perfiles de maderera: #{LocalFiles.reason(error)} La versión anterior quedó intacta."
     end
   end
 end

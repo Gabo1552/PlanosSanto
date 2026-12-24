@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import type {CatalogItem} from '../sketchup_offline/ui/WorkshopPanel';
-import {copyName,filterCounts,filterItems,lockedHeight,rotateDimensions,normalizeRotation,searchText,textureRepeats} from '../sketchup_offline/ui/materialLibraryModel';
+import {copyName,filterCounts,filterItems,lockedHeight,matchesSearch,mergeFicha,orphanFicha,rotateDimensions,normalizeRotation,searchText,textureRepeats,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
+import {matchesSearch as paletteSearch} from '../sketchup_offline/ui/smartPaintModel';
 
 const item=(id:string,patch:Partial<CatalogItem>={}):CatalogItem=>({id,name:`Material ${id}`,kind:'sheet',sku:'',supplier:'',thicknessMm:18,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'2026-10-22T00:00:00Z',sourceHash:'0'.repeat(64),observed:{},...patch});
 const items=[item('a',{name:'Roble Áspero',sku:'R18',supplier:'Maderera Norte',widthMm:1830,lengthMm:2750,grain:true}),item('b',{kind:'edge',name:'Canto roble',thicknessMm:0.45}),item('c',{kind:'unknown',name:'Herraje'}),item('d',{name:'Blanco viejo'}),item('e',{kind:'edge',name:'Canto blanco',approved:true})];
@@ -61,5 +62,43 @@ describe('Escala y giro de textura',()=>{
   expect(textureRepeats({widthMm:1000,heightMm:700},{lengthMm:2600,widthMm:1830})).toEqual({alongLength:2.6,alongWidth:2.61});
   expect(textureRepeats({widthMm:1000,heightMm:700},null)).toBeNull();
   expect(textureRepeats({widthMm:Number.NaN,heightMm:700},{lengthMm:2600,widthMm:1830})).toBeNull();
+ });
+});
+
+describe('Buscador de Materiales (0.8.54)',()=>{
+ const rows=[item('m1',{name:'Melamina Roble Áspero 18mm',supplier:'Maderera Norte'}),item('m2',{name:'Canto roble',kind:'edge',thicknessMm:0.45})];
+ const found=(query:string)=>filterItems(rows,{filter:'all',query,archived:new Set()}).map(row=>row.id);
+ it('las palabras valen en cualquier orden, sin acentos y con espacios de más',()=>{
+  expect(found('roble melamina')).toEqual(['m1']);expect(found('  ASPERO   norte ')).toEqual(['m1']);expect(found('18 mm roble')).toEqual(['m1']);
+  expect(found('roble')).toEqual(['m2','m1']);expect(found('0,45 canto')).toEqual(['m2']);expect(found('roble blanco')).toEqual([]);expect(found('   ')).toHaveLength(2);
+ });
+ it('es la misma búsqueda que la de la paleta',()=>{expect(paletteSearch).toBe(matchesSearch);});
+});
+
+describe('La misma ficha en dos SketchUp (0.8.54)',()=>{
+ const row=(patch:Partial<FichaItem>={})=>item('f',{name:'Roble',notes:'',thicknessesMm:[15,18],...patch}) as FichaItem;
+ const opened=row();
+ it('si el otro no la tocó, guarda lo escrito sin preguntar',()=>{
+  expect(mergeFicha(opened,row({name:'Roble QA'}),row({updatedAt:'2026-12-01T00:00:00Z',favorite:true}))).toEqual({item:row({name:'Roble QA',updatedAt:'2026-12-01T00:00:00Z',favorite:true}),changes:[]});
+ });
+ it('muestra lo que cambió el otro y lo que se escribió acá en el mismo dato',()=>{
+  const {item:merged,changes}=mergeFicha(opened,row({name:'Roble QA'}),row({name:'Roble Norte',supplier:'Maderera Norte'}));
+  expect(changes).toEqual([{label:'Nombre',theirs:'Roble Norte',mine:'Roble QA'},{label:'Proveedor',theirs:'Maderera Norte'}]);
+  // «Guardar lo mío» pisa solo el nombre: el proveedor que cargó el otro queda.
+  expect(merged).toMatchObject({name:'Roble QA',supplier:'Maderera Norte'});
+ });
+ it('el mismo cambio en los dos lados no es un conflicto',()=>{expect(mergeFicha(opened,row({name:'Igual'}),row({name:'Igual'})).changes).toEqual([]);});
+ it('el SKU automático sigue al nombre y no cuenta; uno escrito a mano por el otro se respeta',()=>{
+  const auto=(name:string,sku:string)=>row({name,sku,observed:{autoSku:sku}});
+  expect(mergeFicha(auto('Roble','ROBLE'),auto('Roble QA','ROBLE-QA'),auto('Roble','ROBLE')).changes).toEqual([]);
+  const manual=mergeFicha(auto('Roble','ROBLE'),auto('Roble QA','ROBLE-QA'),row({sku:'NORTE-1'}));
+  expect(manual.item).toMatchObject({name:'Roble QA',sku:'NORTE-1'});expect(manual.changes).toEqual([{label:'SKU',theirs:'NORTE-1'}]);
+ });
+ it('una foto nueva del otro se avisa y no se pierde al guardar lo propio',()=>{
+  const photo={photo:{assetHash:'b'}},{item:merged,changes}=mergeFicha(opened,row({notes:'nota'}),row({observed:photo}));
+  expect(changes).toEqual([{label:'Foto o textura',theirs:'cambió'}]);expect(merged).toMatchObject({notes:'nota',observed:photo});
+ });
+ it('una ficha quitada se puede guardar de nuevo sin vínculos a fichas que ya no están',()=>{
+  expect(orphanFicha(row({compatibleIds:['e1','e2'],variantOf:'z'}),[{id:'e2',kind:'edge'},{id:'e1',kind:'sheet'}])).toMatchObject({compatibleIds:['e2'],variantOf:null});
  });
 });

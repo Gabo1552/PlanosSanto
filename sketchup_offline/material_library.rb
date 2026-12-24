@@ -7,21 +7,131 @@ require_relative 'bounded_zip'
 require_relative 'skm_import'
 
 module PlanosSanto
+  # 0.8.54: salida para una biblioteca dañada. Mirar no cambia nada; restaurar pide confirmación, parte de la última
+  # copia de backups/ que de verdad se puede leer y deja el archivo dañado aparte, sin borrarlo. No necesita un modelo.
+  # No es daño (y no se ofrece nada): un esquema más nuevo, un enlace o un archivo que el sistema no deja leer.
+  class LibraryRecovery
+    FILES={'catalog'=>'catalog.json','assets'=>'material-assets.json','states'=>'material-states.json'}.freeze
+    SCHEMAS={'catalog'=>CatalogStore::SCHEMA,'assets'=>1,'states'=>1}.freeze
+    LISTS={'catalog'=>'items','assets'=>'records','states'=>'records'}.freeze
+
+    def initialize(directory)
+      @directory=LocalFiles.utf8(directory);@catalog=CatalogStore.new(directory:@directory)
+      @library=MaterialLibrary.new(nil,catalog:@catalog,directory:@directory)
+    end
+
+    def status
+      {'damaged'=>FILES.keys.select { |kind| damaged?(kind) }.map { |kind| {'kind'=>kind,'backup'=>last_good(kind)} }}
+    end
+
+    def restore(data)
+      kind=data['kind']
+      raise ExportError,'Confirmá la restauración de la copia.' unless data['confirmed']==true && FILES.key?(kind)
+      locked do
+        raise ExportError,'La biblioteca ya se puede abrir. Volvé a cargarla.' unless damaged?(kind)
+        copy=last_good(kind)
+        raise ExportError,'La última copia cambió. Revisá la fecha y confirmá de nuevo.' unless (copy && copy['name'])==data['backup']
+        content=copy ? read(kind,backup_path(copy['name'])) : {'schema'=>SCHEMAS[kind],'revision'=>0,LISTS[kind]=>[]}
+        original=File.binread(path(kind))
+        content=content.merge('revision'=>next_revision(kind,original,content))
+        aside="#{File.basename(FILES[kind],'.json')}-danado-#{Time.now.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}.json"
+        @catalog.write_backup(aside,original)
+        @library.atomic_write(path(kind),JSON.pretty_generate(content))
+        {'kind'=>kind,'count'=>content[LISTS[kind]].length,'setAside'=>aside}
+      end
+    rescue SystemCallError,IOError => error
+      raise ExportError,"No se pudo restaurar la copia: #{LocalFiles.reason(error)} El archivo dañado sigue en su lugar."
+    end
+
+    private
+
+    def path(kind);File.join(@directory,FILES.fetch(kind));end
+    def backup_path(name);File.join(@directory,'backups',name);end
+
+    def read(kind,file)
+      case kind
+      when 'catalog' then @catalog.load(file)[2]
+      when 'assets' then @library.assets(file)
+      else @library.states(file)
+      end
+    end
+
+    def damaged?(kind)
+      file=path(kind)
+      return false if File.symlink?(file) || !File.file?(file)
+      # Si el sistema no lo deja leer no se sabe si está dañado: lo explica la lectura normal.
+      bytes=File.open(file,'rb') { |io| io.read(MaterialLibrary::MAX_BYTES+1) } || ''.b
+      begin
+        read(kind,file);false
+      rescue ExportError
+        parsed=begin
+          JSON.parse(bytes.force_encoding(Encoding::UTF_8))
+        rescue JSON::ParserError,EncodingError,ArgumentError
+          nil
+        end
+        schema=parsed.is_a?(Hash) ? parsed['schema'] : nil
+        !(schema.is_a?(Integer) && schema>SCHEMAS[kind])
+      end
+    rescue SystemCallError
+      false
+    end
+
+    # Las copias de este archivo, la más nueva primero; también las que se guardan antes de cambiar de esquema.
+    def backups(kind)
+      folder=File.join(@directory,'backups')
+      return [] if File.symlink?(folder) || !File.directory?(folder)
+      pattern=/\A#{Regexp.escape(File.basename(FILES[kind],'.json'))}-(?:v\d+-premigracion-)?(?:\d+-)?[0-9a-f]{6,32}\.json\z/
+      Dir.children(folder).select { |name| name.match?(pattern) && File.file?(backup_path(name)) && !File.symlink?(backup_path(name)) }
+        .sort_by { |name| [File.mtime(backup_path(name)),name] }.reverse
+    end
+
+    def last_good(kind)
+      backups(kind).each do |name|
+        data=read(kind,backup_path(name))
+        return {'name'=>name,'savedAt'=>(File.mtime(backup_path(name)).to_f*1000).round,'count'=>data[LISTS[kind]].length}
+      rescue ExportError,SystemCallError
+        next
+      end
+      nil
+    end
+
+    # Más alta que cualquiera que otra ventana pueda tener cargada: así nadie pisa lo restaurado con una lista vieja.
+    def next_revision(kind,damaged,content)
+      seen=backups(kind).filter_map { |name| name[/-(\d+)-[0-9a-f]+\.json\z/,1] }+damaged.scan(/"revision"\s*:\s*(\d{1,12})\b/n).flatten
+      [content['revision'],*seen.map(&:to_i)].max+2
+    end
+
+    def locked
+      FileUtils.mkdir_p(@directory)
+      File.open(File.join(@directory,'catalog.lock'),File::RDWR|File::CREAT,0o600) do |first|
+        File.open(File.join(@directory,'material-assets.lock'),File::RDWR|File::CREAT,0o600) do |second|
+          raise ExportError,'Otro SketchUp está usando la biblioteca. Probá de nuevo.' unless [first,second].all? { |lock| lock.flock(File::LOCK_EX|File::LOCK_NB) }
+          yield
+        ensure
+          second.flock(File::LOCK_UN) if second
+        end
+      ensure
+        first.flock(File::LOCK_UN) if first
+      end
+    end
+  end
+
   # Visual archives are private local SKM files, separate from the commercial
   # schema. Merely listing the library never creates a material or metadata.
   class MaterialLibrary
     MAX_BYTES = 8 * 1024 * 1024
+    ASSETS_DAMAGED = 'La lista de texturas de la biblioteca está dañada; no se cambió nada. Abrí Materiales para restaurar la última copia.'
     def initialize(model, catalog:, directory: CatalogStore.default_directory)
       @model, @catalog, @directory = model, catalog, LocalFiles.utf8(directory)
       @path = File.join(@directory, 'material-assets.json')
     end
 
-    def assets
-      return { 'schema' => 1, 'revision' => 0, 'records' => [] } unless File.exist?(@path)
-      raise ExportError, 'Índice visual demasiado grande.' if File.size(@path) > MAX_BYTES
-      data = JSON.parse(File.binread(@path))
+    def assets(path = @path)
+      return { 'schema' => 1, 'revision' => 0, 'records' => [] } unless File.exist?(path)
+      raise ExportError, 'Índice visual demasiado grande.' if File.size(path) > MAX_BYTES
+      data = JSON.parse(File.binread(path))
       valid = data.is_a?(Hash) && data.keys.sort == %w[records revision schema] && data['schema'] == 1 && data['revision'].is_a?(Integer) && data['revision'] >= 0 && data['records'].is_a?(Array) && data['records'].length <= 5000
-      raise ExportError, 'Índice visual inválido; no se sobrescribió.' unless valid
+      raise ExportError, ASSETS_DAMAGED unless valid
       ids = []
       data['records'].each do |row|
         valid = row.is_a?(Hash) && row.keys.sort == %w[assetHash assetName catalogFingerprint catalogId sourceName] &&
@@ -30,12 +140,12 @@ module PlanosSanto
           %w[assetHash catalogFingerprint].all? { |k| row[k].is_a?(String) && /\A[0-9a-f]{64}\z/.match?(row[k]) } &&
           row['assetName'] == "#{row['assetHash']}.skm" &&
           row['sourceName'].is_a?(String) && row['sourceName'].length <= 512
-        raise ExportError, 'Registro visual inválido; no se sobrescribió.' unless valid
+        raise ExportError, ASSETS_DAMAGED unless valid
         ids << row['catalogId']
       end
       data
     rescue JSON::ParserError
-      raise ExportError, 'Índice visual dañado; restaurá su copia de seguridad.'
+      raise ExportError, ASSETS_DAMAGED
     end
 
     def materials
@@ -728,11 +838,12 @@ module PlanosSanto
     STATES_MAX=1024*1024
     def states_path;File.join(@directory,'material-states.json');end
 
-    def states
-      return {'schema'=>1,'revision'=>0,'records'=>[]} unless File.exist?(states_path) || File.symlink?(states_path)
-      raise ExportError,'El índice de fichas archivadas no puede ser un enlace.' if File.symlink?(states_path)
-      raise ExportError,'Índice de fichas archivadas demasiado grande.' if File.size(states_path)>STATES_MAX
-      data=JSON.parse(File.binread(states_path))
+    STATES_DAMAGED='La lista de fichas archivadas está dañada; no se cambió nada. Abrí Materiales para restaurar la última copia.'
+    def states(path=states_path)
+      return {'schema'=>1,'revision'=>0,'records'=>[]} unless File.exist?(path) || File.symlink?(path)
+      raise ExportError,'El índice de fichas archivadas no puede ser un enlace.' if File.symlink?(path)
+      raise ExportError,'Índice de fichas archivadas demasiado grande.' if File.size(path)>STATES_MAX
+      data=JSON.parse(File.binread(path))
       valid=data.is_a?(Hash) && data.keys.sort==%w[records revision schema] && data['schema']==1 && data['revision'].is_a?(Integer) && data['revision']>=0 && data['records'].is_a?(Array) && data['records'].length<=5000
       ids={}
       valid&&=data['records'].all? do |row|
@@ -741,10 +852,10 @@ module PlanosSanto
         ids[row['catalogId']]=true if ok
         ok
       end
-      raise ExportError,'Índice de fichas archivadas inválido; no se sobrescribió.' unless valid
+      raise ExportError,STATES_DAMAGED unless valid
       data
     rescue JSON::ParserError
-      raise ExportError,'Índice de fichas archivadas dañado; restaurá su copia de seguridad.'
+      raise ExportError,STATES_DAMAGED
     end
 
     def archived_ids;states['records'].map { |row| row['catalogId'] };end
@@ -975,7 +1086,6 @@ module PlanosSanto
 
     def export(target,catalog_ids:nil,include_archived:false)
       raise ExportError,'Elegí un archivo .zip para el paquete.' unless target.is_a?(String) && File.extname(target).downcase=='.zip'
-      raise ExportError,'Ese archivo ya existe; no se sobrescribió.' if File.exist?(target) || File.symlink?(target)
       catalog=@catalog.read
       archived=@library.archived_ids
       items=if catalog_ids.nil?
@@ -1016,15 +1126,7 @@ module PlanosSanto
       json=JSON.pretty_generate(manifest)
       raise ExportError,'El manifiesto del paquete es demasiado grande; exportá menos fichas.' if json.bytesize>MAX_MANIFEST
       bytes=BoundedZip.build([['manifest.json',json,true]]+files.map { |path,data| [path,data,false] },max_bytes:MAX_PACKAGE,max_entries:MAX_ENTRIES)
-      created=false
-      begin
-        File.open(target,File::WRONLY|File::CREAT|File::EXCL,0o600) { |file| created=true;file.binmode;file.write(bytes);file.flush;file.fsync }
-      rescue Errno::EEXIST
-        raise ExportError,'Ese archivo ya existe; no se sobrescribió.'
-      rescue StandardError
-        File.delete(target) if created && File.file?(target) && !File.symlink?(target)
-        raise
-      end
+      LocalFiles.write_atomic(bytes,target,'.zip')
       {'fileName'=>File.basename(target),'items'=>items.length,'files'=>files.length,'bytes'=>bytes.bytesize,'sha256'=>Digest::SHA256.hexdigest(bytes),'warnings'=>warnings.uniq}
     end
 
