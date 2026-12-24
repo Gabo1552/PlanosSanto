@@ -8,6 +8,7 @@ import {pieceCodeMap,pieceRows,groupedNameIssues,groupedPieces,sheetCodeMap} fro
 import { dimensionText,makeDimensions } from './dimensions';
 import {convexHull,paintOrder,type Solid} from './paintOrder';
 import {seenPieces,type Seen} from './visiblePieces';
+import {MAX_CALLOUTS,placeCallouts,type CalloutItem} from './callouts';
 
 export const WIDTH = 960, HEIGHT = 580;
 export type View = 'front'|'back';
@@ -21,7 +22,13 @@ export type View = 'front'|'back';
  * `groups` (sheet layout of a guide, 0.8.29): the rows of the printed list as piece ids, first the row's representative.
  * Each row is labelled once with its code and «×N» visible pieces, as «Agrupar componentes iguales» does.
  */
-export type SceneOptions = {view?:View;layout?:'editor'|'sheet';width?:number;height?:number;camera?:CameraAngles;offsets?:ReadonlyMap<string,Vector3>;explosion?:number;zoom?:number;pan?:[number,number];frame?:'bounds'|'sphere';labels?:boolean|ReadonlySet<string>;notes?:boolean;dimensions?:boolean;groups?:readonly (readonly string[])[]};
+/** Whether the interior has few enough codes to try them outside the drawing (0.8.55): known without composing the scene. */
+export function fitsCallouts(f:Furniture,groups:readonly (readonly string[])[]):boolean{
+  const hidden=new Set(interiorHidden(f));
+  return groups.filter(group=>group.some(id=>!hidden.has(id))).length<=MAX_CALLOUTS;
+}
+/** `codes: 'auto'` (0.8.55): the guide never chose whether to print the codes: they are drawn only when all of them fit outside the drawing. */
+export type SceneOptions = {codes?:'auto';view?:View;layout?:'editor'|'sheet';width?:number;height?:number;camera?:CameraAngles;offsets?:ReadonlyMap<string,Vector3>;explosion?:number;zoom?:number;pan?:[number,number];frame?:'bounds'|'sphere';labels?:boolean|ReadonlySet<string>;notes?:boolean;dimensions?:boolean;groups?:readonly (readonly string[])[]};
 export function cameraBasis(view:View='front',angles?:CameraAngles){
   const sign=view==='front'?1:-1;
   const right=new Vector3(sign,sign,0).normalize();
@@ -173,22 +180,26 @@ export function guideViews(f:Furniture):View[]{return f.presentation?.guide?.mod
  * furniture and camera, whatever the size of the drawing: the views, the notices and the text of the sheet agree.
  * Points are along the camera's right and up axes, in millimetres.
  */
-const seenCache=new WeakMap<object,{key:string;seen:Seen}>();
-export function exteriorSeen(f:Furniture):Seen{
-  const angles=guideCamera(f,'front'),key=`${angles.yaw}/${angles.pitch}`,hit=seenCache.get(f.pieces);
+const seenCache=new WeakMap<object,Map<View,{key:string;seen:Seen}>>();
+export const exteriorSeen=(f:Furniture):Seen=>viewSeen(f,'front');
+/** 0.8.55: the same for the interior, without the pieces it hides: the codes point at a part of the piece that shows. */
+export function viewSeen(f:Furniture,view:View):Seen{
+  const angles=guideCamera(f,view),hidden=new Set(view==='back'?interiorHidden(f):[]),key=`${angles.yaw}/${angles.pitch}/${JSON.stringify([...hidden])}`,hit=seenCache.get(f.pieces)?.get(view);
   if(hit&&hit.key===key)return hit.seen;
-  const {right,up,forward}=cameraBasis('front',angles),flat=f.pieces.map(p=>prepared(p).world.map(v=>({x:v.dot(right),y:v.dot(up)})));
+  const {right,up,forward}=cameraBasis('front',angles),all=f.pieces.map(p=>prepared(p).world.map(v=>({x:v.dot(right),y:v.dot(up)})));
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-  for(const points of flat)for(const p of points){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<y0)y0=p.y;if(p.y>y1)y1=p.y;}
+  for(const points of all)for(const p of points){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<y0)y0=p.y;if(p.y>y1)y1=p.y;}
   // The size the piece has on the sheet with both views: the smallest drawing that is printed.
   const unit=Math.min(SHEET_VIEW.width*.7/(x1-x0||1),SHEET_VIEW.height*.72/(y1-y0||1));
-  const seen=seenPieces(f.pieces.map((p,i)=>{
-    const data=prepared(p),screen=flat[i].map(q=>({x:q.x*unit,y:q.y*unit})),vertices=data.world;
-    return {id:p.id,convex:data.convex,faces:data.groups.filter(g=>g.normal.dot(forward)>.00001).map(g=>g.ring.map(j=>screen[j])),
-      solid:{vertices,axes:data.axes,hull:convexHull(screen),depth:vertices.reduce((s,v)=>s+v.dot(forward),0)/vertices.length}};
+  const seen=seenPieces(f.pieces.flatMap((p,i)=>{
+    if(hidden.has(p.id))return [];
+    const data=prepared(p),screen=all[i].map(q=>({x:q.x*unit,y:q.y*unit})),vertices=data.world;
+    return [{id:p.id,convex:data.convex,faces:data.groups.filter(g=>g.normal.dot(forward)>.00001).map(g=>g.ring.map(j=>screen[j])),
+      solid:{vertices,axes:data.axes,hull:convexHull(screen),depth:vertices.reduce((s,v)=>s+v.dot(forward),0)/vertices.length}}];
   }),forward);
-  const result:Seen={points:new Map([...seen.points].map(([id,p])=>[id,{x:p.x/unit,y:p.y/unit}])),covered:(id,p)=>seen.covered(id,{x:p.x*unit,y:p.y*unit})};
-  seenCache.set(f.pieces,{key,seen:result});
+  const flat=(p:{x:number;y:number})=>({x:p.x/unit,y:p.y/unit});
+  const result:Seen={points:new Map([...seen.points].map(([id,p])=>[id,flat(p)])),spots:new Map([...seen.spots].map(([id,list])=>[id,list.map(flat)])),covered:(id,p)=>seen.covered(id,{x:p.x*unit,y:p.y*unit})};
+  const views=seenCache.get(f.pieces)||new Map<View,{key:string;seen:Seen}>();views.set(view,{key,seen:result});seenCache.set(f.pieces,views);
   return result;
 }
 /**
@@ -229,7 +240,8 @@ type Rect = Point & { w: number; h: number };
 export type FaceTexture = { id: string; matrix: [number,number,number,number,number,number]; shade: number };
 /** `fill` stays the flat color: what a face without its texture image draws. */
 export type Face = { key: string; pieceId: string; points: string; fill: string; depth: number; outline:string[]; convex?:boolean; texture?:FaceTexture };
-export type Label = Rect & { quantity?:number; pieceId: string; code: string; anchor: Point };
+/** `hidden` (0.8.55): no part of the piece shows in this view; its line goes to where it is and is drawn dashed. */
+export type Label = Rect & { hidden?:boolean;  quantity?:number; pieceId: string; code: string; anchor: Point };
 export const noteLines = (text: string): string[] => text.split('\n').flatMap(line => {
   const lines: string[] = []; let current = '';
   for (const word of line.split(/\s+/).filter(Boolean)) {
@@ -311,6 +323,8 @@ function prepared(p:Piece):Prepared{
   preparedCache.set(p,{transform:p.transform,mesh:p.mesh,data});
   return data;
 }
+/** Vertices of a piece in the furniture's world, in millimetres (0.8.55, lib/placement). */
+export const worldVertices=(p:Piece):readonly Vector3[]=>prepared(p).world;
 /** The affine map from texture space to scene space fixed by one triangle's corners (UV) and their projections. */
 export function faceTexture(texture:{id:string;uv:readonly number[];shade:number},corners:readonly Point[]):FaceTexture|undefined{
   const [u0,v0,u1,v1,u2,v2]=texture.uv,du1=u1-u0,dv1=v1-v0,du2=u2-u0,dv2=v2-v0,det=du1*dv2-du2*dv1;
@@ -409,7 +423,7 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   // What the interior printed next to this exterior draws.
   const inside=exterior&&f.notes.length&&guideViews(f).includes('back')?new Set(f.pieces.map(p=>p.id)):undefined;
   if(inside)for(const id of interiorHidden(f))inside.delete(id);
-  const notes=options.notes===false?[]:f.notes.flatMap((n,index)=>{
+  const pointed=options.notes===false?[]:f.notes.flatMap((n,index)=>{
     if(hidden.has(n.pieceId))return [];
     let target=anchor(n.pieceId,n.anchor);
     // The exterior covers that spot: the interior points at it; printed alone, the arrow goes to the part of the piece that shows.
@@ -417,20 +431,30 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
       const point=inside?.has(n.pieceId)?undefined:seenNow()!.points.get(n.pieceId);if(!point)return [];
       target=projectFlat(point);
     }
+    return [{n,index,target}];
+  });
+  const notes=pointed.map(({n,index,target})=>{
     let rect=noteRect(n);
     if(sheet){
+      // 0.8.55: the circle (radius 12) leaves its whole arrow in sight and never sits on the point of another note.
       let found:Rect|undefined;
-      for(let radius=20;radius<260&&!found;radius+=18)for(let a=0;a<Math.PI*2;a+=Math.PI/8){
+      for(let radius=36;radius<260&&!found;radius+=18)for(let a=0;a<Math.PI*2;a+=Math.PI/8){
         const r={x:target.x+Math.cos(a)*radius-12,y:target.y+Math.sin(a)*radius-12,w:24,h:24};
-        if(r.x>=12&&r.y>=12&&r.x+r.w<=width-12&&r.y+r.h<=height-40&&!markerRects.some(other=>overlaps(r,other))){found=r;break;}
+        if(r.x>=12&&r.y>=12&&r.x+r.w<=width-12&&r.y+r.h<=height-40&&!markerRects.some(other=>overlaps(r,other))&&!pointed.some(({target:p})=>overlaps(r,{...p,w:0,h:0},9))){found=r;break;}
       }
       rect=found||{x:-30,y:-30,w:24,h:24};markerRects.push(rect);
     }
-    return [{...n,number:index+1,marker:sheet,rect,lines:noteLines(n.text),target}];
+    return {...n,number:index+1,marker:sheet,rect,lines:noteLines(n.text),target};
   });
   const occupied: Rect[] = notes.map(n=>n.rect);
   const labels: Label[] = [];
   let labelsFit = true;
+  // Totals measure the assembled furniture: they are drawn on its box without explosion or hand offsets, once per
+  // sheet (in the exterior view, or in the interior when it is the only view printed).
+  const envelope=view==='front'||!guideViews(f).includes('front')?furnitureEnvelope(f):undefined;
+  const totals=envelope&&{envelope,project:(p:Vec3)=>project(new Vector3(...p))};
+  const measure=(codes:Rect[])=>options.dimensions===false||(sheet&&view==='back'&&!guide)?{dimensions:[],warnings:[]}:makeDimensions(visibleFurniture,anchor,[...notes.map(n=>n.rect),...codes],notes.map(n=>({a:{x:n.rect.x+(n.marker?12:0),y:n.rect.y+(n.marker?12:20)},b:n.target,kind:'leader'})),notes.map(n=>n.rect),{width,height},view,totals,f.dimensionDisplay?.shownPieces?.length?seenNow()?.points:undefined);
+  let dimensionLayout:ReturnType<typeof measure>|undefined;
   const seen=labelling?seenNow():undefined,shownPieces=seen?visiblePieces.filter(p=>seen.points.has(p.id)):visiblePieces,shownFurniture=seen?{...f,pieces:shownPieces}:visibleFurniture;
   const byId=new Map(shownPieces.map(p=>[p.id,p]));
   const printedGroups=printed?.map(ids=>ids.flatMap(id=>byId.get(id)||[])).filter(group=>group.length);
@@ -438,7 +462,25 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   // A sheet labels one visible occurrence of each interchangeable type; the table retains total quantity.
   const quantities=new Map(labelling?(printedGroups||groupedPieces(groupedSheet?shownFurniture:f)).map(group=>[group[0].id,group.length]):[]);
   const labelled=options.labels instanceof Set?options.labels:undefined;
-  for (const p of (options.labels===false||f.presentation?.hideIds||compactFront?[]:printedGroups?printedGroups.map(group=>group[0]):compact||groupedSheet?pieceRows(shownFurniture):shownPieces).filter(p=>!labelled||labelled.has(p.id))) {
+  // 0.8.55: the codes of the printed sheet go outside the drawing whenever they fit there, once the cotas have their place.
+  const callouts=labelling&&!labelled&&printedGroups&&!compactFront&&!options.camera&&!options.offsets&&options.explosion===undefined?outsideLabels():undefined;
+  function outsideLabels():Label[]|undefined{
+    if(printedGroups!.length>MAX_CALLOUTS)return undefined;
+    const layout=measure([]),visible=viewSeen(f,view),corners=visiblePieces.flatMap(p=>world.get(p.id)!.map(project));
+    const x=Math.min(...corners.map(p=>p.x)),y=Math.min(...corners.map(p=>p.y)),covered=new Set<string>();
+    const items=printedGroups!.map((group):CalloutItem=>{
+      const spots=group.flatMap(p=>(visible.spots.get(p.id)||[]).map(point=>({pieceId:p.id,point:projectFlat(point)})));
+      if(!spots.length)covered.add(group[0].id);
+      return {key:group[0].id,width:group.length>1?70:46,spots:spots.length?spots:[{pieceId:group[0].id,point:anchor(group[0].id,bounds(group[0].mesh).getCenter(new Vector3()).toArray())}]};
+    });
+    const placed=placeCallouts(items,{x,y,w:Math.max(...corners.map(p=>p.x))-x,h:Math.max(...corners.map(p=>p.y))-y},{width,height},{
+      rects:[...notes.map(n=>n.rect),...layout.dimensions.map(d=>d.label.rect)],marks:layout.dimensions.flatMap(d=>d.segments.filter(s=>s.kind!=='leader'))});
+    if(!placed)return undefined;
+    dimensionLayout=layout;
+    return placed.map(c=>({...c.rect,pieceId:c.pieceId,code:codes.get(c.key)!,quantity:quantities.get(c.key)||1,anchor:c.anchor,...(covered.has(c.key)?{hidden:true}:{})}));
+  }
+  if(callouts)labels.push(...callouts);
+  else if(options.codes!=='auto')for (const p of (options.labels===false||f.presentation?.hideIds||compactFront?[]:printedGroups?printedGroups.map(group=>group[0]):compact||groupedSheet?pieceRows(shownFurniture):shownPieces).filter(p=>!labelled||labelled.has(p.id))) {
     const quantity=compact||groupedSheet?quantities.get(p.id)||1:1,labelWidth=quantity>1?70:46;
     let a = anchor(p.id,bounds(p.mesh).getCenter(new Vector3()).toArray());
     // The middle of the piece lies under another one: its line goes to the part that shows.
@@ -483,11 +525,7 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
     if(a.x<8 || a.y<8 || a.x+a.w>width-8 || a.y+a.h>height-8) warnings.push('Una nota queda fuera de la vista. Movela hacia adentro.');
     if(notes.slice(i+1).some(b=>overlaps(a,b.rect,0))) warnings.push('Hay notas superpuestas. Separalas antes de imprimir.');
   }
-  // Totals measure the assembled furniture: they are drawn on its box without explosion or hand offsets, once per
-  // sheet (in the exterior view, or in the interior when it is the only view printed).
-  const envelope=view==='front'||!guideViews(f).includes('front')?furnitureEnvelope(f):undefined;
-  const totals=envelope&&{envelope,project:(p:Vec3)=>project(new Vector3(...p))};
-  const dimensionLayout=options.dimensions===false||(sheet&&view==='back'&&!guide)?{dimensions:[],warnings:[]}:makeDimensions(visibleFurniture,anchor,[...notes.map(n=>n.rect),...labels],notes.map(n=>({a:{x:n.rect.x+(n.marker?12:0),y:n.rect.y+(n.marker?12:20)},b:n.target,kind:'leader'})),notes.map(n=>n.rect),{width,height},view,totals,f.dimensionDisplay?.shownPieces?.length?seenNow()?.points:undefined);
+  dimensionLayout??=measure(labels);
   warnings.push(...dimensionLayout.warnings);
   const depth=envelope&&dimensionLayout.dimensions.find(d=>d.total==='profundidad'),fronts=depth&&hiddenFrontsInDepth(f,envelope,hidden);
   if(depth&&fronts)depth.fronts=fronts;

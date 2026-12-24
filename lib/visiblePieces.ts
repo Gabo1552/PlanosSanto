@@ -17,6 +17,8 @@ export type SeenPiece={id:string;solid:Solid;
 export type Seen={
   /** Seen pieces with a point of the drawing where the piece itself is visible. */
   points:ReadonlyMap<string,Point>;
+  /** 0.8.55: every sampled point of those pieces where a line can end without doubt about which piece it points at. */
+  spots:ReadonlyMap<string,readonly Point[]>;
   /** Whether a nearer piece is painted over that point of `id`. */
   covered:(id:string,point:Point)=>boolean;
 };
@@ -72,7 +74,7 @@ export function seenPieces(pieces:readonly SeenPiece[],forward:Vector3):Seen{
   // Nearer pieces that reach the outline, the biggest first: a covered sample is settled by the first or second one.
   const above=pieces.map((_,i)=>pieces.map((_piece,j)=>j).filter(j=>rank.get(j)!>rank.get(i)!&&boxes[j].x0<boxes[i].x1&&boxes[j].x1>boxes[i].x0&&boxes[j].y0<boxes[i].y1&&boxes[j].y1>boxes[i].y0).sort((a,b)=>sizes[b]-sizes[a]));
   const hidden=(i:number,p:Point)=>above[i].some(j=>covers[j].some(cover=>inBox(cover.box,p)&&(pieces[j].convex?insideConvex(cover.ring,p):insidePolygon(cover.ring,p))));
-  const points=new Map<string,Point>();
+  const points=new Map<string,Point>(),spots=new Map<string,readonly Point[]>();
   pieces.forEach((piece,i)=>{
     let total=0,shown=0,strip=false,best:{area:number;open:Point[]}|undefined;const all:Point[]=[];
     for(const ring of piece.faces){
@@ -89,8 +91,9 @@ export function seenPieces(pieces:readonly SeenPiece[],forward:Vector3):Seen{
     if(!clear.length&&!strip&&!(shown>=total*SHARE&&meanWidth(piece.solid.hull)>=MIN_WIDTH))return;
     // The visible point nearest to the middle of what is seen of the face that shows most.
     const pool=clear.length?clear:best.open,middle={x:pool.reduce((s,p)=>s+p.x,0)/pool.length,y:pool.reduce((s,p)=>s+p.y,0)/pool.length};
+    spots.set(piece.id,pool);
     points.set(piece.id,pool.reduce((a,b)=>Math.hypot(b.x-middle.x,b.y-middle.y)<Math.hypot(a.x-middle.x,a.y-middle.y)?b:a));
   });
   const index=new Map(pieces.map((p,i)=>[p.id,i] as const));
-  return {points,covered:(id,point)=>{const i=index.get(id);return i===undefined||hidden(i,point);}};
+  return {points,spots,covered:(id,point)=>{const i=index.get(id);return i===undefined||hidden(i,point);}};
 }

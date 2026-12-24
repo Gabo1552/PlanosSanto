@@ -127,7 +127,9 @@ describe('SAL-08 · el listado se compacta antes de pasar a la hoja 2 y solo pas
   expect(one).not.toContain('El despiece completo');expect(one).toContain(composed.continuation!.join(' '));
   expect(two).toContain('LISTADO DE PIEZAS · CONTINUACIÓN');expect(two).not.toContain('AGRUPADO POR PLACA');expect(two).toContain('Herrajes');expect(two).toContain('2 pares');
   // Each code prints once across the two pages (besides the continuation line): page 1 the first rows, hoja 1b the rest.
-  const all=composed.rows.map(r=>r.piece.code),rowsOne=one.replace(composed.continuation!.join(' '),'');
+  // 0.8.55: los códigos del dibujo también son texto de la hoja 1; acá se cuenta solo el listado.
+  const listOnly=pdftotext((await createOfflinePdfPages(single({...f,presentation:{...f.presentation,hideIds:true}}),regular,mono)).bytes,1);
+  const all=composed.rows.map(r=>r.piece.code),rowsOne=listOnly.replace(composed.continuation!.join(' '),'');
   for(const code of all){const pattern=new RegExp(`(?<![\\w·])${code}(?![\\w·])`,'g');expect((rowsOne.match(pattern)?.length??0)+(two.match(pattern)?.length??0),code).toBe(1);}
   for(const {piece} of left)expect(two).toContain(piece.name);
   for(const {piece} of composed.pageRows.slice(1))expect(two).not.toContain(` ${piece.name} `);

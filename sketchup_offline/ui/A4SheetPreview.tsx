@@ -25,9 +25,9 @@ let metrics:Metrics|undefined;
  * The scene the editor viewer draws: the one page 1 of the PDF prints, composed with the same fonts (read once from
  * the bundled assets), defaults and order references, so the viewer never needs a «generate and check» round.
  */
-export function a4ViewerScene(f:Furniture,view:View,references?:OrderReferences,pending?:readonly string[]){
+export function a4ViewerScene(f:Furniture,view:View,references?:OrderReferences,pending?:readonly string[],hardware?:A4HardwareSource){
   metrics??={regular:metricFont(decode64(regularFont)),mono:metricFont(decode64(monoFont))};
-  return a4ViewScene(f,view,metrics,references,pending);
+  return a4ViewScene(f,view,metrics,references,pending,hardware);
 }
 /** Controls of Planos A4 that fix each problem (a4Fix says which one); those of Muebles are opened by the editor. */
 const PLANOS_CONTROLS:Partial<Record<FixPlace['place'],string>>={

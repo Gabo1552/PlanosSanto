@@ -13,6 +13,12 @@ export async function showIds(page:Page){
   if(!open)await panel.locator('summary').click();
 }
 
+/** The same checkbox with its panel open, to read or change it (0.8.55: it says whether the sheet shows the codes). */
+export async function idsBox(page:Page){
+  const panel=page.locator('details.view-adjustments');if(!await panel.evaluate(node=>(node as HTMLDetailsElement).open))await panel.locator('summary').click();
+  return page.getByRole('checkbox',{name:'Mostrar IDs en el dibujo'});
+}
+
 /** Picks one physical instance by its drawn faces (an ID label stands for every instance of a grouped type). */
 export async function pickFace(page:Page,pieceId:string){
   const faces=page.locator(`polygon[data-piece="${pieceId}"]`);await expect(faces.first()).toBeAttached();
