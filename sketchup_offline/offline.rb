@@ -62,6 +62,7 @@ module PlanosSanto
         smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>true,'error'=>nil)
         return
       end
+      @unsaved_orders=nil if replaced && @model.equal?(model) # 0.8.56: el mismo objeto con otro modelo adentro.
       @context_invalid=true if replaced && @model.equal?(model)
       unwatch_model!
       stop_smart_tool(refresh:false)
@@ -89,7 +90,7 @@ module PlanosSanto
       @guide_model['path']=guide_path(@model) if @guide_model && @model && !@context_invalid && Sketchup.active_model.equal?(@model)
     end
 
-    def guide_path(model);model.respond_to?(:path) ? model.path.to_s.tr('\\','/').unicode_normalize(:nfc).downcase : '';end
+    def guide_path(model);SentOrders.path(model);end
 
     # Un mueble que falta no impide reconocerlo (la ventana avisa cuál). Uno con el mismo id y otras piezas, sí: es otro.
     def guide_model?(model)
@@ -845,12 +846,18 @@ module PlanosSanto
       nil
     end
 
+    # 0.8.56: tras cambiar un material las guías siguen en la ventana, pero hay que volver a leer el modelo: se dice eso.
+    def generated!
+      return if @session&.document
+      raise ExportError,@analysis_stale ? "#{ANALYSIS_REASONS[@analysis_reason]} Actualizá para verlo al día." : 'Primero generá las guías en Muebles.'
+    end
+
     # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
     # al exportar el PDF), validada como al guardar contra los muebles generados (quien la usa revisa que sigan vigentes).
     # nil sin ella: se sigue usando la última guía guardada.
     def window_guide(data)
       return nil unless data.is_a?(Hash) && data.key?('furniture')
-      raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+      generated!
       GuideStore.new(@model).window_guide(@session.document,data['furniture'])
     end
 
@@ -947,7 +954,7 @@ module PlanosSanto
     MATERIAL_LIBRARY_MUTATIONS=%w[catalog_save catalog_add catalog_import catalog_import_model
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
-      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
+      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit material_change_apply
       project_materials_set library_restore].freeze
     def dispatch(action, data)
       # FUN-10: any request that may write the model or the library drops the cached Piezas reading first.
@@ -1034,7 +1041,7 @@ module PlanosSanto
     OPEN_CONTEXT_MESSAGE='Cerrá el grupo o componente que estás editando (Esc o clic afuera) y volvé a intentar.'
     GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist cutlist_csv obra_json hardware_place piece_grain
       order_plan order_save order_check order_export order_references order_references_partial order_edges
-      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt].freeze
+      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt material_change_preview material_change_apply].freeze
     def closed_context!(action)
       return unless GEOMETRY_ACTIONS.include?(action)
       model=action=='scan' || !@model ? (Sketchup.respond_to?(:active_model) ? Sketchup.active_model : nil) : @model
@@ -1164,6 +1171,7 @@ module PlanosSanto
         light_scan(result)
       when 'catalog_load','catalog_save','catalog_add','catalog_import','catalog_import_model','catalog_export','order_plan','order_save','order_check','order_export','order_references','order_references_partial','order_edges','order_audit','order_propose','order_confirm_bulk','order_apply','ocl_open','maderera_boards','maderera_txt'
         active!
+        generated! if %w[maderera_boards maderera_txt].include?(action)
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
         # 0.8.42: la maderera (lista de placas y TXT) nombra las piezas con la guía de la ventana si llega (`furniture`).
         # La optimización no depende de los nombres: una guía de la ventana que no valida no la frena (queda la guardada
@@ -1173,7 +1181,7 @@ module PlanosSanto
         rescue ExportError
           nil
         end
-        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window)
+        workshop=Workshop.new(@model,@session,directory:directory,window_guide:window,sent_memory:@unsaved_orders ||= {})
         case action
         when 'catalog_load' then workshop.catalog
         when 'catalog_save' then workshop.save_catalog(data.fetch('items'),data.fetch('revision'))
@@ -1237,7 +1245,7 @@ module PlanosSanto
         # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá se elige el archivo y se escribe.
         # 0.8.50: como el paquete de obra, no sale si el modelo cambió desde que se armó el listado.
         active!
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         @session.check_current!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
@@ -1249,7 +1257,7 @@ module PlanosSanto
         # 0.8.35 «Paquete de obra» de Piezas para App Santo: la UI arma el JSON; acá se compara con los muebles
         # generados vigentes (antes de abrir el diálogo) y se escribe. Solo lectura del modelo.
         active!
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         @session.check_current!
         text=data.fetch('json')
         # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
@@ -1273,7 +1281,7 @@ module PlanosSanto
         active!
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de elegir herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de elegir herrajes.' if @workshop_dirty
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         raise ExportError,'Elección de herrajes inválida.' unless data.is_a?(Hash)
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
@@ -1285,7 +1293,7 @@ module PlanosSanto
         stop_brush_for!(action)
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         result=if action=='hardware_remove'
           PlanosSanto::HardwareModel.remove(@model,data.is_a?(Hash) ? data['furnitureIds'] : nil)
         else
@@ -2088,8 +2096,8 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus library_recovery library_restore].freeze
-    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel material_change_preview material_change_apply viewport_focus library_recovery library_restore].freeze
+    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_change_preview material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
     end
@@ -2169,6 +2177,17 @@ module PlanosSanto
         # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
         active!;clean_for_link!
         refresh_after_material_change(management_library.auto_link!)
+      when 'material_change_preview'
+        # 0.8.56: «Cambiar por otro…» de Materiales. Mirar no escribe; una guía sin guardar no frena, como al vincular.
+        active!
+        directory=material_management_directory
+        @material_change=MaterialChange.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory)
+        @material_change.preview(data)
+      when 'material_change_apply'
+        active!;clean_for_link!
+        raise ExportError,'Revisá de nuevo el cambio antes de aplicarlo.' unless @material_change
+        change=@material_change;@material_change=nil
+        refresh_after_material_change(change.apply(data))
       when 'material_texture_preview'
         active!
         photo_material.texture_preview(data)

@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {CatalogItem} from '../sketchup_offline/ui/WorkshopPanel';
-import {copyName,filterCounts,filterItems,lockedHeight,matchesSearch,mergeFicha,orphanFicha,rotateDimensions,normalizeRotation,searchText,textureRepeats,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
+import {changedNotice,changeTargets,edgeTargets,skippedNames,copyName,filterCounts,filterItems,lockedHeight,matchesSearch,mergeFicha,orphanFicha,rotateDimensions,normalizeRotation,searchText,textureRepeats,type FichaItem} from '../sketchup_offline/ui/materialLibraryModel';
 import {matchesSearch as paletteSearch} from '../sketchup_offline/ui/smartPaintModel';
 
 const item=(id:string,patch:Partial<CatalogItem>={}):CatalogItem=>({id,name:`Material ${id}`,kind:'sheet',sku:'',supplier:'',thicknessMm:18,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'2026-10-22T00:00:00Z',sourceHash:'0'.repeat(64),observed:{},...patch});
@@ -100,5 +100,28 @@ describe('La misma ficha en dos SketchUp (0.8.54)',()=>{
  });
  it('una ficha quitada se puede guardar de nuevo sin vínculos a fichas que ya no están',()=>{
   expect(orphanFicha(row({compatibleIds:['e1','e2'],variantOf:'z'}),[{id:'e2',kind:'edge'},{id:'e1',kind:'sheet'}])).toMatchObject({compatibleIds:['e2'],variantOf:null});
+ });
+});
+
+describe('«Cambiar por otro…» (0.8.56)',()=>{
+ const board=item('w',{name:'Blanco'}),oak=item('o',{name:'Roble',compatibleIds:['e2']}),old=item('v',{name:'Viejo'}),edge=item('e1',{name:'Canto blanco',kind:'edge'}),oakEdge=item('e2',{name:'Canto roble',kind:'edge'}),alu=item('e3',{name:'Aluminio',kind:'edge'});
+ const all=[board,oak,old,edge,oakEdge,alu],names=(groups:{label:string;items:{name:string}[]}[])=>groups.map(group=>[group.label,...group.items.map(row=>row.name)]);
+ it('una placa se cambia por otra placa: sin cantos, ni la propia, ni las archivadas; las del proyecto primero',()=>{
+  expect(names(changeTargets(all,board,new Set(['v']),new Set(['o'])))).toEqual([['En este proyecto','Roble']]);
+  expect(names(changeTargets(all,board,new Set(),new Set(['o'])))).toEqual([['En este proyecto','Roble'],['Biblioteca del taller','Viejo']]);
+  expect(names(changeTargets(all,edge,new Set(),new Set()))).toEqual([['Biblioteca del taller','Aluminio','Canto roble']]);
+ });
+ it('para un canto que queda puesto ofrece primero los compatibles con la placa nueva, sin elegir ninguno',()=>{
+  expect(names(edgeTargets(all,'e1',oak,new Set()))).toEqual([['Compatibles con Roble','Canto roble'],['Otros cantos','Aluminio']]);
+  expect(names(edgeTargets(all,'material:7',undefined,new Set(['e3'])))).toEqual([['Otros cantos','Canto blanco','Canto roble']]);
+ });
+ it('nombra lo que no cambia por mueble y cuenta el resto',()=>{
+  const row={reason:'x',count:4,pieces:[{id:'1',name:'Lateral',furniture:'Bajo'},{id:'2',name:'Piso',furniture:'Bajo'},{id:'3',name:'Regla',furniture:''}]};
+  expect(skippedNames(row)).toBe('Lateral, Piso (Bajo); Regla y 1 más');expect(skippedNames({...row,count:1,pieces:row.pieces.slice(0,1)})).toBe('Lateral (Bajo)');
+ });
+ it('el aviso final dice cuántas pasaron, cuántas no y cómo se deshace',()=>{
+  const result={from:{id:'w',name:'Blanco',kind:'sheet'},to:{id:'o',name:'Roble',kind:'sheet'},pieceCount:12,furnitureCount:2,furniture:[],edges:[],skipped:[],skippedCount:0,warnings:[]};
+  expect(changedNotice(result)).toBe('12 piezas pasaron de «Blanco» a «Roble». Ctrl+Z en SketchUp lo deshace.');
+  expect(changedNotice({...result,pieceCount:1,skippedCount:1})).toBe('1 pieza pasó de «Blanco» a «Roble». 1 pieza no cambió. Ctrl+Z en SketchUp lo deshace.');
  });
 });

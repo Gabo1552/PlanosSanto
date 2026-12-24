@@ -15,9 +15,10 @@ module PlanosSanto
     KEY='draft_v1'
     # window_guide (0.8.42): la guía de la ventana ya validada (GuideStore#window_guide). Con ella, el detalle de cada pieza
     # y el código módulo·pieza salen de lo que muestra la ventana (lo mismo que el PDF) y no de la última guía guardada.
-    def initialize(model,session,directory: CatalogStore.default_directory,window_guide: nil)
+    # sent_memory (0.8.56): lo mandado desde un modelo sin guardar, que todavía no tiene archivo con el cual recordarlo.
+    def initialize(model,session,directory: CatalogStore.default_directory,window_guide: nil,sent_memory: nil)
       @model=model;@session=session;@catalog=CatalogStore.new(directory:directory);@profiles=MaderaProfileStore.new(directory:directory)
-      @window_guide=window_guide
+      @window_guide=window_guide;@sent_orders=SentOrders.new(model,directory,sent_memory)
     end
     def catalog
       _bytes,parsed,data=@catalog.load
@@ -299,7 +300,47 @@ module PlanosSanto
     def boards(rotate: false, method: 'general')
       service,plan=board_plan;listed=board_list(rotate:rotate,method:method);names=board_file_names(listed['boards'])
       {'plan'=>service.board_draft(plan,rotate:rotate,method:method),'catalog'=>@order_catalog,'modelName'=>project_name,'boards'=>listed['boards'].map { |board| board.merge('fileName'=>names[board['key']]) },'outside'=>listed['outside'],
-       'unlinkedEdges'=>listed['unlinkedEdges']}
+       'unlinkedEdges'=>listed['unlinkedEdges'],'sent'=>sent}
+    end
+    # 0.8.56: lo que se mandó en el último TXT de cada placa. Solo informa: si no se puede leer, Maderera abre igual.
+    def sent
+      return {'status'=>'none','boards'=>[]} unless @model
+      @sent_orders.read(sent_work)
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo leer lo mandado en el último TXT: #{error.class}")
+      {'status'=>'unreadable','boards'=>[]}
+    end
+    # Muebles y piezas de la guía de hoy, para reconocer la obra.
+    def sent_work
+      service,plan=board_plan
+      roots=@session.document.fetch('furniture',[]).map { |root| count=0;Exporter.each_node([root]) { |node| count+=1 if node['mesh'] };[root['id'],root['name'].to_s,count] }
+      {'roots'=>roots,'pieces'=>plan['rows'].map { |row| {'id'=>row['id'],'name'=>row['detail'].to_s,'size'=>sent_size(service,row)} }}
+    end
+    def sent_size(service,row)
+      size=service.dimensions(row);size.all?(Numeric) ? size.map { |value| value.round(3) } : nil
+    rescue StandardError
+      nil
+    end
+    # Las piezas de una placa como salieron en su TXT: el mismo plan, medidas y cantos.
+    def sent_board(board,at)
+      service,plan=board_plan;ids=board['rowIds'].to_h { |id| [id,true] };rows=plan['rows'].select { |row| ids[row['id']] };names={}
+      pieces=rows.map do |row|
+        base,height=sent_size(service,row)
+        edges=row['edgeMap'].map { |role| role==1 ? row['principalId'] : role==2 ? row['secondaryId'] : nil }
+        edges.compact.each { |id| names[id] ||= @order_catalog['items'].find { |item| item['id']==id }&.fetch('name','').to_s }
+        {'id'=>row['id'],'code'=>(plan['codes'] || {})[row['id']].to_s,'name'=>row['detail'].to_s,'base'=>base,'height'=>height,'edges'=>edges}
+      end
+      board.slice('key','name','sku','thicknessMm','grain').merge('savedAt'=>at,'edgeNames'=>names,'pieces'=>pieces)
+    end
+    # Se llama con el TXT ya guardado. Recordarlo nunca hace fallar la exportación: si no se puede, se avisa.
+    def remember_sent(result,keys,listed,all: false)
+      return result unless @model && @session&.document
+      at=Time.now.iso8601
+      saved=@sent_orders.remember(listed.select { |board| keys.include?(board['key']) }.map { |board| sent_board(board,at) },sent_work,listed.map { |board| board['key'] },all:all)
+      saved ? result.merge('sent'=>saved) : result
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo recordar el TXT: #{error.class}: #{error.message}")
+      result.merge('sentNotice'=>'No se pudo recordar qué se mandó: Maderera no va a poder comparar este TXT.')
     end
     def project_name
       document=@session.document || {}
@@ -330,7 +371,7 @@ module PlanosSanto
     end
     def write_board(prepared,target)
       path=self.class.write_txt(prepared['content'],target)
-      prepared.reject { |key,_| key=='content' }.merge('path'=>path,'bytes'=>prepared['content'].bytesize)
+      remember_sent(prepared.reject { |key,_| key=='content' }.merge('path'=>path,'bytes'=>prepared['content'].bytesize),[prepared['key']],board_list['boards'])
     end
     # «Exportar todos»: un TXT por placa en una carpeta nueva dentro de la elegida (nunca reemplaza nada).
     # Las placas con problemas no se exportan y vuelven con el motivo.
@@ -351,11 +392,212 @@ module PlanosSanto
       ready.each { |entry| File.binwrite(File.join(staging,entry['fileName']),entry['content']) }
       raise ExportError,'Ya existe esa carpeta; no se reemplazó.' if File.exist?(target)
       File.rename(staging,target)
-      {'directory'=>target,'files'=>ready.map { |entry| entry.reject { |key,_| key=='content' }.merge('file'=>entry['fileName']) },'skipped'=>skipped}
+      remember_sent({'directory'=>target,'files'=>ready.map { |entry| entry.reject { |key,_| key=='content' }.merge('file'=>entry['fileName']) },'skipped'=>skipped},ready.map { |entry| entry['key'] },listed,all:true)
     rescue SystemCallError,IOError => error
       raise ExportError,"No se pudieron guardar los TXT: #{LocalFiles.reason(error,target || directory,folder:true)}"
     ensure
       FileUtils.remove_entry(staging) if staging && File.directory?(staging)
+    end
+  end
+
+  # 0.8.56: qué se mandó en el último TXT de cada placa, para decir después qué cambió.
+  # Vive en los datos de la extensión (pedidos/), nunca en el SKP: exportar un TXT no puede dejar el modelo modificado.
+  # Un archivo por obra. La clave es la ruta del SKP (como OfflineController#guide_path): Model#guid cambia al guardar. Un
+  # «Guardar como» o una copia tienen otra ruta, así que no heredan el pedido. Además la ruta sola no alcanza: el SKP que hoy
+  # está ahí tiene que tener los muebles o las piezas que se mandaron (#same_work?); si no, no se compara.
+  # Dos renglones JSON: el encabezado (para reconocer la obra sin leer el resto) y las placas.
+  class SentOrders
+    FOLDER='pedidos'
+    SCHEMA=1
+    MAX_BYTES=4*1024*1024
+    MAX_HEADER=512*1024
+    MAX_FILES=100
+    MAX_ASIDE=10
+    MAX_DAYS=365
+    NAME=/\A[0-9a-f]{32}\.json\z/
+    ASIDE=/\A[0-9a-f]{32}\.danado-\d{8}-\d{6}-[0-9a-f]{4}\.json\z/
+    class Damaged < StandardError; end
+    class Newer < StandardError; end
+
+    def self.path(model);model.respond_to?(:path) ? model.path.to_s.tr('\\','/').unicode_normalize(:nfc).downcase : '';end
+    def self.leaf(id);id.split('/').last;end
+
+    def initialize(model,directory,memory)
+      @model=model;@folder=File.join(LocalFiles.utf8(directory),FOLDER);@memory=memory
+    end
+    # status: ok · none · other_file (hay TXT de estos muebles, pero de otro archivo) · different (mismo archivo, otra obra) ·
+    # damaged · newer · unreadable. Solo con «ok» vuelven las placas.
+    def read(work)
+      kept=memory
+      return kept && same_work?(kept,work) ? view(kept,work).merge('unsaved'=>true) : elsewhere(work) if path.empty?
+      record=load(file)
+      return view(record,work) if record && same_work?(record,work)
+      # Recién se guardó el SKP: lo mandado antes de guardarlo pasa a su archivo.
+      if kept && same_work?(kept,work)
+        saved=transaction { write(kept['boards'],work) };@memory.clear
+        return view(saved,work)
+      end
+      record ? status('different') : elsewhere(work)
+    rescue Damaged
+      status('damaged')
+    rescue Newer
+      status('newer')
+    rescue SystemCallError,IOError
+      status('unreadable')
+    end
+    # fresh: las placas recién exportadas. listed: todas las placas del proyecto de hoy. all: «Exportar todos».
+    # Un TXT nuevo reemplaza al anterior de su placa. Siguen anotadas las piezas de muebles que están en el modelo y no en
+    # la guía de hoy (un pedido por mueble). Una placa que ya no existe se olvida cuando sus piezas salieron en otra.
+    def remember(fresh,work,listed,all: false)
+      return nil if path.empty? && @memory.nil?
+      if path.empty?
+        @memory.replace('model'=>@model,'record'=>record(merge(memory,fresh,work,listed,all),work))
+        return view(memory,work).merge('unsaved'=>true)
+      end
+      transaction do
+        aside=false
+        old=begin
+          load(file)
+        rescue Damaged
+          File.rename(file,File.join(@folder,File.basename(file,'.json')+".danado-#{Time.now.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(2)}.json"));aside=true;nil
+        end
+        saved=write(merge(old || memory,fresh,work,listed,all),work);@memory&.clear;prune
+        view(saved,work).merge(aside ? {'setAside'=>true} : {})
+      end
+    end
+
+    private
+
+    def path;self.class.path(@model);end
+    def file;File.join(@folder,"#{Digest::SHA256.hexdigest(path)[0,32]}.json");end
+    def leaf(id);self.class.leaf(id);end
+    def memory;@memory && @memory['model'].equal?(@model) ? @memory['record'] : nil;end
+    def status(name,extra={});{'status'=>name,'boards'=>[]}.merge(extra);end
+    def view(record,work)
+      outside=beyond_guide(work)
+      {'status'=>'ok','boards'=>record['boards'],'outside'=>record['boards'].flat_map { |board| board['pieces'] }.select(&outside).map { |piece| piece['id'] }.uniq}
+    end
+    def record(boards,work)
+      {'header'=>{'schema'=>SCHEMA,'path'=>path,'file'=>File.basename(@model.respond_to?(:path) ? @model.path.to_s.tr('\\','/') : ''),'savedAt'=>Time.now.iso8601,'roots'=>work['roots']},'boards'=>boards}
+    end
+    def merge(old,fresh,work,listed,all)
+      return fresh unless old && same_work?(old,work)
+      again=fresh.flat_map { |board| board['pieces'] }.flat_map { |piece| [piece['id'],leaf(piece['id'])] }.to_h { |id| [id,true] }
+      # Volvió a salir: con su misma ruta o, si ya no está ahí, con otra (se agrupó, se copió).
+      resent=->(piece) { again.key?(piece['id']) || (again.key?(leaf(piece['id'])) && entity(piece['id']).nil?) }
+      outside=beyond_guide(work)
+      kept=old['boards'].filter_map do |board|
+        current=fresh.find { |entry| entry['key']==board['key'] }
+        if current
+          rest=board['pieces'].select(&outside).map { |piece| {'at'=>board['savedAt']}.merge(piece) }
+          current['pieces']+=rest;current['edgeNames']=board['edgeNames'].slice(*rest.flat_map { |piece| piece['edges'] }).merge(current['edgeNames'])
+          next
+        end
+        next board if listed.include?(board['key'])
+        pieces=board['pieces'].select { |piece| outside.call(piece) || (!all && !resent.call(piece)) }
+        board.merge('pieces'=>pieces) unless pieces.empty?
+      end
+      fresh+kept
+    end
+    # Piezas de muebles que siguen en el modelo y hoy no están en la guía: no se sabe si cambiaron.
+    def beyond_guide(work)
+      # Por la ruta entera: las copias de un mueble repiten el id de sus piezas.
+      roots=work['roots'].map { |id,*| "#{id}/" }
+      ->(piece) { !"#{piece['id']}/".start_with?(*roots) && !entity(piece['id']).nil? }
+    end
+    # La misma obra: al menos un cuarto de lo mandado sigue con su id y el mismo nombre o medida, o la mitad de los muebles
+    # sigue en el modelo con su nombre. Un id solo no alcanza: dos modelos hechos desde la misma plantilla los repiten.
+    def same_work?(record,work)
+      now=work['pieces'].group_by { |piece| leaf(piece['id']) };sent=record['boards'].flat_map { |board| board['pieces'] }.uniq { |piece| piece['id'] }
+      alike=sent.count do |piece|
+        size=[piece['base'],piece['height']].sort
+        (now[leaf(piece['id'])] || []).any? { |other| other['name']==piece['name'] || (other['size'] && other['size'].sort.zip(size).all? { |a,b| (a-b).abs<=0.1 }) }
+      end
+      return true if alike.positive? && alike*4>=sent.length
+      roots=record['header']['roots'];names=work['roots'].to_h { |id,name,_| [id,name] }
+      found=roots.count { |id,name,_| (names[id] || entity_name(id))==name }
+      found.positive? && found*2>=roots.length
+    end
+    # Otro archivo con estos mismos muebles («Guardar como», una copia): se dice, no se compara.
+    def elsewhere(work)
+      names=Dir.exist?(@folder) ? Dir.children(@folder).grep(NAME) : []
+      headers=names.reject { |name| !path.empty? && name==File.basename(file) }.filter_map do |name|
+        header(File.join(@folder,name))
+      rescue Damaged,Newer,SystemCallError
+        next
+      end
+      same=headers.select { |entry| (entry['roots'] & work['roots']).then { |both| both.any? && both.length*2>=entry['roots'].length } }.max_by { |entry| entry['savedAt'] }
+      same ? status('other_file','file'=>same['file']) : status('none')
+    end
+    # El mueble o la pieza de esa ruta de persistent_id, esté o no en la guía. Solo lee.
+    def entity(id)
+      return nil unless @model.respond_to?(:entities)
+      @levels ||= {}.compare_by_identity
+      id.split('/').reduce(@model) do |owner,pid|
+        level=@levels[owner] ||= (owner.equal?(@model) ? @model.entities : owner.definition.entities).select { |e| e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance) }.to_h { |e| [e.persistent_id.to_s,e] }
+        level[pid] || (return nil)
+      end
+    end
+    def entity_name(id)
+      found=entity(id);return nil unless found
+      name=found.name.to_s;name=found.definition.name.to_s if name.empty?
+      Exporter.short_name(name.empty? ? "Sin nombre · #{leaf(id)}" : name)
+    end
+
+    def header(target)
+      raise Damaged if File.symlink?(target) || !File.file?(target)
+      parse_header(File.open(target,'rb') { |io| io.gets("\n",MAX_HEADER) })
+    end
+    def parse(bytes);JSON.parse(bytes.to_s.dup.force_encoding(Encoding::UTF_8));rescue JSON::ParserError,EncodingError;raise Damaged;end
+    def time(text);text.is_a?(String) ? Time.iso8601(text) : raise(Damaged);rescue ArgumentError;raise Damaged;end
+    def parse_header(line)
+      data=parse(line);raise Damaged unless data.is_a?(Hash) && data['schema'].is_a?(Integer)
+      raise Newer if data['schema']>SCHEMA
+      time(data['savedAt'])
+      raise Damaged unless data['schema']==SCHEMA && %w[path file].all? { |key| data[key].is_a?(String) } && data['roots'].is_a?(Array) &&
+        data['roots'].all? { |root| root.is_a?(Array) && root.length==3 && root[0].is_a?(String) && !root[0].empty? && root[1].is_a?(String) && root[2].is_a?(Integer) }
+      data
+    end
+    def load(target)
+      return nil unless File.exist?(target) || File.symlink?(target)
+      head=header(target);raise Damaged if File.size(target)>MAX_BYTES || head['path']!=path
+      boards=parse(File.open(target,'rb') { |io| io.gets("\n",MAX_HEADER);io.read });raise Damaged unless boards.is_a?(Array) && boards.all? { |board| board?(board) }
+      limit=Time.now-MAX_DAYS*86_400
+      boards=boards.select { |board| time(board['savedAt'])>limit }
+      boards.empty? ? nil : {'header'=>head,'boards'=>boards}
+    end
+    def board?(board)
+      board.is_a?(Hash) && %w[key name sku].all? { |key| board[key].is_a?(String) } && board['thicknessMm'].is_a?(Numeric) && [nil,true,false].include?(board['grain']) &&
+        time(board['savedAt']) && board['edgeNames'].is_a?(Hash) && board['edgeNames'].values.all?(String) && board['pieces'].is_a?(Array) && board['pieces'].all? do |piece|
+          piece.is_a?(Hash) && %w[id code name].all? { |key| piece[key].is_a?(String) } && !piece['id'].empty? && %w[base height].all? { |key| piece[key].is_a?(Numeric) } &&
+            piece['edges'].is_a?(Array) && piece['edges'].length==4 && piece['edges'].all? { |id| id.nil? || id.is_a?(String) } && (!piece.key?('at') || time(piece['at']))
+        end
+    end
+    def write(boards,work)
+      saved=record(boards,work);head="#{JSON.generate(saved['header'])}\n";bytes="#{head}#{JSON.generate(boards)}\n"
+      raise ExportError,'El pedido es demasiado grande para recordarlo.' if bytes.bytesize>MAX_BYTES || head.bytesize>MAX_HEADER
+      LocalFiles.write_atomic(bytes,file,'.json');saved
+    end
+    # Dos SketchUp a la vez: cada uno espera su turno, hasta un segundo.
+    def transaction
+      raise ExportError,'La carpeta de pedidos no puede ser un enlace.' if File.symlink?(@folder)
+      FileUtils.mkdir_p(@folder)
+      File.open(File.join(@folder,'pedidos.lock'),File::RDWR|File::CREAT,0o600) do |lock|
+        20.times { |i| break if lock.flock(File::LOCK_EX|File::LOCK_NB);raise ExportError,'Otra ventana está guardando un pedido.' if i==19;sleep(0.05) }
+        yield
+      ensure
+        lock.flock(File::LOCK_UN) if lock
+      end
+    end
+    # Quedan los pedidos del último año, hasta MAX_FILES obras. Lo que no se puede borrar, queda.
+    def prune
+      limit=Time.now-MAX_DAYS*86_400
+      {NAME=>MAX_FILES,ASIDE=>MAX_ASIDE}.each do |pattern,max|
+        files=Dir.children(@folder).grep(pattern).map { |name| target=File.join(@folder,name);[File.lstat(target).mtime,target] }.sort_by { |mtime,target| [mtime,target] }.reverse
+        files.each_with_index { |(mtime,target),index| File.delete(target) if target!=file && (index>=max || mtime<limit) }
+      end
+    rescue SystemCallError => error
+      warn("Planos Santo: no se pudieron podar los pedidos viejos (#{error.class})")
     end
   end
 

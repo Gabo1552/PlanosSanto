@@ -364,3 +364,33 @@ const damagedCopy={catalog:['La biblioteca de materiales está dañada','ficha',
 export const damagedTitle=(file:DamagedFile)=>damagedCopy[file.kind][0];
 export const damagedCount=(file:DamagedFile,count:number)=>`${count} ${damagedCopy[file.kind][count===1?1:2]}`;
 export const backupDate=(savedAt:number)=>new Date(savedAt).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+
+// --- 0.8.56: «Cambiar por otro…» ---------------------------------------------
+type ChangeRef={id:string;name:string;kind:string};
+export type SkippedPieces={reason:string;count:number;pieces:{id:string;name:string;furniture:string}[]};
+export type ChangePreview={token?:string;from:ChangeRef;to:ChangeRef|null;pieceCount:number;furnitureCount:number;furniture:{id:string;name:string;pieces:number;changing:number}[];
+ edges:{id:string;name:string;pieces:number}[];skipped:SkippedPieces[];skippedCount:number;warnings:string[]};
+export type ChangeChoices={label:string;items:FichaItem[]}[];
+const byName=(a:FichaItem,b:FichaItem)=>a.name.localeCompare(b.name,'es',{numeric:true});
+function choices(items:FichaItem[],near:ReadonlySet<string>,label:string,rest:string):ChangeChoices{
+ return [{label,items:items.filter(item=>near.has(item.id)).sort(byName)},{label:rest,items:items.filter(item=>!near.has(item.id)).sort(byName)}].filter(group=>group.items.length);
+}
+/** Por cuáles se puede cambiar: del mismo tipo, sin las archivadas ni la propia; las del proyecto primero. */
+export function changeTargets(items:readonly FichaItem[],from:FichaItem,archived:ReadonlySet<string>,near:ReadonlySet<string>):ChangeChoices{
+ return choices(items.filter(item=>item.kind===from.kind&&item.id!==from.id&&!archived.has(item.id)),near,'En este proyecto','Biblioteca del taller');
+}
+/** Los cantos para reemplazar uno que queda puesto; los compatibles con la placa nueva primero. No se elige ninguno. */
+export function edgeTargets(items:readonly FichaItem[],edgeId:string,board:FichaItem|undefined,archived:ReadonlySet<string>):ChangeChoices{
+ return choices(items.filter(item=>item.kind==='edge'&&item.id!==edgeId&&!archived.has(item.id)),new Set(board?.compatibleIds),`Compatibles con ${board?.name||'la placa'}`,'Otros cantos');
+}
+const pieces=(count:number)=>`${count} ${count===1?'pieza':'piezas'}`;
+/** «Lateral, Puerta (Bajo M01); Regla y 3 más». */
+export function skippedNames(row:SkippedPieces,limit=6):string{
+ const shown=row.pieces.slice(0,limit),groups=new Map<string,string[]>();
+ for(const piece of shown)groups.set(piece.furniture,[...(groups.get(piece.furniture)||[]),piece.name]);
+ const text=[...groups].map(([furniture,names])=>`${names.join(', ')}${furniture?` (${furniture})`:''}`).join('; ');
+ return row.count>shown.length?`${text} y ${row.count-shown.length} más`:text;
+}
+export function changedNotice(result:ChangePreview):string{
+ return `${pieces(result.pieceCount)} ${result.pieceCount===1?'pasó':'pasaron'} de «${result.from.name}» a «${result.to?.name||''}».${result.skippedCount?` ${pieces(result.skippedCount)} no ${result.skippedCount===1?'cambió':'cambiaron'}.`:''} Ctrl+Z en SketchUp lo deshace.`;
+}

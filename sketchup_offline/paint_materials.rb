@@ -78,6 +78,27 @@ module PlanosSanto
       end
     end
 
+    # 0.8.56: como #prepare, para varias fichas a la vez y con el bloque (pintar) dentro de la misma operación. Recibe
+    # {catalogId => material del modelo}.
+    def within(ids, operation)
+      catalog = @catalog.read
+      pending = pending_links(catalog); duplicates = @library.duplicate_uuids; bound = bound_materials
+      items = ids.uniq.map { |id| catalog['items'].find { |row| row['id'] == id } || (raise ExportError, 'La ficha del material ya no existe en la biblioteca.') }
+      states = items.to_h { |item| [item['id'], state_for(item, catalog, bound[item['id']] || [], duplicates, pending)] }
+      blocked = states.values.find { |state| !PAINT_STATES.include?(state['state']) }
+      raise ExportError, blocked['message'] if blocked
+      waiting = states.reject { |_id, state| state['state'] == 'ready' }
+      links, missing = waiting.partition { |_id, state| state['autoLink'] }.map { |rows| rows.map(&:first) }
+      @library.install_batch({ 'catalogIds' => missing, 'revision' => catalog['revision'], 'confirmed' => true }, links: links, operation: operation) do
+        duplicates = @library.duplicate_uuids; bound = bound_materials
+        yield(items.to_h do |item|
+          state = state_for(item, catalog, bound[item['id']] || [], duplicates)
+          raise ExportError, state['message'] unless state['state'] == 'ready'
+          [item['id'], @library.materials.find { |material| @library.material_id(material) == state['materialId'] }]
+        end)
+      end
+    end
+
     # Solid-colour visual for a catalog item that has none (or whose visual the
     # operator wants to replace by a plain colour). Commercial data untouched.
     def assign_color(catalog_id, rgb)

@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState,type MouseEvent as ReactMouseEvent} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type MouseEvent as ReactMouseEvent} from 'react';
 import type {Catalog,CatalogItem} from './WorkshopPanel';
 import {request} from './bridge';
 import type {QuickIntent} from './quickActions';
@@ -320,7 +320,8 @@ export default function SmartPaintPalette({onClose,onManage,onApplied,quickInten
   void run(async()=>{if(!last)throw new Error(`Elegí ${mode==='edge'?'un canto':'una placa'} en la paleta para usar Tab.`);await change({mode,catalogId:last.id,sourceMaterialUuid:''});});
  }
  const onKey=useRef<(event:KeyboardEvent)=>void>(()=>{});
- useEffect(()=>{onKey.current=event=>{
+ // useLayoutEffect: el teclado cambia junto con los botones. Con useEffect, un Tab justo al terminar de aplicar se perdía.
+ useLayoutEffect(()=>{onKey.current=event=>{
   if(!quickMode||event.defaultPrevented)return;
   if(event.key==='Escape'){
    if(moreMenu.current?.open){event.preventDefault();moreMenu.current.open=false;moreMenu.current.querySelector('summary')?.focus();return;}

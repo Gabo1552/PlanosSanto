@@ -526,6 +526,62 @@ module PlanosSanto
       warn("Planos Santo: no se pudo restaurar el nombre del material #{name.inspect}: #{restore_error.class}")
     end
 
+    def design_path(item)
+      asset = MaterialPolicy.design_asset(item,directory:@directory)
+      case asset['status']
+      when 'ok' then asset['path']
+      when 'corrupt' then raise ExportError, "El archivo de textura de «#{item['name']}» fue alterado o está dañado (no coincide su huella). Restaurá la copia de seguridad de la biblioteca o volvé a cargar la foto."
+      when 'missing' then raise ExportError, "Falta el archivo de textura de «#{item['name']}» en la biblioteca local. Restaurá la copia de seguridad o volvé a cargar la foto."
+      else raise ExportError, "«#{item['name']}» no tiene imagen, textura ni color. Asignale una foto o un color para poder pintar."
+      end
+    end
+
+    # 0.8.56: deja listos varios materiales y ejecuta el bloque (pintar) en la MISMA operación: un solo Deshacer, y si
+    # algo falla en cualquier punto no queda nada. data: 'catalogIds' (a instalar), 'revision', 'confirmed'; links: las
+    # fichas que se vinculan con un material que ya está en el modelo. Si SketchUp devuelve un material que ya existía,
+    # se cancela todo y se repite una vez con ese nombre apartado, como en #install.
+    def install_batch(data, operation:, links: [])
+      locked(data) do |catalog, index|
+        states = data['catalogIds'].empty? ? [] : materials.map { |material| [material, material_state(material)] }
+        names = {}.compare_by_identity
+        records = index['records'].dup
+        moved = {}; loaded = {}; current = nil
+        begin
+          loaded = {}; index['records'] = records.dup
+          mutate(index, operation) do
+            changed = false
+            links.each do |id|
+              link_plan(catalog)['actions'].select { |action| action['item'] && action['item']['id'] == id }
+                                           .each { |action| changed = apply_link(action, index) || changed }
+            end
+            data['catalogIds'].each do |id|
+              current = id
+              item = current_item(catalog, id)
+              # La que ya existía puede ser otra de este mismo lote: tras cancelar, es la que se acaba de volver a cargar.
+              collision = moved[id].is_a?(String) ? loaded[moved[id]] : moved[id]
+              result, archived = install_visual(item, index, design_path(item), false, collision: collision)
+              loaded[id] = materials.find { |material| material_id(material) == result['materialId'] }
+              changed ||= archived
+            end
+            current = nil
+            [yield, changed]
+          end
+        rescue ExistingMaterialCollision => error
+          repeated = moved.key?(current)
+          names.each { |material, name| restore_name!(material, name) }
+          ensure_rollback_states!(states)
+          raise ExportError, 'SketchUp no pudo crear una copia independiente de un material. No se modificó el modelo.' if repeated
+          owner = loaded.key(error.material)
+          moved[current] = owner || error.material
+          names[error.material] = error.material.name.to_s unless owner
+          retry
+        rescue StandardError
+          names.each { |material, name| restore_name!(material, name) }
+          raise
+        end
+      end
+    end
+
     # with_status:false returns only the installed binding (no full library
     # re-listing after the operation committed; used by PaintMaterials).
     def install(data, path: nil, with_status: true)
@@ -539,15 +595,7 @@ module PlanosSanto
           raise ExportError, 'Hay vínculos existentes en conflicto; revisalos antes de importar.' if valid.length != 1 || existing.length != 1
           next { 'materialId' => material_id(valid.first), 'binding' => observed(valid.first)['binding'] }
         end
-        if path.nil?
-          asset = MaterialPolicy.design_asset(item,directory:@directory)
-          case asset['status']
-          when 'ok' then path = asset['path']
-          when 'corrupt' then raise ExportError, "El archivo de textura de «#{item['name']}» fue alterado o está dañado (no coincide su huella). Restaurá la copia de seguridad de la biblioteca o volvé a cargar la foto."
-          when 'missing' then raise ExportError, "Falta el archivo de textura de «#{item['name']}» en la biblioteca local. Restaurá la copia de seguridad o volvé a cargar la foto."
-          else raise ExportError, "«#{item['name']}» no tiene imagen, textura ni color. Asignale una foto o un color para poder pintar."
-          end
-        end
+        path = design_path(item) if path.nil?
         raise ExportError, 'Elegí un archivo .skm existente.' unless path.is_a?(String) && File.extname(path).downcase == '.skm' && File.file?(path) && !File.symlink?(path)
         raise ExportError, 'Esta versión no permite importar materiales .skm.' unless @model.materials.respond_to?(:load)
         begin

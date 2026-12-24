@@ -1,0 +1,10 @@
+/* 0.8.56: cambios desde el último TXT, con el mismo aspecto que el control de piezas. */
+.sent-changes-notes{margin:6px 0 0;font-size:var(--fs-sm)}
+.sent-changes .piece-control-line strong{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.sent-changes:not(.is-short) strong{font-weight:var(--fw-regular)}
+.ux-shell .workshop-panel .sent-changes .piece-control-list .sent-changes-board th{background:var(--surface-2);font-weight:var(--fw-regular)}
+.ux-shell .workshop-panel .sent-changes .piece-control-list tbody th{white-space:normal}
+.ux-shell .workshop-panel .sent-changes .piece-control-list td{border-width:0 0 1px}
+.sent-changes-board strong{font-weight:var(--fw-semibold)}
+.sent-changes-board span,.sent-changes-codes{color:var(--text-muted)}
+@media(max-width:560px){.ux-shell .workshop-panel .sent-changes .piece-control-list td{border:0}.piece-control-list tr.sent-changes-board{padding:0}.ux-shell .workshop-panel .sent-changes .piece-control-list .sent-changes-board th{padding:5px 10px}}
