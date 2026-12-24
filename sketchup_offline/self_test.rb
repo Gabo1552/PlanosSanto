@@ -401,7 +401,7 @@ module PlanosSanto
         lambda do
           pieces=instances(@group.definition.entities)
           verify(pieces.length==2,"Dentro del grupo hay #{pieces.length-1} piezas nuevas; tenía que haber 1. #{@drawn_message}")
-          low,high=world_box(pieces.last,@group.transformation)
+          low,high=world_box(pieces.find { |piece| piece.name.to_s!='Base' },@group.transformation)
           size=low.zip(high).map { |a,b| (b-a) }
           verify(near?(size[2],18),"La pieza mide #{size.map { |v| number(v) }.join(' × ')} mm; el espesor tenía que ir en el eje azul.")
           verify(near?(low[2],0,0.5) && near?(high[2],18,0.5),"La pieza quedó entre z=#{number(low[2])} y z=#{number(high[2])} mm: tenía que ir hacia arriba.")
@@ -438,7 +438,10 @@ module PlanosSanto
       @tool.onLButtonDown(0,screen.x.round,screen.y.round,view)
       verify(@tool.phase==:rectangle,"El clic no marcó la primera esquina: #{tool_says}")
       @corner=@tool.origin.to_a.map { |value| value/MM }
-      verify(@corner.zip(point).all? { |a,b| near?(a,b,15) },"El clic cayó en #{@corner.map { |v| number(v) }.join('; ')} mm, lejos del punto pedido.")
+      verify(near?(@corner[2],point[2],0.5),"El clic en el piso cayó a #{number(@corner[2])} mm de altura.")
+      # Con la pantalla escalada (125 %, 150 %) el píxel pedido y el del clic pueden no coincidir: importa que caiga en el piso.
+      away=Math.sqrt(@corner.zip(point).sum { |a,b| (a-b)**2 })
+      note("El clic cayó a #{number(away)} mm del punto pedido (escala de pantalla).") if away>15
       nil
     end
     # La herramienta informa sus errores en la barra de estado, que la API no deja leer: se toma su último mensaje.

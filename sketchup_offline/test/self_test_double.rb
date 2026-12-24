@@ -155,7 +155,8 @@ module Sketchup
     attr_accessor :camera
     def vpwidth;1200;end
     def vpheight;800;end
-    def screen_coords(point);Geom::Point3d.new(point.x*25.4,point.y*25.4,0);end
+    attr_accessor :shift
+    def screen_coords(point);Geom::Point3d.new(point.x*25.4+shift.to_f,point.y*25.4,0);end
   end
   # Como la API: load_file responde nil después de decodificar bien.
   class ImageRep

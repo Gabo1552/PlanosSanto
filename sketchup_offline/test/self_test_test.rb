@@ -72,6 +72,12 @@ class SelfTestTest < Minitest::Test
     setup;assert_equal ['watch'],failed(run_test { |model| model.break_selection=true })
   end
 
+  def test_pantalla_escalada_no_es_una_falla
+    test=run_test { |model| model.active_view.shift=400 }
+    assert_empty failed(test)
+    assert(row(test,'draw').notes.any? { |note| note.include?('cayó a 400 mm') })
+  end
+
   def test_sin_materiales_lo_que_depende_no_se_prueba_y_el_resto_si
     test=run_test { |model| model.materials.define_singleton_method(:add) { |_name| raise IOError,"no abre #{Dir.tmpdir}/x" } }
     assert_equal ['materials'],failed(test)
