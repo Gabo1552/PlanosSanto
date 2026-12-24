@@ -135,7 +135,7 @@ test('Herrajes 0.8.55: los dibujados de un mueble borrado se listan y se quitan 
  const other={furnitureId:'1',furnitureName:'Bajo Mesada',hinges:2,runners:0,sides:{}},gone={furnitureId:'77',furnitureName:'Alacena vieja',hinges:4,runners:2,sides:{},orphan:true};
  fake.hardware_status=()=>({status:[other,gone],roles:{}});fake.hardware_remove=()=>({removed:6,status:[other]});
  const {view}=await openHardware(page),box=view.getByRole('group',{name:'Herrajes sin mueble'});
- await expect(box).toContainText('Quedaron herrajes dibujados de muebles que ya no están en el modelo: Alacena vieja (4 bisagras y 2 correderas).');
+ await expect(box).toContainText('Quedaron herrajes dibujados de muebles borrados o metidos en otro grupo: Alacena vieja (4 bisagras y 2 correderas).');
  const open=box.getByRole('button',{name:'Quitar del modelo…'});await open.click();
  const confirm=box.getByRole('alertdialog',{name:'¿Quitar 6 herrajes dibujados?'});await expect(confirm.getByRole('button',{name:'Cancelar'})).toBeFocused();
  expect(await axe(page,'quitar huérfanos')).toEqual([]);

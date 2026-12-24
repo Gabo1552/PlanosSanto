@@ -11,7 +11,6 @@ import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
 import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,hardwareDraft,hardwareView,keepHardwareDraft,keepHardwareView,useHardwareState,
- 
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
 import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type ManualHardware} from '../../lib/model';
 import './tokens.css';
@@ -258,7 +257,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {!shopping&&withoutFicha.length>0&&<p className="cutlist-warning hardware-no-ficha-note" role="note"><span>{NO_FICHA}: {listed(withoutFicha)}.</span>
         {onEditMaterial&&<button type="button" className="cutlist-link-button" onClick={()=>onEditMaterial('')}>Cargar en Materiales</button>}</p>}
       {!shopping&&orphans.length>0&&<div className="hardware-orphans" role="group" aria-label="Herrajes sin mueble">
-        <p>Quedaron herrajes dibujados de muebles que ya no están en el modelo: {listed(orphans.map(row=>`${row.furnitureName||'Mueble sin nombre'} (${drawnText(row)})`))}.</p>
+        <p>Quedaron herrajes dibujados de muebles borrados o metidos en otro grupo: {listed(orphans.map(row=>`${row.furnitureName||'Mueble sin nombre'} (${drawnText(row)})`))}.</p>
         {confirming?<div role="alertdialog" aria-label={`¿Quitar ${plural(orphanCount,'herraje dibujado','herrajes dibujados')}?`} className="hardware-confirm" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancelOrphans();}}}>
           <strong>¿Quitar {plural(orphanCount,'herraje dibujado','herrajes dibujados')}?</strong><button ref={orphanCancel} type="button" onClick={cancelOrphans}>Cancelar</button><button type="button" className="hardware-danger" disabled={busy} onClick={()=>void removeOrphans()}>Quitar</button></div>
         :<button ref={orphanButton} type="button" disabled={busy||loading} onClick={()=>setConfirming(true)}>Quitar del modelo…</button>}
