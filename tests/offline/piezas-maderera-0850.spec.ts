@@ -127,6 +127,41 @@ test('Maderera se actualiza sola sin cerrar el material ni borrar «TXT guardado
  await expect(old).toContainText('Roble Jade · 19,05 mm');
 });
 
+test('0.8.52: el aviso de TXT viejo sigue al ir a otra sección y volver, y se borra al cambiar de modelo',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist');await library({});
+ await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await page.getByRole('button',{name:'Guardar guía',exact:true}).click();
+ await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
+ const region=page.getByRole('region',{name:'Optimización de placas'}),optim=region.getByRole('region',{name:'Placas del proyecto'}),old=region.locator('.workshop-txt-old');
+ const board=optim.getByRole('button',{name:/^Roble Jade · 19,05 mm/}),text='El TXT guardado de Roble Jade · 19,05 mm quedó viejo: el modelo cambió después. Volvé a exportar.';
+ // Va a otra sección y vuelve: Maderera ya leyó las placas cuando están en la lista.
+ const visit=async(name:string)=>{await rail(page,name).click();await expect(rail(page,name)).toHaveAttribute('aria-current','page');};
+ const back=async()=>{await visit('Maderera');await expect(board).toBeVisible();await expect(region.locator('.workshop-live')).not.toHaveClass(/workshop-busy/);};
+ await back();await board.click();await optim.getByRole('button',{name:'Exportar TXT de Roble Jade · 19,05 mm',exact:true}).click();
+ await expect(region.getByRole('status').filter({hasText:'TXT guardado'})).toBeVisible();
+ // Ida y vuelta sin cambios: no hay falsa alarma.
+ await visit('Muebles');await back();await expect(old).toHaveCount(0);
+ // Un nombre cambiado en Muebles va en el TXT: avisa, y deja de avisar si vuelve el nombre exportado.
+ const name=page.getByLabel('Nombre P01',{exact:true});await visit('Muebles');const before=await name.inputValue();await name.fill('Lateral cambiado');await back();await expect(old).toHaveText(text);
+ await visit('Muebles');await name.fill(before);await back();await expect(old).toHaveCount(0);
+ // Se borra una pieza en SketchUp con la ventana en Muebles.
+ await visit('Muebles');const reads=count('generate');await send('__names_remove_piece',{persistentId:12});await invalidate(page);await expect.poll(()=>count('generate')).toBeGreaterThan(reads);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await back();await expect(old).toHaveText(text);
+ const size=page.viewportSize()!;await page.setViewportSize({width:1100,height:700});await old.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('maderera-txt-viejo-al-volver-1100-SINTETICO.png')});await page.setViewportSize(size);
+ await visit('Piezas');await back();await expect(old).toHaveText(text);
+ // Mirar otro modelo y volver al de la guía no lo borra; analizar el otro, sí.
+ const context=(detail:Record<string,unknown>)=>page.evaluate(value=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:value})),detail);
+ await visit('Muebles');await context({active:false,contextChanged:true,error:'Cambió el modelo activo.'});await expect(page.getByText('Modelo cambiado',{exact:true})).toBeVisible();
+ await context({active:false,contextChanged:false,contextRestored:true});await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
+ await back();await expect(old).toHaveText(text);
+ await visit('Muebles');await context({active:false,contextChanged:true,error:'Cambió el modelo activo.'});
+ const scans=count('scan');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();
+ await page.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await expect.poll(()=>count('scan')).toBeGreaterThan(scans);await expect(page.locator('.ux-busy')).toHaveCount(0);
+ await back();await expect(old).toHaveCount(0);
+ // Solo en la ventana: nada en el almacenamiento del navegador.
+ expect(await page.evaluate(()=>JSON.stringify({...localStorage}))).not.toContain('Roble Jade');
+});
+
 test('Maderera: una ficha incompleta se dice una vez y el botón abre esa ficha en Materiales',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist');const {board:sheet}=await library({name:'Roble Ártico',supplier:'Prueba',grain:null});
  await rail(page,'Maderera').click();const optim=page.getByRole('region',{name:'Placas del proyecto'});
