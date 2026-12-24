@@ -29,6 +29,7 @@ export function placeCallouts(items:readonly CalloutItem[],drawing:Rect,page:{wi
   const aim=new Map(items.map(item=>[item.key,{[-1]:near(item,-1),1:near(item,1)} as Record<Side,ReturnType<typeof near>>]));
   /** The nearest column of one side that holds `list` (already from top to bottom), or none. */
   const memo=new Map<string,{cost:number;callouts:Callout[]}|undefined>();
+  const costs=new Map<string,number[]>();
   function column(list:readonly CalloutItem[],side:Side){
     const id=`${side}|${list.map(i=>i.key).join('|')}`;if(memo.has(id))return memo.get(id);
     let best:{cost:number;callouts:Callout[]}|undefined;
@@ -38,11 +39,18 @@ export function placeCallouts(items:readonly CalloutItem[],drawing:Rect,page:{wi
       if(x<MARGIN||x+width>page.width-MARGIN)break;
       if(best&&shift*ordered.length>=best.cost)break;
       const rect=(item:CalloutItem,row:number):Rect=>({x:side<0?x+width-item.width:x,y:MARGIN+row*STEP,w:item.width,h:HEIGHT});
-      const cost=ordered.map(item=>Array.from({length:rows},(_,row)=>{
-        const r=rect(item,row),at=aim.get(item.key)![side].point,from={x:side<0?r.x+r.w:r.x,y:r.y+HEIGHT/2};
-        if(!clear(r,texts)||texts.rects.some(o=>segmentHitsRect(from,at,o,2)))return Infinity;
-        const rise=Math.abs(from.y-at.y);return rise+rise*rise/200+shift+Math.abs(from.x-at.x)*.35;
-      }));
+      // What a code costs in each row of a column does not depend on the other codes: measured once for every split.
+      const cost=ordered.map(item=>{
+        const known=`${side}|${shift}|${item.key}`;let row=costs.get(known);
+        if(!row)costs.set(known,row=Array.from({length:rows},(_,index)=>{
+          const r=rect(item,index),at=aim.get(item.key)![side].point,from={x:side<0?r.x+r.w:r.x,y:r.y+HEIGHT/2};
+          if(!clear(r,texts)||texts.rects.some(o=>segmentHitsRect(from,at,o,2)))return Infinity;
+          const rise=Math.abs(from.y-at.y);return rise+rise*rise/200+shift+Math.abs(from.x-at.x)*.35;
+        }));
+        return row;
+      });
+      // A code without a single free row: no order of the others helps this column.
+      if(cost.some(row=>!row.some(Number.isFinite)))continue;
       // Best rows for the codes in order, at least `step` apart.
       const total=cost.map(()=>new Array<number>(rows).fill(Infinity)),back=cost.map(()=>new Array<number>(rows).fill(-1));
       cost.forEach((row,i)=>{let least=i?Infinity:0,from=-1;for(let r=0;r<rows;r++){if(i&&r>=step&&total[i-1][r-step]<least){least=total[i-1][r-step];from=r-step;}total[i][r]=row[r]+least;back[i][r]=from;}});

@@ -672,12 +672,15 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   // The ID must fit its own column, with 1,5 mm of padding. Measures shrink instead (tableRows, SAL-01).
   for(const {piece} of plain.rows)if(fonts.regular.widthOfTextAtSize(piece.code,TABLE_FONT)>tableRoom(0))fail(`${piece.code}: el código no entra en su columna.`,'table','Acortá el código de la pieza.');
   const auto=source.presentation?.hideIds===undefined&&guideViews(f).includes('back')&&fitsCallouts(f,printed.groups);
+  // Ways of printing the heights that leave the same drawing box share its scene.
+  const drawn=new Map<string,ReturnType<typeof makeScene>>();
   /** The drawing and its legend; undefined when the codes were to be printed by themselves and do not fit. */
   const drawing=(rows:TableRow[],extra:string[],codes:boolean)=>{
     const g=codes?{...f,presentation:{...f.presentation,hideIds:false}}:f,frame=sheetFrame(g,rows,[...extra,...legendEntries(g,printed)],fonts,fail),notices:string[]=[];
     const scenes=[];
     for(const {view,box,width,height} of frame.views){
-      const scene=makeScene(g,{view,layout:'sheet',width,height,groups:printed.groups,...(codes?view==='back'?{codes:'auto' as const}:{labels:false}:{})}),name=view==='front'?'Vista exterior':'Vista interior',scale=box.width/width;
+      const key=`${codes}|${view}|${width}|${height}`,scene=drawn.get(key)||makeScene(g,{view,layout:'sheet',width,height,groups:printed.groups,...(codes?view==='back'?{codes:'auto' as const}:{labels:false}:{})}),name=view==='front'?'Vista exterior':'Vista interior',scale=box.width/width;
+      drawn.set(key,scene);
       if(codes&&view==='back'&&(!scene.labels.length||13*scale<7))return undefined;
       // A cota without a free position prints anyway, flagged: only the rest of the layout can block the sheet.
       const warnings=[...scene.warnings.filter(w=>!isDimensionNotice(w)&&!isNoteNotice(w))];
