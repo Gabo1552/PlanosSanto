@@ -846,12 +846,18 @@ module PlanosSanto
       nil
     end
 
+    # 0.8.56: tras cambiar un material las guías siguen en la ventana, pero hay que volver a leer el modelo: se dice eso.
+    def generated!
+      return if @session&.document
+      raise ExportError,@analysis_stale ? "#{ANALYSIS_REASONS[@analysis_reason]} Actualizá para verlo al día." : 'Primero generá las guías en Muebles.'
+    end
+
     # 0.8.42 (FUN-01): la guía que muestra la ventana (`furniture`, las mismas ediciones que se mandan al guardar o
     # al exportar el PDF), validada como al guardar contra los muebles generados (quien la usa revisa que sigan vigentes).
     # nil sin ella: se sigue usando la última guía guardada.
     def window_guide(data)
       return nil unless data.is_a?(Hash) && data.key?('furniture')
-      raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+      generated!
       GuideStore.new(@model).window_guide(@session.document,data['furniture'])
     end
 
@@ -1238,7 +1244,7 @@ module PlanosSanto
         # «Exportar» de Piezas: la UI arma el CSV de lo que se ve; acá se elige el archivo y se escribe.
         # 0.8.50: como el paquete de obra, no sale si el modelo cambió desde que se armó el listado.
         active!
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         @session.check_current!
         text=data.fetch('csv')
         raise ExportError,'CSV de piezas inválido.' unless text.is_a?(String) && text.bytesize.between?(1,Cutlist::CSV_MAX_BYTES)
@@ -1250,7 +1256,7 @@ module PlanosSanto
         # 0.8.35 «Paquete de obra» de Piezas para App Santo: la UI arma el JSON; acá se compara con los muebles
         # generados vigentes (antes de abrir el diálogo) y se escribe. Solo lectura del modelo.
         active!
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         @session.check_current!
         text=data.fetch('json')
         # 0.8.42: con la guía de la ventana, el nombre de cada mueble es el que muestra Piezas (editado sin guardar).
@@ -1274,7 +1280,7 @@ module PlanosSanto
         active!
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de elegir herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de elegir herrajes.' if @workshop_dirty
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         raise ExportError,'Elección de herrajes inválida.' unless data.is_a?(Hash)
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
@@ -1286,7 +1292,7 @@ module PlanosSanto
         stop_brush_for!(action)
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
-        raise ExportError,'Primero generá las guías en Muebles.' unless @session&.document
+        generated!
         result=if action=='hardware_remove'
           PlanosSanto::HardwareModel.remove(@model,data.is_a?(Hash) ? data['furnitureIds'] : nil)
         else
