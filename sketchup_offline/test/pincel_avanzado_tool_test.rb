@@ -1751,11 +1751,74 @@ class PavPincelEnVista0843Test < Minitest::Test
     assert_equal '→ Vuelve a Roble Santana · 18 mm',lines[2]
   end
   def test_remove_edge_with_two_sheets_on_the_piece_says_it_is_ambiguous_before_the_click
-    fixture!(doors:1);paint_sheet_on_board!;@board.entities[1].back_material=@roble;@board.entities[2].material=@edge
+    fixture!(doors:1);paint_sheet_on_board!;@board.entities[1].material=@roble;@board.entities[2].material=@edge
     brush(remove_options);hover_on(@doors[0],2)
-    assert_equal false,hover['verdict']['ok'];assert_match(/\APlaca ambigua: esta pieza tiene 2 placas/,hover['verdict']['reason'])
+    assert_equal false,hover['verdict']['ok'];assert_match(/\APlaca ambigua: esta pieza muestra 2 placas distintas/,hover['verdict']['reason'])
     click_on(@doors[0],2);assert_match(/Placa ambigua/,@events.last['error']);assert_empty @model.operations
     assert @board.entities[2].material.equal?(@edge)
+  end
+
+  # 0.8.53: el dorso de una cara no se ve, y dos materiales de la misma ficha son la misma placa.
+  def test_remove_edge_ignores_the_back_and_counts_two_materials_of_one_ficha_once
+    fixture!(doors:1);paint_sheet_on_board!;twin=material(995,SHEET,Sketchup::Color.new(1,2,3))
+    @board.entities[1].back_material=@roble;@board.entities[0].material=twin;@board.entities[2].material=@edge
+    brush(remove_options);hover_on(@doors[0],2)
+    assert_equal true,hover['verdict']['ok'];click_on(@doors[0],2)
+    refute @board.entities[2].material.equal?(@edge)
+  end
+  # 0.8.53: la ficha del canto o de la placa no está en esta computadora: el clic hace lo que dice el globo.
+  def test_remove_edge_without_the_fichas_in_this_library_does_what_the_tooltip_says
+    [[SHEET],[EDGE],[]].each do |items|
+      fixture!(doors:1);paint_sheet_on_board!;@board.entities[2].material=@edge
+      data={'schema'=>1,'revision'=>1,'items'=>items};@catalog.define_singleton_method(:read) { data }
+      brush(remove_options);hover_on(@doors[0],2);assert_equal true,hover['verdict']['ok']
+      click_on(@doors[0],2)
+      assert_nil @events.last['error'];assert @board.entities[2].material.equal?(@sheet);assert_equal 1,@model.starts.length
+    end
+  end
+
+  # ---- 0.8.53: «Pintar pieza» lleva también los lados que tenían la placa de las caras grandes.
+  SIDES_TOO='Cambia las caras grandes y los lados del mismo material'
+  def painted_with(definition,material);definition.entities.each_index.select { |i| definition.entities[i].material.equal?(material) };end
+  def whole_piece!(doors:1)
+    fixture!(doors:doors);@board.entities.each { |face| face.material=@sheet;face.back_material=@sheet }
+  end
+  def test_repainting_a_whole_piece_moves_its_sides_in_one_undo_and_keeps_bands_and_other_paint
+    whole_piece!;loose=PavMaterial.new(994,'Azul',Sketchup::Color.new(0,0,250),1,nil);@model.materials << loose
+    @board.entities[2].material=@edge;@board.entities[3].material=loose
+    brush(roble_options);hover_on(@doors[0])
+    assert_includes lines,SIDES_TOO;assert_equal 2,hover['sides'];assert_equal 4,hover['expandedFaceIds'].length
+    click_on(@doors[0]);assert_nil @events.last['error']
+    assert_equal [0,1,4,5],painted_with(@board,@roble);assert_equal @edge,@board.entities[2].material;assert_equal loose,@board.entities[3].material
+    assert(@board.entities.values_at(4,5).all? { |face| face.back_material.equal?(@roble) })
+    assert_equal 1,@model.starts.length
+    @model.undo;assert_equal [0,1,4,5],painted_with(@board,@sheet)
+  end
+  def test_repainting_moves_sides_of_the_same_ficha_and_sides_that_inherited_the_board
+    whole_piece!;twin=material(995,SHEET,Sketchup::Color.new(1,2,3));@board.entities[2].material=twin
+    brush(roble_options);click_on(@doors[0]);assert_equal [0,1,2,3,4,5],painted_with(@board,@roble)
+    fixture!(doors:1);@root.material=@sheet # nada propio: todo hereda del grupo
+    brush(roble_options);hover_on(@doors[0]);assert_equal 4,hover['sides']
+    click_on(@doors[0]);assert_equal [0,1,2,3,4,5],painted_with(@board,@roble);assert_equal @sheet,@root.material
+  end
+  def test_sides_without_paint_or_board_to_inherit_stay_bare_and_the_tooltip_does_not_promise_them
+    fixture!(doors:1);paint_sheet_on_board!;brush(roble_options);hover_on(@doors[0])
+    refute_includes lines,SIDES_TOO;refute hover.key?('sides')
+    click_on(@doors[0]);assert_equal [0,1],painted_with(@board,@roble)
+    assert(@board.entities.drop(2).all? { |face| face.material.nil? && face.back_material.nil? })
+  end
+  def test_only_this_one_leaves_the_copies_and_all_of_them_moves_every_side
+    whole_piece!(doors:4);brush(roble_options);click_on(@doors[0])
+    assert_equal [0,1,2,3,4,5],painted_with(@doors[0].definition,@roble);assert_equal [0,1,2,3,4,5],painted_with(@doors[1].definition,@sheet)
+    assert_equal 1,@model.starts.length
+    ctrl_click_on(@doors[1]);assert_equal [0,1,2,3,4,5],painted_with(@doors[2].definition,@roble);assert_equal 2,@model.starts.length
+  end
+  # «Todas»: los lados que en una copia heredan otra cosa no se tocan; en «Solo esta» cuenta la pieza señalada.
+  def test_a_side_that_inherits_something_else_in_another_copy_is_not_moved_for_all
+    fixture!(doors:2);paint_sheet_on_board!;@doors[0].material=@sheet;@doors[1].material=@roble
+    brush(tool_options('sheet','scope'=>'all','allowShared'=>true,'catalogId'=>ROBLE['id'],'materialUuid'=>binding_of(@roble)['uuid']))
+    hover_on(@doors[0]);refute hover.key?('sides');click_on(@doors[0])
+    assert_equal [0,1],painted_with(@board,@roble)
   end
 
   # ---- 0.8.50 (H8): un borde pintado con algo que no es un canto lo dice. 0.8.51: se dice una vez, y el borde

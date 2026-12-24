@@ -112,8 +112,9 @@ module PlanosSanto
     end
     def bound_catalog_item(material,catalog);OrderProposal.bound_item(material,catalog);end
     def native_proposal(report,id,catalog)
-      materials=native_materials(report,native_piece(report,id))
-      sheets=materials.select { |material| material['category']=='sheet' && material['native_status']=='valid' }
+      piece=native_piece(report,id);materials=native_materials(report,piece)
+      # 0.8.53: solo la placa de las caras grandes, con la misma regla que Piezas y Muebles.
+      sheets=OrderProposal.boards(piece,materials.to_h { |material| [material['id'],material] })
       patch={}
       if sheets.size==1 && (item=bound_catalog_item(sheets.first,catalog)) && item['kind']=='sheet'
         patch['materialId']=item['id']
@@ -139,14 +140,15 @@ module PlanosSanto
     # Puntos 3 y 10: the order is always proposed from the painted model when it opens. A saved draft is
     # crossed with that proposal by row id (OrderProposal.merge), never discarded because the model, the
     # library or the supplier profile changed.
-    def build(stored,service=order)
+    # painted_board (0.8.53): in Maderera a clearly painted board wins over the saved one.
+    def build(stored,service=order,painted_board: false)
       fresh=service.proposal
       links=stored.is_a?(Hash) ? stored['edgeLinks'] : nil
       fresh['edgeLinks']=links.is_a?(Array) ? links : []
       proposed=OrderProposal.new(service,@read,@order_catalog).propose(fresh)
       plan=proposed['plan'];merge=nil
       if stored
-        merged=OrderProposal.merge(stored,plan);plan=merged['plan']
+        merged=OrderProposal.merge(stored,plan,painted_board:painted_board);plan=merged['plan']
         merge=merged['merge'].merge('stale'=>stale?(stored,fresh)) if stale?(stored,fresh) || merged['merge']['kept']>0
       end
       plan['detailCode']=plan.fetch('detailCode','none');plan['codes']=codes
@@ -274,14 +276,15 @@ module PlanosSanto
     # --- 0.8.20 · Maderera: optimización por placa y un TXT por material -----------------------------------
     # Todas las piezas de todos los muebles analizados, propuestas desde el modelo pintado y la biblioteca y
     # cruzadas con el borrador guardado (lo elegido a mano en versiones anteriores, como la placa de una pieza
-    # sin pintar o una pieza excluida, se respeta igual que en la A4). Nunca escribe el borrador ni aplica el
+    # sin pintar o una pieza excluida, se respeta igual que en la A4). 0.8.53: si la pieza tiene una placa pintada
+    # clara va esa y no la guardada, que ya no hay pantalla para cambiar. Nunca escribe el borrador ni aplica el
     # perfil de maderera: los dos quedan guardados tal como estaban, para poder volver a la pantalla anterior.
     # El giro lo decide el corte elegido en pantalla (rota 0 salvo que se pida girar). 0.8.44 (SAL-03): el detalle lleva
     # el código módulo·pieza (M03·P01 Lateral) si el mueble tiene módulo, así los laterales iguales de dos muebles no se
     # juntan en una línea y la etiqueta de la maderera dice a qué módulo va; sin módulo, sale solo el nombre, como antes.
     def current_board_plan
       @damaged=false;service=order(profile:false)
-      plan=build(stored_draft,service)['plan'].merge('detailCode'=>OrderProposal::CODE_IF_ANY)
+      plan=build(stored_draft,service,painted_board:true)['plan'].merge('detailCode'=>OrderProposal::CODE_IF_ANY)
       [service,service.board_draft(plan)]
     end
     def board_plan

@@ -143,9 +143,10 @@ module PlanosSanto
       u,v=stage ? stage['orientation']['axes'] : (0..2).sort_by { |i| [-lengths[i],i] }.first(2)
       w=([0,1,2]-[u,v]).first
       observed=context['pieces'][id]
-      big=observed ? observed['faces'].select { |face| face['normal_local'].is_a?(Array) && face['normal_local'][w].to_f.abs>0.999 } : []
-      big_ids=big.filter_map { |face| face['front_material_id'] || face['back_material_id'] }.uniq
-      board=stage ? stage['board'] : unrectangular_board(big_ids,context)
+      big=OrderProposal.big_faces(observed)
+      # Dos materiales de la misma ficha son la misma placa (0.8.53).
+      big_ids=MaterialResolver.shown_materials(OrderProposal.face_ids(big)).uniq { |id| paint_key(id,context) }
+      board=stage ? stage['board'] : unrectangular_board(observed,context)
       material=material_for(board,big_ids,context)
       thickness=lengths[w].round(2)
       # Una pieza no rectangular no tiene ejes del pedido: los lados se miran igual, solo para decir qué está pintado.
@@ -165,7 +166,7 @@ module PlanosSanto
       {'id'=>id,'strips'=>strips(edges,thickness,g['rectangular']==true,context),'ids'=>[id],'definitionId'=>observed && observed['definition_id'],'quantity'=>1,
        'lengthMm'=>lengths[u].round(2),'widthMm'=>lengths[v].round(2),'thicknessMm'=>thickness,
        'rectangular'=>g['rectangular']==true,'mirrored'=>g['mirrored']==true,'material'=>material,'thicknessInList'=>thickness_in_list(board,thickness),
-       'sectionKey'=>"#{section_source_key(material)}|#{format('%.1f',thickness)}",'edges'=>edges,
+       'sectionKey'=>"#{section_source_key(material)}|#{format('%.1f',SupplierOrder.thickness_tenths(thickness)/10.0)}",'edges'=>edges,
        # 0.8.26: veta de la pieza (eje local, automática o manual, sentido en el mueble y aviso si es ambigua).
        'grain'=>along,'grainAxis'=>grained ? g['grainAxis'] : nil,'grainSource'=>grained ? g['grainSource'] : nil,
        'grainDirection'=>grained ? g['grainDirection'] : nil,'grainReview'=>grained ? g['grainReview'] : nil,'notes'=>stage ? (stage['notes'].map { |note| note['text'] }+stage['blockers']).uniq : ['Geometría no rectangular: medidas aproximadas por la caja de la pieza; cantos sin leer.']}
@@ -178,9 +179,12 @@ module PlanosSanto
       list.empty? ? nil : CatalogStore.in_list?(list,thickness)
     end
 
-    # Sin ejes del pedido (pieza no rectangular): solo una placa nativa única y vigente.
-    def self.unrectangular_board(ids,context)
-      sheets=ids.filter_map { |id| context['materials'][id] }.select { |material| material['category']=='sheet' && material['native_status']=='valid' }
+    # Con qué se comparan dos pinturas: la ficha de placa, si el material tiene una; si no, el material.
+    def self.paint_key(id,context);OrderProposal.sheet_key(context['materials'][id]) || id;end
+
+    # Sin ejes del pedido (pieza no rectangular): la misma regla de placa, con una ficha vigente.
+    def self.unrectangular_board(observed,context)
+      sheets=OrderProposal.boards(observed,context['materials'])
       sheets.size==1 ? OrderProposal.bound_item(sheets.first,context['catalog']) : nil
     end
 
@@ -236,15 +240,16 @@ module PlanosSanto
       faces=side['faceMaterials']
       return {'reason'=>'shape'} if faces.empty?
       type=lambda { |id| context['materials'][id] && context['materials'][id]['category'] }
-      fronts=big.filter_map { |face| face['front_material_id'] || face['back_material_id'] };backs=fronts+big.filter_map { |face| face['back_material_id'] }
+      key=lambda { |id| paint_key(id,context) }
+      fronts=big.filter_map { |face| face['front_material_id'] || face['back_material_id'] }.map(&key);backs=fronts+big.filter_map { |face| face['back_material_id'] }.map(&key)
       others=[];boards=[]
       shown=faces.map do |face|
         front,back=face['front_material_id'],face['back_material_id'];ids=[front,back].compact.uniq;edges=ids.select { |id| type.call(id)=='edge' }
         next edges if edges.any?
         visible=front || back
-        boards << visible if visible && type.call(visible)=='sheet' && !fronts.include?(visible)
-        others << front if front && !fronts.include?(front)
-        others << back if back && !(front ? backs : fronts).include?(back)
+        boards << visible if visible && type.call(visible)=='sheet' && !fronts.include?(key.call(visible))
+        others << front if front && !fronts.include?(key.call(front))
+        others << back if back && !(front ? backs : fronts).include?(key.call(back))
         ids
       end
       return {'reason'=>'unpainted'} if shown.all?(&:empty?)

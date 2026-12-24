@@ -173,6 +173,26 @@ class CutlistTest < Minitest::Test
     assert find(result,'Dorso de otra placa')['edges'].none? { |e| e['reason']=='board' },'El dorso no se ve'
   end
 
+  # 0.8.53: la placa la deciden las caras grandes a la vista, por ficha.
+  def test_the_board_is_the_one_on_the_broad_faces_compared_by_ficha
+    twin=native('twin',@sheet);old=method(:materials);define_singleton_method(:materials) { old.call+[twin] }
+    piece('1/1',[700,450,18],{'+z'=>'twin','+y'=>'oak'},name:'Dos vínculos')
+    piece('1/2',[600,400,18],{'+z'=>'oak'},name:'Dos placas')
+    piece('1/3',[500,300,18],{'+y'=>'twin'},name:'Lado gemelo')
+    result=build;one=find(result,'Dos vínculos')
+    assert_equal ['Melamina Blanca 18','catalog'],one['material'].values_at('name','source')
+    assert_equal ['board',['Material oak']],side(one,'arr').values_at('reason','paintedNames')
+    refute_equal 'catalog',find(result,'Dos placas')['material']['source']
+    assert_equal 'same',side(find(result,'Lado gemelo'),'arr')['reason']||'same';assert_empty find(result,'Lado gemelo')['edges'].filter_map { |e| e['paintedNames'] }
+  end
+  # 0.8.53: el mismo redondeo que Maderera (décimos): una sección acá es una placa allá.
+  def test_sections_round_the_thickness_like_the_supplier_boards
+    [15.05,15,14.96,14.95].each_with_index { |mm,i| piece("1/#{i+1}",[700,450,mm],name:"Pieza #{mm}") }
+    keys=build['pieces'].to_h { |row| [row['name'],row['sectionKey'].split('|').last] }
+    assert_equal({'Pieza 15.05'=>'15.1','Pieza 15'=>'15.0','Pieza 14.96'=>'15.0','Pieza 14.95'=>'15.0'},keys)
+    [15.05,15,14.96,14.95,18.05].each { |mm| assert_equal PlanosSanto::SupplierOrder.board_key('x',mm).split('|').last.to_i,PlanosSanto::SupplierOrder.thickness_tenths(mm) }
+  end
+
   # El dorso de la cara del canto también cuenta, salvo que las caras grandes tengan el mismo material en su dorso.
   def test_paint_on_the_back_of_a_side_is_not_hidden_by_the_board_material
     back=lambda { |id,names| @pieces.find { |p| p['id']==id }['faces'].each { |face| face['back_material_id']='paint' if names.include?(face['id'].delete_prefix("#{id}-")) } }

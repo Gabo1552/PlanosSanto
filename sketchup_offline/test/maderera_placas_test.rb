@@ -67,6 +67,18 @@ class MadereraPlacasTest < Minitest::Test
   end
   def lines(prepared);prepared['content'].dup.force_encoding('UTF-8').split("\r\n").map { |line| line.split("\t") };end
 
+  # 0.8.53: manda la placa de las caras grandes. El lado pintado con otra va en 0 y se avisa; no saca la pieza del pedido.
+  def test_a_side_painted_with_another_board_or_a_hidden_back_never_drops_the_piece
+    piece('1/1',[700,450,18],{'+y'=>'oak','-y'=>'edge-a'},name:'Lateral')
+    piece('1/2',[600,300,18],name:'Fondo');@pieces.last['faces'].each { |face| face['back_material_id']='oak' }
+    piece('1/3',[500,300,18],{'+z'=>'oak'},name:'Puerta')
+    piece('1/4',[400,300,18],{'+z'=>'paint'},name:'Media pintura')
+    plan=plan();result=@service.boards(plan)
+    assert_equal [['Melamina Blanca',%w[1/1 1/2 1/4]]],result['boards'].map { |board| [board['name'],board['rowIds']] }
+    assert_equal [0,1,0,0],plan['rows'].find { |row| row['id']=='1/1' }['edgeMap']
+    assert_equal ['Material oak'],plan['proposed']['1/1']['printReview'].map { |entry| entry['name'] }
+    assert_equal [{'id'=>'1/3','detail'=>'Puerta','reason'=>'two_boards','boards'=>%w[Melamina\ Blanca Roble]}],result['outside']
+  end
   def test_boards_group_by_material_and_real_piece_thickness_with_outside_pieces
     piece('1/1',[700,450,18],{'+y'=>'edge-a'},name:'Lateral');piece('1/2',[700,450,18],{'+y'=>'edge-a'},name:'Lateral')
     piece('1/3',[400,300,15],name:'Fondo')                 # misma placa pintada, otro espesor medido
@@ -392,6 +404,19 @@ class MadereraWorkshopTest < Minitest::Test
   end
   def teardown;FileUtils.remove_entry(@dir) if @dir && File.directory?(@dir);end
   def workshop;PlanosSanto::Workshop.new(@model,@session,directory:@dir);end
+
+  # 0.8.53: un pedido de antes de la 0.8.20 con otra placa no tapa lo pintado hoy, y no se reescribe.
+  def test_a_saved_order_with_another_board_does_not_hide_the_painted_one
+    catalog=@store.read;other=@store.new_item('Placa vieja','sheet').merge('sku'=>'VIEJA','supplier'=>'Prueba','widthMm'=>1830,'lengthMm'=>2750)
+    other=@store.save([*catalog['items'],other],catalog['revision'])['items'].last
+    draft=workshop.plan['plan'];draft['rows'].each { |row| row['materialId']=other['id'] };draft['rows'][0].merge!('include'=>false,'excludeReason'=>'No va')
+    @model.set_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY,JSON.generate(draft.slice(*PlanosSanto::Workshop::STORED)))
+    before=@model.get_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY)
+    result=workshop.boards
+    assert_equal [['Melamina Jade',2]],result['boards'].map { |board| [board['name'],board['rowIds'].length] }
+    assert_equal [[draft['rows'][0]['id'],'excluded']],result['outside'].map { |row| row.values_at('id','reason') }
+    assert_equal before,@model.get_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY)
+  end
 
   def test_boards_file_names_one_txt_and_all_in_a_new_folder_without_writing_the_model
     # Perfil activo con «descontar canto», coma decimal y encabezado: queda guardado y no se aplica.
