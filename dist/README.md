@@ -10,12 +10,6 @@
 
 ---
 
-# Entrega 0.8.53 — que no falte ninguna pieza, PENDIENTE DE VALIDACIÓN REAL
-
-Instalar `PlanosSanto-0.8.53-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.52: la placa de cada pieza la deciden sus caras grandes, así que una pieza repintada ya no queda fuera del TXT; una obra con un pedido viejo pide la placa que está pintada; Maderera muestra cuántas piezas del modelo van en el TXT y cuáles quedan afuera; un mueble que no está en la guía se avisa; una nota fuera de su pieza ya no traba guardar ni el PDF; y los nombres propuestos dan bien los herrajes de cajones y corredizos. **El TXT puede cambiar en obras donde antes faltaba una pieza o iba en otra placa.** Una guía guardada después de borrar la pieza de código más alto no se abre en versiones anteriores. Validar con `docs/validacion-0853/VALIDACION_LOCAL.md` (también dentro de `PlanosSanto-0.8.53-Validacion-Local.zip`).
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.52 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.53 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.

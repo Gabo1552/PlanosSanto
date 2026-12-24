@@ -145,6 +145,18 @@ describe('hoja A4: códigos en el Interior',()=>{
     const off={...placard(),presentation:{hideIds:true}};expect(compose(off).codes).toBe(false);expect(compose(off).scenes[0].scene.labels).toEqual([]);
     const on={...placard(),presentation:{hideIds:false}};expect(compose(on).codes).toBe(true);expect(compose(on).scenes[0].scene.labels.length).toBeGreaterThan(5);
   });
+  it('los códigos automáticos nunca traban una hoja que sin ellos sale',()=>{
+    // El renglón «ID compartido» que agregan los códigos no entra con las observaciones casi al límite.
+    let tight=0;
+    for(let words=1;words<=60;words++){
+      const observations=Array.from({length:words},(_,i)=>`Observación ${i+1}: revisar la unión antes de montar.`).join('\n').slice(0,2000);
+      const withCodes=(hideIds?:boolean)=>({...placard(),presentation:{...(hideIds===undefined?{}:{hideIds}),guide:{mode:'interior' as const,hiddenPieceIds:[],sharedCamera:true,observations}}});
+      let plain;try{plain=compose(withCodes(true));}catch{break;}
+      const auto=compose(withCodes());
+      if(!auto.codes){tight++;expect(auto.scenes[0].scene.labels).toEqual([]);expect(auto.legendLines).toEqual(plain.legendLines);}
+    }
+    expect(tight).toBeGreaterThan(0);
+  },60000);
   it('la pieza tapada va con línea de trazos y la hoja lo explica',async()=>{
     const f=placard(),{scene}=compose(f).scenes[0];expect(scene.labels.filter(l=>l.hidden).map(l=>l.code)).toEqual([f.pieces.find(p=>p.id==='PL/barral')!.code]);
     expect((await sheet(f)).text[0]).toContain('TRAZOS: PIEZA TAPADA');

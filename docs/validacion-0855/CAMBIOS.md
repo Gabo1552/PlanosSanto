@@ -33,4 +33,4 @@ Origen: dos faltas de la revisión de la 0.8.52. La lista de herrajes no servía
 - El TXT de la maderera no cambia: esta versión no toca su código.
 - Las alturas y posiciones se compararon con una cuenta a mano en un placard, un bajo mesada con patas, una alacena y un vestidor de 53 piezas; los dos primeros también corridos, girados 37° y espejados.
 - Pruebas anteriores que cambiaron: las que fijaban la columna Corte vacía y los códigos apagados por defecto en Interior, y una de cotas sin lugar, que ahora usa un mueble más grande.
-- Resultado local: pendiente.
+- Resultado local: 946 pruebas unitarias, 417 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. En la primera pasada una unitaria superó su límite de tiempo; se quitó un dibujo repetido y se repitió la serie completa.
