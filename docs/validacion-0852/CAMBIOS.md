@@ -26,6 +26,10 @@ Origen: la última validación dentro de SketchUp registrada en el repositorio e
 12. «Imprimir» se apaga mientras el listado se está releyendo o si no se pudo releer, como ya pasaba con el CSV.
 13. **El CSV dice por qué un canto quedó «Sin leer»,** en «Aviso de la ficha» y con el lado: `Sin leer largo superior: Retazo (no es de tipo canto)`. Las columnas y su orden no cambian.
 
+## Muebles
+
+14. Enter en el nombre de una pieza pasa a la siguiente sin robarle el foco a otro campo elegido en ese instante. Antes, lo escrito podía caer en la pieza equivocada.
+
 ## Pruebas
 
 - Nuevas: `self_test_test.rb`, que corre la autoprueba contra un doble sano y contra dobles con fallas puestas a propósito (Deshacer, «Hacer único», nombre de definición, textura y avisos de selección): en cada caso falla la comprobación que corresponde.
