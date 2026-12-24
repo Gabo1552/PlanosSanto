@@ -1,6 +1,6 @@
 # Candidata 0.8.56 — Cambios de obra
 
-Base: 0.8.55. Estado: **pendiente de validación real; producción no aprobada**. No se ejecutó SketchUp: las pruebas usan dobles de la API y el controlador Ruby sintético.
+Base: 0.8.55 (`317f698`). Estado: **pendiente de validación real; producción no aprobada**. No se ejecutó SketchUp: las pruebas usan dobles de la API y el controlador Ruby sintético.
 
 Origen: dos faltas de la revisión de la 0.8.52. Cuando el cliente cambiaba de color había que pintar pieza por pieza, y cuando el modelo cambiaba después de mandar el pedido no se sabía qué volver a pedir.
 

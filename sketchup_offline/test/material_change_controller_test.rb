@@ -88,7 +88,7 @@ class MaterialChangeControllerTest < Minitest::Test
   def test_until_the_model_is_read_again_the_other_sections_say_what_changed
     apply(look)
     %w[cutlist maderera_boards].each { |action| assert_equal 'Cambió un material del modelo. Actualizá para verlo al día.',error { dispatch(action,'furniture'=>@guide['furniture']) } }
-    read;assert dispatch('cutlist','furniture'=>@guide['furniture'])
+    read;assert dispatch('cutlist')
   end
   def test_an_open_group_is_closed_first
     entity=@roots.first;@model.define_singleton_method(:active_path) { [entity] }
