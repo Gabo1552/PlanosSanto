@@ -87,10 +87,10 @@ describe('Herrajes: cálculo sobre el listado',()=>{
     expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Bisagra cazoleta 35 mm',2,'Sin ficha en la biblioteca'],['Par de correderas (largo a definir)',2,'Sin largo de corredera'],['Tirador',3,'Sin ficha en la biblioteca']]);
     expect(result.notes).toHaveLength(2);
   });
-  it('avisa cuando el mueble no tiene profundidad para la corredera más corta',()=>{
+  it('en un mueble sin profundidad para la corredera más corta el par se cuenta igual, sin largo y con el motivo (0.8.53)',()=>{
     const shallow=project().map(f=>f.id!=='101'?f:{...f,pieces:f.pieces.filter(p=>p.id==='101/3')});
     const result=computeHardware({pieces:data().pieces.filter(p=>p.id==='101/3')},shallow);
-    expect(result.lines.map(l=>l.name)).toEqual(['Tirador']);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.lengthMm,l.warning])).toEqual([['Par de correderas (largo a definir: no entra la de 300 mm)',2,null,'Sin largo de corredera'],['Tirador',2,null,'Sin ficha en la biblioteca']]);
     expect(result.notes).toEqual(['M01 Bajo mesada: 18 mm de profundidad no alcanzan para una corredera de 300 mm.']);
   });
 });

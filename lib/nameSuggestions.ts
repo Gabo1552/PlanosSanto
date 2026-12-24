@@ -7,6 +7,12 @@ export type NameSuggestion={ids:string[];code:string;previous:string;base:string
 const generic=/^(sin nombre\b|grupo(?:#|\s|$)|group(?:#|\s|$)|componente(?:#|\s|$)|component(?:#|\s|$)|pieza\s+\d+)/i;
 // Tolerances in mm: contact between boards, how far a piso may sit above its zócalo and the tallest zócalo.
 const TOUCH=2,SEAT=20,PLINTH=150,THIN_BACK=10;
+// 0.8.53 · Cajones y puertas por lo que tienen detrás (mm). `boxGap`: del frente a su caja; `runnerGap`: de la caja al
+// cuerpo. `doorHeight`: un frente así de alto y más alto que ancho no es un cajón, y ninguno pasa de `tallFront`;
+// `reach`: un cajón no se usa por encima de esa altura; `lowDrawer`: dos o más frentes bajos en columna son cajones.
+const DRAWER={sideMax:40,sideMin:40,boxGap:60,runnerGap:80,doorHeight:400,tallFront:500,reach:1500,lowDrawer:260} as const;
+/** Hoja que corre por delante o por detrás de otra: entre sus planos hay luz, y se pisan hasta la mitad. */
+const SLIDING={planeGap:120,tall:1500} as const;
 export function namingFrame(f:Furniture){return new Matrix4().fromArray(f.referenceTransform||new Matrix4().toArray()).invert();}
 export function frontFromPick(f:Furniture,id:string,anchor:Vec3,upAxis:number){
  const p=f.pieces.find(piece=>piece.id===id);if(!p)throw Error('Pieza desconocida.');
@@ -106,6 +112,101 @@ export function furnitureExterior(f:Furniture){
  const proposal=proposeOrientation(f);
  return {...exteriorFromOrientation(proposal.orientation,f.referenceTransform),saved:proposal.source==='guardado'};
 }
+type Context=ReturnType<typeof pieceContexts>[number];
+type Span=[number,number];
+/** Una pieza en los ejes del mueble: x a la derecha, y hacia el frente, z hacia arriba. */
+type Placed={c:Context;x:Span;y:Span;z:Span;w:number;d:number;h:number;facing:'side'|'front'|'flat'|null};
+type DrawerRole='Frente cajón'|'Delantera cajón'|'Trasera cajón'|'Divisor cajón'|'Lateral cajón'|'Fondo cajón';
+type DrawerBox={left:Placed;right:Placed;x:Span;y:Span;z:Span;group:string|null};
+const overlap=(a:Span,b:Span)=>Math.min(a[1],b[1])-Math.max(a[0],b[0]);
+const middle=(a:Span)=>(a[0]+a[1])/2;
+/**
+ * 0.8.53: las cajas de cajón del mueble y qué es cada una de sus piezas. Una caja son dos laterales iguales con su fondo
+ * (o, en un grupo propio, con un frente), abierta arriba y metida entre dos paneles más altos del cuerpo; un grupo bajo
+ * no necesita verlos. El frente es el panel que la tapa a ella sola; una puerta delante de cajones interiores no lo es.
+ * `groups`: los grupos que son un cajón entero.
+ */
+function drawerParts(placed:Placed[],rootId:string,bodyHeight:number,totalHeight:number):{roles:Map<Context,DrawerRole>;groups:Set<string>}{
+ const roles=new Map<Context,DrawerRole>(),groups=new Set<string>(),boxes:DrawerBox[]=[];
+ const sides=placed.filter(p=>p.facing==='side'&&p.w<=DRAWER.sideMax&&p.d>=100&&p.h>=DRAWER.sideMin),flat=placed.filter(p=>p.facing==='flat'),fronts=placed.filter(p=>p.facing==='front'&&p.d<=DRAWER.sideMax&&p.h>=DRAWER.sideMin);
+ const nested=new Map<string,Placed[]>();for(const p of placed)if(p.c.parent!==rootId)nested.set(p.c.parent,[...(nested.get(p.c.parent)||[]),p]);
+ const spanOf=(list:Placed[],axis:'x'|'y'|'z'):Span=>[Math.min(...list.map(p=>p[axis][0])),Math.max(...list.map(p=>p[axis][1]))];
+ const low=(group:string)=>{const list=nested.get(group);if(!list||list.length<3)return false;const z=spanOf(list,'z');return z[1]-z[0]<Math.min(totalHeight*.45,DRAWER.tallFront);};
+ // Con una tapa o un estante arriba del fondo es un módulo, no un cajón.
+ const closed=(box:DrawerBox,bottom?:Placed)=>flat.some(p=>p!==bottom&&p.z[0]>(bottom?bottom.z[1]:middle(box.z))+TOUCH&&p.z[0]<=box.z[1]+TOUCH&&overlap(p.x,box.x)>=(box.x[1]-box.x[0])*.6&&overlap(p.y,box.y)>=40);
+ // Panel del cuerpo pegado a ese costado: más alto que la caja y a la distancia de una corredera.
+ const flank=(box:DrawerBox,left:boolean,taller=10)=>placed.find(p=>p.facing==='side'&&p!==box.left&&p!==box.right&&p.w<=60&&p.h>=box.z[1]-box.z[0]+taller&&p.z[0]<=box.z[0]+5&&p.z[1]>=box.z[1]-5&&overlap(p.y,box.y)>=(box.y[1]-box.y[0])*.5
+  &&(gap=>gap>=-TOUCH&&gap<=DRAWER.runnerGap)(left?box.x[0]-p.x[1]:p.x[0]-box.x[1]));
+ function accept(left:Placed,right:Placed,bottom?:Placed){
+  if(left===right||left.x[1]>=right.x[0]||Math.abs(left.z[0]-right.z[0])>30||Math.abs(left.z[1]-right.z[1])>30||Math.abs(left.y[1]-right.y[1])>40)return false;
+  if(boxes.some(b=>b.left===left||b.right===right))return false;
+  const group=left.c.parent===rootId?null:left.c.parent,box:DrawerBox={left,right,x:[left.x[0],right.x[1]],y:spanOf([left,right],'y'),z:spanOf([left,right],'z'),group};
+  if(closed(box,bottom))return false;
+  const around=[flank(box,true),flank(box,false)];
+  // Entre dos columnas de cajones sin divisor, de un lado está la caja vecina en vez del cuerpo.
+  const between=around.every(Boolean)||(around.some(Boolean)&&!!flank(box,!around[0],-10));
+  if(!(group&&low(group))&&(box.z[1]-box.z[0]>=bodyHeight*.92||!between))return false;
+  boxes.push(box);
+  // El grupo entero es el cajón si no trae también el cuerpo que lo rodea.
+  if(group&&!around.some(p=>p?.c.parent===group))groups.add(group);
+  return true;
+ }
+ for(const bottom of flat.filter(p=>p.w>=100&&p.d>=100)){
+  const near=(edge:number)=>sides.filter(s=>s.c.parent===bottom.c.parent&&edge>=s.x[0]-5&&edge<=s.x[1]+5&&bottom.z[0]>=s.z[0]-25&&bottom.z[0]<=s.z[0]+s.h*.35&&overlap(s.y,bottom.y)>=Math.min(s.d,bottom.d)*.6).sort((a,b)=>Math.abs(a.z[0]-bottom.z[0])-Math.abs(b.z[0]-bottom.z[0]))[0];
+  const left=near(bottom.x[0]),right=near(bottom.x[1]);
+  if(left&&right&&accept(left,right,bottom))roles.set(bottom.c,'Fondo cajón');
+ }
+ // Sin fondo dibujado: solo en un grupo propio con algún panel paralelo al frente.
+ for(const [group,list] of nested){
+  const own=sides.filter(s=>s.c.parent===group).sort((a,b)=>middle(a.x)-middle(b.x));
+  if(own.length>1&&!boxes.some(b=>b.group===group)&&list.some(p=>fronts.includes(p)))accept(own[0],own[own.length-1]);
+ }
+ // Un grupo con varias cajas es una cajonera: valen sus piezas una por una.
+ for(const group of [...groups])if(boxes.filter(b=>b.group===group).length>1)groups.delete(group);
+ for(const box of boxes){
+  roles.set(box.left.c,'Lateral cajón');roles.set(box.right.c,'Lateral cajón');
+  const w=box.x[1]-box.x[0],h=box.z[1]-box.z[0],[back,face]=box.y;
+  const facing=fronts.filter(p=>overlap(p.x,box.x)>=w*.6&&overlap(p.z,box.z)>=Math.min(p.h,h)*.5);
+  const own=facing.filter(p=>p.c.parent===box.left.c.parent&&p.x[0]>=box.x[0]-3&&p.x[1]<=box.x[1]+3&&p.h<=h*1.3&&middle(p.y)>=back-30&&middle(p.y)<=face+30);
+  const depthOf=(p:Placed)=>(middle(p.y)-back)/((face-back)||1),inner=own.filter(p=>depthOf(p)>.75).sort((a,b)=>b.y[1]-a.y[1]);
+  for(const p of own)roles.set(p.c,depthOf(p)<.25?'Trasera cajón':depthOf(p)>.75?'Delantera cajón':'Divisor cajón');
+  const served=(p:Placed)=>boxes.filter(b=>overlap(p.x,b.x)>=(b.x[1]-b.x[0])*.6&&overlap(p.z,b.z)>=(b.z[1]-b.z[0])*.6&&b.y[1]<=p.y[0]+5&&b.y[1]>=p.y[0]-200).length;
+  const ahead=facing.filter(p=>!own.includes(p)&&p.y[0]>=face-5&&p.y[0]<=face+DRAWER.boxGap&&h/p.h>=1/3&&served(p)===1
+   &&(!inner.length||p.y[0]-Math.max(face,inner[0].y[1])<=TOUCH||h/p.h>=.5)).sort((a,b)=>a.y[0]-b.y[0]);
+  let front:Placed|undefined=ahead[0];
+  // La delantera de la caja puede tapar los cantos de los laterales: el frente es el que está pegado adelante.
+  if(front&&ahead[1]&&front.w<=w+6&&Math.abs(ahead[1].y[0]-front.y[1])<=TOUCH){roles.set(front.c,'Delantera cajón');front=ahead[1];}
+  front=front||inner[0]||(box.group&&groups.has(box.group)?fronts.filter(p=>p.c.parent===box.group&&middle(p.y)>middle(box.y)&&overlap(p.x,box.x)>=w*.5).sort((a,b)=>b.y[1]-a.y[1])[0]:undefined);
+  if(front)roles.set(front.c,'Frente cajón');
+ }
+ // Grupos bajos sin los dos laterales a la vista: el grupo entero, como antes; el frente es el de más adelante.
+ for(const [group,list] of nested){
+  if(groups.has(group)||boxes.some(b=>b.group===group)||!low(group))continue;
+  const across=list.filter(p=>p.facing==='side'),parallel=list.filter(p=>p.facing==='front'),level=list.filter(p=>p.facing==='flat'),z=spanOf(list,'z'),x=spanOf(list,'x');
+  if(!across.length&&!(parallel.length>1&&level.length))continue;
+  if(across.length>1&&level.length>1&&level.some(p=>p.z[0]>middle(z)&&p.w>=(x[1]-x[0])*.6))continue;
+  groups.add(group);
+  const depth=spanOf(across.length?across:list,'y');
+  for(const p of parallel){
+   const covered=parallel.some(q=>q!==p&&q.y[0]>=p.y[1]-TOUCH&&overlap(q.x,p.x)>=p.w*.5&&overlap(q.z,p.z)>=Math.min(p.h,q.h)*.5),behind=middle(p.y)<middle(depth);
+   roles.set(p.c,behind&&(covered||across.length)?'Trasera cajón':covered?'Delantera cajón':'Frente cajón');
+  }
+ }
+ return {roles,groups};
+}
+/** Hojas corredizas: dos paneles del mismo alto en planos distintos que se pisan en parte del ancho. */
+function slidingLeaves(leaves:Placed[],bodyFace:number|null):Set<Context>{
+ const found=new Set<Context>();
+ // Una puerta de abrir por fuera del cuerpo y un panel fijo adentro también se pisan: las dos hojas van del mismo lado.
+ const outside=(p:Placed)=>bodyFace!==null&&middle(p.y)>bodyFace;
+ leaves.forEach((a,i)=>leaves.slice(i+1).forEach(b=>{
+  const step=Math.max(a.y[0],b.y[0])-Math.min(a.y[1],b.y[1]),cross=overlap(a.x,b.x),tall=Math.max(a.h,b.h),narrow=Math.min(a.w,b.w);
+  if(outside(a)!==outside(b)||step>SLIDING.planeGap||!(step>TOUCH||(step>=-1&&tall>=SLIDING.tall)))return;
+  if(tall-Math.min(a.h,b.h)>tall*.05||overlap(a.z,b.z)<tall*.9||narrow<Math.max(a.w,b.w)*.5||cross<5||cross>narrow*.5)return;
+  found.add(a.c);found.add(b.c);
+ }));
+ return found;
+}
 /**
  * Name proposals, one row per set of pieces that will share a name.
  * groupEqual (0.8.26): physically equal pieces (see physicalGroups: measures ±0,5 mm, material, grain, mirror and shape,
@@ -118,7 +219,6 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
  const up=unit(orientation.upAxis,orientation.upSign||1),front=unit(orientation.frontAxis,orientation.frontSign),right=new Vector3().crossVectors(up,front).normalize().multiplyScalar(mirrored?-1:1);
  const contexts=pieceContexts(f);
  const total=new Box3();contexts.forEach(c=>total.union(c.box));
- type Context=typeof contexts[number];
  const zRange=range(total,up),xRange=range(total,right),yRange=range(total,front),width=xRange[1]-xRange[0],depth=yRange[1]-yRange[0];
  const horizontal=(c:Context)=>Math.abs(c.normal.dot(up))>.95,flat=contexts.filter(c=>!c.irregular&&horizontal(c));
  const inside=(outer:Context,inner:Context)=>[right,front].every(axis=>{const [a,b]=range(outer.box,axis),v=inner.center.dot(axis);return v>=a-TOUCH&&v<=b+TOUCH;});
@@ -131,11 +231,16 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
   return z0-zRange[0]<=TOUCH&&h<=Math.min(PLINTH,(zRange[1]-zRange[0])*.35)&&Math.max(span(c.box,right),span(c.box,front))>h&&flat.every(o=>range(o.box,up)[0]>=z1-TOUCH)&&flat.some(o=>{const seat=range(o.box,up)[0];return seat>=z1-TOUCH&&seat<=z1+SEAT&&inside(o,c);});
  }));
  const plinthTop=plinth.size?Math.max(...[...plinth].map(c=>range(c.box,up)[1])):zRange[0],body=[plinthTop,zRange[1]],bodyHeight=body[1]-body[0];
- function drawer(context:Context){
-  const siblings=contexts.filter(c=>c.parent===context.parent);if(context.parent===f.id||siblings.length<3)return false;
-  const siblingBox=new Box3();siblings.forEach(c=>siblingBox.union(c.box));
-  return span(siblingBox,up)<(zRange[1]-zRange[0])*.45;
- }
+ const placed=contexts.filter(c=>!c.irregular&&!plinth.has(c)).map((c):Placed=>{
+  const [x,y,z]=[right,front,up].map(axis=>range(c.box,axis) as Span),along=(axis:Vector3)=>Math.abs(c.normal.dot(axis))>.95;
+  return {c,x,y,z,w:x[1]-x[0],d:y[1]-y[0],h:z[1]-z[0],facing:along(up)?'flat':along(right)?'side':along(front)?'front':null};
+ });
+ const {roles:drawerRoles,groups:drawerGroups}=drawerParts(placed,f.id,bodyHeight,zRange[1]-zRange[0]);
+ const drawer=(context:Context)=>drawerRoles.has(context)||drawerGroups.has(context.parent);
+ // Paneles paralelos al frente que no son de un cajón: puertas, hojas corredizas o frentes sin caja dibujada.
+ const panels=placed.filter(p=>p.facing==='front'&&!drawer(p.c)&&(middle(p.y)-yRange[0])/(depth||1)>=.15),bodySides=placed.filter(p=>p.facing==='side'&&!drawer(p.c));
+ const sliding=slidingLeaves(panels.filter(p=>p.h>=bodyHeight*.45||p.h>=DRAWER.doorHeight),bodySides.length?Math.max(...bodySides.map(p=>p.y[1])):null);
+ const lowFront=(p:Placed)=>p.w>p.h&&p.h<DRAWER.lowDrawer;
  // Levels of the body's horizontal boards: the lowest is the piso, the highest the tapa.
  const levels=flat.filter(c=>!plinth.has(c)&&!drawer(c)),lowest=Math.min(...levels.map(c=>range(c.box,up)[0])),highest=Math.max(...levels.map(c=>range(c.box,up)[1]));
  const structural=bodyHeight>100&&new Set(levels.map(c=>Math.round(range(c.box,up)[0]))).size>1;
@@ -146,6 +251,14 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
   const x=pos(right,xRange),z=pos(up,body),y=pos(front,yRange),position=`${x<.2?'Izquierda':x>.8?'Derecha':'Centro'} · ${z<.2?'abajo':z>.8?'arriba':'intermedio'} · ${y<.2?'atrás':y>.8?'adelante':'interior'}`;
   const result=(base:string,confidence:'high'|'review'|'unclassified',reason:string)=>({base,confidence,reason,position});
   if(plinth.has(context))return result('Zócalo','high','Pieza baja apoyada en el piso con el piso del mueble encima; las franjas del mueble se miden sin el zócalo.');
+  const role=drawerRoles.get(context);
+  if(role)return result(role,'review',({
+   'Frente cajón':'Panel paralelo al frente con la caja del cajón detrás. Confirmar.',
+   'Delantera cajón':'Delantera de la caja, detrás del frente del cajón. No lleva herrajes propios.',
+   'Trasera cajón':'Panel de atrás de la caja del cajón. No es un frente: no lleva correderas ni tirador.',
+   'Divisor cajón':'Panel en el medio de la caja del cajón. Confirmar.',
+   'Lateral cajón':'Costado de la caja del cajón, entre los paneles del mueble. Confirmar.',
+   'Fondo cajón':'Panel horizontal entre los laterales de la caja del cajón. Confirmar.'} as const)[role]);
   // A long piece is a listón even when its section is not thin (40×18): check it before the thin-board filter.
   if(!irregular&&ordered[0]/ordered[1]>8)return result('Listón','review','Pieza alargada; confirmar listón/travesaño/refuerzo (List).');
   if(irregular||ordered[2]/ordered[1]>.2)return result('Sin clasificar','unclassified','Geometría irregular o proporciones ajenas a un tablón fino; revisar sin adivinar su función.');
@@ -164,9 +277,18 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
   }
   if(Math.abs(normal.dot(right))>.95){if(inDrawer)return result('Lateral cajón','review','Panel vertical en conjunto anidado bajo con vecinos; revisar si es lateral de cajón.');return result(x<.15||x>.85?'Lateral':'Divisor','high',x<.15||x>.85?'Panel vertical extremo (Lat) con frente confirmado; posición referida al mueble.':'Panel vertical interior que divide el ancho, con frente confirmado.');}
   if(Math.abs(normal.dot(front))>.95){
-   if(inDrawer)return result('Frente cajón','review','Panel frontal de conjunto anidado bajo; confirmar frente/trasera de cajón (Fte / Del Caj).');
+   if(inDrawer)return result('Divisor cajón','review','Panel dentro del grupo del cajón, detrás de su frente. Confirmar.');
    if(y<.15)return ordered[2]<=THIN_BACK&&span(context.box,right)>=width*.5&&span(context.box,up)>=bodyHeight*.4?result('Fondo','high','Panel delgado detrás, opuesto al frente elegido.'):result('Fondo','review','Panel posterior respecto al frente elegido; confirmar Fondo o respaldo.');
-   return result(span(context.box,up)>bodyHeight*.45?'Puerta':'Frente cajón','review','Panel paralelo al frente; puerta, frente de cajón o revestimiento son alternativas. Requiere revisión, no se decide solo por tamaño.');
+   // Con una mesada que sobresale atrás o un módulo menos profundo, el fondo no queda contra el extremo del mueble.
+   if(y<.5&&ordered[2]<=THIN_BACK)return result('Fondo','review','Panel delgado en la mitad de atrás; confirmar Fondo o respaldo.');
+   const panel=placed.find(item=>item.c===context)!,{w,h}=panel,also='Panel paralelo al frente; puerta, frente de cajón o revestimiento son alternativas.';
+   if(sliding.has(context))return result('Puerta corrediza','review','Dos hojas en planos distintos que se pisan: parece puerta corrediza, sin bisagras. Confirmar.');
+   if(panel.z[0]-zRange[0]>DRAWER.reach)return result('Puerta','review',`${also} Está demasiado alto para un cajón: parece puerta.`);
+   if((h>=DRAWER.doorHeight&&h>=w)||h>=DRAWER.tallFront)return result('Puerta','review',`${also} Es alto y sin caja de cajón detrás: parece puerta.`);
+   if(h<=bodyHeight*.45)return result('Frente cajón','review',`${also} Es bajo, pero no se ve la caja del cajón detrás.`);
+   const column=panels.filter(p=>Math.abs(p.x[0]-panel.x[0])<=5&&Math.abs(p.x[1]-panel.x[1])<=5&&Math.abs(p.y[1]-panel.y[1])<=5&&lowFront(p));
+   if(lowFront(panel)&&column.length>1)return result('Frente cajón','review',`${also} Frentes bajos en columna, sin la caja del cajón a la vista.`);
+   return result('Puerta','review',`${also} Ocupa casi todo el alto y no se ve una caja de cajón detrás.`);
   }
   return result('Sin clasificar','unclassified','Pieza oblicua respecto a los ejes elegidos; no hay clasificación confiable.');
  }
@@ -179,20 +301,33 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
   for(const unit of group){const keys=new Set(unit.map(pieceKey)),key=keys.size===1?[...keys][0]:`unidad:${unit[0].id}`;parts.set(key,[...(parts.get(key)||[]),...unit]);}
   return [...parts.values()];
  });
+ // 0.8.53: una corrección que cambia la función (una trasera que pasa a «Fondo cajón») vale solo para piezas con la misma
+ // función propuesta, las mismas medidas y en el mismo plano; una abreviatura del mismo nombre sigue valiendo para todas.
+ const synonyms:Record<string,RegExp>={Lateral:/^Lat$/i,Estante:/^Est$/i,Listón:/^List$/i,Zócalo:/^Zoc(alo)?$/i,'Frente cajón':/^Fte$/i};
+ const sameWord=(proposed:string,base:string)=>base.toLocaleLowerCase('es')===proposed.toLocaleLowerCase('es')||!!synonyms[proposed]?.test(base);
+ const contextOf=new Map(contexts.map(c=>[c.p.id,c]));
+ function alike(id:string,p:Piece){
+  const a=contextOf.get(id),b=contextOf.get(p.id)!;
+  return !!a&&classes.get(id)!.base===classes.get(p.id)!.base&&a.ordered.every((n,i)=>Math.abs(n-b.ordered[i])<=.5)&&Math.abs(a.normal.dot(b.normal))>.95&&Math.abs(a.center.clone().sub(b.center).dot(b.normal))<=SEAT;
+ }
+ // Hasta 0.8.52 a una trasera de cajón o a una puerta de torre se le proponía otra cosa: lo que se corrigió en esa pieza vale igual.
+ const reclassified=new Set(['Frente cajón','Puerta','Fondo','Lateral','Divisor','Estante','Piso']);
+ const renewed=(r:{id:string;proposed:string;base:string})=>r.base!==r.proposed&&reclassified.has(r.proposed)&&(contextOf.has(r.id)&&(drawerRoles.has(contextOf.get(r.id)!)||['Puerta','Puerta corrediza'].includes(classes.get(r.id)!.base)));
  const rank={high:0,review:1,unclassified:2} as const;
  return rows.filter(group=>includeNamed||group.some(unnamed)).map(group=>{
   const proposals=group.map(p=>classes.get(p.id)!),same=proposals.every(p=>p.base===proposals[0].base),worst=proposals.reduce((a,b)=>rank[b.confidence]>rank[a.confidence]?b:a);
   const proposal:NameSuggestion={ids:group.map(p=>p.id),code:group[0].code,previous:group[0].name,base:same?proposals[0].base:'Panel',confidence:same?worst.confidence:'review',reason:same?worst.reason:'Piezas con ID compartido en la guía y funciones distintas: comparten nombre mientras «Agrupar componentes iguales» esté activo en la guía. Desactivalo para nombrarlas por separado.',position:[...new Set(proposals.map(p=>p.position))].join(' / ')};
   proposal.proposed=proposal.base;
   const source=group.map(p=>p.metadata?.definitionName||p.name).join(' ');
-  const vocabulary=[{pattern:/\bLat\b/i,base:'Lat',roles:['Lateral']},{pattern:/\bPiso\b/i,base:'Piso',roles:['Piso']},{pattern:/\bList\b/i,base:'List',roles:['Listón']},{pattern:/\bFondo\b/i,base:'Fondo',roles:['Fondo']},{pattern:/\bEst\b/i,base:'Est',roles:['Estante']},{pattern:/\bPuerta\b/i,base:'Puerta',roles:['Puerta']},{pattern:/\bDel\s+Caj\b/i,base:'Del Caj',roles:['Frente cajón']},{pattern:/\bFte\b/i,base:'Fte',roles:['Frente cajón']},{pattern:/(?<![\p{L}\p{N}])Z[oó]calo(?![\p{L}\p{N}])/iu,base:'Zócalo',roles:['Zócalo']}].find(v=>v.pattern.test(source));
+  const vocabulary=[{pattern:/\bLat\b/i,base:'Lat',roles:['Lateral']},{pattern:/\bPiso\b/i,base:'Piso',roles:['Piso']},{pattern:/\bList\b/i,base:'List',roles:['Listón']},{pattern:/\bFondo\b/i,base:'Fondo',roles:['Fondo']},{pattern:/\bEst\b/i,base:'Est',roles:['Estante']},{pattern:/\bPuerta\b/i,base:'Puerta',roles:['Puerta']},{pattern:/\bDel\s+Caj\b/i,base:'Del Caj',roles:['Frente cajón','Delantera cajón']},{pattern:/\bFte\b/i,base:'Fte',roles:['Frente cajón']},{pattern:/(?<![\p{L}\p{N}])Z[oó]calo(?![\p{L}\p{N}])/iu,base:'Zócalo',roles:['Zócalo']}].find(v=>v.pattern.test(source)&&!(v.base==='Puerta'&&proposal.base==='Puerta corrediza'));
   if(orientation.confirmed&&vocabulary){if(vocabulary.roles.includes(proposal.base)){proposal.base=vocabulary.base;proposal.reason+=' Se conserva abreviatura observada del taller: '+vocabulary.base+'.';}else{proposal.confidence='review';proposal.reason+=' Abreviatura observada '+vocabulary.base+' sin coincidencia geométrica suficiente; no se impone como función.';}}
   if(/\b(PT|Banq|Ranu)\b/i.test(source)){proposal.confidence=orientation.confirmed?'review':'unclassified';proposal.reason+=' PT/Banq/Ranu son abreviaturas ambiguas del taller; no se expanden automáticamente.';}
-  const reviews=(f.naming?.reviews||[]).filter(r=>r.proposed===proposal.proposed),own=reviews.filter(r=>group.some(p=>p.id===r.id));
+  const own=(f.naming?.reviews||[]).filter(r=>group.some(p=>p.id===r.id)&&(r.proposed===proposal.proposed||renewed(r)));
   // Position-specific edits belong to their physical piece. Only known generic
   // workshop vocabulary can be proposed for a different instance.
-  const portable=/^(Lat|Lateral|Divisor|Piso|Tapa|Est|Estante|Fondo|List|Listón|Puerta|Fte|Frente|Del Caj|Frente cajón|Lateral cajón|Fondo cajón|Zócalo|Zocalo|Zoc)$/iu;
-  const corrections=[...new Set((own.length?own:proposal.confidence==='unclassified'?[]:reviews.filter(r=>portable.test(r.base))).map(r=>r.base))];
+  const portable=/^(Lat|Lateral|Divisor|Piso|Tapa|Est|Estante|Fondo|List|Listón|Puerta|Puerta corrediza|Fte|Frente|Del Caj|Frente cajón|Lateral cajón|Fondo cajón|Trasera cajón|Delantera cajón|Zócalo|Zocalo|Zoc)$/iu;
+  const learned=proposal.confidence==='unclassified'?[]:(f.naming?.reviews||[]).filter(r=>r.proposed===proposal.proposed&&portable.test(r.base)&&(sameWord(proposal.proposed!,r.base)||group.every(p=>alike(r.id,p))));
+  const corrections=[...new Set((own.length?own:learned).map(r=>r.base))];
   if(orientation.confirmed&&corrections.length===1){proposal.base=corrections[0];proposal.confidence='review';proposal.reason+=' Vocabulario corregido anteriormente en este mueble; revisar antes de aplicar.';}
   return proposal;
  });
