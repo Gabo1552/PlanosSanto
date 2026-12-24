@@ -95,10 +95,12 @@ test('H5: elegir una muestra devuelve el teclado al modelo; Esc y Tab responden 
  await boot(page,info.outputDir);
  await card(page,'Roble Kendal 18').click();await expect.poll(()=>requests('viewport_focus').length).toBe(1);
  expect(calls.map(call=>call.action).lastIndexOf('viewport_focus')).toBeGreaterThan(calls.map(call=>call.action).indexOf('smart_quick_start'));
+ // Mientras se aplica el material, la paleta no toma Tab: se espera a que las muestras se puedan tocar.
+ const ready=(name:string)=>expect(card(page,name)).toBeEnabled();
  // Tab: sin canto usado todavía, lo explica y sigue pintando con la placa.
- await page.keyboard.press('Tab');await expect(page.getByRole('alert')).toHaveText('Elegí un canto en la paleta para usar Tab.');await expect(current(page)).toContainText('● Pintando');expect(requests('smart_quick_start')).toHaveLength(1);
+ await ready('Roble Kendal 18');await page.keyboard.press('Tab');await expect(page.getByRole('alert')).toHaveText('Elegí un canto en la paleta para usar Tab.');await expect(current(page)).toContainText('● Pintando');expect(requests('smart_quick_start')).toHaveLength(1);
  await page.getByRole('button',{name:'Pintar canto',exact:true}).click();await card(page,'Canto Blanco 22').click();await expect.poll(()=>requests('smart_quick_start').length).toBe(2);await expect(current(page)).toContainText('Canto Blanco 22');
- await page.keyboard.press('Control+Tab');await expect.poll(()=>requests('smart_quick_start').length).toBe(3);expect(requests('smart_quick_start')[2].data).toMatchObject({mode:'edge',edgeCount:2});await expect(page.getByRole('button',{name:'2 cantos opuestos',exact:true})).toBeEnabled();
+ await ready('Canto Blanco 22');await page.keyboard.press('Control+Tab');await expect.poll(()=>requests('smart_quick_start').length).toBe(3);expect(requests('smart_quick_start')[2].data).toMatchObject({mode:'edge',edgeCount:2});await expect(page.getByRole('button',{name:'2 cantos opuestos',exact:true})).toBeEnabled();
  await page.keyboard.press('Tab');await expect.poll(()=>requests('smart_quick_start').length).toBe(4);expect(requests('smart_quick_start')[3].data).toMatchObject({mode:'sheet',catalogId:'roble18'});await expect(current(page)).toContainText('Roble Kendal 18');await expect(current(page)).toContainText('● Pintando');
  const stops=requests('smart_tool_stop').length;await page.keyboard.press('Escape');await expect(current(page)).toContainText('○ Detenido');expect(requests('smart_tool_stop')).toHaveLength(stops+1);
  await page.keyboard.press('Escape');await page.waitForTimeout(150);expect(requests('smart_tool_stop')).toHaveLength(stops+1);
