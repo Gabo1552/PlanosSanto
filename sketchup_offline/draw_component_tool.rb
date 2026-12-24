@@ -466,7 +466,7 @@ module PlanosSanto
       check_context!
       check_size!(@width,'El ancho');check_size!(@height,'El alto');check_size!(@thickness,'El espesor')
       geometry=placement;component=nil
-      operation(false) do
+      operation('crear',ending:lambda { 'El modelo quedó como estaba.' }) do
         group=@model.active_entities.add_group
         build_box(group.entities,geometry[:size])
         group.transformation=geometry[:transformation]
@@ -501,15 +501,14 @@ module PlanosSanto
       check_size!(width,'El ancho');check_size!(height,'El alto');check_size!(thickness,'El espesor')
       # Un número solo cambia el espesor: se dice (H5), porque se pudo querer escribir el ancho.
       change="Cambió solo el espesor: de #{shown(last[:thickness])} a #{shown(thickness)}. " if values.length==1
-      @origin,@u,@v,@normal=last.values_at(:origin,:u,:v,:normal)
+      @origin,@u,@v,@normal,@width,@height,@thickness=last.values_at(:origin,:u,:v,:normal,:width,:height,:thickness)
+      previous=placement.merge(transformation:component.transformation)
       @width,@height,@thickness=width,height,thickness
-      geometry=placement
+      geometry=placement;joined=!@foreign
       begin
-        operation(!@foreign) do
-          entities=component.definition.entities
-          entities.clear!
-          build_box(entities,geometry[:size])
-          component.transformation=geometry[:transformation]
+        operation('corregir',transparent:joined,recover:joined ? lambda { rebuild(component,previous) } : nil,
+          ending:lambda { joined ? after_failure(component,last,previous) : 'La pieza quedó como estaba.' }) do
+          rebuild(component,geometry)
         end
       rescue StandardError
         reset
@@ -518,24 +517,54 @@ module PlanosSanto
       finish(component,change)
     end
 
+    def rebuild(component,geometry)
+      entities=component.definition.entities
+      entities.clear!
+      build_box(entities,geometry[:size])
+      component.transformation=geometry[:transformation]
+    end
+
+    # Cómo quedó de verdad la pieza después de una corrección fallida: se mira, no se supone.
+    def after_failure(component,last,previous)
+      if component.valid? && piece_state(component)==last[:state] && component.transformation.to_a==previous[:transformation].to_a
+        check_box!(component.definition.entities.grep(Sketchup::Face),previous[:size])
+        return 'La pieza quedó como estaba.'
+      end
+      @last=nil
+      component.valid? ? 'La pieza quedó cambiada: revisala o borrala.' : 'La pieza ya no está en el modelo: volvé a dibujarla.'
+    rescue StandardError
+      @last=nil
+      'La pieza quedó cambiada: revisala o borrala.'
+    end
+
     # Cualquier excepción (no sólo StandardError) aborta: la bandera se pone
     # recién cuando commit_operation confirmó.
-    def operation(transparent)
+    # recover: una operación encadenada nunca se aborta, porque SketchUp aborta también la anterior (la que creó la
+    # pieza; Model#abort_operation). Se deja todo como estaba y se confirma; solo si eso falla se aborta.
+    # ending: dice cómo quedó el modelo, una vez cerrada la operación.
+    def operation(verb,ending:,transparent: false,recover: nil)
       raise ExportError,'SketchUp no pudo iniciar la operación.' unless @model.start_operation(OPERATION,true,false,transparent)
-      committed=false
+      committed=false;failure=nil
       @operating=true
       begin
-        yield
+        begin
+          yield
+        rescue StandardError => error
+          raise unless recover
+          recover.call;failure=error
+        end
         raise ExportError,'SketchUp no pudo confirmar la operación.' unless @model.commit_operation
         committed=true
         @foreign=false
       rescue StandardError => error
-        reason=error.is_a?(ExportError) ? error.message : 'SketchUp rechazó la geometría.'
-        raise ExportError,"No se pudo crear la pieza: #{reason} El modelo quedó como estaba."
+        failure||=error
       ensure
         @model.abort_operation unless committed
         @operating=false
       end
+      return unless failure
+      reason=failure.is_a?(ExportError) ? failure.message : 'SketchUp rechazó la geometría.'
+      raise ExportError,"No se pudo #{verb} la pieza: #{reason} #{ending.call}"
     end
 
     # Isolated by construction: the geometry lives in a new group, never in the

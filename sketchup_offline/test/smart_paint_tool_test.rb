@@ -3,6 +3,7 @@ require 'minitest/autorun'
 require_relative 'ocl_read_double'
 require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../smart_paint_tool'
+require_relative 'open_group_double'
 class SmartPaintToolTest < Minitest::Test
   class Service
     attr_reader :previews,:applications,:cancelled
@@ -153,8 +154,11 @@ class SmartPaintToolTest < Minitest::Test
     assert_empty @service.applications;refute @tool.status['active'];assert_nil @tool.status['hover']
   end
   def test_active_edit_relative_path_is_resolved_without_guessing_shared_occurrence
-    @model.active_path=[@root];@picker.path=[@piece,@face];hover
+    @root.transformation=Geom::Transformation.translation(100,20,5)
+    hover;closed=@tool.instance_variable_get(:@triangles).map(&:to_a)
+    OpenGroupDouble.open(@model,[@root]);@picker.path=[@piece,@face];@tool.instance_variable_set(:@hit_key,nil);hover
     assert_equal '1/11',@events.last['hover']['pieceId']
+    assert_equal closed,@tool.instance_variable_get(:@triangles).map(&:to_a),'adentro SketchUp informa coordenadas del mundo'
     @picker.path=[@model.entities[1],@piece,@face];hover
     assert_nil @events.last['hover'];assert_match(/contexto/,@events.last['error'])
   end

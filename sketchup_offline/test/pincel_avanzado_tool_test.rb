@@ -9,6 +9,7 @@ require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../smart_paint'
 require_relative '../smart_paint_tool'
 require_relative '../catalog_store'
+require_relative 'open_group_double'
 
 class PavMaterial < Sketchup::Material
   attr_accessor :binding
@@ -78,6 +79,9 @@ end
 module Sketchup
   class << self;attr_accessor :pav_status_texts;end
   def self.status_text=(text);(self.pav_status_texts||=[]) << text;end
+  # Hasta 2024 la vista mide en píxeles físicos, como estos dobles; PavLogicalViewTest cubre 2025 en adelante.
+  class << self;attr_accessor :pav_version;end
+  def self.version;pav_version || '24.0.594';end
 end
 module UI
   class << self;attr_accessor :pav_created,:pav_inputbox,:pav_inputbox_calls;end
@@ -1931,5 +1935,175 @@ class PavPincelEnVista0843Test < Minitest::Test
     assert_equal 1,accent.length;assert_equal 4*2,accent.first[1],'el borde de la cara apuntada'
     @tool.onKeyUp(18,1,0,@view);hover_on(@doors[0]);@view.draws.clear;@tool.draw(@view)
     assert(@view.draws.any? { |mode,| mode==4 },'el pincel vuelve a previsualizar')
+  end
+end
+
+# 0.8.54: desde SketchUp 2025 la vista mide, dibuja y recibe el mouse en píxeles lógicos (View#vpwidth, Tool#onMouseMove);
+# device_width y device_height dan los físicos.
+class PavLogicalView < PavView
+  PHYSICAL=[1900,860].freeze
+  def self.scale;UI.scale_factor;end
+  def device_width;PHYSICAL[0];end
+  def device_height;PHYSICAL[1];end
+  def vpwidth;device_width/self.class.scale;end
+  def vpheight;device_height/self.class.scale;end
+end
+class PavPhysicalView < PavView
+  def vpwidth;PavLogicalView::PHYSICAL[0];end
+  def vpheight;PavLogicalView::PHYSICAL[1];end
+end
+class PavLogicalViewTest < Minitest::Test
+  include PavFixture
+  def setup;build_fixture;paint_sheet_on_board!;end
+  def teardown;Sketchup.pav_version=nil;end
+  def with_scale(value)
+    UI.singleton_class.send(:alias_method,:pav_logical_scale_was,:scale_factor)
+    UI.define_singleton_method(:scale_factor) { |*_view| value }
+    yield
+  ensure
+    UI.singleton_class.send(:alias_method,:scale_factor,:pav_logical_scale_was)
+  end
+  def covered(version,view)
+    Sketchup.pav_version=version
+    build_tool(tool_options('edge'),view:view,swatches:lambda { |_mode| [] },pick_material:lambda { |_id,_mode| nil })
+    layout=@tool.ui_layout(@view);bands=layout[:bands]
+    [(bands[:top_bottom]+bands[:strip][3]-bands[:strip][1]).to_f/@view.vpheight,layout]
+  end
+  def test_the_bars_cover_the_same_part_of_the_view_in_2024_and_since_2025
+    [1.0,1.25,1.5,2.0].each do |scale|
+      with_scale(scale) do
+        before,=covered('24.0.594',PavPhysicalView)
+        %w[25.0.571 26.2.10].each do |version|
+          now,layout=covered(version,PavLogicalView)
+          assert_in_delta before,now,0.004,"#{version} al #{(scale*100).round} %"
+          assert_equal 40,layout[:bands][:top][3],'40 px lógicos'
+        end
+      end
+    end
+  end
+  def test_clicks_in_logical_pixels_hit_what_is_drawn_and_the_palette_strip_keeps_its_size
+    with_scale(1.5) do
+      _,layout=covered('26.1.189',PavLogicalView)
+      left,top,right,bottom=layout[:items].find { |kind,key,| kind==:count && key=='count2' }[2]
+      @tool.onLButtonDown(0,(left+right)/2.0,(top+bottom)/2.0,@view)
+      assert_equal 2,@tool.status['options']['edgeCount'];assert_empty @model.operations
+      build_tool(tool_options('sheet'),view:PavLogicalView);hover_on(@doors[0],x:400.5,y:299.25);@tool.draw(@view)
+      square=@view.draws2d.find { |mode,| mode==7 }[1]
+      assert_equal 28,square[1][0]-square[0][0]
+      points=@view.texts.map { |point,| point.first(2) }.flatten
+      assert points.all? { |value| (value-value.round).abs<1e-9 },'textos en píxeles enteros'
+    end
+  end
+end
+
+# 0.8.54: con un grupo abierto SketchUp informa lo de adentro en coordenadas del mundo (OpenGroupDouble).
+class PavOpenGroupTest < Minitest::Test
+  include PavFixture
+  PLACED=Geom::Transformation.translation(100,20,5)*Geom::Transformation.rotation_z(Math::PI/6)
+  def setup
+    build_fixture;@root.transformation=PLACED
+    @doors[1].transformation=Geom::Transformation.translation(60,7,3)*Geom::Transformation.rotation_z(Math::PI/3)
+  end
+  def triangles;@tool.instance_variable_get(:@triangles).map(&:to_a);end
+  def assert_same_points(expected,actual,message=nil)
+    assert_equal expected.length,actual.length,message
+    expected.flatten.zip(actual.flatten).each { |a,b| assert_in_delta a,b,1e-6,message }
+  end
+  def hover_open(door);face=faces_of(door)[0];@picker.entries=[[[door,face],face]];@tool.onMouseMove(0,400,300,@view);end
+
+  def test_the_highlight_stays_on_the_piece_with_its_group_open_and_the_click_paints_it_in_one_undo
+    build_tool(tool_options('sheet'));hover_on(@doors[1]);closed=triangles;refute_empty closed
+    normal=@tool.instance_variable_get(:@normal_line)
+    OpenGroupDouble.open(@model,[@root])
+    build_tool(tool_options('sheet'));hover_open(@doors[1])
+    assert_same_points closed,triangles,'el resaltado no se mueve al abrir el grupo'
+    assert_equal normal,@tool.instance_variable_get(:@normal_line)
+    undo=@model.undo_states.length;@tool.onLButtonDown(0,400,300,@view)
+    assert_nil @events.last['error'];assert_equal undo+1,@model.undo_states.length
+    assert_equal 2,faces_of(@doors[1]).count { |face| face.material.equal?(@sheet) }
+  end
+  def test_every_copy_is_highlighted_in_place_with_one_module_open
+    twin=Sketchup::Group.new(2,'Copia',@root.definition,Geom::Transformation.translation(0,300,0));@model.entities << twin
+    build_tool(tool_options('sheet','scope'=>'all','allowShared'=>true));hover_on(@doors[1]);closed=@tool.instance_variable_get(:@copy_triangles).map(&:to_a)
+    refute_empty closed
+    OpenGroupDouble.open(@model,[@root])
+    build_tool(tool_options('sheet','scope'=>'all','allowShared'=>true));hover_open(@doors[1])
+    assert_same_points closed,@tool.instance_variable_get(:@copy_triangles).map(&:to_a)
+  end
+  def test_the_missing_overlay_stays_in_place_too
+    build_tool(tool_options('sheet'));@tool.set_view_options('highlightMissing'=>true);closed=@tool.ensure_missing![:triangles].map(&:to_a)
+    refute_empty closed;OpenGroupDouble.open(@model,[@root])
+    build_tool(tool_options('sheet'));@tool.set_view_options('highlightMissing'=>true)
+    assert_same_points closed,@tool.ensure_missing![:triangles].map(&:to_a)
+    # Con el mismo pincel, cerrar el grupo rehace lo calculado.
+    OpenGroupDouble.close(@model);assert_same_points closed,@tool.ensure_missing![:triangles].map(&:to_a)
+  end
+  # Con un mueble escalado, el grupo abierto no cambia las medidas ni qué cara es el canto.
+  def test_sizes_are_the_same_with_a_scaled_group_open
+    @root.transformation=PLACED*Geom::Transformation.scale(2,3,4)
+    node={'_entity'=>@doors[0],'_parents'=>[@root],'id'=>'1/11'};native=@smart.native
+    sizes=lambda { shape=native.geometry(node);[shape['dimensionsMm'],native.physical_sizes(node,shape['localBounds']),native.automatic_axes(node)].flatten }
+    closed=sizes.call;OpenGroupDouble.open(@model,[@root])
+    closed.zip(sizes.call).each { |a,b| assert_in_delta a,b,1e-6 }
+  end
+  def test_the_open_piece_itself_asks_to_close_the_group_and_nothing_is_written
+    message=PlanosSanto::OpenContext::PIECE;assert_match(/cerrá el grupo/,message)
+    OpenGroupDouble.open(@model,[@root,@doors[1]])
+    face=faces_of(@doors[1])[0]
+    %w[sheet edge].each do |mode|
+      build_tool(tool_options(mode));@picker.entries=[[[face],face]]
+      @tool.onMouseMove(0,400,300,@view);assert_equal message,@tool.status['hover']['verdict']['reason']
+      @tool.onLButtonDown(0,400,300,@view);assert_equal message,@events.last['error']
+      # Cerrar el grupo con el mismo pincel en la mano alcanza: el motivo no queda guardado.
+      OpenGroupDouble.close(@model);hover_on(@doors[1]);refute_equal message,@tool.status['hover']['verdict']['reason'],mode
+      OpenGroupDouble.open(@model,[@root,@doors[1]])
+    end
+    # Sin el pincel (la paleta) el motivo es el mismo.
+    request={'mode'=>'sheet','side'=>'both','scope'=>'unique','allowShared'=>false,'paintScope'=>'piece','catalogId'=>SHEET['id'],'materialUuid'=>binding_of(@sheet)['uuid'],'targets'=>[{'pieceId'=>'1/12','faceIds'=>['100']}]}
+    assert_equal message,assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(request) }.message
+    assert_empty @model.operations;assert_empty @model.undo_states
+    OpenGroupDouble.close(@model);build_tool(tool_options('sheet'));click_on(@doors[1]);assert_nil @events.last['error']
+  end
+end
+
+# 0.8.54: antes de SketchUp 2027, en Windows, onKeyDown puede recibir mal las teclas modificadoras (documentado en
+# Tool#onKeyDown sin decir cómo). El doble manda el código físico de la tecla, el caso que el pincel reconoce.
+class PavModifierKeysTest < Minitest::Test
+  include PavFixture
+  SCAN={9=>0x0f,16=>0x2a,17=>0x1d,18=>0x38,49=>2,50=>3,51=>4,52=>5,53=>6,54=>7}.freeze
+  T=PlanosSanto::SmartPaintTool
+  def setup
+    build_fixture;paint_sheet_on_board!
+    Sketchup.pav_version='26.1.189';Sketchup.define_singleton_method(:platform) { :platform_win }
+  end
+  def teardown;Sketchup.pav_version=nil;Sketchup.singleton_class.send(:remove_method,:platform);end
+  def press(key,flags=SCAN[key]);@tool.onKeyDown(key,1,flags,@view);end
+  def chosen(tool=@tool);list=[];tool.define_singleton_method(:choose_recent) { |index,**_| list << index };list;end
+  def edge_tool;@switched=[];build_tool(tool_options('edge','edgeCount'=>1),switch_mode:lambda { |mode| @switched << mode;tool_options(mode) });end
+
+  def test_scan_codes_are_not_modifiers
+    build_tool(tool_options('sheet'));list=chosen
+    (49..54).each { |key| press(key) };assert_equal [0,1,2,3,4,5],list
+    edge_tool;press(9);assert_equal ['sheet'],@switched;assert_equal 'sheet',@tool.status['mode']
+  end
+  def test_with_scan_codes_the_real_ctrl_and_shift_still_count
+    edge_tool;press(17);press(9);assert_empty @switched;assert_equal 2,@tool.status['options']['edgeCount']
+    press(16);press(9);assert_equal 1,@tool.status['options']['edgeCount'],'Ctrl+Mayús+Tab vuelve'
+    @tool.onKeyUp(16,1,0,@view);@tool.onKeyUp(17,1,0,@view);press(9);assert_equal ['sheet'],@switched
+    build_tool(tool_options('sheet'));list=chosen;press(17);press(50);assert_empty list
+    # Un keyUp perdido: el mouse sin la tecla la da por soltada.
+    @tool.onMouseMove(0,400,300,@view);press(50);assert_equal [1],list
+  end
+  def test_right_modifiers_are_used_as_they_come
+    edge_tool;press(9,T::CTRL_MASK);assert_equal 2,@tool.status['options']['edgeCount']
+    press(9,T::CTRL_MASK|T::SHIFT_MASK);assert_equal 1,@tool.status['options']['edgeCount']
+    build_tool(tool_options('sheet'));list=chosen
+    press(16,T::SHIFT_MASK);(49..54).each { |key| press(key,T::SHIFT_MASK) };assert_empty list
+    @tool.onKeyUp(16,1,0,@view);(49..54).each { |key| press(key,0) };assert_equal [0,1,2,3,4,5],list
+  end
+  def test_since_2027_and_outside_windows_the_value_is_never_reinterpreted
+    Sketchup.pav_version='27.0.1';edge_tool;press(9);assert_empty @switched
+    Sketchup.pav_version='26.1.189';Sketchup.define_singleton_method(:platform) { :platform_osx }
+    edge_tool;press(9);assert_empty @switched
   end
 end

@@ -17,6 +17,7 @@ module Sketchup
 end
 module UI;end
 require_relative '../build/planos_santo/offline'
+require_relative 'open_group_double'
 
 class PieceHighlightViewTest < Minitest::Test
   def setup
@@ -110,6 +111,23 @@ class PieceHighlightViewTest < Minitest::Test
     assert_equal 112.0,last_camera.target.to_a[0]
     xs=@view.draws.flat_map { |_mode,points| points.map(&:first) }
     assert_equal [100.0,124.0],xs.minmax
+  end
+
+  # 0.8.54: también con la pieza misma abierta y para la otra copia del mueble abierto.
+  def test_the_box_stays_in_place_with_the_piece_or_its_twin_module_open
+    @root.transformation=Geom::Transformation.translation(100,20,0)*Geom::Transformation.rotation_z(Math::PI/6)
+    @left.transformation=Geom::Transformation.translation(5,6,7)*Geom::Transformation.rotation_z(Math::PI/3)
+    copy=Sketchup::Group.new(3,'Copia',@root.definition,Geom::Transformation.translation(0,300,0));@model.entities << copy
+    drawn=lambda { |id| build([id]).overlays.flat_map { |row| row['triangles'].flat_map(&:to_a) } }
+    closed=%w[1/11 3/11].to_h { |id| [id,drawn.call(id)] }
+    refute_equal closed['1/11'],closed['3/11']
+    [[@root],[@root,@left]].each do |path|
+      OpenGroupDouble.open(@model,path)
+      closed.each do |id,points|
+        points.zip(drawn.call(id)).each { |x,y| assert_in_delta x,y,1e-6,"#{id} con #{path.length} abiertos" }
+      end
+      OpenGroupDouble.close(@model)
+    end
   end
 
   def test_rows_with_missing_instances_show_the_rest_and_say_which_failed

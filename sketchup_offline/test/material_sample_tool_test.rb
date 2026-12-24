@@ -157,8 +157,22 @@ class MaterialSampleToolTest < Minitest::Test
     refute sample.key?('catalogId')
   end
 
-  def test_inherited_material_is_reported_with_its_source_without_selecting_it
+  # 0.8.54: heredado y ya vinculado se toma, como Alt+clic del pincel.
+  def test_inherited_material_already_linked_is_taken
     @face.material=nil;@piece.material=@board
+    before=snapshot;@tool.activate;click
+    sample=@events.last['sample']
+    assert_equal 'approved',sample['status'];assert sample['selectable'];assert_equal true,sample['inherited']
+    assert_equal [@sheet['id'],'sheet',@board.entityID.to_s],sample.values_at('catalogId','kind','materialId')
+    assert_equal before,snapshot
+    # Un vínculo dañado se sigue explicando y no se elige.
+    @board.attributes[[PlanosSanto::MaterialResolver::DICT,PlanosSanto::MaterialResolver::KEY]]='{not JSON';click
+    assert_equal 'invalid_binding',@events.last['sample']['status'];refute @events.last['sample']['selectable']
+  end
+
+  def test_inherited_material_without_link_is_reported_with_its_source_without_selecting_it
+    @face.material=nil;@piece.material=@board
+    @board.attributes.delete([PlanosSanto::MaterialResolver::DICT,PlanosSanto::MaterialResolver::KEY])
     before=snapshot;@tool.activate;click
     sample=@events.last['sample']
     assert_equal 'inherited',sample['status'];refute sample['selectable'];assert_equal @board.entityID.to_s,sample['materialId']

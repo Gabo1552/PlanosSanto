@@ -313,9 +313,7 @@ module PlanosSanto
         source=@dialog
         UI.start_timer(0, false) { handle(raw,source:source) }
       end
-      @dialog.set_can_close do
-        (!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
-      end
+      guard_close(@dialog)
       @dialog.set_on_closed do
         @dialog=nil;@ui_ready=false;@quick_intent=nil
         @dirty=false;@workshop_dirty=false
@@ -332,6 +330,17 @@ module PlanosSanto
       @folded_size=nil;@compact_size=nil
       @dialog.show
     end
+
+    # 0.8.54: SketchUp 2026.2 guarda el primer «no» y ya no vuelve a preguntar (nota de HtmlDialog#set_can_close): la
+    # ventana quedaría sin poder cerrarse. Desde esa versión, después de un «no» el bloque se registra de nuevo.
+    def guard_close(dialog)
+      dialog.set_can_close do
+        close=(!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
+        UI.start_timer(0,false) { guard_close(dialog) if dialog.equal?(@dialog) } if !close && remembers_no?
+        close
+      end
+    end
+    def remembers_no?;(Sketchup.version.to_s.split('.').first(2).map(&:to_i)<=>[26,2])>=0;end
 
     MAIN_INITIAL_SIZE=[1100,680].freeze # fits 1366x768 before the first fit
     MAIN_FOLDED_SIZE=[420,120].freeze

@@ -317,6 +317,7 @@ end
 module Sketchup
   class << self;attr_accessor :hito2_status_texts;end
   def self.status_text=(text);(self.hito2_status_texts||=[]) << text;end
+  def self.version;'24.0.594';end # vista en píxeles físicos (hasta 2024), como estos dobles
 end
 module UI
   class << self;attr_accessor :hito2_created,:hito2_set,:hito2_timers;end

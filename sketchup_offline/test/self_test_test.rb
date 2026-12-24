@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 # La autoprueba contra un doble: pasa completa cuando la API cumple y señala la comprobación justa cuando no.
 require 'minitest/autorun'
+require 'minitest/mock'
 require 'tmpdir'
 require_relative 'self_test_double'
 require_relative '../../sketchup/planos_santo/exporter'
@@ -31,7 +32,7 @@ class SelfTestTest < Minitest::Test
     test=run_test
     assert_empty test.results.select { |entry| entry.status=='fail' }.map { |entry| [entry.id,entry.detail] }
     assert_equal ['files'],test.results.select { |entry| entry.status=='skip' }.map(&:id)
-    assert_equal 14,test.results.length
+    assert_equal 15,test.results.length
     assert_equal [@figure],@model.entities.to_a
     assert_equal ['Figura'],@model.definitions.map(&:name)
     assert_empty @model.materials.to_a
@@ -58,6 +59,41 @@ class SelfTestTest < Minitest::Test
     assert_equal %w[draw sheet edges remove copy names grain hardware watch],failed(test)
     assert_match(/Un solo Deshacer no quitó la pieza/,row(test,'draw').detail)
     assert_match(/Quedó: .*Pieza 1/,row(test,'draw').detail)
+  end
+
+  # 0.8.54: un temporizador que se repite con un diálogo abierto no corre dos veces el mismo paso.
+  def test_un_temporizador_que_se_repite_no_repite_pasos
+    once=run_test;operations=@model.operations.map(&:first)
+    setup;UI.repeats=3;test=run_test
+    assert_equal once.results.map { |entry| [entry.id,entry.status,entry.detail] },test.results.map { |entry| [entry.id,entry.status,entry.detail] }
+    assert_equal operations,@model.operations.map(&:first)
+  end
+
+  # 0.8.54: con el grupo abierto SketchUp informa la pieza en el mundo.
+  def test_resaltado_con_un_grupo_abierto
+    test=run_test
+    assert_equal 'pass',row(test,'highlight').status
+    assert(row(test,'highlight').notes.any? { |note| note.match?(/Las barras del pincel ocupan 98 de 800 px/) },row(test,'highlight').notes.inspect)
+    setup;test=run_test { |model| model.break_open_group=true }
+    assert_includes failed(test),'highlight'
+    assert_match(/quedó a .* mm de la pieza/,row(test,'highlight').detail)
+    setup;@model.singleton_class.send(:undef_method,:active_path=);test=run_test
+    assert_equal 'skip',row(test,'highlight').status;assert_empty failed(test)
+  end
+
+  def test_el_informe_trae_las_medidas_de_la_vista_y_su_escala
+    text=run_test.report
+    assert_includes text,"Vista: 1200 × 800 px\nVista en píxeles de la pantalla: 1800 × 1200 px\n"
+    assert_includes text,"Escala de pantalla: 1.0\nEscala de esta vista: 1.5\n"
+    # Hasta 2024 esos datos no existen.
+    setup;view=@model.active_view;%i[device_width device_height].each { |name| view.singleton_class.send(:undef_method,name) }
+    Sketchup.stub(:version,'24.0.594') { text=run_test.report }
+    assert_includes text,'Vista en píxeles de la pantalla: sin dato';assert_includes text,'Escala de esta vista: sin dato'
+  end
+
+  def test_la_huella_del_modelo_cambia_con_la_veta_y_vuelve_a_cambiar_al_deshacer
+    PlanosSanto::ModelWatch.stub(:fingerprint,'fija') { assert_equal ['grain'],failed(run_test) }
+    setup;assert_empty failed(run_test)
   end
 
   def test_hacer_unico_que_no_separa
@@ -91,7 +127,7 @@ class SelfTestTest < Minitest::Test
     other=Sketchup::SelfTestModel.new;test=Timed.new(@model);test.start
     UI.start_timer(1,false) { Sketchup.active_model=other };UI.run
     assert test.finished?
-    assert_equal 14,test.results.length
+    assert_equal 15,test.results.length
     assert_equal ['fail'],test.results.map(&:status).uniq-%w[pass skip]
     assert_empty other.entities.to_a
     assert_empty other.operations
@@ -146,7 +182,7 @@ class SelfTestTest < Minitest::Test
       refute_includes text,Dir.home
       refute_includes text,Dir.tmpdir
       refute_match(/[^\r]\n/,text)
-      assert_match(/13 de 14 comprobaciones pasaron/,UI.messages.last.first)
+      assert_match(/14 de 15 comprobaciones pasaron/,UI.messages.last.first)
       assert_nil PlanosSanto::SelfTest.running
     end
   end
