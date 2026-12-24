@@ -102,7 +102,7 @@ describe('0.8.50 · el largo de la corredera no supera la caja del cajón',()=>{
   });
   it('si en la caja no entra ni la más corta, el par sigue contado, sin largo y con un aviso',()=>{
     const model=cabinet([{z:20,side:250,grouped:true}]),result=computeHardware({pieces:model.pieces},model.furniture);
-    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Par de correderas (largo a definir)',1,'Sin largo de corredera'],['Tirador',1,'Sin ficha en la biblioteca']]);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Par de correderas (largo a definir: no entra la de 300 mm)',1,'Sin largo de corredera'],['Tirador',1,'Sin ficha en la biblioteca']]);
     expect(result.notes).toEqual(['Frente de cajón (Cajonera): la caja mide 250 mm de largo y no entra una corredera de 300 mm.']);
   });
 });

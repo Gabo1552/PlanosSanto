@@ -208,7 +208,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const outdated=loading||updating||failed;
   // 0.8.52: el papel sale del taller sin la pantalla al lado: si no está todo, lo dice.
   const offSections=groups.filter(group=>hidden.has(group.row.key)).map(({row})=>row.kind==='edge'?row.name:sectionTitle(row));
-  const partial=[furnitureId&&`mueble ${data?.furniture.find(f=>f.id===furnitureId)?.name||''}`,query.trim()&&`búsqueda «${query.trim()}»`,offSections.length&&`sin ${offSections.join(', ')}`].filter(Boolean).join(' · ');
+  const partialFilters=[furnitureId&&`mueble ${data?.furniture.find(f=>f.id===furnitureId)?.name||''}`,query.trim()&&`búsqueda «${query.trim()}»`].filter(Boolean).join(' · ');
+  const partial=[partialFilters,offSections.length&&`sin ${offSections.join(', ')}`].filter(Boolean).join(' · ');
   const totals=listTotals(shownSheets),edgeMetres=shownEdges.reduce((sum,section)=>sum+section.totals.lengthM,0);
   const allKeys=shown.map(group=>group.row.key);
   const anyOpen=allKeys.some(key=>!collapsed.has(key));
@@ -360,12 +361,14 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   function saved(result:ExportReply|undefined,text:string,folderOnly=false,key=''){const file=result&&exportedFile(result,folderOnly);showNotice(text,key);setExported(file?{text,file}:undefined);}
   const noticeBox=notice&&<><p className="cutlist-notice" role="status">{notice}</p>{exported?.text===notice&&<ExportOpenActions file={exported.file} onError={text=>setError(text,noticeKey)}/>}</>;
   const errorBox=error&&<div role="alert" className="cutlist-error"><span>{error}</span>{/generá las guías/i.test(error)&&onGoToFurniture&&!onRefresh?<button type="button" onClick={()=>onGoToFurniture()}>Ir a Muebles</button>:<button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button>}</div>;
+  // 0.8.53: un CSV filtrado lo dice al guardarse, con el mismo texto que la hoja impresa. El de una sección lleva además lo buscado.
+  const csvPartial=(only?:{key:string})=>{const row=only&&groups.find(group=>group.row.key===only.key)?.row,filters=[row&&`solo ${row.kind==='edge'?row.name:sectionTitle(row)}`,only?partialFilters:partial].filter(Boolean).join(' · ');return filters?` Listado parcial: ${filters}.`:'';};
   async function exportCsv(only?:{key:string;sheets:CutlistSection[];edges:CutlistEdgeSection[]}){
     if(!data||outdated||(!only&&!rolesSettled))return;
     setExporting(true);showNotice('');setError('');
     try{
       const result=await saveCsv(cutlistCsv(only?.sheets||shownSheets,only?.edges||shownEdges,only?[]:csvHardware,only?[]:csvManual),data.modelName);
-      if(!result?.cancelled)saved(result,`CSV guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`,false,only?.key);
+      if(!result?.cancelled)saved(result,`CSV guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${csvPartial(only)}${only?'':rolesMissing}${checkNote(furnitureId||undefined)}`,false,only?.key);
     }catch(value){setError(value instanceof Error?value.message:String(value),only?.key);}
     finally{setExporting(false);}
   }

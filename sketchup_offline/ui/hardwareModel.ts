@@ -23,8 +23,9 @@ export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
 export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;lengthMm?:number|null;favorite?:boolean};
 export type HardwareFicha={id:string;name:string;sku:string|null};
-/** Una fila del listado que lleva este herraje: `ids`, sus piezas físicas que lo llevan; `perPiece` por pieza, `quantity` en total. */
-export type HardwareSource={piece:CutlistPiece;ids:string[];perPiece:number;quantity:number};
+/** Una fila del listado que lleva este herraje: `ids`, sus piezas físicas que lo llevan; `perPiece` por pieza, `quantity` en total.
+ * `parts` (0.8.53): si la puerta está hecha de varias piezas, todas las que la forman, por la pieza de `ids` que la representa. */
+export type HardwareSource={piece:CutlistPiece;ids:string[];perPiece:number;quantity:number;parts?:Record<string,string[]>};
 /** 0.8.39: lo elegido en Piezas para cada pieza física (guardado en el modelo): puerta, frente de cajón o ninguno.
  * Manda sobre el nombre. */
 export type HardwareChoice=HardwareRole|'none';
@@ -44,6 +45,11 @@ const PARTS='refuerzos?|(?:contra)?marcos?|bastidor(?:es)?|travesa[ñn]os?|largu
 const mention=(parts:string,target:string)=>word(`(?:${parts})(?:[\\s._-]+\\p{L}+)*[\\s._-]+(?:${target})`);
 const DOOR_MENTION=mention(`${PARTS}|tapas?`,'Puertas?'),FRONT_MENTION=mention(PARTS,'Frentes?|Ftes?');
 const SLIDING=word('corrediz[oa]s?|correderas?|deslizantes?');
+// 0.8.53: la parte nombrada después de «puerta» («Puerta larguero izq», «Puerta panel»). «Puerta de vidrio» o «Puerta con
+// marco» son la puerta entera. Un nombre así sigue siendo una puerta: doorSets junta las piezas que forman la misma.
+const partAfter=(parts:string)=>word(`Puertas?(?:[\\s._-]+(?!(?:con|de|sin|para)[\\s._-])[\\p{L}\\d]+)*?[\\s._-]+(?:${parts})`);
+const FRAME_PART=partAfter('largueros?|travesa[ñn]os?|peinazos?|parantes?|montantes?|(?:contra)?marcos?|bastidor(?:es)?|list[oó]n(?:es)?|molduras?|junquillos?|refuerzos?|tapajuntas?');
+const FILL_PART=partAfter('panel(?:es)?|vidrios?|espejos?|tableros?|placas?|entrepa[ñn]os?|cuarter[oó]n(?:es)?');
 const BACK=word('contra[\\s_-]*frentes?|traser[oa]s?|fondos?|respaldos?');
 // SketchUp en Mac puede dar los acentos separados de la letra.
 const plain=(name:string)=>name.normalize('NFC');
@@ -68,8 +74,8 @@ export function runnerLength(depthMm:number):number|null{
 
 type Ranges=Record<'alto'|'ancho'|'profundidad',number[]>;
 /** Desde y hasta dónde va una pieza a lo alto, a lo ancho y en profundidad (crece hacia el frente) del mueble armado. */
-function pieceRanges(f:Furniture,id:string):Ranges|null{
-  const envelope=furnitureEnvelope(f),piece=f.pieces.find(p=>p.id===id);
+function pieceRanges(f:Furniture,id:string,envelope=furnitureEnvelope(f)):Ranges|null{
+  const piece=f.pieces.find(p=>p.id===id);
   if(!envelope||!piece)return null;
   const box=bounds(piece.mesh),matrix=new Matrix4().fromArray(piece.transform),range:Ranges={alto:[Infinity,-Infinity],ancho:[Infinity,-Infinity],profundidad:[Infinity,-Infinity]};
   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
@@ -82,6 +88,66 @@ function pieceRanges(f:Furniture,id:string):Ranges|null{
 function pieceExtent(f:Furniture,id:string):{alto:number;ancho:number}|null{
   const range=pieceRanges(f,id);
   return range&&{alto:range.alto[1]-range.alto[0],ancho:range.ancho[1]-range.ancho[0]};
+}
+const AXES=['alto','ancho','profundidad'] as const;
+/** Desde y hasta dónde va un conjunto de piezas; null si no se puede medir ninguna. */
+export function unionRanges(list:readonly (Ranges|null)[]):Ranges|null{
+  const found=list.filter((r):r is Ranges=>!!r);
+  return found.length?Object.fromEntries(AXES.map(axis=>[axis,[Math.min(...found.map(r=>r[axis][0])),Math.max(...found.map(r=>r[axis][1]))]])) as Ranges:null;
+}
+/** 0.8.53: puertas hechas de varias piezas (largueros, travesaños, panel, vidrio, molduras, dos placas pegadas). Junta las
+ * que se tocan o se tapan; dos puertas vecinas siguen siendo dos: sus largueros van lado a lado y no se unen, un travesaño
+ * no se une al larguero de al lado si su punta ya encuentra el propio, y dos hojas enteras solo son una si están pegadas
+ * cara con cara. Devuelve los conjuntos de más de una pieza. */
+function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string):string[][]{
+  if(doors.length<2)return [];
+  const envelope=furnitureEnvelope(f);
+  const items=doors.flatMap(id=>{
+    const r=pieceRanges(f,id,envelope),name=plain(nameOf(id));if(!r)return [];
+    const size=(axis:typeof AXES[number])=>r[axis][1]-r[axis][0],frame=FRAME_PART.test(name);
+    return [{id,r,area:size('alto')*size('ancho'),group:id.slice(0,id.lastIndexOf('/')),kind:frame?'frame' as const:FILL_PART.test(name)?'fill' as const:'leaf' as const,upright:size('alto')>size('ancho')}];
+  });
+  type Item=typeof items[number];
+  const overlap=(a:Item,b:Item)=>AXES.map(axis=>Math.min(a.r[axis][1],b.r[axis][1])-Math.max(a.r[axis][0],b.r[axis][0]));
+  const middle=(item:Item,axis:'alto'|'ancho')=>item.r[axis][0]+item.r[axis][1];
+  /** Cómo se encuentran un travesaño y un larguero: le tapa la punta (`cap`), le llega de costado (`butt`) o se cruzan. */
+  function joint(rail:Item,stile:Item):'cap'|'butt'|'cross'|null{
+    const [z,x,y]=overlap(rail,stile);
+    return y<1?null:x>5&&z>5?'cross':x>5&&z>=-2?'cap':z>5&&x>=-2?'butt':null;
+  }
+  const frames=items.filter(item=>item.kind==='frame');
+  /** `item` termina en la misma punta que `other`, del lado en que `other` está. */
+  const flush=(item:Item,other:Item,axis:'alto'|'ancho')=>{const end=middle(other,axis)<middle(item,axis)?0:1;return Math.abs(item.r[axis][end]-other.r[axis][end])<=5;};
+  // En las esquinas de una puerta pasa el travesaño o pasa el larguero, no los dos: si la punta ya tiene su encuentro, el
+  // otro es la puerta de al lado (`butt`) o la de arriba o abajo (`cap`).
+  function joined(rail:Item,stile:Item){
+    const kind=joint(rail,stile);
+    if(kind==='butt'){const end=middle(stile,'ancho')<middle(rail,'ancho');return !frames.some(own=>own.upright&&joint(rail,own)==='cap'&&flush(rail,own,'ancho')&&middle(own,'ancho')<middle(rail,'ancho')===end);}
+    if(kind==='cap'){const end=middle(rail,'alto')<middle(stile,'alto');return !frames.some(own=>!own.upright&&joint(own,stile)==='butt'&&flush(stile,own,'alto')&&middle(own,'alto')<middle(stile,'alto')===end);}
+    return kind==='cross';
+  }
+  function same(a:Item,b:Item){
+    const [z,x,y]=overlap(a,b);
+    const shared=x>0&&z>0?x*z:0;
+    // Dos placas de la misma puerta, pegadas cara con cara; si se atraviesan están mal ubicadas y siguen siendo dos.
+    if(Math.abs(y)<=1&&shared>=Math.max(a.area,b.area)*.9)return true;
+    if(a.kind!=='frame'&&b.kind!=='frame'&&a.kind===b.kind)return false;
+    // Una encima de la otra: un vidrio en su marco, una moldura sobre la hoja.
+    if(y>=-10&&shared>=Math.min(a.area,b.area)*.5)return true;
+    if(a.kind==='leaf'||b.kind==='leaf'||(a.kind===b.kind&&a.upright===b.upright))return false;
+    if(a.kind===b.kind)return a.upright?joined(b,a):joined(a,b);
+    // Un vidrio puede entrar con juego en su marco si están en el mismo grupo. El marco lo sostiene a los costados y arriba
+    // o abajo; uno que solo toca de un lado es otra puerta.
+    const fill=a.kind==='fill'?a:b,play=a.group===b.group&&a.group!==f.id?5:2;
+    if(y<1||!((x>5&&z>=-play)||(z>5&&x>=-play)))return false;
+    const around=frames.map(own=>overlap(fill,own)).filter(([oz,ox,oy])=>oy>=1&&oz>=-5&&ox>=-5);
+    return around.some(([oz,ox])=>ox>5&&oz<=5)&&around.some(([oz,ox])=>oz>5&&ox<=5);
+  }
+  const set=items.map((_,i)=>i),root=(i:number):number=>set[i]===i?i:(set[i]=root(set[i]));
+  items.forEach((a,i)=>items.slice(0,i).forEach((b,j)=>{if(same(a,b))set[root(i)]=root(j);}));
+  const found=new Map<number,string[]>();
+  items.forEach((item,i)=>{const key=root(i);found.set(key,[...(found.get(key)||[]),item.id]);});
+  return [...found.values()].filter(ids=>ids.length>1);
 }
 // Piezas de la caja del cajón por su nombre: «Lateral cajón», «Lat Caj», «Del Caj».
 export const DRAWER_BOX=/caj(?:[oó]n(?:es)?)?(?![\p{L}\p{N}])/iu;
@@ -113,21 +179,31 @@ const NAMES:Record<HardwareKind,(length:number|null)=>string>={
   runner:length=>length?`Par de correderas ${length} mm`:'Par de correderas (largo a definir)',
   handle:()=>'Tirador',
 };
+/** Un cajón donde no entra ni la corredera más corta (0.8.53): el par se cuenta igual y el nombre dice por qué no tiene
+ * largo, porque ni el paquete de obra ni la hoja A4 llevan avisos. */
+export const SHORT_RUNNER=`Par de correderas (largo a definir: no entra la de ${HARDWARE_RULES.runnerLengthsMm[0]} mm)`;
 /** Fichas que pueden nombrar herrajes: las de la biblioteca menos las archivadas (que `catalog_load` también trae). */
 export const activeCatalog=(items:HardwareCatalogItem[],archivedIds:readonly string[]=[])=>{const archived=new Set(archivedIds);return items.filter(item=>!archived.has(item.id));};
-// Una corredera por su nombre («Corredera telescópica 450», «Par de correderas»), no lo que va con ella («Tornillo para
-// corredera») ni un sistema corredizo («Corredera para puerta»).
-const RUNNER_PART=/(?<![a-z0-9])(?:para|p\/|tornillos?|soportes?|topes?|tapas?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])/;
+// Lo que va con un herraje y no es el herraje: «Tornillo para bisagra», «Base bisagra», «Soporte de corredera» (0.8.53:
+// el mismo filtro para bisagras, correderas y tiradores). Solo cuenta si está antes: «Bisagra con base» es una bisagra.
+const ACCESSORY=/(?<![a-z0-9])(?:para|p\/|tornillos?|soportes?|topes?|tapas?|bases?|placas?|calzas?|cubre[a-z]*|embellecedor(?:es)?|plantillas?|mechas?|tarugos?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])/;
+/** El texto nombra este herraje, no un accesorio suyo. */
+const names=(text:string,noun:RegExp)=>{const match=noun.exec(text);return !!match&&!ACCESSORY.test(text.slice(0,match.index));};
+const hingeName=(name:string)=>names(fold(name),/bisagra/),handleName=(name:string)=>names(fold(name),/tirador|manija/);
+// Una corredera por su nombre («Corredera telescópica 450», «Par de correderas»), no un sistema corredizo («Corredera para
+// puerta»). 0.8.53: también «Guía telescópica», «Riel telescópico» o «Guía para cajón»; «guía» sola puede ser otra cosa
+// («Guía de corte», «Guía inferior de placard»).
+const RUNNER=/(?<![a-z0-9])correderas?(?![a-z0-9])/,RUNNER_OTHER=/(?<![a-z0-9])puertas?(?![a-z0-9])/;
+const GUIDE=/(?<![a-z0-9])(?:guias?|riel(?:es)?)(?:(?:\s+(?!para(?![a-z0-9])|p\/|de(?![a-z0-9]))[^\s]+){0,2}\s+telescopic[oa]s?|\s+(?:(?:de|para|p\/)\s*)?caj(?:on(?:es)?)?)(?![a-z0-9])/,GUIDE_OTHER=/(?<![a-z0-9])(?:puertas?|placard(?:es)?|corrediz[oa]s?|cortinas?|barral(?:es)?|mesas?|corte|perforacion)(?![a-z0-9])/;
 export function runnerName(name:string):boolean{
-  const text=fold(name),match=/(?<![a-z0-9])correderas?(?![a-z0-9])/.exec(text);
-  if(!match)return false;
-  return !RUNNER_PART.test(text.slice(0,match.index))&&!/(?<![a-z0-9])puertas?(?![a-z0-9])/.test(text);
+  const text=fold(name);
+  return (names(text,RUNNER)&&!RUNNER_OTHER.test(text))||(names(text,GUIDE)&&!GUIDE_OTHER.test(text));
 }
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
 export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null):{ficha:HardwareFicha|null;warning:string|null}{
-  const named={hinge:(name:string)=>/bisagra/.test(fold(name)),runner:runnerName,handle:(name:string)=>/tirador|manija/.test(fold(name))}[kind];
+  const named={hinge:hingeName,runner:runnerName,handle:handleName}[kind];
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
     if(lengthMm==null)return {ficha:null,warning:'Sin largo de corredera'};
@@ -151,33 +227,54 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
   // «Del Caj» elegida a mano como cajón no es un frente aparte: no deja sin contar a las otras «Del Caj».
   const withFront=new Set(data.pieces.filter(piece=>isFront(piece.name)||(!isInner(piece.name)&&piece.ids.some(id=>roles[id]==='drawer'))).map(piece=>piece.furnitureId));
   const names=new Map(data.pieces.flatMap(piece=>piece.ids.map(id=>[id,piece.name] as const)));
-  const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[])=>{
-    const key=`${kind}:${lengthMm??''}`;
+  // 0.8.53: una puerta de varias piezas se cuenta una vez, por su pieza más alta; las que se sacaron («no lleva
+  // herrajes») igual miden la puerta, que deja de contarse cuando se sacan todas.
+  const roleOf=(id:string,name:string)=>roles[id]==='none'?null:roles[id]||hardwareRole(name);
+  const sets=new Map<string,{ids:string[];lead:string|undefined;range:Ranges|null}>();
+  for(const f of furniture){
+    const doors=f.pieces.filter(p=>names.has(p.id)&&(roles[p.id]==='door'||(roles[p.id]!=='drawer'&&hardwareRole(names.get(p.id)!)==='door'))).map(p=>p.id);
+    for(const ids of doorSets(f,doors,id=>names.get(id)!)){
+      const range=(id:string)=>pieceRanges(f,id),height=(id:string)=>{const r=range(id)!;return Math.round(r.alto[1]-r.alto[0]);};
+      const lead=ids.filter(id=>roleOf(id,names.get(id)!)==='door').sort((a,b)=>height(b)-height(a))[0];
+      for(const id of ids)sets.set(id,{ids,lead,range:unionRanges(ids.map(range))});
+    }
+  }
+  const partsOf=(ids:string[])=>{const own=ids.flatMap(id=>sets.has(id)?[[id,sets.get(id)!.ids] as const]:[]);return own.length?{parts:Object.fromEntries(own)}:{};};
+  // Elegida como puerta por su forma, una hoja corrediza lo sigue siendo aunque su nombre no diga nada.
+  const leaves=new Map<string,Set<string>>();
+  const slidingShape=(f:Furniture|undefined,id:string)=>{
+    const orientation=f?.naming?.reference;if(!f||!orientation?.confirmed)return false;
+    if(!leaves.has(f.id))leaves.set(f.id,new Set(nameSuggestions(f,orientation,true).filter(s=>slidingDoor(s.proposed||s.base)).flatMap(s=>s.ids)));
+    return leaves.get(f.id)!.has(id);
+  };
+  const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false)=>{
+    const key=`${kind}:${short?'corta':lengthMm??''}`;
     let line=lines.get(key);
-    if(!line){const match=matchFicha(catalog,kind,lengthMm);line={key,kind,name:NAMES[kind](lengthMm),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
+    if(!line){const match=matchFicha(catalog,kind,lengthMm);line={key,kind,name:short?SHORT_RUNNER:NAMES[kind](lengthMm),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
     line.quantity+=perPiece*ids.length;
     const same=line.sources.find(source=>source.piece===piece&&source.perPiece===perPiece);
-    if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);}else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length});
+    if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);if(same.parts||partsOf(ids).parts)same.parts={...same.parts,...partsOf(ids).parts};}
+    else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length,...(kind==='runner'?{}:partsOf(ids))});
   };
   for(const piece of data.pieces){
     // Cada pieza física: lo elegido en Piezas o, si no, el nombre («Del Caj» no suma si el mueble tiene otro frente).
     const doors:string[]=[],drawers:string[]=[];
     for(const id of piece.ids){
-      const chosen=roles[id];
-      let role:HardwareRole|null=chosen==='none'?null:chosen||hardwareRole(piece.name);
+      const chosen=roles[id],set=sets.get(id);
+      let role=roleOf(id,piece.name);
       if(!chosen&&role==='drawer'&&!isFront(piece.name)&&withFront.has(piece.furnitureId))role=null;
-      if(role==='door')doors.push(id);else if(role==='drawer')drawers.push(id);
+      if(role==='door'&&(!set||set.lead===id))doors.push(id);else if(role==='drawer')drawers.push(id);
     }
     const f=byId.get(piece.furnitureId);
-    const sliding=slidingDoor(piece.name);
-    if(doors.length&&sliding)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
-    if(doors.length&&!sliding){
+    const sliding=doors.filter(id=>(sets.get(id)?.ids||[id]).some(part=>slidingDoor(names.get(part)!))||(hardwareRole(piece.name)!=='door'&&slidingShape(f,id))),hinged=doors.filter(id=>!sliding.includes(id));
+    if(sliding.length)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
+    if(hinged.length){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.
       const counts=new Map<number,string[]>();
-      for(const id of doors){
-        const extent=f?pieceExtent(f,id):null,height=extent?extent.alto:piece.lengthMm,count=hingeCount(height);
+      for(const id of hinged){
+        const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,height=extent?extent.alto:piece.lengthMm,count=hingeCount(height);
         counts.set(count,[...(counts.get(count)||[]),id]);
-        if(extent&&extent.ancho>extent.alto+1)notes.push(`${piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, las bisagras van arriba; revisá la cantidad.`);
+        if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, las bisagras van arriba; revisá la cantidad.`);
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const [count,ids] of counts)add('hinge',null,piece,count,ids);
@@ -195,7 +292,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       }
       if(depth==null)notes.push(`${piece.name} (${piece.furnitureName}): sin la profundidad del mueble no se elige el largo de la corredera.`);
       else if(length==null)notes.push(`${piece.furnitureName}: ${Math.round(depth)} mm de profundidad no alcanzan para una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
-      if(depth==null||length!=null)for(const [own,ids] of lengths)add('runner',own,piece,1,ids);
+      for(const [own,ids] of lengths)add('runner',own,piece,1,ids,own==null&&depth!=null);
       add('handle',null,piece,1,drawers);
     }
   }
@@ -213,16 +310,26 @@ export function hardwareTotals(lines:Pick<HardwareLine,'kind'|'quantity'|'name'|
     .filter(([count])=>count>0).map(([count,one,many])=>`${count.toLocaleString('es-AR')} ${count===1?one:many}`);
 }
 
+/** Cómo se nombra una puerta hecha de varias piezas. */
+export const doorOf=(ids:readonly string[])=>`Puerta de ${ids.length} piezas`;
+/** Las piezas de una fila de origen, con todas las que forman cada puerta. */
+export const sourceIds=(source:HardwareSource)=>[...new Set(source.ids.flatMap(id=>source.parts?.[id]||[id]))];
+/** El nombre de una fila de origen: el de la pieza, o «Puerta de 5 piezas». */
+export function sourceName(source:HardwareSource):string{
+  const whole=source.ids.map(id=>source.parts?.[id]);
+  return whole[0]&&whole.every(ids=>ids?.length===whole[0]!.length)?doorOf(whole[0]):source.piece.name;
+}
 /** «Puerta ×2: 3 c/u» para la columna de origen. */
 export function sourceText(source:HardwareSource):string{
   const count=source.quantity/source.perPiece;
-  return `${source.piece.name}${count>1?` ×${count}`:''}${source.perPiece>1?`: ${source.perPiece} c/u`:''}`;
+  return `${sourceName(source)}${count>1?` ×${count}`:''}${source.perPiece>1?`: ${source.perPiece} c/u`:''}`;
 }
 
 /** Piezas que por su forma y posición parecen puerta o frente de cajón (la misma clasificación de Sugerencias de
  * nombres, con el frente confirmado) pero su nombre no lo dice y no se eligió nada para ellas en Piezas. Una por fila
  * del listado y función. 0.8.49: ni la trasera («Contrafrente», «Fondo») ni otra pieza de un cajón que ya tiene frente. `unconfirmed`: muebles sin frente confirmado, donde no se puede sugerir. */
-export type ShapeSuggestion={key:string;piece:CutlistPiece;ids:string[];role:HardwareRole;reason:string};
+/** `sliding` (0.8.53): la puerta parece corrediza: suma tirador y ninguna bisagra. */
+export type ShapeSuggestion={key:string;piece:CutlistPiece;ids:string[];role:HardwareRole;reason:string;sliding?:boolean};
 export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles:HardwareRoles={}):{suggestions:ShapeSuggestion[];unconfirmed:string[]}{
   const rowOf=new Map(rows.flatMap(row=>row.ids.map(id=>[id,row] as const))),found=new Map<string,ShapeSuggestion>(),unconfirmed:string[]=[];
   for(const f of furniture){
@@ -238,9 +345,9 @@ export function shapeSuggestions(furniture:Furniture[],rows:CutlistPiece[],roles
       for(const id of proposal.ids){
         const row=rowOf.get(id);
         if(!row||roles[id]||hardwareRole(row.name)||BACK.test(plain(row.name))||solved(id))continue;
-        const key=`${row.id}:${role}`,entry=found.get(key);
+        const sliding=slidingDoor(proposal.base),key=`${row.id}:${role}`,entry=found.get(key);
         // Solo la primera frase: el resto del motivo habla de nombres, no de herrajes.
-        if(entry)entry.ids.push(id);else found.set(key,{key,piece:row,ids:[id],role,reason:proposal.reason.split(/(?<=\.)\s/)[0]});
+        if(entry)entry.ids.push(id);else found.set(key,{key,piece:row,ids:[id],role,reason:proposal.reason.split(/(?<=\.)\s/)[0],...(sliding?{sliding}:{})});
       }
     }
   }

@@ -23,6 +23,8 @@ module PlanosSanto
     MAX_NODES = 200_000
     NAMES_DICTIONARY = 'PlanosSantoNombres'
     PIECE_KEY = 'piece_v1'
+    GRAIN_DICTIONARY = 'PlanosSantoGrain'
+    GRAIN_KEY = 'axis_v1'
     GUIDE_DICTIONARY = 'PlanosSanto'
     HARDWARE_DICTIONARY = 'PlanosSantoHerrajes'
     GUIDE_KEY = 'guide_v1'
@@ -215,6 +217,8 @@ module PlanosSanto
         e.respond_to?(:material) ? material_key(e.material) : nil,
         tr,
         e.respond_to?(:get_attribute) ? e.get_attribute(NAMES_DICTIONARY, PIECE_KEY).then { |v| v.nil? || v.is_a?(String) ? v : v.inspect } : nil,
+        # 0.8.53: el giro de veta a mano; sin él, deshacerlo en SketchUp dejaba Piezas con la veta girada.
+        e.respond_to?(:get_attribute) ? e.get_attribute(GRAIN_DICTIONARY, GRAIN_KEY).then { |v| v.nil? || v.is_a?(Integer) ? v : v.inspect } : nil,
         definition_key(e, depth, state)
       ]
     end

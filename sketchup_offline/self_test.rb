@@ -515,7 +515,16 @@ module PlanosSanto
           verify(back_too?('shelf',%w[+z -z]),'El dorso de las caras no quedó pintado.')
           nil
         end,
-        undo_step,undone('Un solo Deshacer no despintó la placa.')
+        undo_step,undone('Un solo Deshacer no despintó la placa.'),
+        lambda do
+          operation { wood=material('wood');faces('shelf').each { |face| face.material=wood;face.back_material=wood } }
+          @before=state;paint('white','sheet','shelf','+z');nil
+        end,
+        lambda do
+          painted=painted_directions('shelf',material('white'))
+          verify(painted==DIRECTIONS.keys.sort && back_too?('shelf',DIRECTIONS.keys),"Al repintar una pieza pintada entera cambiaron solo las caras #{painted.join(', ')}: tenían que ser las seis.");nil
+        end,
+        undo_step,undone('Un solo Deshacer no devolvió la placa anterior.')
       ]
     end
 

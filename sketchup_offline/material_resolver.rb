@@ -71,6 +71,38 @@ module PlanosSanto
       { 'status' => 'invalid', 'error' => error.message }
     end
 
+    # 0.8.53: la placa de una pieza la deciden sus caras grandes a la vista, y dos materiales vinculados a la misma ficha
+    # son la misma placa. Es la única regla: la usan Maderera, Piezas, Muebles y el pincel.
+    #   big, all: [frente, dorso] de las caras grandes y de toda la pieza, ya con lo que heredan. El dorso cuenta solo si
+    #   el frente no tiene material. Con las caras grandes sin nada (ni heredado) vale lo que tenga el resto de la pieza.
+    # El bloque da la ficha de placa de un material (sheet_id) o nil. Devuelve un material por placa: uno solo es una placa
+    # clara, más de uno es ambigua y ninguno es sin placa.
+    def self.boards(big, all, &sheet)
+      shown = shown_materials(big)
+      shown = shown_materials(all) if shown.empty?
+      shown.select(&sheet).uniq(&sheet)
+    end
+
+    # Eje que cruza las caras grandes: el del lado más chico. En un listón más angosto que el espesor de su placa ese lado
+    # es el ancho y sus caras llevan canto: ahí las caras de la placa son las del lado que sigue. Un ancho mayor a STRIP_MM
+    # es un panel: con canto en sus dos caras está mal pintado y no se le adivina la placa.
+    # El bloque dice si las caras de un eje muestran solo cantos.
+    STRIP_MM = 50.0
+    def self.broad_axis(lengths)
+      first, second = (0..2).sort_by { |i| [lengths[i], i] }
+      lengths[second] <= STRIP_MM && yield(first) ? second : first
+    end
+
+    def self.shown_materials(faces)
+      faces.filter_map { |front, back| front || back }.uniq
+    end
+
+    # Ficha de placa que el propio material dice tener, esté o no en la biblioteca de esta computadora.
+    def self.sheet_id(material)
+      binding = material && observe_binding(material)['binding']
+      binding && binding['kind'] == 'sheet' ? binding['catalogId'] : nil
+    end
+
     def self.resolve(source, ocl_compatible:)
       attrs = source.fetch('opencutlist_observed', {})
       raw_type = attrs['type']

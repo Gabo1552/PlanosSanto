@@ -89,4 +89,32 @@ class GuideRenumberTest < Minitest::Test
     assert_match(/repetidos/,assert_raises(PlanosSanto::ExportError){save(edit('P03','P03','renumber'=>true))}.message)
     assert_match(/Identificador de pieza/,assert_raises(PlanosSanto::ExportError){save(edit('P00','P03','renumber'=>true))}.message)
   end
+
+  # 0.8.53: borrar la pieza de código más alto y guardar no deja libre ese código.
+  def one(code='P01',extra={});e=edit(code,'P02',extra);e['pieces'].pop;e;end
+  def without_base
+    small=JSON.parse(JSON.generate(@document))
+    drop=lambda { |node| node['children'].reject! { |c| c['id']=='1/13/12' };node['children'].each(&drop) }
+    small['furniture'].each(&drop);small
+  end
+  def test_highest_code_of_a_deleted_piece_is_remembered_until_it_is_in_use_or_renumbered
+    save(edit('P01','P07'));refute @store.read['furniture'][0].key?('lastCode'),'La pieza sigue: la guía queda igual que antes'
+    small=without_base
+    @store.save(small,[one],@store.read['revision']);assert_equal 'P07',@store.read['furniture'][0]['lastCode']
+    @store.save(small,[one],@store.read['revision']);assert_equal 'P07',@store.read['furniture'][0]['lastCode'],'Se conserva al volver a guardar'
+    save(edit('P01','P08'));refute @store.read['furniture'][0].key?('lastCode')
+    @store.save(small,[one],@store.read['revision']);assert_equal 'P08',@store.read['furniture'][0]['lastCode']
+    @store.save(small,[one('P02','renumber'=>true)],@store.read['revision']);refute @store.read['furniture'][0].key?('lastCode'),'Renumerar empieza de nuevo'
+  end
+  def test_last_code_is_owned_by_the_store_and_validated
+    save(edit)
+    assert_raises(PlanosSanto::ExportError){save(edit('P01','P02','lastCode'=>'P50'))}
+    guide=@store.read;guide['furniture'][0]['lastCode']='X9';stored(guide)
+    assert_raises(PlanosSanto::ExportError){@store.read}
+  end
+  def test_note_outside_its_piece_is_refused_naming_note_and_piece
+    note={'id'=>'11111111-2222-4333-8444-555555555555','pieceId'=>'1/11','anchor'=>[99_999,0,0],'position'=>[700,40],'text'=>'Perforar para pasacables'}
+    message=assert_raises(PlanosSanto::ExportError){save(edit.merge('notes'=>[note]))}.message
+    assert_equal 'La nota «Perforar para pasacables» quedó fuera de P01 Lateral. Volvé a marcarla en Planos.',message
+  end
 end

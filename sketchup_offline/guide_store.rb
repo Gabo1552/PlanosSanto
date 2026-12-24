@@ -29,7 +29,8 @@ module PlanosSanto
       raise ExportError, 'La selección guardada es incompatible.' unless guide['selection'].all? { |id| id.is_a?(String) && id.length.between?(1,1000) }
       validate_work_code!(guide['workCode']) if guide.key?('workCode')
       guide['furniture'].each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware lastCode], context: 'mueble de la guía')
+        raise ExportError, 'Código guardado incompatible.' if f.key?('lastCode') && !piece_code?(f['lastCode'])
         text!(f['id'], 1000); finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
         raise ExportError, 'Listado guardado incompatible.' unless f['pieces'].is_a?(Array) && f['pieces'].length <= 500 && f['notes'].is_a?(Array) && f['notes'].length <= 40
         f['pieces'].each do |p|
@@ -222,6 +223,22 @@ module PlanosSanto
       raise ExportError, 'El texto contiene caracteres de control.' if value.match?(/[\x00-\x08\x0b\x0c\x0e-\x1f]/)
     end
 
+    def note_target(furniture, note)
+      piece = furniture['pieces'].find { |p| p['id'] == note['pieceId'] }
+      piece ? "#{piece['code']} #{piece['name']}" : 'la pieza'
+    end
+
+    # 0.8.53: el código más alto que usó este mueble, si ya no lo tiene ninguna pieza (la que lo tenía se borró): la
+    # próxima pieza nueva sigue desde ahí y no repite un código que puede estar en un plano o una etiqueta impresos.
+    # «Renumerar» empieza de nuevo. Solo se guarda cuando hace falta: las versiones anteriores a la 0.8.53 rechazan,
+    # sin sobrescribir, una guía con un campo que no conocen.
+    def last_code(prior, furniture)
+      return nil if prior.nil? || furniture['renumber']
+      number = ->(code) { code.to_s[1..].to_i }
+      highest = ([prior['lastCode']] + prior['pieces'].map { |p| p['code'] }).compact.max_by(&number)
+      highest if highest && number.call(highest) > furniture['pieces'].map { |p| number.call(p['code']) }.max.to_i
+    end
+
     def validate_note_format!(n)
       keys!(n, %w[id pieceId anchor position text], context: 'nota'); text!(n['text'], 200); text!(n['pieceId'], 1000)
       raise ExportError, 'Identificador de nota inválido.' unless n['id'].is_a?(String) && n['id'].match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i)
@@ -285,7 +302,7 @@ module PlanosSanto
           if piece
             box = piece.dig('metadata', 'localBounds')
             if box && n['anchor'].each_with_index.any? { |v, i| v < box['min'][i] - 0.1 || v > box['max'][i] + 0.1 }
-              raise ExportError, 'El ancla queda fuera de la pieza.'
+              raise ExportError, "La nota «#{n['text'].strip[0, 40]}» quedó fuera de #{note_target(f, n)}. Volvé a marcarla en Planos."
             end
           else
             # Keep an existing orphan until the operator reanchors/deletes it. Never invent a new target.
@@ -297,6 +314,8 @@ module PlanosSanto
       end
       result = JSON.parse(JSON.generate(edits))
       result.each do |f|
+        last = last_code(old['furniture'].find { |row| row['id'] == f['id'] }, f)
+        f['lastCode'] = last if last
         f.delete('groupName') # One-shot model rename intent; the model remains the source of group names.
         f.delete('renumber') # One-shot permission to change saved codes; never stored.
         f['hiddenDimensions'] = hidden_by_furniture[f['id']] if hidden_by_furniture.key?(f['id'])

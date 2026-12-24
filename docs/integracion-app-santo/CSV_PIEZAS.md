@@ -25,7 +25,7 @@ Las 13 primeras son las de 0.8.43 y anteriores, **en el mismo orden**. Las 8 de 
 | # | Columna | Placa / Sin tipo | Canto | Herraje |
 |---|---|---|---|---|
 | 1 | Tipo | `Placa` o `Sin tipo` | `Canto` | `Herraje` |
-| 2 | Material | ficha o material pintado; `Sin material` | canto | nombre de la ficha de herraje; sin ficha, el genérico |
+| 2 | Material | ficha o material pintado; `Sin material` | canto | nombre de la ficha de herraje; sin ficha, el genérico. Desde 0.8.53, un cajón donde no entra ninguna corredera lleva igual su par: `Par de correderas (largo a definir: no entra la de 300 mm)`, sin SKU ni largo |
 | 3 | Espesor material (mm) | espesor de la sección | espesor del canto (vacío sin dato) | vacío |
 | 4 | No. | letra de la fila | letra de la fila | letra de la fila |
 | 5 | Designación | nombre de la pieza | `Pieza – Largo superior` (lado, ver abajo) | `Herraje – Pieza`, o `Herraje – agregado a mano`; el herraje con el mismo nombre de «Material» (desde 0.8.44) |

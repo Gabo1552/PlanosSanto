@@ -148,8 +148,8 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
 test('maderera: una pieza que no entra en la medida útil avisa, una que no entra en la placa frena su TXT y las piezas sin placa se listan',async({page},info)=>{
  await boot(page,info.outputDir);const {board:sheet}=await library({lengthMm:620,widthMm:420,grain:false},true);
  const region=await openMaderera(page),optim=region.getByRole('region',{name:'Placas del proyecto'});
- // La pieza que lleva dos placas pintadas no va a ninguna placa: se lista con el motivo (en la lista de materiales).
- await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toContainText(/1 pieza sin placa de Materiales: .+\. Pintalas con una sola placa de Materiales\./);
+ // La pieza que lleva dos placas pintadas no va a ninguna placa: se lista con las placas que muestra (0.8.53, en la lista de materiales).
+ await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toHaveText('1 pieza muestra placas distintas: Base ajena (Melamina Jade / Placa gris). Pintalas con una sola.');
  await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  // El detalle de un material muestra solo esa placa: cantos del proyecto y piezas fuera quedan en la lista.
  await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toHaveCount(0);await expect(region.getByRole('region',{name:'Total de cantos del proyecto'})).toHaveCount(0);

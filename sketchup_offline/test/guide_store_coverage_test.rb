@@ -61,7 +61,7 @@ class GuideStoreCoverageTest < Minitest::Test
     f=edit;f['notes']=[note('id'=>NOTE_ID.upcase)];assert @store.save(@document,[f],0),'UUID en mayúsculas es válido'
   end
   def test_note_anchor_outside_piece_and_orphan_note_rules
-    f=edit;f['notes']=[note('anchor'=>[700,1,1])];refuse_save([f],/fuera de la pieza/)
+    f=edit;f['notes']=[note('anchor'=>[700,1,1])];refuse_save([f],/quedó fuera de P01 Lateral/)
     f=edit;f['notes']=[note('anchor'=>[609.65,406.45,19.1])];saved=@store.save(@document,[f],0)
     assert_equal [609.65,406.45,19.1],saved['furniture'][0]['notes'][0]['anchor'],'Tolerancia de 0,1 mm en el borde'
     orphan=note('pieceId'=>'1/99','anchor'=>[5,5,5])

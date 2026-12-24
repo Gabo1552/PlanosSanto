@@ -41,20 +41,27 @@ module PlanosSanto
         end
       end
     end
-    def source_category(material)
-      return 'unknown' unless material
+    # The kind stored in the material itself (ficha link, else OpenCutList).
+    def stored_kind(material)
+      return {'category'=>'unknown'} unless material
       own=MaterialResolver.observe_binding(material)
       raw=material.respond_to?(:get_attribute) ? material.get_attribute('ladb_opencutlist','type',nil) : nil
       status=P1Diagnostics::Scanner.new(@model).ocl_status
       compatible=status['namespace_present'] && status['version']==OclReader::COMPATIBILITY['version'] && status['build']==OclReader::COMPATIBILITY['build']
-      resolved=MaterialResolver.resolve({'planos_santo_observed'=>own,'opencutlist_observed'=>{'type'=>raw}},ocl_compatible:compatible)
-      kind=resolved['category']
+      MaterialResolver.resolve({'planos_santo_observed'=>own,'opencutlist_observed'=>{'type'=>raw}},ocl_compatible:compatible)
+    end
+    # The same kind, with its ficha checked against this computer's library.
+    def source_category(material)
+      resolved=stored_kind(material)
       if resolved['confidence']=='native_binding'
-        binding=own['binding']
+        binding=resolved['native_binding']
         @native.material_for({'catalogId'=>binding['catalogId'],'materialUuid'=>binding['uuid'],'mode'=>binding['kind']})
       end
-      kind
+      resolved['category']
     end
+    # 0.8.53: «Quitar canto» asks only the material, like the hover: its ficha
+    # may not be in this computer's library.
+    def edge?(material);stored_kind(material)['category']=='edge';end
     def source_stamp(material)
       return nil unless material
       [material.entityID.to_s,@native.material_signature(material),MaterialResolver.observe_binding(material),
@@ -74,9 +81,7 @@ module PlanosSanto
         material,=@native.material_for(data.merge('mode'=>'sheet'))
         return material
       end
-      inherited_material=inherited(node)
-      candidates=@native.faces(node).flat_map { |f| [f.material || inherited_material,f.back_material || inherited_material] }.compact.uniq
-      candidates.select! { |m| source_category(m)=='sheet' && MaterialResolver.observe_binding(m)['status']=='valid' }
+      candidates=@native.boards(node,inherited(node))
       raise ExportError,'Placa de restauración ambigua o ausente. Elegí explícitamente una placa aprobada de la biblioteca.' unless candidates.length==1
       candidates.first
     end
@@ -162,7 +167,7 @@ module PlanosSanto
           end
         end
         faces=target['faceIds'].map { |id| @native.faces(node).find { |f| @native.face_id(f)==id } || (raise ExportError,'La cara ya no pertenece a la pieza.') }
-        faces=@native.expanded_faces(node,faces,request_data)
+        faces=@native.expanded_faces(node,faces,request_data);also=[]
         mode=data['mode']=='replace' ? data['replacementKind'] : data['mode']
         raise ExportError,'Elegí el mismo tipo de material para el reemplazo.' if data['mode']=='replace' && !%w[sheet edge].include?(mode)
         if mode=='remove_edge'
@@ -171,7 +176,7 @@ module PlanosSanto
           if data['scope']=='all' && !sheet_explicit?(data)
             @native.affected_paths(node,snapshot).each do |path|
               candidate=sheet_for(snapshot[:index].fetch(path),data)
-              raise ExportError,'Las apariciones compartidas tienen placas de restauración distintas. Elegí una placa explícita o aislá las piezas.' unless candidate.equal?(material)
+              raise ExportError,'Las apariciones compartidas tienen placas de restauración distintas. Elegí una placa explícita o aislá las piezas.' unless MaterialResolver.sheet_id(candidate)==MaterialResolver.sheet_id(material)
             end
           end
         else
@@ -187,6 +192,10 @@ module PlanosSanto
           sources << source_stamp(source)
         end
         binding=MaterialResolver.read_binding(material)
+        if data['mode']=='sheet' && data['paintScope']=='piece'
+          copies=data['scope']=='all' ? @native.affected_paths(node,snapshot).map { |path| snapshot[:index].fetch(path) } : [node]
+          also=@native.matching_sides(node,faces,copies.map { |copy| inherited(copy) },binding['uuid'])
+        end
         sides=data['side']=='both' ? %w[front back] : [data['side']]
         sides.each do |side|
           eligible=faces.select do |face|
@@ -196,11 +205,12 @@ module PlanosSanto
             if data['mode']=='remove_edge'
               # 0.8.51: the pointed border, alone and on request, may lose plain paint too (its own, never inherited).
               next true if finish_request?(data) && @native.loose_paint?(side=='front' ? face.material : face.back_material)
-              next false if data['immediate']==true && source_category(current)!='edge'
-              raise ExportError,'La cara/lado no tiene un canto reconocido. Revisá la selección; no se quitarán materiales desconocidos.' unless source_category(current)=='edge'
+              next false if data['immediate']==true && !edge?(current)
+              raise ExportError,'La cara/lado no tiene un canto reconocido. Revisá la selección; no se quitarán materiales desconocidos.' unless edge?(current)
             end
             data['mode']!='replace' || current.equal?(source)
           end
+          carried=also.select { |_face,which| which==side }.map(&:first);eligible+=carried
           next if eligible.empty? || (data['mode']=='replace' && source.equal?(material))
           if data['scope']=='all' && %w[remove_edge replace].include?(data['mode'])
             @native.affected_paths(node,snapshot).each do |path|
@@ -208,14 +218,15 @@ module PlanosSanto
               eligible.each do |face|
                 effective=(side=='front' ? face.material : face.back_material) || inherited(occurrence)
                 sources << source_stamp(effective)
-                valid=data['mode']=='remove_edge' ? source_category(effective)=='edge' : effective.equal?(source)
+                valid=data['mode']=='remove_edge' ? edge?(effective) : effective.equal?(source)
                 raise ExportError,'Las apariciones compartidas no tienen el mismo origen en esa cara/lado. Aislá las piezas antes de quitar o reemplazar materiales.' unless valid
               end
             end
           end
           request={'pieceId'=>node['id'],'faceIds'=>eligible.map { |f| @native.face_id(f) },'side'=>side,'scope'=>data['scope'],
                    'mode'=>mode,'axes'=>request_data['axes'],'catalogId'=>binding['catalogId'],'materialUuid'=>binding['uuid']}
-          prepared=@native.prepare_application(request,snapshot:snapshot);proofs << prepared
+          restored=data['mode']=='remove_edge' && !sheet_explicit?(data) ? material : nil
+          prepared=@native.prepare_application(request,snapshot:snapshot,known:restored);proofs << prepared
           paths.concat(prepared[:affected])
           warnings.concat(prepared[:public]['warnings']) unless data['immediate']==true
           eligible.each do |face|
@@ -224,11 +235,15 @@ module PlanosSanto
             key=[data['scope']=='unique' ? node['_entity'].object_id : nil,face.object_id,side]
             existing=operations[key]
             raise ExportError,'El lote contiene planes contradictorios para la misma cara compartida.' if existing && !existing[:material].equal?(material)
-            operations[key]={face:face,node:node,side:side,material:material,prepared:prepared} unless existing
+            operations[key]={face:face,node:node,side:side,material:material,prepared:prepared,carried:carried.include?(face)} unless existing
           end
         end
       end
-      operations.each_value { |operation| operation[:textureMapping]=texture_mapping(operation) }
+      operations.each_value do |operation|
+        operation[:textureMapping]=texture_mapping(operation)
+      rescue ExportError
+        raise unless operation[:carried] # a side follows the broad faces: its old photo position never stops them
+      end
       # Empty replacement remains a validated no-op, never an empty Undo entry.
       {data:JSON.parse(JSON.generate(data)),signature:snapshot[:signature],catalog:Digest::SHA256.hexdigest(JSON.generate(@catalog.read)),
        operations:operations.values,proofs:proofs,paths:paths.uniq.sort,warnings:warnings.uniq,sources:sources,snapshot:snapshot}
