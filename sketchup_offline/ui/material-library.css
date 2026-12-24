@@ -192,6 +192,32 @@
 .material-inline-form label input{display:block;margin-top:4px}
 .material-inline-form p{grid-column:1/-1;order:3;margin:0;color:var(--material-muted);font-size:12px}
 @media(max-width:620px){.material-form{grid-template-columns:minmax(0,1fr)}.material-form>label,.material-form-label{text-align:left;padding-top:0}.material-inline-form{grid-template-columns:minmax(0,1fr)}}
+/* 0.8.56: «Cambiar por otro…» */
+.material-change .material-properties-body{display:grid;gap:14px;align-content:start}
+.material-change .material-properties-body>label,.material-change legend,.visual-material-library .material-change h3{font-size:13px;font-weight:700;margin:0}
+.material-change .material-properties-body>label{margin-bottom:-8px}
+.visual-material-library .material-change select{width:100%;min-width:0}
+.material-change fieldset{border:0;padding:0;margin:0;min-width:0}.material-change legend{padding:0}
+.material-change-scope{display:flex;flex-wrap:wrap;gap:4px 20px;margin:4px 0 8px;font-size:13px}
+.material-change label input[type=radio],.material-change label input[type=checkbox]{margin:0 8px 0 0;flex:none}
+.material-change-scope label{display:flex;align-items:center;min-height:28px}
+.material-change ul{list-style:none;margin:0;padding:0;font-size:13px}
+.material-change-furniture{max-height:190px;overflow:auto;border:1px solid var(--material-line);border-radius:4px}
+.material-change-furniture li,.material-change-furniture li>label{display:flex;align-items:center;min-width:0;flex:1}
+.material-change-furniture li{padding:0 10px;min-height:30px}
+.material-change-furniture li>label{min-height:30px}
+.material-change-furniture li+li{border-top:1px solid var(--border-soft)}
+.material-change-furniture span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.material-change-furniture span:last-of-type{color:var(--material-muted);flex:none;margin-left:12px}
+.material-change-edge{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px;align-items:center;margin-top:8px;font-size:13px}
+.material-change-edge label{overflow-wrap:anywhere}
+.material-change-edge small{display:block;color:var(--material-muted);font-size:12px}
+.material-change-warnings{background:var(--warning-bg);color:var(--warning-ink);border-radius:4px;padding:8px 12px}
+.material-change-warnings li+li{margin-top:4px}
+.material-change-skipped li{margin-top:6px;overflow-wrap:anywhere}
+.material-change-skipped span{display:block;color:var(--material-muted);font-size:12px}
+.visual-material-library .material-change .material-properties-footer{align-items:center}
+.material-change .material-properties-footer p{margin:0;font-size:13px;flex:1 1 220px}
 /* Vistas previas de importación (SKM y paquete) */
 .material-import-preview{width:min(1180px,96vw);max-height:94vh;min-width:0;display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 20px 70px #00002855;outline:0}
 .material-import-preview>header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:20px 24px 14px;border-bottom:1px solid var(--material-line);background:var(--surface-2);border-radius:8px 8px 0 0}

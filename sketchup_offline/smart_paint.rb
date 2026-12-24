@@ -2,6 +2,8 @@
 require_relative 'native_paint'
 require_relative 'ocl_reader'
 require_relative 'hardware_model'
+require_relative 'paint_materials'
+require_relative 'piece_grain'
 
 module PlanosSanto
   # Entire gestures/batches are validated before opening ONE native operation.
@@ -330,6 +332,304 @@ module PlanosSanto
         @model.abort_operation if started
         raise
       end
+    end
+  end
+
+  # 0.8.56 · «Cambiar por otro…»: una placa por otra placa (o un canto por otro canto) en toda la obra o en los muebles
+  # elegidos. La placa de cada pieza la dicen sus caras grandes (NativePaint#boards, la regla de Maderera y Piezas) y se
+  # compara por ficha, no por material. En esas piezas cambia todo lado que muestre la placa vieja: el pintado y el que la
+  # hereda del grupo, que queda pintado en la pieza como hace el pincel (el grupo no se toca). Los cantos quedan, salvo los
+  # que la persona pida cambiar en `edges`.
+  # Las caras viven en la definición: se pinta una vez para todas las copias, y solo si todas cambian. Lo que no se puede
+  # cambiar vuelve en `skipped` con su motivo. #preview no escribe; #apply instala lo que falte y pinta en una operación.
+  class MaterialChange
+    OPERATION='Cambiar material Planos Santo'.freeze
+    MAX_NAMES=100
+    LOCKED='Bloqueadas en SketchUp: desbloquealas para cambiarlas.'.freeze
+    LOCKED_COPY='Comparten componente con una copia bloqueada en SketchUp.'.freeze
+    COPIES='Comparten componente con copias que muestran otro material: hacelas únicas en SketchUp o pintalas con el pincel.'.freeze
+    OUTSIDE='Comparten componente con copias que no están en ningún mueble del modelo. En SketchUp, usá Ventana › Información del modelo › Estadísticas › Purgar lo no utilizado.'.freeze
+    TWO='Sus caras grandes muestran dos placas distintas: pintalas con el pincel.'.freeze
+    OTHER='Su placa es otra: tienen este material solo en caras chicas o en el dorso.'.freeze
+    MIXED='Tienen piezas adentro y caras sueltas: agrupá esas caras.'.freeze
+    LOOSE='Caras sueltas, fuera de todo mueble: agrupalas para que sean una pieza.'.freeze
+    # Reemplaza a la placa nueva mientras no está instalada: alcanza para saber si la posición de la textura se conserva.
+    Stand=Struct.new(:texture)
+
+    def initialize(model,catalog:,directory: nil)
+      @model=model;@catalog=catalog;@directory=directory || MaterialPolicy.directory(catalog)
+      @smart=SmartPaint.new(model,catalog:catalog);@native=@smart.native
+      @grain=PieceGrain.new(model,catalog:catalog);@manager=NameManager.new(model)
+    end
+    def cancel;@draft=nil;{'cancelled'=>true};end
+
+    # data: fromId, toId (sin él, solo cuenta dónde está), edges {canto actual => ficha nueva}, roots (ids de muebles o nil).
+    def preview(data)
+      @draft=nil;current=plan(data)
+      return current[:public] unless current[:to] && current[:ops].any?
+      token=SecureRandom.hex(24);@draft={data:JSON.parse(JSON.generate(data)),stamp:current[:stamp],token:token}
+      current[:public].merge('token'=>token)
+    end
+
+    def apply(data)
+      draft=@draft;@draft=nil
+      raise ExportError,'Revisá de nuevo el cambio antes de aplicarlo.' unless draft && data.is_a?(Hash) && data['token']==draft[:token] && data['confirmed']==true
+      current=plan(draft[:data])
+      raise ExportError,'El modelo o la biblioteca cambiaron desde que lo revisaste. Volvé a revisarlo; no se cambió nada.' unless current[:stamp]==draft[:stamp]
+      before=@model.materials.to_a.length
+      materials.within(current[:ops].map { |op| op[:to] },OPERATION) { |ready| paint(current[:ops],ready) }
+      current[:public].merge('changed'=>true,'installed'=>@model.materials.to_a.length>before)
+    end
+
+    private
+
+    def materials;PaintMaterials.new(@model,catalog:@catalog,directory:@directory);end
+
+    # Dentro de la operación. Primero se leen todas las posiciones: pintar una cara borra la que tenía.
+    def paint(ops,ready)
+      ops=ops.map do |op|
+        material=ready.fetch(op[:to]);full=op.merge(material:material)
+        next full unless material.texture
+        next full.merge(textureMapping:@smart.texture_mapping(full)) if op[:keep]
+        next full unless op[:orient]
+        full.merge(grainMapping:Grain.mapping(op[:face],material,op[:orient][:scales],op[:orient][:axis],front:op[:side]=='front',mirrored:op[:orient][:mirrored]))
+      end
+      ops.each do |op|
+        op[:side]=='front' ? op[:face].material=op[:material] : op[:face].back_material=op[:material]
+        raise ExportError,'SketchUp no aceptó el material de una cara; no se cambió nada.' unless @smart.unchanged?(op)
+        @smart.restore_texture(op)
+        Grain.apply_mapping(op[:face],op[:material],op[:grainMapping],op[:side]=='front')
+      end
+      true
+    end
+
+    def ficha(items,id,kind=nil)
+      item=id.is_a?(String) && items[id]
+      raise ExportError,'La ficha del material ya no existe en la biblioteca.' unless item
+      raise ExportError,"«#{item['name']}» no está clasificada como placa ni canto." unless %w[sheet edge].include?(item['kind'])
+      raise ExportError,kind=='sheet' ? 'Una placa se cambia por otra placa.' : 'Un canto se cambia por otro canto.' if kind && item['kind']!=kind
+      item
+    end
+
+    def request(data,items)
+      raise ExportError,'Elegí el material que se cambia y el nuevo.' unless data.is_a?(Hash)
+      from=ficha(items,data['fromId']);to=data['toId'] ? ficha(items,data['toId'],from['kind']) : nil
+      raise ExportError,'Elegí un material distinto del actual.' if to && to['id']==from['id']
+      edges=data['edges'] || {}
+      raise ExportError,'Los cantos elegidos no son válidos.' unless edges.is_a?(Hash) && edges.all? { |old,new| old.is_a?(String) && new.is_a?(String) && old!=new } && (edges.empty? || from['kind']=='sheet')
+      edges.each_value { |id| ficha(items,id,'edge') }
+      roots=data['roots']
+      raise ExportError,'Elegí al menos un mueble.' unless roots.nil? || (roots.is_a?(Array) && !roots.empty? && roots.all? { |id| id.is_a?(String) })
+      [from,to,edges,roots]
+    end
+
+    # Un nombre para cada material: su ficha de placa o de canto; un canto sin ficha, su propio material; nada para el resto.
+    def ref(material)
+      return nil unless material
+      @refs.fetch(material.entityID) do
+        binding=MaterialResolver.observe_binding(material)['binding']
+        edge=@native.edge_material?(material)
+        @refs[material.entityID]=binding && binding['kind']==(edge ? 'edge' : 'sheet') ? [binding['kind'],binding['catalogId']] : (edge ? ['edge',"material:#{material.entityID}"] : nil)
+      end
+    end
+    def edge?(material);(ref(material) || [])[0]=='edge';end
+
+    # [cara, lado] que muestran `id`. Una cara con canto de un lado no se pinta del otro: taparía el canto heredado.
+    def sides(faces,base,id,kind)
+      faces.flat_map do |face|
+        own=[face.material,face.back_material];held=kind=='sheet' && own.any? { |material| edge?(material) }
+        %w[front back].each_with_index.filter_map do |side,index|
+          [face,side] if own[index] ? ref(own[index])==[kind,id] : !held && ref(base)==[kind,id]
+        end
+      end
+    end
+
+    # Placas a la vista y espesor físico de una aparición. Copias con la misma escala y la misma herencia dan lo mismo.
+    def look(node,base,key)
+      scales=Grain.scales(@native.world(node['_parents']+[node['_entity']]).to_a).map { |scale| scale.round(6) }
+      @looks[[key,scales,base&.entityID]] ||= begin
+        broad=@native.broad_faces(node,base)
+        sizes=@native.physical_sizes(node,@native.geometry(node)['localBounds'])
+        axis=broad.any? ? Grain.face_axis(broad.first) : nil
+        {boards:@native.boards(node,base,broad:broad).map { |material| ref(material) },broad:broad,thickness:axis ? sizes[axis] : sizes.min}
+      end
+    end
+
+    def plan(data)
+      @refs={};@looks={}
+      catalog=@catalog.read;items=catalog['items'].to_h { |item| [item['id'],item] }
+      from,to,edges,roots=request(data,items);kind=from['kind']
+      ready=target_materials([to && to['id'],*edges.values].compact)
+      snapshot=@manager.inventory;names=snapshot[:roots].to_h { |root| [root['id'],root['displayName']] }
+      raise ExportError,'Uno de los muebles elegidos ya no está en el modelo. Volvé a revisarlo.' if roots && !(roots-names.keys).empty?
+      chosen=(roots || names.keys).to_h { |id| [id,true] }
+      result={ops:[],pieces:[],skipped:[],edges:{},furniture:Hash.new(0),thickness:Hash.new { |hash,size| hash[size]=[] },narrow:Hash.new { |hash,id| hash[id]=[] },turned:[]}
+      loose=sides(@model.entities.select { |entity| entity.is_a?(Sketchup::Face) },nil,from['id'],kind).map(&:first).uniq.length
+      result[:skipped] << [LOOSE,[{'id'=>'','name'=>loose==1 ? '1 cara' : "#{loose} caras",'furniture'=>''}]] if loose>0 && roots.nil?
+      groups=snapshot[:index].values.select { |node| %w[piece mixed].include?(node['role']) }.group_by { |node| @manager.definition_key(node['_entity'].definition) }
+      groups.each { |key,nodes| definition(key,nodes,from,to,edges,items,ready,snapshot,chosen,names,result) }
+      open_result(result,from,to,edges,items,names,snapshot,catalog)
+    end
+
+    # Los materiales nuevos que ya están en el modelo; uno que no se puede pintar frena acá, antes de contar nada.
+    def target_materials(ids)
+      ids.uniq.to_h do |id|
+        state=materials.state(id)
+        raise ExportError,state ? state['message'] : 'La ficha del material ya no existe en la biblioteca.' unless state && PaintMaterials::PAINT_STATES.include?(state['state'])
+        [id,state['materialId'] && @model.materials.to_a.find { |material| material.entityID.to_s==state['materialId'] }]
+      end
+    end
+
+    def definition(key,nodes,from,to,edges,items,ready,snapshot,chosen,names,result)
+      kind=from['kind'];faces=@native.faces(nodes.first)
+      rows=nodes.map do |node|
+        base=@smart.inherited(node);found=sides(faces,base,from['id'],kind)
+        next {node:node,state:nil} if found.empty?
+        next {node:node,state:MIXED} if node['role']=='mixed'
+        begin
+          seen=look(node,base,key)
+        rescue ExportError => error
+          next {node:node,state:error.message}
+        end
+        state=kind=='edge' || seen[:boards]==[[kind,from['id']]] ? :yes : seen[:boards].include?([kind,from['id']]) ? TWO : OTHER
+        {node:node,base:base,sides:found,seen:seen,state:state}
+      end
+      yes=rows.select { |row| row[:state]==:yes }
+      yes.each { |row| result[:furniture][root(row[:node])]+=1 }
+      inside=lambda { |row| chosen.key?(root(row[:node])) }
+      skip=lambda { |reason,list| result[:skipped] << [reason,list.map { |row| named(row[:node],names) }] unless list.empty? }
+      rows.select(&inside).select { |row| row[:state].is_a?(String) }.group_by { |row| row[:state] }.each { |reason,list| skip.call(reason,list) }
+      mine=yes.select(&inside)
+      return if mine.empty?
+      locked=lambda { |row| (row[:node]['_parents']+[row[:node]['_entity']]).any? { |entity| @manager.locked?(entity) } }
+      if mine.any?(&locked)
+        skip.call(LOCKED,mine.select(&locked))
+        return skip.call(LOCKED_COPY,mine.reject(&locked))
+      end
+      left=rows.reject(&inside)
+      unless left.empty?
+        others=left.map { |row| names[root(row[:node])] }.uniq
+        return skip.call("Son el mismo componente que hay en #{others.first(2).map { |name| "«#{name}»" }.join(' y ')}#{others.length>2 ? " y #{others.length-2} más" : ''}, que no elegiste.",mine)
+      end
+      return skip.call(LOCKED_COPY,mine) if rows.any?(&locked)
+      same=lambda { |list| list.map { |face,side| [face.object_id,side] } }
+      return skip.call(COPIES,mine) unless yes.length==rows.length && rows.map { |row| same.call(row[:sides]) }.uniq.length==1
+      return skip.call(OUTSIDE,mine) if outside?(nodes,snapshot)
+      bands=kind=='sheet' ? bands(faces,rows) : {}
+      return skip.call(COPIES,mine) if bands.any? { |id,found| edges.key?(id) && found.nil? }
+      ops=[[from,to,mine.first[:sides]],*edges.filter_map { |old,new| bands[old] && [items[old],items[new],bands[old]] }].flat_map do |old,new,found|
+        new ? found.map { |face,side| {face:face,side:side,node:mine.first[:node],from:old,to:new['id']} } : []
+      end
+      begin
+        textures(ops,items,ready,rows,result)
+      rescue ExportError => error
+        return skip.call(error.message,mine)
+      end
+      result[:ops].concat(ops)
+      mine.each do |row|
+        result[:pieces] << row[:node];size=row[:seen][:thickness]
+        result[:thickness][size.round(1)] << row[:node] if kind=='sheet' && to && !CatalogStore.in_list?(CatalogStore.thicknesses_of(to),size)
+        bands.each_key { |id| (result[:edges][id] ||= []) << row[:node] }
+        [kind=='edge' && to ? to['id'] : nil,*edges.values_at(*bands.keys)].compact.uniq.each do |id|
+          widths=CatalogStore.widths_of(items[id])
+          result[:narrow][id] << row[:node] if widths.any? && widths.none? { |width| width+0.1>=size }
+        end
+      end
+    end
+
+    # Los cantos que tienen estas piezas: canto => sus lados, o nil si no son los mismos en todas las copias.
+    def bands(faces,rows)
+      ids=rows.flat_map { |row| [*faces.flat_map { |face| [face.material,face.back_material] },row[:base]] }.uniq.filter_map { |material| ref(material) if edge?(material) }.uniq.map(&:last)
+      ids.each_with_object({}) do |id,found|
+        lists=rows.map { |row| sides(faces,row[:base],id,'edge') }.uniq { |list| list.map { |face,side| [face.object_id,side] } }
+        found[id]=lists.length==1 ? lists.first : nil if lists.any?(&:any?)
+      end
+    end
+
+    # Mismo criterio que el pincel: la posición de una textura se conserva y una textura proyectada no se toca. Además, si
+    # la placa nueva tiene veta y la vieja no la mostraba, se acomoda a la veta de la pieza, como «Girar veta» en Piezas.
+    def textures(ops,items,ready,rows,result)
+      broad=rows.first[:seen][:broad];placed=nil;turned=false
+      ops.each do |op|
+        dest=ready[op[:to]];new=items[op[:to]];front=op[:side]=='front'
+        next if dest && !dest.texture
+        source=(front ? op[:face].material : op[:face].back_material) || @smart.inherited(op[:node])
+        strict=broad.include?(op[:face]) || new['kind']=='edge'
+        begin
+          if source.texture && op[:face].respond_to?(:texture_projected?) && op[:face].texture_projected?(front)
+            raise ExportError,'Tienen la textura proyectada: quitá la proyección en SketchUp (clic derecho › Textura).'
+          end
+          kept=source.texture && op[:from] && op[:from]['grain']==true && op[:face].respond_to?(:texture_positioned?) && op[:face].texture_positioned?(front)
+          if new['kind']=='sheet' && new['grain']==true && !kept
+            placed ||= rows.map { |row| @grain.placement(row[:node]) }
+            axis=Grain.face_axis(op[:face])
+            if placed.all? && axis
+              if placed.map { |one| one[:axis] }.uniq.length>1
+                turned=true
+              elsif axis!=placed.first[:axis]
+                op[:orient]=@grain.same_placement?(placed) ? placed.first : placed.first.merge(scales:[1.0,1.0,1.0])
+                next
+              end
+            end
+          end
+          op[:keep]=!@smart.texture_mapping(op.merge(material:dest || Stand.new(source.texture))).nil? if source.texture
+        rescue ExportError
+          raise if strict
+        end
+      end
+      result[:turned] << rows.first[:node] if turned
+    end
+
+    # Copias en definiciones sin colocar: no se ven en el modelo y también cambiarían.
+    def outside?(nodes,snapshot)
+      nodes.flat_map { |node| node['_parents']+[node['_entity']] }.map(&:definition).uniq.any? do |definition|
+        definition.respond_to?(:instances) && definition.instances.any? { |entity| @manager.valid?(entity) && !snapshot[:occurrences].key?(entity.persistent_id.to_s) }
+      end
+    end
+
+    def root(node);node['id'].split('/',2).first;end
+    def named(node,names);{'id'=>node['id'],'name'=>node['displayName'],'furniture'=>node['_parents'].empty? ? '' : names[root(node)]};end
+    def hidden?(node)
+      (node['_parents']+[node['_entity']]).any? { |entity| entity.hidden? || (entity.layer && !entity.layer.visible?) }
+    end
+    def mm(value);(value==value.to_i ? value.to_i.to_s : value.to_s).tr('.',',');end
+    def count(number);number==1 ? '1 pieza' : "#{number} piezas";end
+
+    def warnings(result,from,to,edges,items)
+      return [] unless to
+      list=result[:thickness].sort.map do |size,nodes|
+        sizes=CatalogStore.thicknesses_of(to)
+        "#{count(nodes.length)} #{nodes.length==1 ? 'mide' : 'miden'} #{mm(size)} mm y #{sizes.empty? ? "«#{to['name']}» no tiene espesores cargados" : "«#{to['name']}» viene en #{sizes.map { |value| mm(value) }.join(', ')} mm"}. Las medidas del modelo no cambian."
+      end
+      list+=result[:narrow].map { |id,nodes| "«#{items[id]['name']}» es más angosto que el espesor de #{count(nodes.length)}." }
+      swaps=(from['kind']=='edge' ? {from['id']=>to['id']} : edges.select { |old,_| result[:edges].key?(old) }).map { |old,new| [items[old],items[new]] }
+      swaps.each do |old,new|
+        next unless old && old['thicknessMm'].is_a?(Numeric) && new['thicknessMm'].is_a?(Numeric) && (old['thicknessMm']-new['thicknessMm']).abs>0.001
+        list << "«#{new['name']}» tiene #{mm(new['thicknessMm'])} mm de espesor y «#{old['name']}», #{mm(old['thicknessMm'])} mm."
+      end
+      hidden=result[:pieces].count { |node| hidden?(node) }
+      list << "#{count(hidden)} #{hidden==1 ? 'está oculta' : 'están ocultas'} en SketchUp y también #{hidden==1 ? 'cambia' : 'cambian'}." if hidden>0
+      result[:turned].each { |node| list << "«#{node['displayName']}»: sus copias llevan la veta para lados distintos. Revisala en Piezas." }
+      list
+    end
+
+    def open_result(result,from,to,edges,items,names,snapshot,catalog)
+      pieces=result[:pieces];per=pieces.map { |node| root(node) }.tally
+      skipped=result[:skipped].group_by(&:first).map { |reason,rows| list=rows.flat_map(&:last);{'reason'=>reason,'count'=>list.length,'pieces'=>list.first(MAX_NAMES)} }
+      public={'from'=>from.slice('id','name','kind'),'to'=>to && to.slice('id','name','kind'),'pieceCount'=>pieces.length,'furnitureCount'=>per.length,
+              'furniture'=>names.filter_map { |id,name| {'id'=>id,'name'=>name,'pieces'=>result[:furniture][id],'changing'=>per[id].to_i} if result[:furniture].key?(id) },
+              'edges'=>result[:edges].map { |id,nodes| {'id'=>id,'name'=>items[id] ? items[id]['name'] : edge_name(id),'pieces'=>nodes.length} }.sort_by { |row| [-row['pieces'],row['name']] },
+              'skipped'=>skipped.sort_by { |row| [-row['count'],row['reason']] },'skippedCount'=>skipped.sum { |row| row['count'] },
+              'warnings'=>warnings(result,from,to,edges,items)}
+      bindings=@model.materials.to_a.map { |material| [material.entityID,MaterialResolver.observe_binding(material)] }
+      stamp=Digest::SHA256.hexdigest(JSON.generate([snapshot[:signature],catalog,bindings,public,result[:ops].map { |op| [op[:node]['id'],@native.face_id(op[:face]),op[:side],op[:to],op[:keep],op[:orient]] }]))
+      {ops:result[:ops],to:to,stamp:stamp,public:public}
+    end
+
+    # Un canto sin ficha en esta biblioteca: el nombre que tiene en el modelo.
+    def edge_name(id)
+      found=@model.materials.to_a.find { |material| (ref(material) || [])[1]==id }
+      found ? found.display_name.to_s : 'Canto sin ficha'
     end
   end
 end

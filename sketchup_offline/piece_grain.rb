@@ -97,6 +97,17 @@ module PlanosSanto
       warnings << "Se hizo único el componente de #{isolated==1 ? '1 pieza' : "#{isolated} piezas"} para no cambiar la veta de las otras apariciones." if isolated>0
       {'changed'=>true,'mode'=>mode,'pieces'=>ids.length,'orientedFaces'=>oriented,'paintedFaces'=>painted.length,'texturelessFaces'=>bare.length,'isolated'=>isolated,'warnings'=>warnings}
     end
+    # 0.8.56 (solo lectura): la veta de la pieza y la escala con la que se ve, para acomodar la textura de una placa nueva
+    # como lo hace «Girar veta». nil si no es una placa rectangular.
+    def placement(node)
+      world=world_of(node).to_a
+      {axis:info(node)['axis'],scales:Grain.scales(world),mirrored:Grain.mirrored?(world)}
+    rescue ExportError
+      nil
+    end
+    def same_placement?(list)
+      list.all? { |one| one[:mirrored]==list[0][:mirrored] && one[:scales].zip(list[0][:scales]).all? { |a,b| (a-b).abs<=SCALE_TOLERANCE } }
+    end
 
     private
 
