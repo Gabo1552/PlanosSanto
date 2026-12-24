@@ -692,7 +692,9 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
     }
     return {f:g,legendLines:frame.legendLines,legendTop:frame.legendTop,scenes,notices,codes:codes||!f.presentation?.hideIds};
   };
-  const draw=(rows:TableRow[],extra:string[])=>(auto&&drawing(rows,extra,true))||drawing(rows,extra,false)!;
+  // Codes nobody asked for never block a sheet that prints without them: their line in the legend can be the one too many.
+  const automatic=(rows:TableRow[],extra:string[])=>{try{return drawing(rows,extra,true);}catch(error){if(error instanceof A4FitError)return undefined;throw error;}};
+  const draw=(rows:TableRow[],extra:string[])=>(auto&&automatic(rows,extra))||drawing(rows,extra,false)!;
   let column=plain,sheet:ReturnType<typeof draw>|undefined;
   if(list.some(r=>r.place))for(const placing of ['rows','notes'] as const){
     // The heights never cost a sheet, nor block one that printed without them.
