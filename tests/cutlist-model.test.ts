@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {CSV_HEADER,DEFAULT_OPTIONS,buildEdgeSections,buildSections,codeText,cutlistCsv,designationDetail,edgeTotals,filterPieces,finalMm,focusLabel,formatM2,formatM3,formatMetres,grainNote,hardwareOf,hexColor,
-  highlightNotice,listTotals,wholeFurniture,missingLabels,edgeCells,grainText,SIDES,SIDE_NAMES,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,
+  highlightNotice,listTotals,wholeFurniture,missingLabels,edgeCells,grainText,SIDES,SIDE_NAMES,nextFocus,parseOptions,rowLetter,sectionTitle,sheetTotals,stripDesignation,summaryRows,volumeText,
   type CutlistData,type CutlistEdge,type CutlistHighlight,type CutlistPiece,type CutlistStrip} from '../sketchup_offline/ui/cutlistModel';
 
 const LABELS={arr:'Largo superior',aba:'Largo inferior',izq:'Ancho izquierdo',der:'Ancho derecho'} as const;
@@ -93,9 +93,18 @@ describe('listado de piezas: resumen por material',()=>{
 });
 
 describe('listado de piezas: textos de celda',()=>{
-  it('designación con detalle chico: códigos, mueble, medidas y material',()=>{
-    expect(designationDetail(data.pieces[0],data.sections[0])).toBe('M01·P01, P02 · Bajo mesada · 700 × 450 × 18 · Melamina Blanca');
-    expect(designationDetail(data.pieces[3])).toBe('Alacena · 700 × 450 × 18 · Sin material');
+  it('0.8.51: el detalle chico es el código y el mueble; medidas y material ya están en las columnas y en el título',()=>{
+    expect(designationDetail(data.pieces[0])).toBe('M01·P01, P02 · Bajo mesada');
+    expect(designationDetail(data.pieces[3])).toBe('Alacena');
+  });
+  it('0.8.51: un volumen que daría «0,000 m³» se muestra como «—»; el resto, igual',()=>{
+    expect([null,0,0.00004].map(volumeText)).toEqual(['—','—','—']);
+    expect([0.0005,0.0043].map(volumeText)).toEqual(['0,001 m³','0,004 m³']);
+  });
+  it('la búsqueda va por nombre y por cualquiera de los códigos, nunca por mueble, medida ni material',()=>{
+    const ids=(query:string)=>filterPieces(data.pieces,{query}).map(item=>item.id);
+    expect(ids('lateral')).toEqual(['1/1']);expect(ids('m01·p02')).toEqual(['1/1']);
+    for(const query of ['700','melamina','bajo mesada'])expect(ids(query)).toEqual([]);
   });
   it('medidas finales en mm con «~» si son aproximadas, y unidades del resumen',()=>{
     expect(finalMm(609.6)).toBe('609,6 mm');expect(finalMm(1150,true)).toBe('~ 1150 mm');
@@ -169,7 +178,7 @@ describe('listado de piezas: opciones y CSV',()=>{
   });
   it('0.8.50: el total de arriba cuenta lo mismo que la tabla: «Sin material» no es un material ni suma m²',()=>{
     const sections=buildSections(data),totals=listTotals(sections),table=summaryRows(sections,[]).reduce((sum,row)=>sum+(row.areaM2??0),0);
-    expect(totals).toMatchObject({pieces:5,materials:2});expect(totals.areaM2).toBeCloseTo(table,6);
+    expect(totals).toMatchObject({pieces:5,materials:2,unassigned:1});expect(totals.areaM2).toBeCloseTo(table,6);
   });
   it('CSV protege comillas, separadores y fórmulas',()=>{
     const tricky={...data,pieces:[piece('9/1',{name:'=SUMA(A1); "tapa"',furnitureName:'+Mueble',edges:[edge('arr',700),edge('aba',700),edge('izq',450),edge('der',450)]})]};

@@ -159,7 +159,9 @@ export function countPieces(node:{mesh?:unknown;children:typeof node[]}):number{
 export function guideIssues(f:Furniture):string[]{
   const issues:string[]=[];
   if(f.groupName!==undefined&&(!f.groupName.trim()||f.groupName.length>80))issues.push('Completá un nombre de grupo de hasta 80 caracteres.');
-  if(f.pieces.some(p=>!p.name.trim()||p.name.length>80))issues.push('Cada pieza necesita un nombre de hasta 80 caracteres.');
+  // An empty base name is already reported by namingIssues: the same idea is not said twice.
+  const blank=new Set(f.naming?.bases.filter(b=>!b.base.trim()).map(b=>b.id));
+  if(f.pieces.some(p=>(!p.name.trim()&&!blank.has(p.id))||p.name.length>80))issues.push('Cada pieza necesita un nombre de hasta 80 caracteres.');
   return issues;
 }
 /** Notices that never block: notes whose piece is gone stay in the guide and are left out of the PDF. */

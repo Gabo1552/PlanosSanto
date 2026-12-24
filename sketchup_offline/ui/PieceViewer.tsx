@@ -120,10 +120,10 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
   return <div className="piece-viewer" data-testid="piece-viewer">
     <div className="piece-viewer-tools" role="toolbar" aria-label="Visor 3D del mueble">
       <div className="piece-viewer-mode" role="group" aria-label="Arrastrar para">
-        <button type="button" aria-pressed={tool==='orbit'} disabled={disabled} onClick={()=>setTool('orbit')}>Girar el mueble</button>
-        <button type="button" aria-pressed={tool==='move'} disabled={disabled} onClick={()=>setTool('move')}>Mover piezas</button>
+        <button type="button" aria-pressed={tool==='orbit'} disabled={disabled} aria-label="Girar el mueble" title="Arrastrá para girar · rueda para acercar · Mayús + arrastrar para desplazar" onClick={()=>setTool('orbit')}>Girar</button>
+        <button type="button" aria-pressed={tool==='move'} disabled={disabled} aria-label="Mover piezas" title="Arrastrá una pieza para apartarla. Solo cambia esta vista." onClick={()=>setTool('move')}>Mover</button>
       </div>
-      <button type="button" aria-pressed={exploded} disabled={disabled} onClick={()=>setExploded(value=>!value)}>Separar piezas</button>
+      <button type="button" aria-pressed={exploded} disabled={disabled} aria-label="Separar piezas" title="Separa todas las piezas para ver el interior. Solo cambia esta vista." onClick={()=>setExploded(value=>!value)}>Separar</button>
       <div className="piece-viewer-group" role="group" aria-label="Orientación">
         <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw-90)})} aria-label="Girar 90° a la izquierda" title="Girar 90° a la izquierda"><span aria-hidden="true">↺</span></button>
         <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw+90)})} aria-label="Girar 90° a la derecha" title="Girar 90° a la derecha"><span aria-hidden="true">↻</span></button>
@@ -135,12 +135,14 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
         <button type="button" disabled={disabled||zoom<=ZOOM[0]} onClick={()=>zoomBy(1/1.25)} aria-label="Alejar" title="Alejar">−</button>
         <button type="button" disabled={disabled||zoom>=ZOOM[1]} onClick={()=>zoomBy(1.25)} aria-label="Acercar" title="Acercar">+</button>
       </div>
-      <button type="button" className="piece-viewer-reset" disabled={disabled||!changed} onClick={reset}>Restablecer</button>
     </div>
+    <div className="piece-viewer-frame">
+    {changed&&<button type="button" className="piece-viewer-reset" disabled={disabled} onClick={()=>{reset();stage.current?.focus();}}>Restablecer</button>}
     <div ref={stage} className={`piece-viewer-stage${dragging?' is-dragging':''}${tool==='move'?' is-moving':''}${pickFront?' is-picking-front':''}`} tabIndex={0} role="application" aria-roledescription="visor 3D"
       aria-label={`Visor 3D de ${f.name}. ${pickFront?'Tocá la cara exterior del frente para marcarlo. ':''}Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys} data-yaw={Math.round(angles.yaw)} data-pitch={Math.round(angles.pitch)} data-zoom={zoom.toFixed(2)}>
       <Diagram paper highlight={highlight||covered} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
+    </div>
     </div>
     <p className="piece-viewer-status" role="status">{moved?`${plural(moved,'pieza movida','piezas movidas')} solo en esta vista. `:''}{exploded?'Piezas separadas. ':''}{moved||exploded?'El modelo de SketchUp no cambia.':''}</p>
   </div>;

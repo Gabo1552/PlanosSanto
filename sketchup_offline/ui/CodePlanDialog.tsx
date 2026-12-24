@@ -28,8 +28,9 @@ export default function CodePlanDialog({furniture,unsaved,references,loadReferen
    {renumber&&<p className="name-batch-warning" role="note">Cambia códigos que ya pueden estar impresos en etiquetas o planos. La guía conserva el código anterior de cada pieza.</p>}
    {referenceNote&&<p className="code-plan-note">{referenceNote}</p>}
    {plan.error&&<p role="alert" className="name-batch-error">{plan.error}</p>}
-   <p className="code-plan-summary" aria-live="polite">{changed===1?'1 pieza recibe código':`${changed} piezas reciben código`} · {same} sin cambios</p>
-   <table><thead><tr><th>Código actual → nuevo</th><th>Nombre</th><th>Placa</th><th>Esp × largo × ancho (mm)</th></tr></thead><tbody>{plan.rows.map(row=><tr key={row.id} data-code-row={row.id} data-changed={row.changed||undefined} className={row.changed?'code-plan-changed':undefined}><td><span>{row.before}</span> <span aria-hidden="true">→</span><span className="sr-only">pasa a</span> <strong>{row.after}</strong>{!row.changed&&<small>Sin cambios</small>}</td><td>{row.name}</td><td>{row.board||<em>Sin placa</em>}</td><td>{mm(row.dimensions[2])} × {mm(row.dimensions[0])} × {mm(row.dimensions[1])}</td></tr>)}</tbody></table>
+   {/* 0.8.51: solo las que cambian; una lista entera de «Sin cambios» no decía nada. */}
+   {!plan.error&&<p className="code-plan-summary" aria-live="polite">{changed?`${changed===1?'1 pieza recibe código':`${changed} piezas reciben código`}${same?` · ${same} sin cambios`:''}`:renumber?'Los códigos ya están en ese orden.':'Todas las piezas ya tienen código. Para ordenarlas de nuevo, marcá «Renumerar todas las piezas».'}</p>}
+   {changed>0&&<table><thead><tr><th>Código actual → nuevo</th><th>Nombre</th><th>Placa</th><th>Esp × largo × ancho (mm)</th></tr></thead><tbody>{plan.rows.filter(row=>row.changed).map(row=><tr key={row.id} data-code-row={row.id} className="code-plan-changed"><td><span>{row.before}</span> <span aria-hidden="true">→</span><span className="sr-only">pasa a</span> <strong>{row.after}</strong></td><td>{row.name}</td><td>{row.board||<em>Sin placa</em>}</td><td>{mm(row.dimensions[2])} × {mm(row.dimensions[0])} × {mm(row.dimensions[1])}</td></tr>)}</tbody></table>}
   </div>
   <footer><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!changed} onClick={apply}>Aplicar códigos</button></footer>
  </section></div>;

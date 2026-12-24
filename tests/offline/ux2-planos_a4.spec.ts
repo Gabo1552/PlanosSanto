@@ -47,7 +47,7 @@ test('UX2 A4: copiar tabla en TSV, estado del pedido, un único estado vivo y «
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true});
  await expect(preview).not.toHaveAttribute('aria-busy');
  await expect(preview.getByRole('status').filter({hasText:/^Hoja lista$/})).toBeVisible();
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Placa y cantos: no se imprimen');
+ await expect(preview.locator('.a4-order-state')).toHaveText('Placa y cantos: no se imprimen. Se activan en Opciones.');
  const copy=preview.getByRole('button',{name:'Copiar tabla',exact:true});await copy.click();
  await expect(preview.getByRole('status').filter({hasText:'Tabla copiada:'})).toHaveText(/^Tabla copiada: \d+ filas de 1 mueble\. Pegala en Excel o Google Sheets\.$/);await expect(copy).toBeFocused();
  await expect(preview.getByRole('status')).toHaveCount(1);
@@ -88,7 +88,7 @@ test('UX2 A4: «Agrupar por medidas» se guarda sin romper la guía, plural de o
 
 test('UX2 A4: el pedido parcial se indica sin depender del color y «Ir a corregir» abre la hoja y activa el mueble que falla',async({page},info)=>{
  const preview=await harness(page,info.outputDir);
- await expect(preview.locator('.a4-order-pill')).toHaveText('○ Placa y cantos: no se imprimen');
+ await expect(preview.locator('.a4-order-state')).toHaveText('Placa y cantos: no se imprimen. Se activan en Opciones.');
  await page.getByRole('button',{name:'Pedido parcial',exact:true}).click();
  const state=preview.locator('.a4-order-state');await expect(state).toHaveAttribute('data-order','partial');
  await expect(state.locator('.a4-order-pill')).toHaveText(/^✓ Con placa y cantos de Maderera · \d+ de \d+ piezas$/);

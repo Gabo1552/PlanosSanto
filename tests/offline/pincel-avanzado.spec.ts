@@ -134,7 +134,7 @@ test('avanzado: un material elegido desde la vista queda activo y vuelve a «Sol
  await expect(library.getByRole('button',{name:'Placa QA',exact:true})).toHaveAttribute('aria-pressed','false');
  await expect(page.getByRole('region',{name:'Material activo en la paleta'})).toContainText('Roble foto QA');
  await expect(scopeGroup(page).getByRole('button',{name:'Solo esta',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.getByText('Pinta todas las copias de la definición con un solo Undo.',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Pinta todas las copias; un Ctrl+Z las deshace.',{exact:true})).toHaveCount(0);
  // Ruby es la fuente del alcance: tras un sondeo de respaldo sigue «Solo esta» y el material de la vista.
  await page.waitForTimeout(1200);
  await expect(scopeGroup(page).getByRole('button',{name:'Solo esta',exact:true})).toHaveAttribute('aria-pressed','true');

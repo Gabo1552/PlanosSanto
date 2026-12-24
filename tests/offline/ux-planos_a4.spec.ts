@@ -82,7 +82,8 @@ test('UX A4: el bloqueo dice mueble, causa y acción; la hoja anterior queda vis
  const preview=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true}),frame=preview.locator('iframe[title="PDF A4 generado"]');
  const link=preview.getByRole('link',{name:'Descargar vista previa',exact:true});await expect(link).toBeVisible();
  await expect(link).toHaveAttribute('download',/^[^/\\:*?"<>|]+-A4-\d{4}-\d{2}-\d{2}\.pdf$/);await expect(link).not.toHaveAttribute('download','PlanosSanto-vista-previa-A4.pdf');
- await expect(preview.getByTestId('a4-sheet-size')).toHaveText(/^PDF · \d+(,\d)? (KB|MB) · 1 hoja$/);
+ // 0.8.51: el tamaño solo se dice si el PDF es muy grande.
+ await expect(preview.getByTestId('a4-sheet-size')).toHaveCount(0);await expect(preview).not.toContainText(/\d (KB|MB)/);
  await expect(frame).toHaveAttribute('src',/^blob:.*#page=1&view=FitH/);const first=await frame.getAttribute('src');
  // Editing keeps the previous sheet on screen, dimmed, with download disabled until the new one arrives.
  await observations.fill('Revisar escuadra.');

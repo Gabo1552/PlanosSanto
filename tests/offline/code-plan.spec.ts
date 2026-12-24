@@ -43,9 +43,9 @@ test('Codificar piezas: vista previa, Escape, renumerar y guardar con renumber',
   const dialog=page.getByRole('dialog',{name:'Codificar piezas'});
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('placa, espesor, largo y ancho');
-  await expect(dialog.locator('[data-code-row]')).toHaveCount(2);
-  // Nothing saved yet: both pieces are «sin código», but tree order already matches the workshop order.
-  await expect(dialog.getByText('0 piezas reciben código · 2 sin cambios')).toBeVisible();
+  // Nothing saved yet: both pieces are «sin código», but tree order already matches the workshop order: nothing to list.
+  await expect(dialog.locator('[data-code-row]')).toHaveCount(0);
+  await expect(dialog.getByText('Todas las piezas ya tienen código.',{exact:false})).toBeVisible();
   await expect(dialog.getByRole('button',{name:'Aplicar códigos'})).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -58,11 +58,11 @@ test('Codificar piezas: vista previa, Escape, renumerar y guardar con renumber',
   expect(lastSave()!.furniture.some(f=>'renumber' in f)).toBe(false);
 
   await open.click();
-  await expect(dialog.getByText('0 piezas reciben código · 2 sin cambios')).toBeVisible();
+  await expect(dialog.getByText('Todas las piezas ya tienen código.',{exact:false})).toBeVisible();
   await dialog.getByRole('checkbox',{name:'Renumerar todas las piezas'}).check();
   await expect(dialog.getByRole('note')).toContainText('código anterior');
-  await expect(dialog.getByText('2 piezas reciben código · 0 sin cambios')).toBeVisible();
-  await expect(dialog.locator('tr[data-changed]')).toHaveCount(2);
+  await expect(dialog.getByText('2 piezas reciben código')).toBeVisible();
+  await expect(dialog.locator('[data-code-row]')).toHaveCount(2);
   const planned=await rowCodes(page);
   expect(planned.map(([,code])=>code)).toEqual(['P01','P02']);
   await dialog.getByRole('button',{name:'Aplicar códigos'}).click();

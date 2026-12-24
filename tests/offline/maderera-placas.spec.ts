@@ -233,7 +233,7 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  // Sobrante por tira configurable: 100 mm × 3 tiras lleva la compra a 3 metros; se vuelve al sugerido.
  await cut.getByLabel('Sobrante de canto por tira mm').fill('100');await page.keyboard.press('Enter');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('+100 mm por tira');
  await cut.getByLabel('Sobrante de canto por tira mm').fill('30');await page.keyboard.press('Enter');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
- await method.selectOption('experto');await expect(cut).toHaveCount(0);await expect(region.getByText(/Experto: disco 4,4 mm/)).toBeVisible();
+ await method.selectOption('experto');await expect(cut).toHaveCount(0);await expect(region.getByText('Valores fijos: lado mínimo 50 mm · giro automático sin veta.')).toBeVisible();
  await expect(region.getByRole('button',{name:/^Ajustes de corte/})).toContainText('Experto · disco 4,4 mm · refilado 10 mm total');
  await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('Con sobrante: +15 %');
  const open=region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/});await expect(open).toContainText('2.750 × 1.830 mm');await open.click();
@@ -290,4 +290,26 @@ test('con la guía sin guardar, Maderera optimiza igual y el TXT usa los nombres
  // El pedido viejo, que escribe su borrador en el modelo, sigue pidiendo guardar la guía.
  const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action:'order_plan',data:{}}));
  expect(reply.error).toContain('Guardá los cambios de la guía antes de leer las placas de Maderera.');
+});
+
+test('0.8.51: cada dato una vez, un botón principal por vista y la tabla de cantos entera a 440 px',async({page},info)=>{
+ await boot(page,info.outputDir);const {edge}=await library({},true);
+ const lib=await send('catalog_load') as Library;lib.catalog.items.find(item=>item.id===edge.id)!.widthsMm=[22,45];await send('catalog_save',{revision:lib.catalog.revision,items:lib.catalog.items});
+ const region=await openMaderera(page),optim=region.getByRole('region',{name:'Placas del proyecto'});
+ // El método se lee en «Ajustes de corte» y en ningún otro lado; el título queda para lectores de pantalla.
+ expect((await region.innerText()).match(/General/g)).toHaveLength(1);
+ await expect(optim.getByRole('heading',{name:'Placas del proyecto'})).toHaveClass(/workshop-sr-only/);
+ await expect(region.locator('.workshop-project-totals')).not.toContainText('materiales y espesores');
+ // Canto: nombre y SKU una vez, en el mismo renglón.
+ const edges=region.getByRole('region',{name:'Total de cantos del proyecto'});
+ expect((await edges.innerText()).match(/CJ-SINT/g)).toHaveLength(1);
+ await expect(edges.getByRole('rowheader').first()).toHaveText('Canto Jade CJ-SINT');await expect(edges.getByRole('rowheader').nth(1)).toHaveText('22 mm');
+ await expect(region.locator('.workshop-primary')).toHaveText(['Exportar todos los TXT…']);
+ await optim.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
+ await expect(region.locator('.workshop-primary')).toHaveText(['Exportar TXT…']);await expect(region.getByRole('button',{name:'Exportar todos los TXT…'})).toBeEnabled();
+ await region.getByRole('button',{name:'Volver a materiales'}).click();await expect(region.locator('.workshop-primary')).toHaveText(['Exportar todos los TXT…']);
+ // A 440 px la tabla de cantos no se corre de costado.
+ await page.setViewportSize({width:440,height:760});
+ await expect.poll(()=>region.evaluate(section=>[...section.querySelectorAll('*')].filter(item=>item.getClientRects().length&&(item.getBoundingClientRect().right>innerWidth+1||item.matches('.material-review-table')&&item.scrollWidth>item.clientWidth+1)).map(item=>`${item.tagName} ${item.className} ${item.textContent!.slice(0,60)}`))).toEqual([]);
+ expect(await axe(page)).toEqual([]);await page.screenshot({path:info.outputPath('maderera-0851-440-SINTETICO.png'),fullPage:true});
 });

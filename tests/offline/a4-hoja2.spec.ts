@@ -19,7 +19,7 @@ async function harness(page:Page,folder:string){
 }
 test.afterEach(()=>{expect(errors).toEqual([]);});
 
-// Simplificación punto 29: no «Permitir hoja 2»; a list that does not fit adds hoja 2 by itself, with the advice next to the size.
+// Simplificación punto 29: no «Permitir hoja 2»; a list that does not fit adds hoja 2 by itself, with the advice in the strip (0.8.51: the pager counts the pages).
 test('Hoja 2: se agrega sola sin casilla ni bloqueo; el paginador lista 1a, 1b, 1c y 2 y aconseja cómo entrar en una hoja',async({page},info)=>{
  const preview=await harness(page,info.outputDir);
  await expect(page.getByRole('checkbox',{name:'Permitir hoja 2: despiece completo',exact:true})).toHaveCount(0);
@@ -27,7 +27,6 @@ test('Hoja 2: se agrega sola sin casilla ni bloqueo; el paginador lista 1a, 1b, 
  await expect(preview.getByTestId('a4-sheet-fit')).toContainText(/^El listado sigue en la hoja 2\. Necesita \d+ mm de 147 mm: .+ Para que entre en una sola hoja: /);
  const sheet=preview.getByRole('combobox',{name:'Hoja visible',exact:true});
  await expect(sheet.locator('option')).toHaveText([/^Hoja 1a \(1 de 4\) · /,/^Hoja 1b \(2 de 4\) · /,/^Hoja 1c \(3 de 4\) · /,/^Hoja 2 \(4 de 4\) · /]);
- await expect(preview.getByTestId('a4-sheet-size')).toContainText('4 hojas');
  await expect(sheet).toHaveValue('0');
  // The second furniture opens on its own (only) page; going back to the first opens its page 1a.
  await page.getByRole('navigation',{name:'Muebles'}).getByRole('button').nth(1).click();await expect(sheet).toHaveValue('3');

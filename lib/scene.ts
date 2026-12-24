@@ -5,7 +5,7 @@ import {defaultCamera,type CameraAngles,type Presentation} from './presentation'
 import type {NamingReference} from './naming';
 import {exteriorFromOrientation,proposeOrientation} from './nameSuggestions';
 import {pieceCodeMap,pieceRows,groupedNameIssues,groupedPieces,sheetCodeMap} from './pieceGroups';
-import { makeDimensions } from './dimensions';
+import { dimensionText,makeDimensions } from './dimensions';
 import {convexHull,paintOrder,type Solid} from './paintOrder';
 
 export const WIDTH = 960, HEIGHT = 580;
@@ -150,6 +150,19 @@ export function furnitureEnvelope(f:Furniture):Envelope|undefined{
   }
   envelopeCache.set(f.pieces,{marked:f.naming?.reference,reference:f.referenceTransform,envelope});
   return envelope;
+}
+/**
+ * 0.8.51: the depth total counts the doors and drawer fronts the interior hides. When the pieces left without them are
+ * less deep, names what adds to it («puertas», «frentes» or both) for the footer; the measure itself never changes.
+ */
+export function hiddenFrontsInDepth(f:Furniture,envelope:Envelope,hidden:ReadonlySet<string>):string|undefined{
+  const fronts=new Set(hidden.size?frontPieceIds(f).filter(id=>hidden.has(id)):[]);if(!fronts.size)return undefined;
+  const axis=envelope.axes.profundidad,ranges=f.pieces.map(p=>{const d=prepared(p).world.map(v=>v.dot(axis));return {p,min:Math.min(...d),max:Math.max(...d)};});
+  const rest=ranges.filter(({p})=>!fronts.has(p.id));if(!rest.length)return undefined;
+  const min=Math.min(...rest.map(r=>r.min)),max=Math.max(...rest.map(r=>r.max));
+  if(dimensionText(max-min)===dimensionText(envelope.size.profundidad))return undefined;
+  const names=ranges.filter(r=>fronts.has(r.p.id)&&(r.min<min||r.max>max)).map(({p})=>/\bpuertas?\b/i.test(p.name));
+  return [names.includes(true)&&'puertas',names.includes(false)&&'frentes'].filter(Boolean).join(' y ');
 }
 export const SHEET_VIEW={width:320,height:450,widthMm:86,topMm:42,xMm:[8,99]} as const;
 /** front/back are stable storage keys: exterior/interior in configurable guides. */
@@ -420,6 +433,8 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   const totals=envelope&&{envelope,project:(p:Vec3)=>project(new Vector3(...p))};
   const dimensionLayout=options.dimensions===false||(sheet&&view==='back'&&!guide)?{dimensions:[],warnings:[]}:makeDimensions(visibleFurniture,anchor,[...notes.map(n=>n.rect),...labels],notes.map(n=>({a:{x:n.rect.x+(n.marker?12:0),y:n.rect.y+(n.marker?12:20)},b:n.target,kind:'leader'})),notes.map(n=>n.rect),{width,height},view,totals);
   warnings.push(...dimensionLayout.warnings);
+  const depth=envelope&&dimensionLayout.dimensions.find(d=>d.total==='profundidad'),fronts=depth&&hiddenFrontsInDepth(f,envelope,hidden);
+  if(depth&&fronts)depth.fronts=fronts;
   return {view,width,height,sheet,origin,camera:{right,forward,up},faces,edges,labels,notes,dimensions:dimensionLayout.dimensions,warnings:[...new Set(warnings)],anchor,transforms,scale,cx,cy,offsets};
 }
 export function pickAnchor(f: Furniture,p: Piece,screen:Point,options:SceneOptions={}): Vec3 {

@@ -17,4 +17,6 @@
 .piece-viewer .piece-viewer-group button:first-child{border-radius:7px 0 0 7px;margin-left:0}
 .piece-viewer .piece-viewer-group button:last-child{border-radius:0 7px 7px 0}
 .piece-viewer .piece-viewer-group button[aria-label]{min-width:36px;padding:4px 8px;font-size:16px;line-height:1}
-.piece-viewer .piece-viewer-reset{margin-left:auto}
+/* 0.8.51: solo cuando la vista cambió, sobre el dibujo: así la barra no gana un renglón. */
+.piece-viewer-frame{position:relative}
+.piece-viewer .piece-viewer-reset{position:absolute;z-index:1;top:18px;right:20px;font-size:13px;min-height:36px;padding:7px 10px}

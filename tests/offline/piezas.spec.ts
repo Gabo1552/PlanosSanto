@@ -67,7 +67,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Como el listado de OpenCutList: abrir Piezas alcanza. Sin guías, se generan solas para los muebles marcados.
  const {view,summary,groups,result}=await openPieces(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
- // Encabezado: Generar (naranja), Exportar, «Más» (Imprimir y Paquete de obra), Opciones y ayuda; debajo, la pestaña del modelo con la unidad.
+ // Encabezado: Exportar CSV (principal), Actualizar, «Más» (Imprimir y Paquete de obra), Opciones y ayuda.
  for(const name of ['Actualizar desde el modelo','Exportar CSV','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
  for(const name of ['Imprimir','Paquete de obra'])await expect(view.getByRole('button',{name,exact:true})).toHaveCount(0);
  await view.getByRole('button',{name:'Más',exact:true}).click();
@@ -76,10 +76,9 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await page.keyboard.press('Escape');await expect(listMenu).toHaveCount(0);await expect(view.getByRole('button',{name:'Más',exact:true})).toBeFocused();
  // Sin herrajes en este modelo: no hay renglón de herrajes.
  await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
- // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
- await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
- await expect(view.locator('.cutlist-doc-tab')).toContainText('Milímetro');
- if(result.modelName)await expect(view.locator('.cutlist-doc-tab strong')).toHaveText(result.modelName);
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos. 0.8.51: en Piezas es Exportar CSV, y Actualizar es secundario.
+ await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
+ await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCSS('background-color','rgb(255, 255, 255)');
 
  // Resumen: placa del modelo (sin ficha), dos cantos pintados y la mezcla de materiales («?», Σ rayadas).
  await expect(summary.locator('thead th')).toHaveText(['Tipo','Espesor / Material','Cantidad','Σ','Longitud','Área','Volumen']);
@@ -111,7 +110,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(board.locator('td.no')).toHaveText(['A','B']);// 0.8.45 (DIS-05): la letra de la pieza no es una alarma; va en el color de texto.
  await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(36, 36, 55)');
  // 0.8.42: con los códigos de la guía de la ventana (P01, P02…, los del PDF) el listado va por código.
- await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada · 609,6 × 406,4 × 19,05 · Jade synthetic)');
+ await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');
  await expect(board.locator('tbody tr').nth(1).locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
  // Cantos: una fila por tira, «Pieza – Largo superior» o «Ancho izquierdo» (los lados de la tabla de Muebles), con su L.
@@ -228,7 +227,7 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  // El canto sin ancho en la ficha: aviso rojo en la fila y en su sección, ancho aproximado en rojo.
  await expect(cells(rows.nth(1)).nth(1)).toHaveText('Ir a la sección Canto ABS sin ancho / 0,8 mm x 19,05 mmAncho no definido');
  await expect(rows.nth(1).locator('.cutlist-warn')).toHaveText('Ancho no definido');
- await expect(cells(rows.nth(1)).locator('nth=5')).toHaveText('0,000 m³');
+ await expect(cells(rows.nth(1)).locator('nth=5')).toHaveText('—Menos de 0,001 m³');
  expect(result.edgeSections[0]).toMatchObject({name:'Canto ABS sin ancho',missing:['ancho'],totals:{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:0.00003}});
  const tapeGroup=groups.filter({has:page.getByRole('heading',{level:3,name:'Canto ABS sin ancho / 0,8 mm x 19,05 mm'})});
  await expect(tapeGroup.locator('.cutlist-group-bar .cutlist-warn')).toHaveText('Ancho no definido');

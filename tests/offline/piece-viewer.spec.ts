@@ -48,6 +48,8 @@ test('Muebles: girar, acercar, elegir, separar y mover piezas solo en la vista',
  // Wheel zoom.
  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,-300);await expect(stage).not.toHaveAttribute('data-zoom','1.00');
  await page.getByRole('button',{name:'Restablecer',exact:true}).click();await expect(stage).toHaveAttribute('data-zoom','1.00');
+ // 0.8.51: it only shows over the drawing while the view is changed, and the keyboard stays in the viewer.
+ await expect(page.getByRole('button',{name:'Restablecer',exact:true})).toHaveCount(0);await expect(stage).toBeFocused();
  // Moving a door reveals the interior: only that piece moves, and nothing claims to change the model.
  const before=await points(page,'PLACARD/puerta-izq'),shelf=await points(page,'PLACARD/estante-izq-1');
  await page.getByRole('button',{name:'Mover piezas',exact:true}).click();

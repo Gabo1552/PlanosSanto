@@ -106,7 +106,8 @@ test('A4 composición inviable informa ajustes y no recorta notas ni genera hoja
  for(let index=0;index<6;index++){
   await showIds(page);await page.getByRole('button',{name:'Agregar nota',exact:true}).click();await page.getByRole('button',{name:'Seleccionar P01',exact:true}).click();await page.getByLabel('Texto de la nota').fill((`Indicación ${index+1}. Revisar fijaciones y alineación de todas las piezas antes de realizar el montaje. `).repeat(2).slice(0,200));
  }
- await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.locator('.ux-notices').getByRole('alert')).toContainText(/no caben legiblemente|no cabe legiblemente/i);await expect(page.locator('.ux-notices').getByRole('alert')).toContainText(/Acortá|reducí|ajust/i);expect(existsSync(resolve(info.outputDir,'PlanosSanto-A4.pdf'))).toBe(false);
+ await expect(page.locator('.planos-sheet-alert')).toBeVisible();
+ await page.getByRole('button',{name:'Exportar PDF A4',exact:true}).click();await expect(page.locator('.ux-notices').getByRole('alert')).toContainText('El PDF no se exportó: revisá el aviso de la hoja.');const problem=page.getByRole('region',{name:'Vista previa del PDF A4',exact:true}).getByRole('alert');await expect(problem).toContainText(/no caben legiblemente|no cabe legiblemente/i);await expect(problem).toContainText(/Acortá|reducí|ajust/i);expect(existsSync(resolve(info.outputDir,'PlanosSanto-A4.pdf'))).toBe(false);
 });
 
 test('A4 visor: los líderes se pintan antes de las máscaras y textos de cotas; mover sigue disponible',async({page},info)=>{

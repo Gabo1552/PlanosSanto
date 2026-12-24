@@ -6,6 +6,7 @@
 import type {Furniture} from '../../lib/model';
 import {moduleFromName} from '../../lib/naming';
 import {furnitureEnvelope,isNoteNotice} from '../../lib/scene';
+import {isDimensionNotice} from '../../lib/dimensions';
 
 export type FurnitureCheckKind='repeated'|'generic'|'size'|'nested';
 export type FurnitureCheck={kind:FurnitureCheckKind;furnitureIds:string[];text:string};
@@ -96,3 +97,5 @@ export function viewWarnings(scene:readonly string[],layout:readonly string[]):s
   const plain=(text:string)=>text.replace(/^(?:Exterior|Interior): /,'');
   return [...new Set([...scene,...layout.filter(text=>!scene.includes(plain(text))&&!/^El listado no cabe /.test(text))])];
 }
+/** 0.8.51: los avisos del dibujo que no dejan componer la hoja (los de cotas y notas solo informan). */
+export const blockingWarnings=(scene:readonly string[]):string[]=>scene.filter(text=>!isDimensionNotice(text)&&!isNoteNotice(text));

@@ -71,7 +71,7 @@ class DrawComponentToolTest < Minitest::Test
     assert_equal [@board],@furniture.entities.to_a;assert_includes @board.points,pt(0,0,0)
     assert_equal [@furniture,component],@model.entities.to_a
     assert_equal [component],@model.selection.to_a
-    assert_match(/Pieza «Pieza 1» creada y seleccionada: 600mm × 400mm × 18mm/,Sketchup.status_text)
+    assert_equal 'Pieza «Pieza 1» creada: 600mm × 400mm × 18mm. Para corregirla escribí ancho;alto;espesor (un número solo cambia el espesor). Esc sale.',Sketchup.status_text
     assert_equal :corner,@tool.phase;assert_equal 'Ancho;alto;espesor',Sketchup.vcb_label
     # The analysis takes it as a piece by its geometry: no extra attribute needed.
     node=PlanosSanto::NameManager.new(@model).inventory[:index][component.persistent_id.to_s]
@@ -609,6 +609,8 @@ class DrawComponentToolTest < Minitest::Test
     open_group(Geom::Transformation.new);@tool.activate
     draw_floor;click(600,400);assert_match(/aparece en las 2 copias/,Sketchup.status_text)
     type('700;450');assert_match(/aparece en las 2 copias/,Sketchup.status_text)
+    # 0.8.51: el aviso va antes de la ayuda y todo entra en la barra de estado.
+    assert_operator Sketchup.status_text.index('2 copias'),:<,Sketchup.status_text.index('Para corregirla');assert_operator Sketchup.status_text.length,:<=,185
   end
 
   # H6: una pieza suelta no es un mueble acostado; adentro de un mueble acostado el aviso sigue.

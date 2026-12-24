@@ -47,8 +47,8 @@ test('atajos: Alt+número cambia de módulo y Ctrl+S guarda con las mismas prote
  await page.keyboard.press('Control+Shift+E');await expect(page.getByRole('alert')).toContainText('No se puede exportar');expect(count('pdf')).toBe(0);
  await page.keyboard.press('Alt+3');await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Lateral atajo');
- await expect(rail(page,'Muebles').locator('.ux-rail-badge')).toHaveCount(1);await expect(rail(page,'Muebles')).toHaveAttribute('title',/Guía sin guardar/);await expect(rail(page,'Muebles')).toHaveAccessibleDescription('Guía sin guardar');
- await expect(rail(page,'Planos A4').locator('.ux-rail-badge')).toHaveCount(1);await expect(rail(page,'Inicio').locator('.ux-rail-badge')).toHaveCount(0);
+ // 0.8.51: lo sin guardar de la guía se ve una vez, en la barra; el riel lo sigue diciendo a los lectores de pantalla.
+ await expect(page.locator('.ux-project-chip')).toContainText('Sin guardar');await expect(page.locator('.ux-rail-badge')).toHaveCount(0);await expect(rail(page,'Muebles')).toHaveAttribute('title',/Guía sin guardar/);await expect(rail(page,'Muebles')).toHaveAccessibleDescription('Guía sin guardar');
  await name.focus();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);
  await expect(page.getByRole('status').filter({hasText:'Guía guardada'})).toBeVisible();await expect(rail(page,'Muebles')).not.toHaveAttribute('title',/Guía sin guardar/);});
 
@@ -126,7 +126,7 @@ test('un aviso de éxito que desaparece con el puntero o el foco encima no deja 
 test('una guía recién generada o la opción Sincronizar nombres no piden descartar cambios',async({page},info)=>{
  await boot(page,info.outputDir);
  await openOptions(page);await page.getByRole('checkbox',{name:'Sincronizar nombres de grupos y piezas en SketchUp',exact:true}).uncheck();
- await expect(page.locator('.ux-project-chip')).toContainText('Sin guía');await expect(page.locator('.ux-project-chip')).not.toContainText('Cambios pendientes');
+ await expect(page.locator('.ux-project-chip')).toContainText('Sin guía');await expect(page.locator('.ux-project-chip')).not.toContainText('Sin guardar');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  const confirm=page.locator('.ux-confirm'),scans=count('scan'),generates=count('generate');

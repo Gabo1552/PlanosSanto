@@ -1,7 +1,9 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {canRotate,legendKey,optimizeBoards,packSheets,usable,type BoardGroup,type CutSettings,type SheetLayout,type SheetPiece,type SheetSpec} from '../sketchup_offline/ui/sheetOptimizer';
 import {DEFAULT_CUT,cutFields,cutText,edgeToBuy,edgeTotals,parseCut,readCutText} from '../sketchup_offline/ui/workshopRules';
-import {fichaText,matchesMaterial,pieceProblems} from '../sketchup_offline/ui/SheetOptimizationView';
+import * as React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {EdgeTotalsView,fichaText,matchesMaterial,pieceProblems} from '../sketchup_offline/ui/SheetOptimizationView';
 import {packExperto} from '../sketchup_offline/ui/expertoOptimizer';
 import type {Catalog,CatalogItem,Geometry,OrderPlan,OrderRow} from '../sketchup_offline/ui/WorkshopPanel';
 
@@ -146,6 +148,12 @@ describe('0.8.49 · una fila por canto y ancho de rollo',()=>{
   const groups=[board('mel',18,['a','c']),board('mel',25,['b'])],{lines,outside}=edgeTotals(p,edges,groups);
   expect(outside).toBeUndefined();expect(lines.map(l=>[l.label,l.sku,l.widthMm,l.sides,l.pieces])).toEqual([['Canto Blanco · ancho 22 mm','CB',22,3,2],['Canto Blanco · ancho 45 mm','CB',45,3,1]]);
   expect(lines[0].metres).toBeCloseTo(2.3,9);expect(lines[1].metres).toBeCloseTo(1.8,9);
+  // 0.8.51: en la tabla, el nombre y el SKU salen una vez para los dos anchos.
+  vi.stubGlobal('React',React);
+  const html=renderToStaticMarkup(React.createElement(EdgeTotalsView,{plan:p,catalog:edges,boards:groups as never}));
+  vi.unstubAllGlobals();
+  expect(html.match(/Canto Blanco/g)).toHaveLength(1);expect(html).toMatch(/<th scope="rowgroup" rowSpan="2"[^>]*>Canto Blanco <span>CB<\/span><\/th>/i);
+  expect([...html.matchAll(/workshop-edge-width"[^>]*>([^<]+)</g)].map(m=>m[1])).toEqual(['22 mm','45 mm']);
   // Sin las placas de Ruby, el espesor sale de la pieza y da lo mismo.
   expect(edgeTotals(p,edges).lines).toEqual(lines);
  });

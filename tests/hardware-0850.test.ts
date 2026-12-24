@@ -45,9 +45,9 @@ describe('0.8.50 · correderas por par y en un renglón',()=>{
     const each=project().flatMap(f=>computeHardware({pieces:data().pieces.filter(p=>p.furnitureId===f.id)},[f],catalog).lines);
     expect(hardwareTotals(all,[])).toEqual(['7 bisagras','2 pares de correderas','4 tiradores']);
     expect(hardwareTotals([],[])).toEqual([]);
-    // La corredera y la bisagra agregadas a mano suman a las suyas; de lo demás, los renglones.
+    // La corredera y la bisagra agregadas a mano suman a las suyas; lo demás también va por unidades (0.8.51).
     const manual=manualLines([runner,{id:'m2',name:'Bisagra codo 0',quantity:2,catalogId:'bis'},{id:'m3',name:'Tornillo',quantity:200}],catalog);
-    expect(hardwareTotals(all,manual)).toEqual(['9 bisagras','3 pares de correderas','4 tiradores','1 agregado a mano']);
+    expect(hardwareTotals(all,manual)).toEqual(['9 bisagras','3 pares de correderas','4 tiradores','200 agregados a mano']);
     expect(hardwareTotals(each,manual)).toEqual(hardwareTotals(all,manual));
   });
 });
