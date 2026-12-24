@@ -339,7 +339,8 @@ module PlanosSanto
     def values(row);PROPOSED.values.flatten.to_h { |key| [key,JSON.parse(JSON.generate(row[key]))] };end
     def sheet(id);id.is_a?(String) && !id.empty? ? @catalog['items'].find { |item| item['id']==id && item['kind']=='sheet' } : nil;end
     def edge(id);id.is_a?(String) && !id.empty? ? @catalog['items'].find { |item| item['id']==id && item['kind']=='edge' } : nil;end
-    def piece(id);report['pieces'].find { |piece| piece['path'].join('/')==id };end
+    def pieces;@pieces ||= OclReader.by_path(report);end
+    def piece(id);pieces[id];end
     def known;@known ||= report['materials'].to_h { |material| [material['id'],material] };end
     def used_materials(id)
       piece=piece(id);return [] unless piece
@@ -377,7 +378,7 @@ module PlanosSanto
       end
       notes << note('orientation','Instancia espejada en el modelo: revisá la cara vista en la vista 2D.') if g['mirrored']
       orientation={'axes'=>[u,v],'frontSign'=>[[0,1],[1,2],[2,0]].include?([u,v]) ? 1 : -1,'flipX'=>false,'flipY'=>false}
-      observation=OclReader.projected_edges(report,row.merge(orientation),g)
+      observation=OclReader.projected_edges(report,row.merge(orientation),g,pieces:pieces)
       labels=observation['materials'].to_h { |m| [m['id'],m['name']] };bindings=[];unlinked=[];review=[];unread=[]
       sides=observation['sides'].each_with_index.map do |side,index|
         next 0 if side['status']=='observed_no_edge'

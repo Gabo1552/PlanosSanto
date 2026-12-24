@@ -125,6 +125,13 @@ STDIN.each_line do |line|
     view=model.respond_to?(:active_view) ? model.active_view : nil
     controller.reply(msg['id'],result:{'camera'=>view&.camera&.to_h,'transitions'=>view ? view.camera_calls.map(&:last) : [],
       'selection'=>model.selection.to_a.map(&:persistent_id),'activePath'=>(model.active_path || []).map(&:persistent_id)})
+  when '__model_path'
+    path=msg.fetch('data').fetch('path');model.define_singleton_method(:path) { path };controller.reply(msg['id'],result:true)
+  when '__open_model'
+    # 0.8.54: Windows abre otro archivo en la misma ventana: SketchUp entrega un objeto nuevo. `offset` cambia los ids.
+    data=msg.fetch('data');path=data.fetch('path');opened=NamesFixture.model;opened.define_singleton_method(:path) { path }
+    opened.entities.each { |e| e.persistent_id+=data['offset'] } if data['offset']
+    Sketchup.instance_variable_set(:@names_model,opened);controller.context_changed(opened,replaced:true);controller.reply(msg['id'],result:controller.smart_state)
   when '__names_add_piece'
     # 0.8.46 (UX-04): una pieza nueva en el primer mueble después de generar las guías (persistent id 15).
     root=model.entities[0];left=root.entities[0]

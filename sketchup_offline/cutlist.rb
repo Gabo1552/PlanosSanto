@@ -151,7 +151,7 @@ module PlanosSanto
       thickness=lengths[w].round(2)
       # Una pieza no rectangular no tiene ejes del pedido: los lados se miran igual, solo para decir qué está pintado.
       orientation=stage ? stage['orientation'] : {'axes'=>[u,v],'frontSign'=>[[0,1],[1,2],[2,0]].include?([u,v]) ? 1 : -1,'flipX'=>false,'flipY'=>false}
-      observation=OclReader.projected_edges(context['report'],row.merge(orientation),g)
+      observation=OclReader.projected_edges(context['report'],row.merge(orientation),g,pieces:context['pieces'])
       edges=SIDES.each_with_index.map do |side,index|
         edge=edge_side(side,stage && stage['sides'][index],stage && observation['sides'][index],context).merge('lengthMm'=>lengths[index<2 ? u : v].round(2))
         key=edge_key(edge)

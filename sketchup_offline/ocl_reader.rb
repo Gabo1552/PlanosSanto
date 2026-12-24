@@ -124,11 +124,17 @@ module PlanosSanto
         'materials' => materials, 'pieces' => pieces, 'warnings' => reasons, 'issues' => diagnostic['issues'],
         'production_ready' => false, 'manual_validation_pending' => true }
     end
+    # 0.8.54: piezas del recorrido por ruta (id de Muebles). Quien busca muchas lo arma una sola vez: comparar la ruta de
+    # todas en cada búsqueda crecía con el cuadrado de la obra.
+    def self.by_path(report)
+      report['pieces'].each_with_object({}) { |piece,index| index[piece['path'].join('/')] ||= piece }
+    end
+    # pieces: índice de .by_path si ya está armado.
     # Same handedness convention as orderProjection in the local UI. A camera
     # direction never establishes a manufacturing edge or a material binding.
-    def self.projected_edges(report,row,geometry)
+    def self.projected_edges(report,row,geometry,pieces: nil)
       axes=row['axes'];raise ExportError,'Elegí ejes distintos y cara antes de leer los cantos.' unless axes.is_a?(Array) && axes.size==2 && axes.uniq.size==2 && axes.all? { |v| v.is_a?(Integer) && v.between?(0,2) } && [-1,1].include?(row['frontSign'])
-      piece=report['pieces'].find { |p| p['path'].join('/')==row['id'] }
+      piece=(pieces || by_path(report))[row['id']]
       result={'pieceId'=>row['id'],'orientation'=>row.slice('axes','frontSign','flipX','flipY'),'mirrored'=>geometry['mirrored'],'sides'=>[],'confirmed'=>false,'complete'=>report['complete'],'materials'=>report['materials'].map { |m| m.slice('id','name','category','native_status','native_binding') }}
       u,v=axes;w=([0,1,2]-axes)[0]
       parity=[[0,1],[1,2],[2,0]].include?(axes) ? 1 : -1

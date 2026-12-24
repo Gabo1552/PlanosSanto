@@ -358,4 +358,21 @@ class CutlistTest < Minitest::Test
     error=assert_raises(PlanosSanto::ExportError) { PlanosSanto::Cutlist.for_model(model,nil,directory:@dir) }
     assert_match(/generá las guías/,error.message)
   end
+
+  # 0.8.54: Piezas, Maderera y los cantos buscan cada pieza por su ruta con un índice: con el doble de piezas, el doble de
+  # trabajo. Antes se armaba la ruta de todas las piezas en cada búsqueda (el cuadrado).
+  def test_pieces_are_found_by_path_without_walking_the_whole_list_each_time
+    joins=[10,40].map do |count|
+      @pieces=[];count.times { |i| piece("#{1+i/5}/#{100+i}",[600+i,400,18],{'-y'=>'edge-a'}) }
+      rep=report;total=0;rep['pieces'].each { |p| p['path'].define_singleton_method(:join) { |*args| total+=1;super(*args) } }
+      service=PlanosSanto::SupplierOrder.new(document,'huella',@catalog,material_proposal:->(id) { @workshop.native_proposal(rep,id,@catalog) })
+      list=PlanosSanto::Cutlist.build(document,service,rep,@catalog,guide:{},stored:nil)
+      assert_equal count,list['pieces'].sum { |p| p['ids'].length }
+      total
+    end
+    assert_operator joins[0],:>,0;assert_equal joins[0]*4,joins[1]
+  end
+  def test_a_repeated_path_keeps_the_first_piece_and_an_unknown_one_finds_nothing
+    index=R.by_path('pieces'=>[{'path'=>%w[1 2],'n'=>1},{'path'=>%w[1 2],'n'=>2}]);assert_equal 1,index['1/2']['n'];assert_nil index['1/3']
+  end
 end

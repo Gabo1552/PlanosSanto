@@ -59,7 +59,7 @@ module PlanosSanto
           check_analysis
         end
         return unless @smart_state && @smart_state['contextChanged']
-        smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'contextRestored'=>true,'error'=>nil)
+        smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>true,'error'=>nil)
         return
       end
       @context_invalid=true if replaced && @model.equal?(model)
@@ -67,8 +67,45 @@ module PlanosSanto
       stop_smart_tool(refresh:false)
       @quick_intent=nil;@palette_intent=nil
       @model_material_catalog=nil;@photo_material=nil; @photo_preview_active=false
-      smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>true,
+      # guideReturned (0.8.54): es otra vez el archivo de la guía de la ventana, con otro objeto (así vuelve en Windows).
+      smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>true,'guideReturned'=>guide_model?(model),
                   'error'=>'Cambió el modelo activo. Actualizá desde el modelo antes de continuar.')
+    end
+
+    # 0.8.54: en Windows hay un solo modelo abierto; al abrir otro y volver, SketchUp entrega otro objeto para el mismo
+    # archivo. Se reconoce por la ruta y por los ids de los muebles y de sus piezas, sin leer geometría ni escribir nada.
+    def remember_guide_model!
+      document=@session&.document
+      return unless document
+      pieces=document.fetch('furniture',[]).to_h do |root|
+        ids=[];Exporter.each_node([root]) { |node| ids << node['id'] if node['mesh'] }
+        [root['id'],ids]
+      end
+      @guide_model={'path'=>guide_path(@model),'pieces'=>pieces}
+    end
+
+    # «Guardar como» cambia la ruta sin avisar: se actualiza con cada pedido de la ventana.
+    def refresh_guide_path!
+      @guide_model['path']=guide_path(@model) if @guide_model && @model && !@context_invalid && Sketchup.active_model.equal?(@model)
+    end
+
+    def guide_path(model);model.respond_to?(:path) ? model.path.to_s.tr('\\','/').unicode_normalize(:nfc).downcase : '';end
+
+    # Un mueble que falta no impide reconocerlo (la ventana avisa cuál). Uno con el mismo id y otras piezas, sí: es otro.
+    def guide_model?(model)
+      return false unless @guide_model && model && !@guide_model['path'].empty? && guide_path(model)==@guide_model['path']
+      levels={}.compare_by_identity;found=lambda do |route|
+        route.split('/').reduce(model) do |owner,id|
+          entities=owner.equal?(model) ? model.entities : owner.definition.entities
+          level=levels[entities] ||= entities.select { |e| e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance) }.to_h { |e| [e.persistent_id.to_s,e] }
+          level[id] || (break nil)
+        end
+      end
+      present=@guide_model['pieces'].select { |id,_| found.call(id) }
+      !present.empty? && present.all? { |_,ids| ids.count { |id| found.call(id) }*2>=ids.length }
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo reconocer el modelo de la guía: #{error.class}")
+      false
     end
 
     # ARQ-03: one ModelWatch for the model of the open windows. Observers only
@@ -710,6 +747,7 @@ module PlanosSanto
       @request_action=msg['action'].to_s[0,40] if msg.is_a?(Hash)
       raise ExportError, 'Protocolo de extensión incompatible.' unless msg['version'] == 1 && id.is_a?(String) && id.length <= 100 && msg['action'].is_a?(String)
       data = msg['data'] || {}
+      refresh_guide_path!
       if msg['action'] == 'dirty' || msg['action'] == 'workshop_dirty'
         if msg['action']=='dirty';@dirty=data['value']==true;else;@workshop_dirty=data['value']==true;end
         reply(id, result: true)
@@ -1103,12 +1141,16 @@ module PlanosSanto
         @ui_ready=true
         {'ready'=>true,'intent'=>@quick_intent}
       when 'scan'
+        # 0.8.54: seguir con lo pendiente de la guía exige que el modelo abierto sea el suyo; si no, no se toca nada.
+        returned=data['resume']==true
+        raise ExportError,'El modelo abierto no es el de la guía. Volvé a abrir ese archivo para seguir con lo que no guardaste.' if returned && !guide_model?(Sketchup.active_model)
+        @guide_model=nil unless returned || (@model.equal?(Sketchup.active_model) && !@context_invalid)
         # 0.8.17 (cortes): App.tsx reanalyzes by itself 1.2 s after each click of
         # the brush. That scan used to stop the brush: painting «se detenía de vez
         # en cuando». A brush painting this same model keeps working.
         stop_smart_tool(refresh:false) unless brush_running? && Sketchup.active_model.equal?(@model)
         @smart_changed=false
-        @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'contextRestored'=>false,'error'=>nil)
+        @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>false,'error'=>nil)
         @model = Sketchup.active_model
         @context_invalid=false
         @session = NativeSession.new(@model)
@@ -1592,7 +1634,9 @@ module PlanosSanto
         end
       when 'generate'
         active!
-        @session.generate(data.fetch('ids'))
+        generated=@session.generate(data.fetch('ids'))
+        remember_guide_model!
+        generated
       when 'save'
         active!
         guide = @session.save(data.fetch('furniture'), data.fetch('revision'), sync_names: data['syncNames']==true, work_code: data['workCode'])
@@ -1611,6 +1655,7 @@ module PlanosSanto
           end
         end
         rebaseline_analysis!
+        refresh_guide_path!
         { 'guide' => guide, 'modelSaved' => saved == true, 'path' => @model.path.to_s, 'fingerprint' => @session.fingerprint, 'document' => @session.document, 'skippedNames' => @session.skipped_names || [], 'definitionNotes' => (@session.respond_to?(:definition_notes) && @session.definition_notes) || [], 'closeAfterSave' => data['closeAfterSave']==true && (data['saveFile']!=true || saved==true) }
       when 'pdf'
         active!
