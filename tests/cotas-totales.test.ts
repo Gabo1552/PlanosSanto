@@ -84,7 +84,7 @@ describe('Cotas totales del mueble (0.8.31)',()=>{
   it('ubica las totales por fuera del dibujo: el ancho abajo, el alto al costado, sin tapar notas ni otras cotas',()=>{
     for(const [yaw,pitch] of [[-15,25],[-40,30],[10,20]]){
       const f=wardrobe();f.presentation!.cameras={front:{yaw,pitch}};
-      f.notes=[{id:'00000000-0000-4000-8000-000000000001',pieceId:'PLACARD/lat-izq',anchor:[18,300,1200],position:[40,40],text:'Fijar a la pared'}];
+      f.notes=[{id:'00000000-0000-4000-8000-000000000001',pieceId:'PLACARD/puerta-izq',anchor:[300,0,1200],position:[40,40],text:'Fijar a la pared'}];
       const scene=makeScene(f,{view:'front',layout:'sheet'}),hull=silhouette(scene),totals=scene.dimensions.filter(d=>d.total);
       expect(scene.warnings).toEqual([]);expect(totals).toHaveLength(3);
       for(const d of totals){

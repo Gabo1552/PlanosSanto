@@ -128,21 +128,21 @@ module PlanosSanto
       @directory=LocalFiles.utf8(directory);@path=File.join(@directory,'catalog.json')
     end
     def empty; {'schema'=>SCHEMA,'revision'=>0,'items'=>[]};end
-    DAMAGED='La biblioteca está dañada; no se sobrescribió. Restaurá una copia de seguridad.'
+    DAMAGED='La biblioteca está dañada; no se cambió nada. Abrí Materiales para restaurar la última copia.'
     def read;load[2];end
     # One bounded read: [bytes, parsed, migrated]. Backups and the on-disk schema
     # always describe exactly the bytes that were migrated.
-    def load
-      return [nil,nil,empty] unless File.exist?(@path)
-      raise ExportError,'La biblioteca es un enlace o no es un archivo; no se modificó.' if File.symlink?(@path) || !File.file?(@path)
-      bytes=File.open(@path,'rb') { |file| file.read(MAX_BYTES+1) } || ''.b
+    def load(path=@path)
+      return [nil,nil,empty] unless File.exist?(path)
+      raise ExportError,'La biblioteca es un enlace o no es un archivo; no se modificó.' if File.symlink?(path) || !File.file?(path)
+      bytes=File.open(path,'rb') { |file| file.read(MAX_BYTES+1) } || ''.b
       raise ExportError,'La biblioteca supera 8 MiB.' if bytes.bytesize>MAX_BYTES
       parsed=JSON.parse(bytes.dup.force_encoding(Encoding::UTF_8))
       [bytes,parsed,migrate(parsed)]
     rescue JSON::ParserError,EncodingError,ArgumentError
       raise ExportError,DAMAGED
     rescue SystemCallError => error
-      raise ExportError,"No se pudo leer la biblioteca (#{error.class.name.split('::').last}); no se modificó."
+      raise ExportError,"No se pudo leer la biblioteca: #{LocalFiles.reason(error)}"
     end
     # Explicit, in-memory and lossless. The file on disk keeps its old schema
     # until the next save, which first writes a verified pre-migration backup.
@@ -425,7 +425,7 @@ module PlanosSanto
         lock.flock(File::LOCK_UN) if lock
       end
     rescue SystemCallError,IOError => error
-      raise ExportError,"No se pudo guardar la biblioteca (#{error.class.name.split('::').last}); la versión anterior quedó intacta."
+      raise ExportError,"No se pudo guardar la biblioteca: #{LocalFiles.reason(error)} La versión anterior quedó intacta."
     end
     # RB-14 (0.8.46): copias de seguridad acotadas. Cada guardado de la biblioteca, del índice visual, de las fichas
     # archivadas y de los perfiles de maderera deja una copia en backups/, y nada las borraba. Después de cada
@@ -543,14 +543,13 @@ module PlanosSanto
       data['items'].group_by { |row| row['name'].unicode_normalize(:nfc).downcase }.values.select { |rows| rows.length>1 }.map { |rows| rows.map { |row| row['id'] } }
     end
     def export(target)
-      raise ExportError,'Elegí un archivo .json nuevo.' unless File.extname(target).downcase=='.json'
-      File.open(target,File::WRONLY|File::CREAT|File::EXCL|File::BINARY,0o600) { |file| file.write(JSON.pretty_generate(read));file.flush;file.fsync }
-    rescue Errno::EEXIST
-      raise ExportError,'Ese archivo ya existe; no se sobrescribió.'
+      raise ExportError,'Elegí un archivo .json.' unless File.extname(target).downcase=='.json'
+      LocalFiles.write_atomic(JSON.pretty_generate(read),target,'.json')
     end
   end
 
-  # 0.8.46 (RB-15, RB-16): rutas en UTF-8 y archivos que exporta la extensión (PDF, CSV, paquete de obra, TXT).
+  # 0.8.46 (RB-15, RB-16): rutas en UTF-8 y archivos que exporta la extensión (PDF, CSV, paquete de obra, TXT y, desde
+  # la 0.8.54, la copia de la biblioteca, el paquete ZIP y el informe de materiales).
   module LocalFiles
     module_function
 
@@ -588,6 +587,22 @@ module PlanosSanto
       text
     end
 
+    def read_json(path)
+      JSON.parse(read_utf8(path))
+    rescue JSON::ParserError
+      raise ExportError,"«#{File.basename(utf8(path))}» está cortado o no es un archivo JSON. Elegí otro."
+    end
+
+    # 0.8.54: la carpeta de datos no es un destino. Un informe guardado sobre catalog.json borraría la biblioteca.
+    DATA_FILES=%w[catalog.json material-assets.json material-states.json maderera-profiles.json].freeze
+    def outside_data!(target,directory)
+      folder=File.realpath(File.dirname(target)).downcase;data=File.realpath(directory).downcase
+      return target unless "#{folder}/".start_with?("#{data}/backups/") || folder==data && DATA_FILES.include?(File.basename(target).downcase)
+      raise ExportError,'Esa es la carpeta de datos de Planos Santo. Elegí otra para no pisar la biblioteca.'
+    rescue SystemCallError
+      target
+    end
+
     # RB-15: el diálogo de Windows solo pregunta si el nombre tipeado ya tenía la extensión. Si se la agrega acá
     # («plano» → «plano.pdf») y ese archivo existe, se pregunta antes de reemplazarlo; «No» cancela la exportación.
     # Sin UI.messagebox (nunca en SketchUp) no se pisa nada: se usa el primer nombre libre, «plano (2).pdf».
@@ -611,6 +626,31 @@ module PlanosSanto
       raise ExportError,"Ya existe «#{File.basename(target)}». Elegí otro nombre."
     end
 
+    # 0.8.54: la única traducción de los errores del sistema: qué pasó y qué hacer. Con `target` habla del archivo que se
+    # estaba exportando; sin él, de un archivo propio de la extensión o elegido por la persona.
+    NETWORK_ERRORS=%w[ENETDOWN ENETUNREACH ENETRESET EHOSTDOWN EHOSTUNREACH ECONNABORTED ECONNRESET ECONNREFUSED ENOTCONN ETIMEDOUT ESTALE EREMOTEIO EIO ENXIO ENODEV]
+      .select { |name| Errno.const_defined?(name) }.map { |name| Errno.const_get(name) }.freeze
+    FULL_ERRORS=%w[ENOSPC EDQUOT].select { |name| Errno.const_defined?(name) }.map { |name| Errno.const_get(name) }.freeze
+    LONG_NAME='el nombre es muy largo. Usá uno más corto.'
+    def reason(error,target=nil,folder: false)
+      case error
+      when Errno::EACCES,Errno::EPERM,Errno::EBUSY,Errno::EROFS
+        return 'la carpeta no deja escribir. Elegí otra.' if folder
+        target ? 'está abierto en otro programa (Excel, Acrobat) o la carpeta no deja escribir. Cerralo y probá de nuevo.' : 'el archivo está en uso o la carpeta no deja escribir. Cerralo y probá de nuevo.'
+      when Errno::ENAMETOOLONG then LONG_NAME
+      when Errno::ENOENT,Errno::ENOTDIR
+        return 'falta un archivo o su carpeta. Fijate que sigan en su lugar.' unless target
+        # Windows también contesta «no existe» cuando la ruta pasa de 260 letras o se cayó la red.
+        return LONG_NAME if File.directory?(File.dirname(target)) && (File.basename(target).length>200 || target.length>=250)
+        target.match?(%r{\A[\\/]{2}}) ? 'la carpeta ya no existe o la red no responde. Elegí otra.' : 'la carpeta ya no existe. Elegí otra.'
+      when Errno::EISDIR then 'ya hay una carpeta con ese nombre. Usá otro.'
+      when Errno::EINVAL then 'el nombre no sirve o el disco dejó de responder. Probá con otro nombre u otra carpeta.'
+      when *FULL_ERRORS then 'no queda espacio en el disco.'
+      when *NETWORK_ERRORS then 'el disco o la red no responde. Revisá la conexión y probá de nuevo.'
+      else target ? 'el sistema no lo dejó escribir. Probá en otra carpeta.' : 'el sistema no dejó usar el archivo. Probá de nuevo.'
+      end
+    end
+
     # Completo o nada: un temporal en la misma carpeta y después se renombra. En Windows, renombrar sobre un archivo
     # abierto en Excel o Acrobat da EACCES: se explica en lugar del error del sistema.
     def write_atomic(bytes,target,suffix)
@@ -619,12 +659,8 @@ module PlanosSanto
         File.rename(file.path,target)
       end
       target
-    rescue Errno::EACCES,Errno::EPERM,Errno::EBUSY
-      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: está abierto en otro programa (Excel, Acrobat) o la carpeta no deja escribir. Cerralo y probá de nuevo."
-    rescue Errno::ENOENT,Errno::ENOTDIR
-      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: la carpeta ya no existe. Elegí otra."
-    rescue Errno::ENOSPC
-      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: no queda espacio en el disco."
+    rescue SystemCallError,IOError => error
+      raise ExportError,"No se pudo guardar «#{File.basename(target)}»: #{reason(error,target)}"
     end
   end
 end

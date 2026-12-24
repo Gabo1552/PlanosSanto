@@ -1,17 +1,6 @@
-import {formatMeasure} from './materialLibraryModel';
-
 // Ayudas puras de la paleta Pintar (0.8.50). Sin puente ni DOM: las prueba vitest.
-type Searchable={name:string;sku?:string;supplier?:string;thicknessMm?:number|null;thicknessesMm?:number[]};
-// Los acentos van escapados: escritos tal cual, la paleta no abriría en una página que no declare UTF-8.
-const searchText=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
-const squash=(value:string)=>value.replace(/\s+/g,'');
-/** Sin acentos ni mayúsculas, por palabras en cualquier orden; los espacios de más o de menos no cuentan. */
-export function matchesSearch(item:Searchable,query:string){
- const words=searchText(query).split(/\s+/).filter(Boolean);if(!words.length)return true;
- const measures=[item.thicknessMm,...(item.thicknessesMm||[])].filter((value):value is number=>typeof value==='number'&&Number.isFinite(value));
- const text=searchText([item.name,item.sku,item.supplier,...measures.map(value=>`${value} mm ${formatMeasure(value)} mm`)].filter(Boolean).join(' '));
- return words.every(word=>text.includes(word))||squash(text).includes(words.join(''));
-}
+// 0.8.54: Materiales y la paleta buscan igual.
+export {matchesSearch} from './materialLibraryModel';
 const TAIL=13.2;
 // Ancho aproximado en letras: las mayúsculas anchas ocupan más.
 const width=(text:string)=>[...text].reduce((sum,letter)=>sum+(/[MWmw@%]/.test(letter)?1.45:/[A-ZÁÉÍÓÚÜÑ]/.test(letter)?1.2:1),0);

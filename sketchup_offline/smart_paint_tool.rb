@@ -3,6 +3,7 @@ require 'json'
 require 'time'
 require 'fileutils'
 require_relative 'hardware_model'
+require_relative 'native_paint'
 
 module PlanosSanto
   # Public SketchUp Tool. Hover, picking and queued selection never write model
@@ -18,7 +19,7 @@ module PlanosSanto
       instances=target['_instances'];{'_entity'=>instances.last,'_parents'=>instances[0...-1],'id'=>target['pieceId']}
     end
     def scales(instances)
-      m=instances.inject(Geom::Transformation.new) { |world,entity| world*entity.transformation }.to_a
+      m=(@native.respond_to?(:world) ? @native.world(instances) : OpenContext.product(instances)).to_a
       [m[0,3],m[4,3],m[8,3]].map { |axis| Math.sqrt(axis.sum { |v| v*v }).round(3) }
     end
     NO_SHEET='Canto sin placa: pintá primero la placa de esta pieza.'
@@ -330,6 +331,7 @@ module PlanosSanto
       instances=target['_instances']
       return HARDWARE if instances.any? { |entity| OccurrenceIndex.hardware?(entity) }
       return NOT_LEAF if entities_for(instances.last).any? { |entity| instance?(entity) && !OccurrenceIndex.hardware?(entity) }
+      return OpenContext::PIECE if OpenContext.piece_open?(@model,instances)
       return nil unless effective_scope=='unique'
       shared=shared_container(instances)
       return nil unless shared
@@ -442,7 +444,7 @@ module PlanosSanto
       @reselect_scheduled=false;false
     end
     def activate
-      @stopped=false;@deactivated_at=nil
+      @stopped=false;@deactivated_at=nil;@modifiers=0
       observe!
       @generation+=1 # transactions while inactive were not observed
       refresh_recents!
@@ -773,7 +775,14 @@ module PlanosSanto
       info=material_info
       info && info['color'] ? rgba(info['color'],alpha) : 'orange'
     end
-    def ui_scale;defined?(UI) && UI.respond_to?(:scale_factor) ? UI.scale_factor.to_f : 1.0;end
+    # Píxeles de la vista por píxel lógico. Desde SketchUp 2025 la vista ya mide, dibuja y recibe el mouse en píxeles
+    # lógicos (0.8.54: multiplicar otra vez agrandaba las barras dos veces); hasta 2024 son físicos.
+    LOGICAL_VIEW_SINCE=25
+    def self.sketchup_major;defined?(Sketchup) && Sketchup.respond_to?(:version) ? Sketchup.version.to_i : 0;end
+    def ui_scale
+      return 1.0 if self.class.sketchup_major>=LOGICAL_VIEW_SINCE
+      defined?(UI) && UI.respond_to?(:scale_factor) ? UI.scale_factor.to_f : 1.0
+    end
     def point_class;defined?(Geom::Point3d) ? Geom::Point3d : Sketchup::Point;end
     # 0.8.20: the tooltip is a dark box (the bar's colours) with light text, at
     # TEXT_SIZE, beside the cursor badge (34 logical px from the hot spot) and
@@ -1220,6 +1229,7 @@ module PlanosSanto
     end
     def onMouseMove(flags,x,y,view)
       @mouse=[x,y];key=nil
+      modifiers_seen!(flags)
       sampling_released!(flags)
       copies_seen!(flags)
       # Pintura en vista (0.8.17): the bars and the strip are resolved BEFORE the
@@ -1237,7 +1247,7 @@ module PlanosSanto
         @hover=nil;@target=nil;@preview=nil;@hit_key=nil;@failed_key=nil;@triangles=[];@outline=[];@normal_line=[];@copy_triangles=[];@copy_outline=[]
         @service.cancel;emit('Apuntá a una cara de una pieza.',hover: :clear);invalidate(view);return
       end
-      key=[target['pieceId'],immediate? && @options['mode']=='sheet' && !@sampling ? nil : target['faceIds'],@generation,@depth,@stack_count,effective_scope]
+      key=[target['pieceId'],immediate? && @options['mode']=='sheet' && !@sampling ? nil : target['faceIds'],@generation,@depth,@stack_count,effective_scope,open_key]
       # An unexpected failure is not recomputed on every move: only a new key retries.
       return invalidate(view) if key==@failed_key
       unless key==@hit_key
@@ -1426,7 +1436,24 @@ module PlanosSanto
       # Instant, through the limiter: drops a stale pending hover and resets the signature.
       emit("Material activo: #{chosen['name']}. Hacé clic en otra pieza.")
     end
+    # 0.8.54: hasta SketchUp 2027, en Windows, onKeyDown puede traer mal las teclas modificadoras (documentado, sin
+    # decir cómo). Lo único que se corrige es un caso reconocible: que llegue el código físico de la propia tecla (Tab,
+    # 1 a 6). Ahí valen Ctrl, Mayús y Alt según sus propias teclas y el mouse; cualquier otro valor se usa tal cual.
+    KEY_CODES={9=>15,49=>2,50=>3,51=>4,52=>5,53=>6,54=>7}.freeze
+    MODIFIER_KEYS={16=>:SHIFT_MASK,17=>:CTRL_MASK,18=>:ALT_MASK}.freeze
+    def key_flags(key,flags)
+      value=flags.to_i
+      return value unless KEY_CODES.key?(key) && (value & 0xFF)==KEY_CODES[key]
+      return value unless Sketchup.respond_to?(:platform) && Sketchup.platform==:platform_win && self.class.sketchup_major<27
+      @modifiers.to_i
+    end
+    def modifier_key!(key,down)
+      name=MODIFIER_KEYS[key];return unless name
+      mask=self.class.const_get(name);@modifiers=down ? @modifiers.to_i|mask : @modifiers.to_i&~mask
+    end
+    def modifiers_seen!(flags);@modifiers=flags&(SHIFT_MASK|CTRL_MASK|ALT_MASK) if flags.is_a?(Integer);end
     def onKeyDown(key,repeat,flags,view)
+      modifier_key!(key,true);flags=key_flags(key,flags)
       repeated=repeat.is_a?(Integer) && repeat>1
       # PINTURA-07: held key -> temporary eyedropper (true keeps Alt off the Windows menu).
       if immediate? && @select_material && eyedropper_codes.include?(key)
@@ -1546,6 +1573,7 @@ module PlanosSanto
       true
     end
     def onKeyUp(key,_repeat,_flags,view)
+      modifier_key!(key,false)
       copies_held!(false,view) if copies_codes.include?(key) && @copies_held
       return false unless @sampling && eyedropper_codes.include?(key)
       stop_sampling;emit("#{MODE_LABELS[@options['mode']]}: hacé clic en una pieza. Escape termina.")
@@ -2393,7 +2421,8 @@ module PlanosSanto
       {'enabled'=>true,'withoutSheet'=>0,'evaluated'=>0,'truncated'=>true,'error'=>'No se pudo evaluar lo que falta pintar.'}
     end
     def ensure_missing!
-      return @missing_state if @missing_state && @missing_state[:generation]==@generation
+      return @missing_state if @missing_state && @missing_state[:generation]==@generation && @missing_open==open_key
+      @missing_open=open_key
       @missing_state=begin
         compute_missing
       rescue StandardError
@@ -2507,8 +2536,12 @@ module PlanosSanto
       xyz=3.times.map { |row| matrix[row]*a[0]+matrix[4+row]*a[1]+matrix[8+row]*a[2]+matrix[12+row] }
       defined?(Geom::Point3d) ? Geom::Point3d.new(*xyz) : Sketchup::Point.new(*xyz)
     end
+    # World matrix (array of 16) of a complete path, right with a group open too.
+    def world_matrix(instances);OpenContext.world(@model,instances).to_a;end
+    # Abrir o cerrar un grupo cambia las coordenadas de lo de adentro: lo ya calculado se rehace.
+    def open_key;OpenContext.path(@model).map(&:object_id);end
     def build_overlay(target)
-      transformation=target['_instances'].inject(Geom::Transformation.new) { |world,entity| world*entity.transformation }.to_a
+      transformation=world_matrix(target['_instances'])
       mesh=target['_face'].mesh(0);points=mesh.points.map { |point| world_point(point,transformation) }
       polygons=mesh.polygons.map { |polygon| polygon.map { |index| index.abs-1 } }
       @triangles=polygons.flat_map do |indices|

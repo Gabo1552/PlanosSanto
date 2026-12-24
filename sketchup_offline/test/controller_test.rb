@@ -21,7 +21,8 @@ module UI
     def initialize(_options); @callbacks = {}; @visible = false; @front_count = 0; end
     def set_file(path); @file = path; end
     def add_action_callback(name, &block); @callbacks[name] = block; end
-    def set_can_close(&block); @can_close = block; end
+    def set_can_close(&block); @can_close = block; @cached_no=false; (@guards||=[]) << block; end
+    attr_reader :guards
     def set_on_closed(&block); @closed = block; end
     def show; @visible = true; end
     def visible?; @visible; end
@@ -29,7 +30,12 @@ module UI
     def execute_script(script); @script = script; (@scripts ||= []) << script; end
     def close; try_close; end
     def try_close
-      return false unless @can_close.call
+      # SketchUp 2026.2 guarda el «no» y no vuelve a llamar al bloque (nota de HtmlDialog#set_can_close). Que registrar
+      # el bloque otra vez lo limpie es una suposición de este doble: la documentación no lo dice.
+      return false if @cached_no
+      answer=@can_close.call
+      @cached_no=true if Sketchup.version.start_with?('26.2') && !answer
+      return false unless answer
       @visible = false; @closed.call; true
     end
   end
@@ -54,6 +60,24 @@ class NativeControllerTest < Minitest::Test
     refute @dialog.try_close
     @controller.handle(JSON.generate({ 'version' => 1, 'id' => 'clean', 'action' => 'dirty', 'data' => { 'value' => false } }))
     assert @dialog.try_close
+  end
+  def test_after_answering_no_the_window_still_closes_in_every_version
+    %w[24.0.594 25.0.571 26.1.189 26.2.10 27.0.1].each do |version|
+      Sketchup.stub(:version,version) do
+        setup;dirty=lambda { |value| @controller.handle(JSON.generate({ 'version' => 1, 'id' => 'd', 'action' => 'dirty', 'data' => { 'value' => value } })) }
+        dirty.call(true)
+        2.times { refute @dialog.try_close,version;UI.flush_timers }
+        assert_equal version.start_with?('26.2','27') ? 3 : 1,@dialog.guards.length,"#{version}: antes de 2026.2 se registra una sola vez"
+        dirty.call(false);assert @dialog.try_close,"#{version}: después de guardar cierra"
+      end
+    end
+  end
+  def test_a_window_closed_before_the_new_registration_is_left_alone
+    Sketchup.stub(:version,'26.2.10') do
+      @controller.handle(JSON.generate({ 'version' => 1, 'id' => 'd', 'action' => 'dirty', 'data' => { 'value' => true } }))
+      old=@dialog;refute old.try_close;old.set_can_close { true };assert old.try_close
+      UI.flush_timers;assert_equal 2,old.guards.length
+    end
   end
   def test_reply_roundtrips_quoted_model_text_as_data
     value = { 'text' => "\"</script><script>evil()</script>\\\n\u2028" }

@@ -43,15 +43,20 @@ module PlanosSanto
       result = { 'pieceId' => target['pieceId'], 'faceId' => target['faceIds'].first,
                  'side' => @options['side'], 'selectable' => false, 'issues' => [] }
       unless material
-        ancestor = target['_instances'].reverse.find { |instance| instance.respond_to?(:material) && instance.material }
-        if ancestor
-          inherited = ancestor.material
+        inherited = @verdicts.inherited(target['_instances'])
+        # 0.8.54: a linked inherited material is taken like the brush's Alt+click does; only an unlinked one is refused.
+        if inherited && MaterialResolver.observe_binding(inherited)['status'] != 'absent'
+          material = inherited
+          result['inherited'] = true
+        elsif inherited
           return result.merge('status' => 'inherited', 'materialId' => inherited.entityID.to_s,
                               'name' => material_name(inherited),
                               'issues' => ['Material heredado del grupo o componente. Vinculalo y revisá su aplicación sobre la cara antes de pintar.'])
         end
-        return result.merge('status' => 'unpainted', 'name' => 'Sin material en esta cara',
-                            'issues' => ['La cara no tiene un material físico asignado.'])
+        unless material
+          return result.merge('status' => 'unpainted', 'name' => 'Sin material en esta cara',
+                              'issues' => ['La cara no tiene un material físico asignado.'])
+        end
       end
       result.merge!('materialId' => material.entityID.to_s, 'name' => material_name(material))
       observation = MaterialResolver.observe_binding(material)

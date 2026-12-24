@@ -263,18 +263,22 @@ function diagram(page:PDFPage,f:Furniture,fonts:Fonts,view:View,scene:ReturnType
   for(const dimension of scene.dimensions){
     for(const s of dimension.segments)segment(s.a,s.b,s.kind==='extension'?0.7:1,s.kind==='extension'?rgb(139/255,148/255,160/255):rgb(75/255,85/255,99/255));
   }
+  // 0.8.54: every line of notes and codes first, then every circle and box, so no line crosses a number or a code.
   for(const note of scene.notes){
     const start={x:note.rect.x+12,y:note.rect.y+12},end=note.target;
     segment(start,end,1.8);
     const angle=Math.atan2(end.y-start.y,end.x-start.x);
     for(const a of [-0.43,0.43])segment(end,{x:end.x-9*Math.cos(angle+a),y:end.y-9*Math.sin(angle+a)},1.8);
+  }
+  for(const label of scene.labels)segment(label.anchor,{x:label.x+label.w/2,y:label.y+12},1);
+  for(const note of scene.notes){
+    const start={x:note.rect.x+12,y:note.rect.y+12};
     page.drawCircle({x:x(start.x),y:PAGE_H-y(start.y),size:12*SCALE,color:WHITE,borderColor:BLUE,borderWidth:1.5*SCALE});
     const value=String(note.number),size=13*SCALE;
     text(page,value,x(start.x)-fonts.regular.widthOfTextAtSize(value,size)/2,y(start.y-8),size,fonts.regular,BLUE);
   }
   for(const label of scene.labels){
     const caption=label.quantity&&label.quantity>1?`${label.code} ×${label.quantity}`:label.code;
-    segment(label.anchor,{x:label.x+label.w/2,y:label.y+12},1);
     page.drawRectangle({x:x(label.x),y:PAGE_H-y(label.y+24),width:label.w*SCALE,height:24*SCALE,color:WHITE,borderColor:INK,borderWidth:0.9});
     const size=13*SCALE;
     text(page,caption,x(label.x+label.w/2)-fonts.regular.widthOfTextAtSize(caption,size)/2,y(label.y+4),size,fonts.regular,INK);

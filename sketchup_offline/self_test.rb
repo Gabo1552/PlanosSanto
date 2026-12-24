@@ -9,6 +9,7 @@ require_relative 'workshop'
 require_relative 'paint_materials'
 require_relative 'photo_material'
 require_relative 'smart_paint'
+require_relative 'smart_paint_tool'
 require_relative 'draw_component_tool'
 require_relative 'piece_grain'
 require_relative 'hardware_model'
@@ -211,7 +212,16 @@ module PlanosSanto
       @done&.call(self)
     end
 
-    def later(&block);@timers.start_timer(PAUSE,false,&block);end
+    # Antes de SketchUp 2023.1 un temporizador de una vez se repite mientras hay un diálogo abierto (UI.start_timer):
+    # se para adentro y corre una sola vez, para no repetir un paso.
+    def later
+      ran=false;id=nil
+      id=@timers.start_timer(PAUSE,false) do
+        next if ran
+        ran=true;@timers.stop_timer(id) if id && @timers.respond_to?(:stop_timer)
+        yield
+      end
+    end
     def clock;Process.clock_gettime(Process::CLOCK_MONOTONIC);end
     def passed?(id);@results.any? { |row| row.id==id && row.status=='pass' };end
     def title_of(id);(@results.find { |row| row.id==id } || checks.find { |row| row.id==id })&.title || id;end
@@ -310,6 +320,7 @@ module PlanosSanto
         Check.new('units','Lectura de medidas escritas',nil,[method(:check_units)]),
         Check.new('draw','Dibujar pieza: clic, medidas, corrección y Deshacer',nil,draw_steps),
         Check.new('mirror','Dibujar pieza dentro de un grupo espejado',nil,mirror_steps),
+        Check.new('highlight','Resaltado del pincel con un grupo abierto',nil,highlight_steps),
         Check.new('materials','Crear e instalar materiales (color y foto)',nil,[method(:create_materials),method(:install_materials)]),
         Check.new('sheet','Pintar una placa y Deshacer','materials',sheet_steps),
         Check.new('edges','Pintar 1, 2 y 4 cantos y Deshacer','materials',[1,2,4].flat_map { |count| edge_steps(count) }),
@@ -408,6 +419,60 @@ module PlanosSanto
           nil
         end
       ]
+    end
+
+    # Un estante girado y corrido dentro de un grupo girado y corrido. Con el grupo abierto SketchUp informa el estante en
+    # coordenadas del mundo: el resaltado tiene que seguir en el mismo lugar. Solo calcula, no elige el pincel ni pinta.
+    def highlight_steps
+      center=nil
+      open=lambda do |what,path|
+        [lambda { @model.active_path=path.call;nil },eventually("No se abrió #{what}.") { @model.active_path.to_a==path.call }]
+      end
+      [
+        lambda do
+          raise Skip,'Esta versión de SketchUp no deja abrir un grupo desde la extensión (hace falta 2020).' unless @model.respond_to?(:active_path=)
+          @group,@board=operation do
+            group=@model.entities.add_group
+            piece=box(group.entities,'Estante',[600.0,400.0,18.0],[0.0,0.0,0.0])
+            piece.transformation=turned([300.0,100.0,50.0],60);group.transformation=turned(ORIGIN,30)
+            [group,piece]
+          end
+          center=highlight_center(@group.transformation*@board.transformation)
+          away=highlight_away(center);verify(away<0.5,"Con el grupo cerrado, el resaltado quedó a #{number(away)} mm de la pieza.")
+          bars_note;nil
+        end,
+        *open.call('el grupo',lambda { [@group] }),
+        lambda do
+          away=highlight_away(center);verify(away<0.5,"Con el grupo abierto, el resaltado quedó a #{number(away)} mm de la pieza.")
+          verify(brush.refusal_for(board_target).nil?,'Con el grupo abierto, el pincel no deja pintar la pieza.');nil
+        end,
+        *open.call('la pieza',lambda { [@group,@board] }),
+        lambda { verify(brush.refusal_for(board_target)==OpenContext::PIECE,'Con la pieza abierta, el pincel no pide cerrar el grupo.');nil },
+        lambda { @model.active_path=nil;nil },
+        eventually('El grupo no se cerró.') { @model.active_path.to_a.empty? }
+      ]
+    end
+    def turned(at,degrees)
+      angle=degrees*Math::PI/180;c=Math.cos(angle);s=Math.sin(angle)
+      Geom::Transformation.new([c,s,0.0,0.0, -s,c,0.0,0.0, 0.0,0.0,1.0,0.0, *at.map { |value| value*MM },1.0])
+    end
+    def brush
+      SmartPaintTool.new(@model,service:nil,options:{'mode'=>'sheet','side'=>'both','scope'=>'unique','allowShared'=>false,'immediate'=>true},on_event:lambda { |_| },guard:lambda {},
+        swatches:lambda { |_mode| [] },pick_material:lambda { |_id,_mode| })
+    end
+    def board_face;@board.definition.entities.grep(Sketchup::Face).find { |face| direction(face)=='+z' } || raise(Failure,'La pieza no tiene cara de arriba.');end
+    def board_target;{'pieceId'=>'','faceIds'=>[],'_instances'=>[@group,@board],'_face'=>board_face};end
+    def middle(points);points.map(&:to_a).transpose.map { |values| values.minmax.sum/2/MM };end
+    def highlight_center(world);middle(board_face.vertices.map { |vertex| world*vertex.position });end
+    def highlight_away(center)
+      tool=brush;tool.build_overlay(board_target)
+      Math.sqrt(middle(tool.instance_variable_get(:@triangles)).zip(center).sum { |a,b| (a-b)**2 })
+    end
+    # Desde SketchUp 2025 la vista ya mide en píxeles lógicos: si las barras ocuparan de más, se ve acá.
+    def bars_note
+      view=@model.active_view;bands=brush.ui_layout(view)&.fetch(:bands)
+      return unless bands && bands[:strip]
+      note("Las barras del pincel ocupan #{number(bands[:top][3]-bands[:top][1]+bands[:strip][3]-bands[:strip][1])} de #{view.vpheight} px de alto de la vista.")
     end
 
     def look_at(point)
@@ -606,16 +671,20 @@ module PlanosSanto
         lambda do
           furniture;paint_all('wood');@before=state
           axis=grain_axis('plinth');verify(axis==0,'La veta automática del zócalo no va a lo largo.')
+          @print=ModelWatch.fingerprint(@model)
           PieceGrain.new(@model,catalog:@catalog).change([@ids['plinth']],'rotate');nil
         end,
         lambda do
           verify(grain_axis('plinth')==2,'Girar no cambió la veta del zócalo.')
           turn=texture_turn(face_of('plinth','-y'),2)
+          @turned=ModelWatch.fingerprint(@model)
+          verify(@turned!=@print,'Girar la veta no cambió la huella del modelo: la ventana no se enteraría.')
           verify(near?(turn[0].abs,100/TEXTURE[0],0.01) && near?(turn[1],0,0.01),
             "La textura no acompañó el giro: en 100 mm a lo alto avanza #{turn.map { |v| number(v) }.join(' y ')} de foto.")
           nil
         end,
-        undo_step,undone('Un solo Deshacer no volvió la veta atrás.')
+        undo_step,undone('Un solo Deshacer no volvió la veta atrás.'),
+        lambda { verify(ModelWatch.fingerprint(@model)!=@turned,'Deshacer la veta no cambió la huella del modelo: la ventana no se enteraría.');nil }
       ]
     end
 
@@ -799,8 +868,17 @@ module PlanosSanto
        'Ruby'=>RUBY_VERSION,'600 sin unidad'=>(value=millimeters('600')) ? "#{number(value)} mm" : 'no se entiende',
        'Separador decimal'=>region.respond_to?(:decimal_separator) ? region.decimal_separator : 'sin dato',
        'Escala de pantalla'=>UI.respond_to?(:scale_factor) ? UI.scale_factor.to_s : 'sin dato',
-       'Vista'=>view.respond_to?(:vpwidth) ? "#{view.vpwidth} × #{view.vpheight} px" : 'sin dato',
+       'Escala de esta vista'=>view_scale(view),
+       'Vista'=>view.respond_to?(:vpwidth) ? "#{number(view.vpwidth)} × #{number(view.vpheight)} px" : 'sin dato',
+       'Vista en píxeles de la pantalla'=>view.respond_to?(:device_width) ? "#{number(view.device_width)} × #{number(view.device_height)} px" : 'sin dato',
        'OpenCutList'=>ocl['namespace_present'] ? "instalado #{ocl['version']}" : 'no está cargado'}
+    end
+
+    # UI.scale_factor(view) existe desde SketchUp 2025: la escala del monitor donde está la vista.
+    def view_scale(view)
+      Sketchup.version.to_i>=25 && UI.respond_to?(:scale_factor) ? UI.scale_factor(view).to_s : 'sin dato'
+    rescue ArgumentError,TypeError
+      'sin dato'
     end
 
     def count(status);@results.count { |row| row.status==status };end

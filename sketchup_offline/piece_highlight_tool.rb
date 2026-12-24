@@ -112,16 +112,6 @@ module PlanosSanto
       path.respond_to?(:to_a) ? path.to_a : []
     end
 
-    # World matrix (array of 16) of a complete path. Inside an open context
-    # SketchUp reports the instances of the active entities already in world
-    # coordinates, so the open ancestors are not multiplied a second time.
-    def world_matrix(instances)
-      active = active_list
-      inside = !active.empty? && instances.length > active.length && instances.first(active.length).zip(active).all? { |a,b| a.equal?(b) }
-      chain = inside ? instances.drop(active.length) : instances
-      chain.inject(Geom::Transformation.new) { |world,entity| world*entity.transformation }.to_a
-    end
-
     def overlay_for(row)
       matrix = world_matrix(row['instances'])
       triangles = []; local = []

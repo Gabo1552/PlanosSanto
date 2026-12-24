@@ -327,15 +327,39 @@ class DrawComponentToolTest < Minitest::Test
     assert_match(/Marcá primero la esquina/,Sketchup.status_text);assert_equal [600.0,400.0,25.0],size_mm(piece)
   end
 
-  def test_failed_correction_aborts_and_keeps_the_created_piece
+  # 0.8.54: la corrección está encadenada a la creación. Abortarla borraba la pieza: se vuelve atrás sin abortar.
+  def test_failed_correction_keeps_the_created_piece_and_its_single_undo
     draw_floor;click(600,400);component=piece;after=@model.state
-    @model.fail_at=:pushpull;type('700;450')
+    @model.fail_once=:pushpull;type('700;450')
     assert_equal after,@model.state;assert_equal [600.0,400.0,18.0],size_mm(component)
-    assert_match(/El modelo quedó como estaba/,Sketchup.status_text)
-    @model.fail_at=nil;type('700;450');assert_equal [700.0,450.0,18.0],size_mm(component)
+    assert_equal 'No se pudo corregir la pieza: SketchUp rechazó la geometría. La pieza quedó como estaba.',Sketchup.status_text
+    assert_equal %i[start commit],ops.last(2);assert_equal 1,@model.undo_stack.length
+    type('700;450');assert_equal [700.0,450.0,18.0],size_mm(component);assert_equal 1,@model.undo_stack.length
+    @model.undo!;assert_equal @before,@model.state
+    draw_floor;click(600,400)
     # A new corner ends the correction for the previous piece.
     click(0,0);@tool.onCancel(0,@view);type('10;10')
     assert_match(/Marcá primero la esquina/,Sketchup.status_text)
+  end
+
+  def test_a_correction_that_cannot_go_back_says_the_piece_is_gone
+    [:fail_at,:commit_result].each do |broken|
+      setup;draw_floor;click(600,400);component=piece
+      broken==:fail_at ? @model.fail_at=:pushpull : @model.commit_result=false
+      type('700;450')
+      refute component.valid?,broken.to_s;assert_equal @before,@model.state
+      assert_match(/\ANo se pudo corregir la pieza: .* La pieza ya no está en el modelo: volvé a dibujarla\.\z/,Sketchup.status_text)
+      @model.fail_at=nil;@model.commit_result=true
+      type('10;10');assert_match(/Marcá primero la esquina/,Sketchup.status_text)
+    end
+  end
+  # Con otro cambio en el medio la corrección es una operación propia: ahí sí se aborta, y la pieza sigue.
+  def test_failed_correction_after_another_change_aborts_only_itself
+    draw_floor;click(600,400);component=piece
+    @model.start_operation('Otro',true);@model.commit_operation;after=@model.state;undo=@model.undo_stack.length
+    @model.fail_at=:pushpull;type('700;450')
+    assert_equal after,@model.state;assert component.valid?;assert_equal undo,@model.undo_stack.length
+    assert_equal %i[start abort],ops.last(2);assert_match(/La pieza quedó como estaba\.\z/,Sketchup.status_text)
   end
 
   def test_preview_draws_rectangle_then_box_with_extents_and_lock_color
@@ -412,8 +436,9 @@ class DrawComponentToolTest < Minitest::Test
     assert_match(/extruyó la caja fuera de su lugar.*El modelo quedó como estaba/,Sketchup.status_text)
     # Lo mismo al corregir la pieza recién creada.
     @tool.onCancel(0,@view);@model.pushpull_flip=false;draw_floor;click(600,400);component=created.last;after=@model.state
-    @model.pushpull_flip=true;type('700;450')
-    assert_equal after,@model.state;assert_equal [600.0,400.0,18.0],size_mm(component);assert_equal :abort,ops.last
+    @model.pushpull_flip=:once;type('700;450')
+    assert_equal after,@model.state;assert_equal [600.0,400.0,18.0],size_mm(component);assert_equal :commit,ops.last
+    assert_match(/No se pudo corregir la pieza: .*La pieza quedó como estaba\.\z/,Sketchup.status_text)
   end
 
   # Revisión 0826 · 7: InputPoint#transformation puede ser nil.

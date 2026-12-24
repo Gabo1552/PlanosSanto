@@ -153,8 +153,12 @@ module Sketchup
   end
   class ViewDouble
     attr_accessor :camera
+    # Desde 2025 vpwidth y vpheight son lógicos y device_* físicos (aquí, pantalla al 150 %).
     def vpwidth;1200;end
     def vpheight;800;end
+    def draw2d(*_);end
+    def device_width;1800;end
+    def device_height;1200;end
     attr_accessor :shift
     def screen_coords(point);Geom::Point3d.new(point.x*25.4+shift.to_f,point.y*25.4,0);end
   end
@@ -172,13 +176,13 @@ module Sketchup
     def platform;:platform_win;end
     def create_texture_writer;Object.new;end
     # La API dice «deshace la última transacción» y no cuándo: el doble la hace en el próximo turno, como un menú.
-    def undo;model=active_model;UI.start_timer(0,false) { model.undo! unless model.undo_stack.empty? };nil;end
+    def undo;model=active_model;id=UI.start_timer(0,false) { UI.stop_timer(id);model.undo! unless model.undo_stack.empty? };nil;end
   end
 
   class SelfTestModel < ModelDouble
     include SelfTestDouble::Attributes
     %i[get_attribute set_attribute].each { |name| define_method(name,SelfTestDouble::Attributes.instance_method(name)) }
-    attr_accessor :path,:break_undo,:break_unique,:break_definition_name,:break_texture,:break_selection,:restoring
+    attr_accessor :path,:break_open_group,:break_undo,:break_unique,:break_definition_name,:break_texture,:break_selection,:restoring
     attr_reader :materials,:layers
     def initialize
       super;@path='';@materials=SelfTestDouble::Materials.new(self);@selection=SelfTestDouble::Selection.new(self)
@@ -193,7 +197,7 @@ module Sketchup
       @edit_transform=(@active_path||[]).inject(Geom::Transformation.new) { |t,e| t*e.transformation }
       convert(@edit_transform) if @active_path
     end
-    def convert(by);active_path.last.definition.entities.grep(ComponentInstance).each { |row| row.transformation=by*row.transformation };end
+    def convert(by);return if break_open_group;active_path.last.definition.entities.grep(ComponentInstance).each { |row| row.transformation=by*row.transformation };end
     def snapshot
       rows=[*@objects,*@collections,@definitions,@materials,*@materials.items,@layers].map do |row|
         [row,row.instance_variables.to_h { |name| value=row.instance_variable_get(name);[name,name==:@stored ? Marshal.load(Marshal.dump(value)) : value.is_a?(Array) || value.is_a?(Hash) ? value.dup : value] }]
@@ -217,15 +221,21 @@ module UI
   class << self
     attr_accessor :answers,:save_path
     attr_reader :messages,:now
-    def reset;@timers=[];@messages=[];@answers=[];@save_path=nil;@now=0.0;end
+    def reset;@repeats=1;@stopped=[];@timers=[];@messages=[];@answers=[];@save_path=nil;@now=0.0;end
     def messagebox(text,*rest);@messages << [text,*rest];@answers.empty? ? 1 : @answers.shift;end
     def savepanel(_title,_folder,_name);@save_path;end
+    # Primera pantalla al 100 % y la de la vista al 150 %: son datos distintos desde 2025.
+    def scale_factor(view=nil);view ? 1.5 : 1.0;end
+    # repeats: antes de 2023.1 un temporizador de una vez se repite mientras hay un diálogo modal abierto
+    # (UI.start_timer): el bloque corre esa cantidad de veces salvo que se lo pare adentro.
+    attr_accessor :repeats
     def start_timer(delay,_repeat=false,&block);@last=(@last||0)+1;@timers << [@now+delay,@last,block];@last;end
-    def stop_timer(id);@timers.reject! { |row| row[1]==id };end
+    def stop_timer(id);(@stopped||=[]) << id;@timers.reject! { |row| row[1]==id };end
     def run(limit=5000)
       limit.times do
         row=@timers.min_by { |at,id,_block| [at,id] };return true unless row
-        @timers.delete(row);@now=[@now,row[0]].max;row[2].call
+        @timers.delete(row);@now=[@now,row[0]].max;@stopped=[]
+        @repeats.times { row[2].call unless (@stopped||=[]).include?(row[1]) }
       end
       raise 'la autoprueba no termina'
     end

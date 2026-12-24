@@ -103,7 +103,8 @@ module PlanosSanto
     # 0.8.48: solo se leen los muebles de la guía; lo pesado del resto del modelo no agota los topes del recorrido.
     def furniture_ids;@session.document.fetch('furniture',[]).map { |root| root['id'] };end
     def native_piece(report,id)
-      report['pieces'].find { |piece| piece['path'].join('/')==id }
+      @native_pieces=[report,OclReader.by_path(report)] unless @native_pieces && @native_pieces[0].equal?(report)
+      @native_pieces[1][id]
     end
     def native_materials(report,piece)
       return [] unless piece
@@ -351,6 +352,8 @@ module PlanosSanto
       raise ExportError,'Ya existe esa carpeta; no se reemplazó.' if File.exist?(target)
       File.rename(staging,target)
       {'directory'=>target,'files'=>ready.map { |entry| entry.reject { |key,_| key=='content' }.merge('file'=>entry['fileName']) },'skipped'=>skipped}
+    rescue SystemCallError,IOError => error
+      raise ExportError,"No se pudieron guardar los TXT: #{LocalFiles.reason(error,target || directory,folder:true)}"
     ensure
       FileUtils.remove_entry(staging) if staging && File.directory?(staging)
     end

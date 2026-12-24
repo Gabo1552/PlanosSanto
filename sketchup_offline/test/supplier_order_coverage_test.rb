@@ -39,6 +39,19 @@ class SupplierOrderCoverageTest < Minitest::Test
   def reasons(svc,d,id='1/11');(svc.validate(d,collect_errors:true).find { |e| e['id']==id }||{})['reasons']||[];end
   def refuse(svc,d,pattern);error=assert_raises(PlanosSanto::ExportError){svc.validate(d)};assert_match(pattern,error.message);error;end
 
+  # 0.8.54: el «…» de un nombre acortado no llega al TXT; el que escribió la persona sí.
+  def test_the_shortened_name_reaches_the_txt_without_the_ellipsis
+    full="Lateral izquierdo del mueble bajo mesada con #{'cajones y ' * 5}estantes, módulo M5"
+    document=Marshal.load(Marshal.dump(@session.document));cat=catalog
+    detail=lambda do |shown,original|
+      PlanosSanto::Exporter.each_node(document['furniture']) { |n| n['name']=shown;n['metadata']['originalName']=original }
+      PlanosSanto::SupplierOrder.new(document,@session.fingerprint,cat).proposal['rows'][0]['detail']
+    end
+    short=PlanosSanto::Exporter.short_name(full);assert_includes short,'…'
+    assert_equal short.tr('…','-'),detail.call(short,full);assert detail.call(short,full).end_with?('M5')
+    assert_equal 'Lateral… izq',detail.call('Lateral… izq','Lateral… izq')
+  end
+
   # --- Biblioteca v4 (0.8.20): espesor por pieza y anchos estándar del canto --------------------
   def test_thickness_never_blocks_and_each_lot_is_one_board_in_one_thickness
     cat=catalog;document=Marshal.load(Marshal.dump(@session.document))

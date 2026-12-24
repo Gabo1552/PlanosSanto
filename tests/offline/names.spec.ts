@@ -354,10 +354,12 @@ test('materiales OCL: lectura, filtros, herencia, informe nuevo y foco sin modif
  await expect(dialog.getByText('Informe guardado localmente.',{exact:false})).toBeVisible();
  const report=JSON.parse(await readFile(resolve(info.outputDir,'materiales-cantos.json'),'utf8'));
  expect(report.schema).toBe('planos-santo.material-review.v1');expect(report.production_ready).toBe(false);expect(report.materials).toHaveLength(3);
+ // 0.8.54: con el mismo nombre lo reemplaza entero, como el PDF y el CSV.
+ await writeFile(resolve(info.outputDir,'materiales-cantos.json'),'informe viejo');
  await dialog.getByRole('button',{name:'Guardar informe local…',exact:true}).click();
- await expect(dialog.getByRole('alert')).toContainText('ya existe');
- await expect(dialog.getByText('Informe guardado localmente.',{exact:false})).toHaveCount(0);
- expect(JSON.parse(await readFile(resolve(info.outputDir,'materiales-cantos.json'),'utf8'))).toEqual(report);
+ await expect.poll(async()=>readFile(resolve(info.outputDir,'materiales-cantos.json'),'utf8')).not.toBe('informe viejo');
+ await expect(dialog.getByText('Informe guardado localmente.',{exact:false})).toBeVisible();await expect(dialog.getByRole('alert')).toHaveCount(0);
+ const again=JSON.parse(await readFile(resolve(info.outputDir,'materiales-cantos.json'),'utf8'));expect(again.schema).toBe(report.schema);expect(again.materials).toEqual(report.materials);
  expect(await snapshot()).toEqual(before);
  await dialog.evaluate(el=>{el.scrollTop=0;});
  await page.screenshot({path:'artifacts/materiales-067-interfaz-SINTETICA.png',fullPage:false});

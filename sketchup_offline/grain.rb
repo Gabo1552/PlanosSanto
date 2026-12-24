@@ -107,9 +107,6 @@ module PlanosSanto
       {'grainAxis'=>found['axis'],'grainSource'=>'auto','grainReview'=>found['review'],'grainDirection'=>found['direction']}
     end
 
-    def self.world(node)
-      (node['_parents']+[node['_entity']]).inject(Geom::Transformation.new) { |t,e| t*e.transformation }
-    end
     # Eje local de la normal de la cara, o nil si no está alineada con un eje (cara oblicua).
     def self.face_axis(face)
       normal=face.normal.to_a.map { |v| v.to_f.abs };length=Math.sqrt(normal.sum { |v| v*v })

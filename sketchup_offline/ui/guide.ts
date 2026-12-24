@@ -180,8 +180,18 @@ export function guideIssues(f:Furniture):string[]{
   if(f.groupName!==undefined&&(!f.groupName.trim()||f.groupName.length>80))issues.push('Completá un nombre de grupo de hasta 80 caracteres.');
   // An empty base name is already reported by namingIssues: the same idea is not said twice.
   const blank=new Set(f.naming?.bases.filter(b=>!b.base.trim()).map(b=>b.id));
-  if(f.pieces.some(p=>(!p.name.trim()&&!blank.has(p.id))||p.name.length>80))issues.push('Cada pieza necesita un nombre de hasta 80 caracteres.');
+  if(f.pieces.some(p=>!p.name.trim()&&!blank.has(p.id)))issues.push('Cada pieza necesita un nombre de hasta 80 caracteres.');
+  // 0.8.54: which ones, because the base name alone may fit and the obra and módulo in front of it take it over the limit.
+  const long=f.pieces.filter(p=>p.name.length>80).map(p=>p.code),base=new Map(f.naming?.bases.map(b=>[b.id,b.base]));
+  if(long.length)issues.push(`Acortá ${long.length===1?'el nombre':'los nombres'} de ${long.slice(0,3).join(', ')}${long.length>3?` y ${long.length-3} más`:''}: ${f.pieces.some(p=>p.name.length>80&&(base.get(p.id)??p.name).length<=80)?'con la obra y el módulo ':''}pasa${long.length===1?'':'n'} de 80 caracteres.`);
   return issues;
+}
+/** 0.8.54: a SketchUp name over 80 characters is shown shortened in the middle (exporter.rb) and saving does not touch
+ * it. Nothing to say once it was edited here: that name goes to SketchUp like any other. */
+export function longNameNote(original:string|undefined,shown:string):string{
+  const full=(original||'').trim().replace(/\s+/g,' ');
+  if(full.length<=80||!shown.trim()||!shown.split('…').every(part=>full.includes(part.trim())))return '';
+  return `En SketchUp es «${full.length>200?`${full.slice(0,99)}…${full.slice(-100)}`:full}». Acá se ve acortado porque pasa de 80 caracteres; guardar no lo cambia allá.`;
 }
 /** Notices that never block: notes whose piece is gone stay in the guide and are left out of the PDF. */
 export function guideNotices(orphans:Note[]):string[]{

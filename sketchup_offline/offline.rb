@@ -59,7 +59,7 @@ module PlanosSanto
           check_analysis
         end
         return unless @smart_state && @smart_state['contextChanged']
-        smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'contextRestored'=>true,'error'=>nil)
+        smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>true,'error'=>nil)
         return
       end
       @context_invalid=true if replaced && @model.equal?(model)
@@ -67,8 +67,45 @@ module PlanosSanto
       stop_smart_tool(refresh:false)
       @quick_intent=nil;@palette_intent=nil
       @model_material_catalog=nil;@photo_material=nil; @photo_preview_active=false
-      smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>true,
+      # guideReturned (0.8.54): es otra vez el archivo de la guía de la ventana, con otro objeto (así vuelve en Windows).
+      smart_event('active'=>false,'queuedCount'=>0,'contextChanged'=>true,'guideReturned'=>guide_model?(model),
                   'error'=>'Cambió el modelo activo. Actualizá desde el modelo antes de continuar.')
+    end
+
+    # 0.8.54: en Windows hay un solo modelo abierto; al abrir otro y volver, SketchUp entrega otro objeto para el mismo
+    # archivo. Se reconoce por la ruta y por los ids de los muebles y de sus piezas, sin leer geometría ni escribir nada.
+    def remember_guide_model!
+      document=@session&.document
+      return unless document
+      pieces=document.fetch('furniture',[]).to_h do |root|
+        ids=[];Exporter.each_node([root]) { |node| ids << node['id'] if node['mesh'] }
+        [root['id'],ids]
+      end
+      @guide_model={'path'=>guide_path(@model),'pieces'=>pieces}
+    end
+
+    # «Guardar como» cambia la ruta sin avisar: se actualiza con cada pedido de la ventana.
+    def refresh_guide_path!
+      @guide_model['path']=guide_path(@model) if @guide_model && @model && !@context_invalid && Sketchup.active_model.equal?(@model)
+    end
+
+    def guide_path(model);model.respond_to?(:path) ? model.path.to_s.tr('\\','/').unicode_normalize(:nfc).downcase : '';end
+
+    # Un mueble que falta no impide reconocerlo (la ventana avisa cuál). Uno con el mismo id y otras piezas, sí: es otro.
+    def guide_model?(model)
+      return false unless @guide_model && model && !@guide_model['path'].empty? && guide_path(model)==@guide_model['path']
+      levels={}.compare_by_identity;found=lambda do |route|
+        route.split('/').reduce(model) do |owner,id|
+          entities=owner.equal?(model) ? model.entities : owner.definition.entities
+          level=levels[entities] ||= entities.select { |e| e.is_a?(Sketchup::Group) || e.is_a?(Sketchup::ComponentInstance) }.to_h { |e| [e.persistent_id.to_s,e] }
+          level[id] || (break nil)
+        end
+      end
+      present=@guide_model['pieces'].select { |id,_| found.call(id) }
+      !present.empty? && present.all? { |_,ids| ids.count { |id| found.call(id) }*2>=ids.length }
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo reconocer el modelo de la guía: #{error.class}")
+      false
     end
 
     # ARQ-03: one ModelWatch for the model of the open windows. Observers only
@@ -313,9 +350,7 @@ module PlanosSanto
         source=@dialog
         UI.start_timer(0, false) { handle(raw,source:source) }
       end
-      @dialog.set_can_close do
-        (!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
-      end
+      guard_close(@dialog)
       @dialog.set_on_closed do
         @dialog=nil;@ui_ready=false;@quick_intent=nil
         @dirty=false;@workshop_dirty=false
@@ -332,6 +367,17 @@ module PlanosSanto
       @folded_size=nil;@compact_size=nil
       @dialog.show
     end
+
+    # 0.8.54: SketchUp 2026.2 guarda el primer «no» y ya no vuelve a preguntar (nota de HtmlDialog#set_can_close): la
+    # ventana quedaría sin poder cerrarse. Desde esa versión, después de un «no» el bloque se registra de nuevo.
+    def guard_close(dialog)
+      dialog.set_can_close do
+        close=(!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
+        UI.start_timer(0,false) { guard_close(dialog) if dialog.equal?(@dialog) } if !close && remembers_no?
+        close
+      end
+    end
+    def remembers_no?;(Sketchup.version.to_s.split('.').first(2).map(&:to_i)<=>[26,2])>=0;end
 
     MAIN_INITIAL_SIZE=[1100,680].freeze # fits 1366x768 before the first fit
     MAIN_FOLDED_SIZE=[420,120].freeze
@@ -701,6 +747,7 @@ module PlanosSanto
       @request_action=msg['action'].to_s[0,40] if msg.is_a?(Hash)
       raise ExportError, 'Protocolo de extensión incompatible.' unless msg['version'] == 1 && id.is_a?(String) && id.length <= 100 && msg['action'].is_a?(String)
       data = msg['data'] || {}
+      refresh_guide_path!
       if msg['action'] == 'dirty' || msg['action'] == 'workshop_dirty'
         if msg['action']=='dirty';@dirty=data['value']==true;else;@workshop_dirty=data['value']==true;end
         reply(id, result: true)
@@ -726,7 +773,11 @@ module PlanosSanto
       end
     rescue StandardError => e
       warn("Planos Santo #{Release::VERSION}: #{e.class}: #{e.message}")
-      reply(id, error: e.is_a?(ExportError) ? e.message : "No se pudo completar la operación (#{e.class}). Revisá el diagnóstico o la consola Ruby.")
+      reply(id, error: case e
+                       when ExportError then e.message
+                       when SystemCallError then "No se pudo completar la operación: #{LocalFiles.reason(e)}"
+                       else "No se pudo completar la operación (#{e.class}). Revisá el diagnóstico o la consola Ruby."
+                       end)
     ensure
       @request_dialog=previous_dialog
     end
@@ -897,7 +948,7 @@ module PlanosSanto
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
       material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
-      project_materials_set].freeze
+      project_materials_set library_restore].freeze
     def dispatch(action, data)
       # FUN-10: any request that may write the model or the library drops the cached Piezas reading first.
       unless CUTLIST_CACHE_KEEP.include?(action)
@@ -920,7 +971,8 @@ module PlanosSanto
     # RB-15: el archivo elegido con la extensión agregada; nil si se canceló el diálogo o no se quiso reemplazar.
     def export_path(title,name,extension,also: [])
       path=UI.savepanel(title,nil,name)
-      path && LocalFiles.export_target(path,extension,also:also)
+      target=path && LocalFiles.export_target(path,extension,also:also)
+      target && LocalFiles.outside_data!(target,material_management_directory)
     end
 
     def remember_export(result)
@@ -1089,12 +1141,16 @@ module PlanosSanto
         @ui_ready=true
         {'ready'=>true,'intent'=>@quick_intent}
       when 'scan'
+        # 0.8.54: seguir con lo pendiente de la guía exige que el modelo abierto sea el suyo; si no, no se toca nada.
+        returned=data['resume']==true
+        raise ExportError,'El modelo abierto no es el de la guía. Volvé a abrir ese archivo para seguir con lo que no guardaste.' if returned && !guide_model?(Sketchup.active_model)
+        @guide_model=nil unless returned || (@model.equal?(Sketchup.active_model) && !@context_invalid)
         # 0.8.17 (cortes): App.tsx reanalyzes by itself 1.2 s after each click of
         # the brush. That scan used to stop the brush: painting «se detenía de vez
         # en cuando». A brush painting this same model keeps working.
         stop_smart_tool(refresh:false) unless brush_running? && Sketchup.active_model.equal?(@model)
         @smart_changed=false
-        @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'contextRestored'=>false,'error'=>nil)
+        @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>false,'error'=>nil)
         @model = Sketchup.active_model
         @context_invalid=false
         @session = NativeSession.new(@model)
@@ -1128,11 +1184,10 @@ module PlanosSanto
           return {'cancelled'=>true} unless path
           raise ExportError,'El archivo supera 8 MiB.' if File.size(path)>CatalogStore::MAX_BYTES
           # RB-16: UTF-8 con o sin BOM, sin depender de la codificación de Windows.
-          workshop.import_catalog(JSON.parse(LocalFiles.read_utf8(path)),data.fetch('revision'))
+          workshop.import_catalog(LocalFiles.read_json(path),data.fetch('revision'))
         when 'catalog_export'
-          path= with_user_dialog { UI.savepanel('Exportar biblioteca del taller',nil,'biblioteca-planos-santo.json') }
+          path=with_user_dialog { export_path('Exportar biblioteca del taller','biblioteca-planos-santo.json','.json') }
           return {'cancelled'=>true} unless path
-          path += '.json' unless path.downcase.end_with?('.json')
           workshop.export_catalog(path)
         when 'ocl_open' then OclGateway.open(data.fetch('tab'))
         else
@@ -1553,15 +1608,11 @@ module PlanosSanto
         read_materials
       when 'materials_report'
         active!
-        target= with_user_dialog { UI.savepanel('Guardar informe local de materiales y cantos', nil, 'modelo.materiales-cantos.json') }
+        target=with_user_dialog { export_path('Guardar informe local de materiales y cantos','modelo.materiales-cantos.json','.json') }
         return {'cancelled'=>true} unless target
-        target += '.json' unless target.downcase.end_with?('.json')
-        report=read_materials
-        begin
-          P1Diagnostics.write(report,target)
-        rescue Errno::EEXIST
-          raise ExportError, 'Ese informe ya existe. Elegí un nombre nuevo; no se sobrescribió.'
-        end
+        bytes=JSON.pretty_generate(read_materials,allow_nan:false)
+        raise ExportError,'El informe es demasiado grande; no se guardó.' if bytes.bytesize>P1Diagnostics::LIMITS[:bytes]
+        LocalFiles.write_atomic(bytes,target,'.json')
         {'cancelled'=>false,'path'=>target,'production_ready'=>false}
       when 'names_catalog', 'names_preview', 'names_apply'
         active!
@@ -1583,7 +1634,9 @@ module PlanosSanto
         end
       when 'generate'
         active!
-        @session.generate(data.fetch('ids'))
+        generated=@session.generate(data.fetch('ids'))
+        remember_guide_model!
+        generated
       when 'save'
         active!
         guide = @session.save(data.fetch('furniture'), data.fetch('revision'), sync_names: data['syncNames']==true, work_code: data['workCode'])
@@ -1602,6 +1655,7 @@ module PlanosSanto
           end
         end
         rebaseline_analysis!
+        refresh_guide_path!
         { 'guide' => guide, 'modelSaved' => saved == true, 'path' => @model.path.to_s, 'fingerprint' => @session.fingerprint, 'document' => @session.document, 'skippedNames' => @session.skipped_names || [], 'definitionNotes' => (@session.respond_to?(:definition_notes) && @session.definition_notes) || [], 'closeAfterSave' => data['closeAfterSave']==true && (data['saveFile']!=true || saved==true) }
       when 'pdf'
         active!
@@ -2032,8 +2086,8 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus].freeze
-    MATERIAL_MANAGEMENT_READONLY=%w[material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus library_recovery library_restore].freeze
+    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
     end
@@ -2050,6 +2104,9 @@ module PlanosSanto
       raise ExportError,'Datos de la acción inválidos.' unless data.is_a?(Hash)
       stop_brush_for!(action) unless MATERIAL_MANAGEMENT_READONLY.include?(action)
       case action
+      # 0.8.54: sin active!: una biblioteca dañada se restaura aunque Materiales no abra o no haya modelo analizado.
+      when 'library_recovery' then LibraryRecovery.new(material_management_directory).status
+      when 'library_restore' then LibraryRecovery.new(material_management_directory).restore(data)
       when 'viewport_focus'
         # Best effort (MATERIALES-19): Sketchup.focus exists only in recent APIs.
         if defined?(Sketchup) && Sketchup.respond_to?(:focus)
@@ -2081,9 +2138,8 @@ module PlanosSanto
         active!
         ids=data['catalogIds']
         raise ExportError,'Selección de fichas inválida.' unless ids.nil? || ids.is_a?(Array)
-        target=with_user_dialog { UI.savepanel('Exportar paquete de materiales',nil,'PlanosSanto-materiales.zip') }
+        target=with_user_dialog { export_path('Exportar paquete de materiales','PlanosSanto-materiales.zip','.zip') }
         return {'cancelled'=>true} unless target
-        target+='.zip' unless target.downcase.end_with?('.zip')
         material_package.export(target,catalog_ids:ids,include_archived:data['includeArchived']==true)
       when 'material_package_preview'
         active!;clean_for_paint!

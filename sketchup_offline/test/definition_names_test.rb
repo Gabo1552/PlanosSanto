@@ -52,6 +52,47 @@ class DefinitionNamesTest < Minitest::Test
     assert_empty @manager.skipped;assert_empty @manager.definition_notes
   end
 
+  # 0.8.54: guardar la guía no recorta en SketchUp un nombre de más de 80 caracteres que nadie tocó.
+  LONG='Lateral de bajo mesada para lavavajillas con recorte de zócalo y pasacables para el lado '
+  def shown(name);PlanosSanto::Exporter.short_name(name);end
+  def save_names(names,group:nil)
+    data={'id'=>'1','pieces'=>names.map { |id,name| {'id'=>"1/#{id}",'name'=>name,'code'=>"P#{id}"} }}
+    data['groupName']=group if group
+    @model.start_operation('Guardar',true);@manager.guide_changes([data],'').call;@model.commit_operation
+  end
+  def test_short_name_keeps_both_ends_of_a_long_name
+    left,right=shown("#{LONG}izquierdo"),shown("#{LONG}derecho")
+    refute_equal left,right;assert left.length<=80;assert left.start_with?('Lateral de bajo mesada');assert left.end_with?('lado izquierdo'),left
+    assert_equal 'x'*80,shown('x'*80);assert_equal "#{'x'*40}…#{'x'*39}",shown('x'*97)
+  end
+  def test_an_untouched_long_name_is_not_written
+    @pieces['11'].name="#{LONG}izquierdo";@pieces['15'].name="#{LONG}derecho";before=[both('11'),both('15')]
+    save_names({'11'=>shown("#{LONG}izquierdo"),'15'=>shown("#{LONG}derecho"),'12'=>'Reg tapa B'})
+    assert_equal before,[both('11'),both('15')],'Ni la instancia ni la definición'
+    assert_nil @pieces['11'].get_attribute(NM::DICT,NM::PIECE_KEY);assert_equal 'Reg tapa B',@pieces['12'].name
+    assert_empty @manager.skipped,'No es un nombre que falló: la ventana ya avisa en la fila que se ve acortado'
+    # El nombre cortado que guardó una versión anterior tampoco lo escribió nadie.
+    save_names({'11'=>"#{LONG}izquierdo"[0,80].strip});assert_equal before[0],both('11')
+  end
+  def test_a_long_name_that_was_edited_is_written
+    @pieces['11'].name="#{LONG}izquierdo";save_names({'11'=>'Lateral izquierdo'})
+    assert_equal ['Lateral izquierdo']*2,both('11');assert_empty @manager.skipped
+  end
+  def test_a_long_name_that_already_has_the_obra_and_module_is_kept_too
+    full="HS M2 #{LONG}izquierdo";@pieces['11'].name=full;save('11'=>shown(full).delete_prefix('HS M2 '))
+    assert_equal full,@pieces['11'].name;assert_equal 'Tablero 1',@lateral.name
+  end
+  def test_a_new_module_in_front_of_a_shortened_name_never_reaches_sketchup_cut
+    base=shown(name="Lateral #{'de bajo mesada con recorte '*2}y pasacables para el lado izquierdo");assert_operator "HS M2 #{base}".length,:<=,80
+    @pieces['11'].name=name;save('11'=>base,'15'=>'Fondo')
+    assert_equal name,@pieces['11'].name;assert_equal 'HS M2 Fondo',@pieces['15'].name
+    assert_equal ['1/11'],@manager.skipped.map { |row| row['id'] };assert_match(/80 caracteres/,@manager.skipped.first['reason'])
+  end
+  def test_the_furniture_long_name_is_kept_as_well
+    root=@model.entities[0];root.name="#{LONG}M5";save_names({'12'=>'Reg tapa'},group:shown("#{LONG}M5"))
+    assert_equal "#{LONG}M5",root.name;save_names({'12'=>'Reg tapa'},group:'Bajo M5');assert_equal 'Bajo M5',root.name
+  end
+
   def test_a_shared_definition_with_different_names_is_made_unique_in_the_same_undo
     NamesUniqueDouble.attributes(@tapa,{['ladb_opencutlist','orientation_locked_on_axis']=>true,['dynamic_attributes','_lengthunits']=>'CENTIMETERS'})
     ids=%w[12 13 16].map { |id| @pieces[id].persistent_id }

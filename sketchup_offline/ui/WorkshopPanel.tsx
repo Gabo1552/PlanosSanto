@@ -10,6 +10,7 @@ import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportedFile} from './exportOpen';
 import type {GuideFurniture} from './guide';
 import {missingPieces,pieceControl,type ControlModel} from './modelControl';
+import {matchesSearch} from './materialLibraryModel';
 import {CONTROL_LIST,PieceControlView} from './PieceControlView';
 import './tokens.css';
 import './workshop.css';
@@ -190,7 +191,7 @@ function CatalogSection({busy,dirty,mark,run,label,notify,initialCatalogId}:Sect
  useEffect(()=>{if(initialCatalogId)setSelectedId(initialCatalogId);},[initialCatalogId]);
  const selected=library?.catalog.items.find(item=>item.id===selectedId);
  function updateItem(patch:Partial<CatalogItem>){if(!library||!selected)return;setLibrary({...library,catalog:{...library.catalog,items:library.catalog.items.map(item=>item.id===selected.id?{...item,...patch,updatedAt:new Date().toISOString()}:item)}});mark(true);}
- const rows=library?.catalog.items.filter(item=>(!favorites||item.favorite)&&`${item.name} ${item.sku} ${item.supplier}`.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es')))||[];
+ const rows=library?.catalog.items.filter(item=>(!favorites||item.favorite)&&matchesSearch(item,query))||[];
  const focusIndex=Math.max(0,rows.findIndex(item=>item.id===selectedId));
  const saveLibrary=()=>library&&void run(async()=>{setLibrary(await request<Library>('catalog_save',{revision:library.catalog.revision,items:library.catalog.items}));mark(false);notify('Biblioteca guardada con respaldo de la versión anterior.');},'Guardando biblioteca…','catalog_save');
  function shortcuts(e:ReactKeyboardEvent){if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();e.stopPropagation();if(busy)return;if(dirty)saveLibrary();else notify('No hay cambios para guardar en la biblioteca.');}}

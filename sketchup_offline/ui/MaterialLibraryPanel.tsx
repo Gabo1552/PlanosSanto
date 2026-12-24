@@ -6,7 +6,7 @@ import './material-library.css';
 import {SkmBatchKind,SkmRowKind} from './SkmTypedImport';
 import {initialKinds,typedKinds} from './maderaRules';
 import PhotoMaterialPanel,{TextureAdjustPanel,type PhotoMaterialResult,type PhotoMaterialTarget,type TextureApplyResult} from './PhotoMaterialPanel';
-import {addThickness,addWidth,applyDraft,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMeasure,formatMm,groupItems,groupOf,hexColor,isAutoSku,kindLabels,materialByName,nameCollision,nativeDefaults,newDraft,paintedEdgeName,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
+import {addThickness,addWidth,applyDraft,backupDate,damagedCount,damagedTitle,type DamagedFile,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMeasure,formatMm,groupItems,groupOf,hexColor,isAutoSku,kindLabels,materialByName,matchesSearch,mergeFicha,type FichaChange,nameCollision,nativeDefaults,newDraft,orphanFicha,paintedEdgeName,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
 import {catalogComplete,catalogMissing,plural} from './workshopRules';
 import {CompatibleEdges} from './CatalogV2Tools';
 import {MaterialToolsExtra} from './MaterialToolsMenu';
@@ -33,6 +33,8 @@ export type PackageRow={id:string;name:string;kind:string;status:'new'|'duplicat
 export type PackagePreview={token:string;revision:number;package:{items:number;files:number;bytes:number;createdAt?:string};rows:PackageRow[]};
 type PhotoMeta={widthPx?:number;heightPx?:number;textureScale?:{verified?:boolean;widthMm?:number|null;heightMm?:number|null}};
 type ModelFichaPreview={token:string;revision:number;assetRevision:number;materialId:string;item:FichaItem;thumbnail?:string|null;color?:number[];warnings:string[];existingCatalogId?:string};
+/** 0.8.54: otro SketchUp cambió la ficha abierta, o la quitó (sin `theirs`). Nada se guarda hasta que la persona elige. */
+type Conflict={base:FichaItem;mine:FichaItem;theirs?:FichaItem;changes:FichaChange[];color?:[number,number,number]};
 type Ficha={mode:'edit';id:string;tab?:'general'|'texture'}|{mode:'create';kind:string};
 type Menu=''|'create'|'import'|'more';
 const oclValue=(value:unknown)=>value===undefined||value===null?'vacío':typeof value==='string'?value:JSON.stringify(value);
@@ -109,7 +111,8 @@ function useModal(ref:RefObject<HTMLElement|null>,active:boolean,onEscape:()=>vo
 
 type ModelInfo={bound:NativeMaterial[];installed:boolean;canInstall:boolean;designReady:boolean;photoMissing:boolean;photoAvailable:boolean;thumbnail?:string|null;photo?:PhotoMeta;issues:string[]};
 type PropertiesProps={nativeSource?:ModelFichaPreview;/** Tipo ya elegido si el material no tiene uno (llega del aviso de cantos). */startKind?:string;edges:FichaItem[];ficha:Ficha;item?:FichaItem;items:FichaItem[];defaults:StandardThicknesses;info?:ModelInfo;archived:boolean;busy:string;error:string;canPaint:boolean;
- onCancel:()=>void;onApply:(item:FichaItem,color?:[number,number,number])=>void;onCreate:(draft:FichaDraft)=>void;onArchive:(value:boolean)=>void;onDuplicate:(name:string)=>void;onExport:()=>void;
+ conflict?:Conflict;onResolve:(choice:'mine'|'theirs'|'edit')=>void;recovery?:ReactNode;
+ onCancel:()=>void;onApply:(item:FichaItem,base:FichaItem,color?:[number,number,number])=>void;onCreate:(draft:FichaDraft)=>void;onArchive:(value:boolean)=>void;onDuplicate:(name:string)=>void;onExport:()=>void;
  onPaint:(autoStart:boolean)=>void;onInstall:()=>void;onSync:()=>void;onReplacePhoto:()=>void;onAdjustTexture:()=>void;onWorkshop:()=>void;onDirty:(dirty:boolean)=>void;oclResult?:OclPlan;onCloseOcl:()=>void};
 
 const NATIVE_KINDS=['sheet','edge','hardware'];
@@ -123,13 +126,16 @@ function MaterialProperties(props:PropertiesProps){
  const [tab,setTab]=useState<'general'|'texture'>(ficha.mode==='edit'&&ficha.tab==='texture'?'texture':'general'),[sub,setSub]=useState<'formats'|'price'>('formats');
  const [nativeKindError,setNativeKindError]=useState(false);
  const [errors,setErrors]=useState<DraftErrors>({}),[color,setColor]=useState(''),[copy,setCopy]=useState<string>();
- const dialog=useRef<HTMLElement>(null),nameInput=useRef<HTMLInputElement>(null),copyInput=useRef<HTMLInputElement>(null),oclPanel=useRef<HTMLDivElement>(null);
+ const applyButton=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLElement>(null),nameInput=useRef<HTMLInputElement>(null),copyInput=useRef<HTMLInputElement>(null),oclPanel=useRef<HTMLDivElement>(null);
  const dirty=!!props.nativeSource||(base?draftChanged(base,draft,defaults):true)||!!color;
  // 0.8.50: Escape, Cancelar y × preguntan solo si se cambió algo (una ficha sin crear cuenta como «dirty» aunque esté intacta).
  const changed=!!color||JSON.stringify(draft)!==JSON.stringify(untouched);
- function leave(){if(busy)return;if(!changed){props.onCancel();return;}beforeLeaving.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setLeaving(true);}
+ const conflict=props.conflict,resolve=props.onResolve;
+ function leave(){if(busy)return;if(conflict)resolve('edit');if(!changed){props.onCancel();return;}beforeLeaving.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setLeaving(true);}
  function stay(){setLeaving(false);const target=beforeLeaving.current;requestAnimationFrame(()=>(target?.isConnected?target:dialog.current)?.focus());}
- useEffect(()=>{if(leaving)keepEditing.current?.focus();},[leaving]);
+ useEffect(()=>{if(leaving||conflict)keepEditing.current?.focus();},[leaving,conflict]);
+ /** El conflicto reemplaza el pie: al cerrarlo, el foco vuelve a «Aplicar». */
+ function backToForm(){resolve('edit');requestAnimationFrame(()=>(applyButton.current||dialog.current)?.focus());}
  const onDirty=props.onDirty;
  useEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
  useEffect(()=>()=>onDirty(false),[onDirty]);
@@ -141,7 +147,7 @@ function MaterialProperties(props:PropertiesProps){
  useEffect(()=>{if(!focusNewRow.current)return;focusNewRow.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list:not(.is-widths) .material-thickness-row .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.thicknesses.length]);
  const focusNewWidth=useRef(false);
  useEffect(()=>{if(!focusNewWidth.current)return;focusNewWidth.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list.is-widths .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.widths.length]);
- useModal(dialog,true,()=>{if(busy)return;if(leaving){stay();return;}if(copy!==undefined){setCopy(undefined);return;}leave();});
+ useModal(dialog,true,()=>{if(busy)return;if(conflict){backToForm();return;}if(leaving){stay();return;}if(copy!==undefined){setCopy(undefined);return;}leave();});
  const missing=useMemo(()=>{const preview=applyDraft(base||({id:'',name:'',kind:draft.kind,sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'',sourceHash:'',observed:{}} as FichaItem),draft).item;return preview?catalogMissing(preview):null;},[base,draft]);
  const collision=nameCollision(items,base?.id,draft.name);
  const nativeHex=hexColor(info?.bound.find(material=>material.color)?.color);
@@ -151,7 +157,7 @@ function MaterialProperties(props:PropertiesProps){
  // Avisos que manda Ruby al leer el material. «Elegí Placa, Canto o Herraje…» sobra en cuanto el tipo está elegido, y el de la
  // apariencia ya lo dice el párrafo de arriba.
  const nativeWarnings=(props.nativeSource?.warnings||[]).filter(warning=>!warning.startsWith('La ficha conserva la apariencia actual')&&!(NATIVE_KINDS.includes(draft.kind)&&warning.startsWith('Elegí Placa, Canto o Herraje')));
- function update(next:FichaDraft){setLeaving(false);setDraft(previous=>withAutoSku(previous,next));if(Object.keys(errors).length)setErrors({});}
+ function update(next:FichaDraft){setLeaving(false);if(conflict)resolve('edit');setDraft(previous=>withAutoSku(previous,next));if(Object.keys(errors).length)setErrors({});}
  function submit(){
   if(props.nativeSource&&!NATIVE_KINDS.includes(draft.kind)){setNativeKindError(true);setTab('general');requestAnimationFrame(()=>document.getElementById('material-field-kind')?.focus());return;}
   const target=base||({id:'',name:'',kind:draft.kind,sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'',sourceHash:'',observed:{}} as FichaItem);
@@ -162,7 +168,7 @@ function MaterialProperties(props:PropertiesProps){
    requestAnimationFrame(()=>dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());return;
   }
   if(creating){props.onCreate(draft);return;}
-  props.onApply(result.item,color?rgbFromHex(color)||undefined:undefined);
+  props.onApply(result.item,target,color?rgbFromHex(color)||undefined:undefined);
  }
  const disabled=!!busy;
  const tabKey=(event:React.KeyboardEvent,current:'general'|'texture')=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=current==='general'?'texture':'general';setTab(next);requestAnimationFrame(()=>document.getElementById(`material-tab-${next}`)?.focus());};
@@ -288,8 +294,12 @@ function MaterialProperties(props:PropertiesProps){
      </>}
     </div>
    </div>
-   {(busy||error)&&<div className="material-properties-messages">{busy&&<p role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&<p role="alert" className="material-field-error">{error}</p>}</div>}
-   {leaving?<div className="material-properties-footer material-leave" role="alertdialog" aria-labelledby="material-leave-title"><strong id="material-leave-title">Hay cambios sin guardar. ¿Descartarlos?</strong>
+   {(busy||error||props.recovery)&&<div className="material-properties-messages">{props.recovery}{busy&&<p role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&!props.recovery&&<p role="alert" className="material-field-error">{error}</p>}</div>}
+   {conflict&&!leaving?<div className="material-properties-footer material-conflict" role="alertdialog" aria-labelledby="material-conflict-title" aria-describedby="material-conflict-detail">
+    <strong id="material-conflict-title">{!conflict.theirs?'Esta ficha ya no está en la biblioteca':'Otro SketchUp cambió esta ficha'}</strong>
+    <div id="material-conflict-detail">{!conflict.theirs?<p>Lo que escribiste sigue acá. Podés guardarla de nuevo.</p>:<><ul tabIndex={0} aria-label="Cambios del otro SketchUp">{conflict.changes.map(change=><li key={change.label}><b>{change.label}:</b> ahora «{change.theirs}»{change.mine!==undefined&&<>, vos escribiste «{change.mine}»</>}</li>)}</ul><p>«Guardar lo mío» pisa solo lo que escribiste; lo demás queda como está ahora.</p></>}</div>
+    <div className="material-footer-main"><button ref={keepEditing} type="button" disabled={disabled} onClick={backToForm}>Seguir editando</button>{conflict.theirs&&<button type="button" className="material-danger" disabled={disabled} onClick={()=>resolve('theirs')}>Descartar lo mío</button>}<button type="button" className="primary" disabled={disabled} onClick={()=>resolve('mine')}>{!conflict.theirs?'Guardarla de nuevo':'Guardar lo mío'}</button></div>
+   </div>:leaving?<div className="material-properties-footer material-leave" role="alertdialog" aria-labelledby="material-leave-title"><strong id="material-leave-title">Hay cambios sin guardar. ¿Descartarlos?</strong>
     <div className="material-footer-main"><button ref={keepEditing} type="button" onClick={stay}>Seguir editando</button><button type="button" className="material-danger" onClick={props.onCancel}>Descartar</button></div>
    </div>:<footer className="material-properties-footer">
     {!creating&&!props.nativeSource&&base&&(copy===undefined?<div className="material-footer-tools">
@@ -301,7 +311,7 @@ function MaterialProperties(props:PropertiesProps){
      <p id="material-duplicate-help">La copia conserva la textura y los datos comerciales.</p>
      <button className="primary" type="submit" disabled={disabled||!copy.trim()}>Crear copia</button><button type="button" disabled={disabled} onClick={()=>setCopy(undefined)}>Cancelar copia</button>
     </form>)}
-    <div className="material-footer-main"><button type="button" disabled={disabled} onClick={leave}>Cancelar</button><button type="button" className="primary" disabled={disabled||copy!==undefined||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>
+    <div className="material-footer-main"><button type="button" disabled={disabled} onClick={leave}>Cancelar</button><button ref={applyButton} type="button" className="primary" disabled={disabled||copy!==undefined||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>
    </footer>}
   </section>
  </div>;
@@ -320,19 +330,23 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  const [modelPreview,setModelPreview]=useState<ModelFichaPreview>(),[startKind,setStartKind]=useState<string>();
  // 0.8.31: «Biblioteca del taller» plegada (null = criterio por defecto: plegada si el proyecto ya tiene materiales).
  const [libraryOpen,setLibraryOpen]=useState<boolean|null>(null),[filteredOpen,setFilteredOpen]=useState<boolean|null>(null),[projectRevision,setProjectRevision]=useState(0),appliedProject=useRef(0);
- const nativeRequest=useRef('');
+ const nativeRequest=useRef(''),statesNow=useRef<number|undefined>(undefined),lastItem=useRef<FichaItem|undefined>(undefined);
  const nativeButtons=useRef(new Map<string,HTMLButtonElement>());
  const [ficha,setFicha]=useState<Ficha>(),[fichaDirty,setFichaDirty]=useState(false),[fichaKey,setFichaKey]=useState(0);
  const paintAfterClose=useRef<string|undefined>(undefined),onPaintRef=useRef(onPaint);onPaintRef.current=onPaint;
  const lastRefresh=useRef(refreshKey),pendingFocus=useRef<'import'|'search'|'package'|'create'|{card:string}|{native:string}|null>(null),linkNotice=useRef<HTMLElement>(null),returnToFicha=useRef<string|undefined>(undefined);
  const importTrigger=useRef<HTMLButtonElement>(null),createTrigger=useRef<HTMLButtonElement>(null),packagePanel=useRef<HTMLElement>(null),grid=useRef<HTMLDivElement>(null),previewPanel=useRef<HTMLElement>(null),searchInput=useRef<HTMLInputElement>(null);
+ // 0.8.54: `recovery` son los archivos dañados de la biblioteca, con su última copia buena. Se pregunta solo si algo no se pudo leer.
+ const [recovery,setRecovery]=useState<DamagedFile[]>(),[confirmRestore,setConfirmRestore]=useState(''),[conflict,setConflict]=useState<Conflict>();
+ const checkRecovery=useCallback(async()=>{try{const status=await request<{damaged?:DamagedFile[]}>('library_recovery');setRecovery(Array.isArray(status?.damaged)&&status.damaged.length?status.damaged:undefined);}catch{setRecovery(undefined);}},[]);
  const load=useCallback(async()=>{
-  const next=await request<VisualLibrary>('skm_library');let archived:string[]=[],states:number|undefined;
+  let next:VisualLibrary;try{next=await request<VisualLibrary>('skm_library');}catch(value){await checkRecovery();throw value;}
+  let archived:string[]=[],states:number|undefined;
   // Extras live outside the catalog schema; an older backend simply has none.
-  try{const extras=await request<{archivedIds?:unknown;statesRevision?:unknown}>('material_extras');if(Array.isArray(extras?.archivedIds))archived=extras.archivedIds.filter((id):id is string=>typeof id==='string');if(Number.isInteger(extras?.statesRevision))states=extras.statesRevision as number;}catch{archived=[];}
-  setLibrary(next);setArchivedIds(archived);setStatesRevision(states);
+  try{const extras=await request<{archivedIds?:unknown;statesRevision?:unknown}>('material_extras');if(Array.isArray(extras?.archivedIds))archived=extras.archivedIds.filter((id):id is string=>typeof id==='string');if(Number.isInteger(extras?.statesRevision))states=extras.statesRevision as number;setRecovery(undefined);}catch{archived=[];await checkRecovery();}
+  setLibrary(next);setArchivedIds(archived);setStatesRevision(states);statesNow.current=states;
   return next;
- },[]);
+ },[checkRecovery]);
  const archived=useMemo(()=>new Set(archivedIds),[archivedIds]);
  const modal=!!preview||!!packagePreview||!!textureId;
  const run=useCallback(async(label:string,operation:()=>Promise<void>,preserveNotice=false)=>{setBusy(label);setError('');if(!preserveNotice)setNotice('');try{await operation();}catch(value){setError(value instanceof Error?value.message:String(value));}finally{setBusy('');}},[]);
@@ -409,7 +423,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  const ordered=useMemo(()=>[...projectGroups.flatMap(group=>group.items),...(!splitting||workshopOpen?groups.flatMap(group=>group.items):[])],[projectGroups,groups,splitting,workshopOpen]);
  const counts=useMemo(()=>filterCounts(scoped,archived),[scoped,archived]);
  // Materials of the model without a ficha in this library (unbound, or bound to a ficha of another library).
- const nativeOnly=scope==='model'&&['all','other','review'].includes(filter)&&!favorites?nativeMaterials.filter(material=>!(material.binding?.catalogId&&catalogIds.has(material.binding.catalogId))&&searchText(material.name).includes(searchText(query.trim()))):[];
+ const nativeOnly=scope==='model'&&['all','other','review'].includes(filter)&&!favorites?nativeMaterials.filter(material=>!(material.binding?.catalogId&&catalogIds.has(material.binding.catalogId))&&matchesSearch(material,query)):[];
  const ambiguous=library?.ambiguous||[],pendingLinks=library?.autoLink?.proposed||[];
  const items=(library?.catalog.items||[]) as FichaItem[];
  function infoFor(item:CatalogItem):ModelInfo{
@@ -419,7 +433,9 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   return {bound,installed:bound.some(material=>!material.issues?.length),canInstall:designReady||!!(asset&&!photoMissing),designReady,photoMissing,photoAvailable:photo?.available===true,
    thumbnail:library?.rows.find(row=>row.catalogId===item.id)?.thumbnail,photo:item.observed?.photo as PhotoMeta|undefined,issues:[...new Set(bound.flatMap(material=>material.issues||[]))]};
  }
- const fichaItem=modelPreview?.item||(ficha?.mode==='edit'?items.find(item=>item.id===ficha.id):undefined);
+ // Si otro SketchUp quitó la ficha que se está editando, el formulario sigue abierto con lo escrito.
+ const openedId=ficha?.mode==='edit'?ficha.id:undefined,found=openedId?items.find(item=>item.id===openedId):undefined;if(found)lastItem.current=found;
+ const fichaItem=modelPreview?.item||found||(openedId&&(fichaDirty||conflict)&&lastItem.current?.id===openedId?lastItem.current:undefined);
  const activeCard=ordered.some(item=>item.id===gridFocus)?gridFocus:ordered.some(item=>item.id===selectedId)?selectedId:ordered[0]?.id;
  function gridKey(event:React.KeyboardEvent<HTMLDivElement>){
   if(!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
@@ -465,14 +481,61 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  },[library,busy,initialModelMaterialId,initialCatalogId,navigationRequestKey]);// eslint-disable-line react-hooks/exhaustive-deps
  async function saveModelFicha(item:FichaItem){
   if(!modelPreview)return;
-  const result=await request<{catalogId:string}>('material_model_commit',{token:modelPreview.token,revision:modelPreview.revision,assetRevision:modelPreview.assetRevision,item});
+  const send=(from:ModelFichaPreview)=>request<{catalogId:string}>('material_model_commit',{token:from.token,revision:from.revision,assetRevision:from.assetRevision,item});
+  const result=await send(modelPreview).catch(async(reason:unknown)=>{
+   // La lectura del material vale para la biblioteca de ese momento: se renueva sin tocar lo escrito y, si otro guardó, se repite.
+   const fresh=await request<ModelFichaPreview>('material_model_preview',{materialId:modelPreview.materialId}).catch(()=>undefined);
+   if(!fresh?.token)throw reason;
+   setModelPreview(fresh);
+   if(fresh.revision===modelPreview.revision&&fresh.assetRevision===modelPreview.assetRevision)throw reason;
+   return send(fresh);
+  });
   // Lo que falta va también en el aviso de la ventana: el de la biblioteca queda arriba, fuera de la vista al bajar.
   const missing=catalogMissing(item),lacks=missing.length?` Para Maderera falta: ${missing.join(', ')}.`:'';
   setModelPreview(undefined);const next=await load();reveal(next.catalog.items.find(row=>row.id===result.catalogId),true);changedLibrary(lacks&&`Ficha «${item.name}» guardada y vinculada.${lacks}`);closeFicha(result.catalogId,false);setSelectedId(result.catalogId);
   setNotice(`Ficha «${item.name}» guardada y vinculada al material del modelo.${lacks} Se conservaron la textura y las caras pintadas.`);
  }
- function openFicha(id:string,tab:'general'|'texture'='general'){setError('');setModelPreview(undefined);setSelectedId(id);setGridFocus(id);setOclResult(undefined);setFicha({mode:'edit',id,tab});setFichaKey(key=>key+1);setMenu('');}
- function closeFicha(focusId?:string,cancelNative=true){if(modelPreview&&cancelNative){void request('material_model_cancel',{token:modelPreview.token}).catch(()=>{});setModelPreview(undefined);}const id=focusId||(ficha?.mode==='edit'?ficha.id:undefined);setError('');setFicha(undefined);setFichaDirty(false);setOclResult(undefined);pendingFocus.current=modelPreview&&cancelNative?{native:modelPreview.materialId}:id?{card:id}:'create';}
+ function openFicha(id:string,tab:'general'|'texture'='general'){setError('');setConflict(undefined);setModelPreview(undefined);setSelectedId(id);setGridFocus(id);setOclResult(undefined);setFicha({mode:'edit',id,tab});setFichaKey(key=>key+1);setMenu('');}
+ function closeFicha(focusId?:string,cancelNative=true){if(modelPreview&&cancelNative){void request('material_model_cancel',{token:modelPreview.token}).catch(()=>{});setModelPreview(undefined);}const id=focusId||(ficha?.mode==='edit'?ficha.id:undefined);setError('');setConflict(undefined);setFicha(undefined);setFichaDirty(false);setOclResult(undefined);pendingFocus.current=modelPreview&&cancelNative?{native:modelPreview.materialId}:id?{card:id}:'create';}
+ /** Si Ruby lo rechazó porque otro SketchUp guardó antes, vuelve a leer la biblioteca y repite una vez sobre lo actual. */
+ async function onFresh<T>(operation:(current:VisualLibrary)=>Promise<T>):Promise<T>{
+  if(!library)throw new Error('La biblioteca no está cargada.');
+  try{return await operation(library);}catch(reason){
+   // Solo ese rechazo asegura que no se escribió nada: repetir otro error podría duplicar una ficha.
+   if(!/cambi(?:ó|aron)/.test(String(reason)))throw reason;
+   const next=await load().catch(()=>undefined);
+   if(!next||next.catalog.revision===library.catalog.revision)throw reason;
+   return operation(next);
+  }
+ }
+ /** Guarda una sola ficha sobre la biblioteca de ahora. Si otro SketchUp la cambió, no escribe: devuelve el conflicto. */
+ async function saveRow(start:Catalog,base:FichaItem,mine:FichaItem):Promise<{catalog:Catalog}|{conflict:Conflict}>{
+  let current=start;
+  for(let attempt=0;;attempt++){
+   const theirs=current.items.find(row=>row.id===base.id) as FichaItem|undefined;
+   if(!theirs)return {conflict:{base,mine,changes:[]}};
+   const {item,changes}=mergeFicha(base,mine,theirs);
+   if(changes.length)return {conflict:{base,mine,theirs,changes}};
+   try{return await request<{catalog:Catalog}>('catalog_save',{revision:current.revision,items:current.items.map(row=>row.id===item.id?{...item,updatedAt:new Date().toISOString()}:row)});}
+   catch(reason){const next=await load();if(attempt===2||next.catalog.revision===current.revision)throw reason;current=next.catalog;}
+  }
+ }
+ async function resolveConflict(choice:'mine'|'theirs'|'edit'){
+  const open=conflict;setConflict(undefined);if(!open||choice==='edit')return;
+  if(choice==='theirs'){setFichaDirty(false);setError('');setFichaKey(key=>key+1);return;}
+  // Lo que se mostró pasa a ser el punto de partida: si alguien lo volvió a cambiar, se pregunta otra vez.
+  const {theirs,mine}=open;
+  await run('Guardando ficha…',async()=>{
+   if(theirs){await applyFicha(mergeFicha(open.base,mine,theirs).item,theirs,open.color);return;}
+   await onFresh(current=>request('catalog_save',{revision:current.catalog.revision,items:[...current.catalog.items.filter(row=>row.id!==mine.id),orphanFicha(mine,current.catalog.items)]}));
+   await load();changedLibrary();closeFicha(mine.id);setNotice(`Ficha «${mine.name}» guardada de nuevo en la biblioteca.`);
+  });
+ }
+ async function restoreBackup(file:DamagedFile){
+  const result=await request<{count:number;setAside:string}>('library_restore',{kind:file.kind,backup:file.backup?.name??null,confirmed:true});
+  setConfirmRestore('');await load();changedLibrary();
+  setNotice(`${file.backup?`Copia del ${backupDate(file.backup.savedAt)} restaurada: ${damagedCount(file,result.count)}.`:'Lista nueva, vacía.'} El archivo dañado quedó en la carpeta de copias como «${result.setAside}».`);
+ }
  async function exportPackage(ids?:string[]){
   const result=await request<{cancelled:true}|{fileName:string;items:number;files:number;bytes:number}>('material_package_export',ids?{catalogIds:ids,includeArchived:true}:{includeArchived:false});
   if('cancelled' in result){setNotice('Exportación cancelada. No se creó ningún archivo.');return;}
@@ -493,7 +556,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  }
  async function duplicate(item:CatalogItem,name:string){
   if(!library)return;
-  const result=await request<{catalogId:string;name:string;warnings?:string[]}>('material_duplicate',{catalogId:item.id,revision:library.catalog.revision,name,confirmed:true});
+  const result=await onFresh(current=>request<{catalogId:string;name:string;warnings?:string[]}>('material_duplicate',{catalogId:item.id,revision:current.catalog.revision,name,confirmed:true}));
   const next=await load();changedLibrary();setSelectedId(result.catalogId);setGridFocus(result.catalogId);reveal(next.catalog.items.find(row=>row.id===result.catalogId));
   setFicha({mode:'edit',id:result.catalogId});setFichaKey(key=>key+1);setFichaDirty(false);
   setNotice([`Copia creada: «${result.name}». Conserva la textura y los datos comerciales.`,...(result.warnings||[])].join(' '));
@@ -502,7 +565,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  async function archive(item:CatalogItem,value:boolean){
   if(!library)return;
   const id=item.id,name=item.name;
-  const result=await request<{archivedIds?:string[];rows?:ArchiveRow[]}>('material_archive',{catalogIds:[id],archived:value,revision:library.catalog.revision,statesRevision,confirmed:true});
+  const result=await onFresh(current=>request<{archivedIds?:string[];rows?:ArchiveRow[]}>('material_archive',{catalogIds:[id],archived:value,revision:current.catalog.revision,statesRevision:current===library?statesRevision:statesNow.current,confirmed:true}));
   if(Array.isArray(result.archivedIds))setArchivedIds(result.archivedIds);await load();changedLibrary();
   if(!value&&filter==='archived')setFilter('all');
   closeFicha(value?undefined:id);if(value)pendingFocus.current='search';
@@ -532,7 +595,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  }
  async function favorite(item:CatalogItem){
   if(!library)return;
-  await request('catalog_save',{revision:library.catalog.revision,items:library.catalog.items.map(row=>row.id===item.id?{...row,favorite:!row.favorite}:row)});
+  await onFresh(current=>request('catalog_save',{revision:current.catalog.revision,items:current.catalog.items.map(row=>row.id===item.id?{...row,favorite:!item.favorite}:row)}));
   await load();changedLibrary();
  }
  // 0.8.31: «Usar en este proyecto». One named operation in this SKP (Ctrl+Z undoes it); the library does not change.
@@ -549,9 +612,11 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   pendingFocus.current={card:item.id};setSelectedId(item.id);setGridFocus(item.id);
   setNotice(adding?`«${item.name}» se usa en este proyecto: al pintar este SKP aparecen solo los materiales elegidos. Ctrl+Z en SketchUp lo deshace.`:`«${item.name}» ya no está en este proyecto. Sigue en la biblioteca del taller.`);
  }
- async function applyFicha(updated:FichaItem,color?:[number,number,number]){
+ // 0.8.54: `base` es la ficha como estaba al abrirla. Con ella se sabe si otro SketchUp la cambió mientras se escribía.
+ async function applyFicha(updated:FichaItem,base:FichaItem,color?:[number,number,number]){
   if(!library)return;
-  const saved=await request<{catalog:Catalog}>('catalog_save',{revision:library.catalog.revision,items:library.catalog.items.map(row=>row.id===updated.id?{...updated,updatedAt:new Date().toISOString()}:row)});
+  const saved=await saveRow(library.catalog,base,updated);
+  if('conflict' in saved){setConflict({...saved.conflict,color});return;}
   let colorNote='';
   if(color){try{await request('smart_assign_color',{catalogId:updated.id,rgb:color,confirmed:true});colorNote=' Su color quedó cargado en este modelo y en la biblioteca.';}catch(value){colorNote=` No se pudo cargar el color: ${value instanceof Error?value.message:String(value)}`;}}
   await load();changedLibrary();
@@ -561,11 +626,11 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  }
  async function createFicha(draft:FichaDraft){
   if(!library)return;
-  const added=await request<{catalog:Catalog}>('catalog_add',{revision:library.catalog.revision,item:{name:draft.name.trim(),kind:draft.kind}});
-  const item=added.catalog.items.find(row=>!library.catalog.items.some(old=>old.id===row.id)) as FichaItem|undefined;
+  const {added,before}=await onFresh(async current=>({added:await request<{catalog:Catalog}>('catalog_add',{revision:current.catalog.revision,item:{name:draft.name.trim(),kind:draft.kind}}),before:current.catalog.items}));
+  const item=added.catalog.items.find(row=>!before.some(old=>old.id===row.id)) as FichaItem|undefined;
   if(!item)throw new Error('La ficha se creó, pero no se encontró en la biblioteca. Volvé a cargarla.');
   const result=applyDraft(item,draft);
-  if(result.item)await request('catalog_save',{revision:added.catalog.revision,items:added.catalog.items.map(row=>row.id===item.id?result.item:row)});
+  if(result.item&&'conflict' in await saveRow(added.catalog,item,result.item))throw new Error('Otro SketchUp cambió la ficha recién creada. Abrila desde la biblioteca para completarla.');
   await load();changedLibrary();setSelectedId(item.id);reveal(result.item||item);
   closeFicha(item.id);
   const missing=result.item?catalogMissing(result.item):[];
@@ -598,7 +663,14 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   pendingFocus.current='search';setPreview(undefined);setSelectedRows([]);setRenames({});await load();changedLibrary();
   setNotice(`${plural(result.imported,'material importado','materiales importados')}. ${plural(result.skipped??result.duplicates??0,'duplicado u omitido','duplicados u omitidos')}. Completá las fichas a las que les falten datos para usarlas en Maderera.`);
  }
- const blocked=!!busy||!!preview||!!packagePreview;
+ const blocked=!!busy||!!preview||!!packagePreview,unusable=blocked||(!library&&!!recovery);
+ const recoveryCard=recovery&&<section className="material-library-error material-recovery" aria-label="Biblioteca dañada">
+  {recovery.map(file=><div key={file.kind}><strong role="alert">{damagedTitle(file)}.</strong>
+   <p>{file.backup?<>Última copia buena: <b>{backupDate(file.backup.savedAt)}</b>, con <b>{damagedCount(file,file.backup.count)}</b>. Lo que se guardó después no está en la copia.</>:'No hay ninguna copia buena. Podés empezar con una lista vacía.'} El archivo dañado queda aparte, no se borra.</p>
+   {confirmRestore===file.kind?<div role="group" aria-label="Confirmar restauración" className="material-recovery-actions"><button type="button" disabled={!!busy} onClick={()=>setConfirmRestore('')}>Cancelar</button><button type="button" className="primary" autoFocus disabled={!!busy} onClick={()=>void run('Restaurando copia…',()=>restoreBackup(file))}>{file.backup?`Sí, restaurar la copia del ${backupDate(file.backup.savedAt)}`:'Sí, empezar vacía'}</button></div>
+    :<div className="material-recovery-actions"><button type="button" disabled={!!busy} onClick={()=>{setError('');setConfirmRestore(file.kind);}}>{file.backup?'Restaurar esta copia…':'Empezar vacía…'}</button></div>}</div>)}
+  {error&&confirmRestore&&<p role="alert">{error}</p>}
+ </section>;
  const fichaInfo=modelPreview?{bound:[{id:modelPreview.materialId,name:modelPreview.item.name,color:modelPreview.color,hasTexture:!!modelPreview.thumbnail}],installed:true,canInstall:false,designReady:false,photoMissing:false,photoAvailable:!!modelPreview.thumbnail,thumbnail:modelPreview.thumbnail,issues:[]}:fichaItem?infoFor(fichaItem):undefined;
  const card=(item:FichaItem)=>{
   const info=infoFor(item),inModel=modelCatalogIds.has(item.id),complete=catalogComplete(item),isArchived=archived.has(item.id);
@@ -635,9 +707,9 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
     <div className="material-library-search-field"><label className="material-library-search"><span className="sr-only">Buscar material</span><Icon name="search"/><input ref={searchInput} type="search" aria-label="Buscar materiales del taller" aria-describedby="material-search-help" placeholder="Buscar por nombre, SKU, proveedor o espesor" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&query){event.preventDefault();event.stopPropagation();setQuery('');}}}/></label>{query&&<button type="button" className="material-search-clear material-icon-button" aria-label="Limpiar búsqueda" onClick={()=>{setQuery('');searchInput.current?.focus();}}><Icon name="close"/></button>}<span id="material-search-help" className="sr-only">Escape limpia la búsqueda. Usá las flechas para recorrer las tarjetas.</span></div>
    </div>
    <div className="material-library-main-actions page-header-actions">
-    <div className="material-menu"><button ref={createTrigger} type="button" className="primary material-create" disabled={blocked} aria-expanded={menu==='create'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='create'?'':'create')}><Icon name="plus"/>Crear</button>
+    <div className="material-menu"><button ref={createTrigger} type="button" className="primary material-create" disabled={unusable} aria-expanded={menu==='create'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='create'?'':'create')}><Icon name="plus"/>Crear</button>
      {menu==='create'&&<div className="material-menu-list" role="group" aria-label="Crear material"><button type="button" onClick={()=>{setError('');setMenu('');setFicha({mode:'create',kind:'sheet'});setFichaKey(key=>key+1);}}>Ficha nueva…</button><button type="button" onClick={()=>openPhoto()}>Material desde una foto…</button></div>}</div>
-    <div className="material-menu"><button ref={importTrigger} type="button" disabled={blocked} aria-expanded={menu==='import'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='import'?'':'import')}><Icon name="import"/>Importar</button>
+    <div className="material-menu"><button ref={importTrigger} type="button" disabled={unusable} aria-expanded={menu==='import'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='import'?'':'import')}><Icon name="import"/>Importar</button>
      {menu==='import'&&<div className="material-menu-list" role="group" aria-label="Importar materiales"><button type="button" onClick={()=>void run('Analizando ZIP de materiales…',()=>openPreview('zip'))}>SKM: ZIP o archivo .skm…</button><button type="button" onClick={()=>void run('Analizando carpeta de materiales…',()=>openPreview('folder'))}>SKM: carpeta…</button><button type="button" onClick={()=>void run('Analizando paquete de materiales…',openPackage)}>Paquete de biblioteca (.zip)…</button></div>}</div>
     {tools?<MaterialToolsExtra.Provider value={<div role="group" aria-label="Más acciones" className="material-tools-extra">{moreActions}</div>}>{tools}</MaterialToolsExtra.Provider>
      :<div className="material-menu"><button type="button" className="material-icon-button" disabled={blocked} aria-label="Más acciones" aria-expanded={menu==='more'} aria-haspopup="true" onClick={()=>setMenu(value=>value==='more'?'':'more')}><Icon name="more"/></button>
@@ -651,7 +723,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
    <nav className="material-library-filters" aria-label="Filtrar biblioteca">{filterLabels.map(([value,label])=><button type="button" key={value} className={library&&!counts[value]&&filter!==value?'is-empty':undefined} aria-describedby={library?`material-filter-count-${value}`:undefined} aria-pressed={filter===value} title={`${label}: ${counts[value]}`} onClick={()=>chooseFilter(value)}>{label}{library&&<span aria-hidden="true">{counts[value]}</span>}</button>)}{library&&filterLabels.map(([value])=><span key={value} id={`material-filter-count-${value}`} className="sr-only">{counts[value]} {counts[value]===1?'material':'materiales'}</span>)}</nav>
    <span className={query.trim()||favorites?'material-library-count':'sr-only'} role="status">{filtered.length+nativeOnly.length} {filtered.length+nativeOnly.length===1?'material':'materiales'}</span>
   </div>
-  {busy&&!library&&<div className="material-library-skeleton" aria-hidden="true">{[0,1,2,3].map(index=><span key={index}/>)}</div>}{busy&&!preview&&!packagePreview&&!ficha&&<p className="material-library-status" role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{error&&!preview&&!packagePreview&&!ficha&&<div className="material-library-error" role="alert"><strong>No se pudo completar la acción.</strong><p>{error}</p><button type="button" disabled={blocked} onClick={()=>void run('Recargando biblioteca…',async()=>{await load();})}>Volver a cargar</button></div>}{notice&&<p className="material-library-notice" role="status">{notice}</p>}
+  {busy&&!library&&<div className="material-library-skeleton" aria-hidden="true">{[0,1,2,3].map(index=><span key={index}/>)}</div>}{busy&&!preview&&!packagePreview&&!ficha&&<p className="material-library-status" role="status"><span className="material-progress" aria-hidden="true"/>{busy}</p>}{!ficha&&!preview&&!packagePreview&&recoveryCard}{error&&!recovery&&!preview&&!packagePreview&&!ficha&&<div className="material-library-error" role="alert"><strong>No se pudo completar la acción.</strong><p>{error}</p><button type="button" disabled={blocked} onClick={()=>void run('Recargando biblioteca…',async()=>{await load();})}>Volver a cargar</button></div>}{notice&&<p className="material-library-notice" role="status">{notice}</p>}
   {pendingLinks.length>0&&<section ref={linkNotice} tabIndex={-1} className="material-link-choices" aria-labelledby="material-link-pending-title"><h2 id="material-link-pending-title"><Icon name="warning"/>{pendingLinks.length===1?'Un material del modelo puede vincularse con su ficha':`${pendingLinks.length} materiales del modelo pueden vincularse con su ficha`}</h2>
    <ul className="material-link-pending">{pendingLinks.map(entry=><li key={entry.materialId}>«{entry.name}»: {entry.message}.</li>)}</ul>
    <p className="hint">Abrir Materiales no cambia el modelo. Vincular es una sola operación: Ctrl+Z en SketchUp la deshace.</p>
@@ -686,8 +758,9 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   
   {ficha&&(ficha.mode==='create'||fichaItem)&&<MaterialProperties key={fichaKey} ficha={ficha} item={fichaItem} items={items} defaults={modelPreview?nativeDefaults(defaults):defaults} nativeSource={modelPreview} startKind={modelPreview?startKind:undefined} edges={items.filter(row=>row.kind==='edge'&&(!archived.has(row.id)||!!fichaItem?.compatibleIds.includes(row.id))).sort((a,b)=>a.name.localeCompare(b.name,'es'))} info={fichaInfo} archived={!!fichaItem&&archived.has(fichaItem.id)} busy={busy} error={error} canPaint={!!fichaItem&&!!fichaInfo&&['sheet','edge'].includes(fichaItem.kind)&&(fichaInfo.installed||fichaInfo.photoAvailable)&&!!onPaint}
    onDirty={setFichaDirty} oclResult={oclResult} onCloseOcl={()=>setOclResult(undefined)}
+   conflict={conflict} onResolve={choice=>void resolveConflict(choice)} recovery={recoveryCard}
    onCancel={()=>closeFicha()}
-   onApply={(updated,color)=>void run('Guardando ficha…',()=>modelPreview?saveModelFicha(updated):applyFicha(updated,color))}
+   onApply={(updated,base,color)=>void run('Guardando ficha…',()=>modelPreview?saveModelFicha(updated):applyFicha(updated,base,color))}
    onCreate={draft=>void run('Creando ficha…',()=>createFicha(draft))}
    onArchive={value=>fichaItem&&void run(value?'Archivando ficha…':'Restaurando ficha…',()=>archive(fichaItem,value))}
    onDuplicate={name=>fichaItem&&void run('Duplicando ficha…',()=>duplicate(fichaItem,name))}

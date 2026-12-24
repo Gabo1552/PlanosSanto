@@ -7,6 +7,37 @@ require_relative 'material_resolver'
 require_relative 'material_policy'
 
 module PlanosSanto
+  # 0.8.54: con un grupo abierto (Model#active_path) SketchUp informa lo que tiene adentro en coordenadas del mundo, no
+  # en las del grupo (ModelObserver#onActivePathChanged). Todo lo que ubica o mide una pieza pasa por `world`.
+  module OpenContext
+    PIECE='Esta pieza está abierta para editar en SketchUp: cerrá el grupo y volvé a intentar.'
+    module_function
+    def path(model)
+      open=model.respond_to?(:active_path) ? model.active_path : nil
+      open.respond_to?(:to_a) ? open.to_a : []
+    end
+    def product(instances);instances.inject(Geom::Transformation.new) { |world,entity| world*entity.transformation };end
+    # La pieza misma está abierta (o una copia: comparten las caras).
+    def piece_open?(model,instances)
+      open=path(model).last
+      !open.nil? && open.definition.equal?(instances.last.definition)
+    end
+    # Lleva al mundo lo que SketchUp informa ahora de la última instancia de la ruta (sus caras y vértices).
+    def world(model,instances)
+      open=path(model)
+      return product(instances) if open.empty?
+      return product(instances.drop(open.length)) if instances.length>=open.length && open.each_with_index.all? { |entity,index| entity.equal?(instances[index]) }
+      # Otra copia de lo que está abierto: comparte definición y también se informa en el mundo del grupo abierto.
+      shared=open.last.definition
+      return product(instances) unless instances.any? { |entity| entity.definition.equal?(shared) }
+      back=product(open).inverse
+      instances.inject(Geom::Transformation.new) do |result,entity|
+        result*=entity.transformation
+        entity.definition.equal?(shared) ? result*back : result
+      end
+    end
+  end
+
   # Native face setters only. Preview and cancel are strictly read-only; no OCL writes.
   class NativePaint
     def initialize(model, catalog:)
@@ -100,20 +131,21 @@ module PlanosSanto
     end
     def geometry(node)
       reader=Exporter.new(@model)
-      world=(node['_parents']+[node['_entity']]).inject(Geom::Transformation.new) { |t,e| t*e.transformation }
-      reader.bounds_and_shape(reader.mesh_for(faces(node),nil,with_uvs: false),world)
+      reader.bounds_and_shape(reader.mesh_for(faces(node),nil,with_uvs: false),world(node['_parents']+[node['_entity']]))
     end
+    def world(instances);OpenContext.world(@model,instances);end
+    def piece_open?(node);OpenContext.piece_open?(@model,[node['_entity']]);end
+    def refuse_shape!(node,reason);raise ExportError,piece_open?(node) ? OpenContext::PIECE : reason;end
     def physical_sizes(node,bounds)
       reader=Exporter.new(@model)
-      world=(node['_parents']+[node['_entity']]).inject(Geom::Transformation.new) { |transform,entity| transform*entity.transformation }
-      scales=reader.axis_scales(world)
+      scales=reader.axis_scales(world(node['_parents']+[node['_entity']]))
       3.times.map { |axis| (bounds['max'][axis]-bounds['min'][axis])*scales[axis] }
     end
     def validate_edge!(node,selected,data)
       axes=data['axes']
       raise ExportError,'Confirmá base y altura en dos ejes locales distintos.' unless axes.is_a?(Array) && axes.length==2 && axes.uniq.length==2 && axes.all? { |a| [0,1,2].include?(a) }
       shape=geometry(node)
-      raise ExportError,'Canto requiere un sólido rectangular ortogonal; revisá la pieza manualmente.' unless shape['rectangular']
+      refuse_shape!(node,'Canto requiere un sólido rectangular ortogonal; revisá la pieza manualmente.') unless shape['rectangular']
       w=([0,1,2]-axes).first
       bounds=shape['localBounds'];size=physical_sizes(node,bounds)
       raise ExportError,'El plano de corte no identifica un espesor menor que base y altura.' unless axes.all? { |a| size[w]<size[a] }
@@ -146,7 +178,7 @@ module PlanosSanto
     def boundary_frame(node,data)
       memo=data[:memo]
       if memo
-        key=[node['_entity'].definition.object_id,data['axes'],(node['_parents']+[node['_entity']]).map { |entity| entity.transformation.to_a }]
+        key=[node['_entity'].definition.object_id,data['axes'],world(node['_parents']+[node['_entity']]).to_a]
         return memo[key] if memo.key?(key)
         return memo[key]=boundary_frame(node,data.reject { |name,_| name==:memo })
       end
@@ -154,7 +186,7 @@ module PlanosSanto
       valid=axes.is_a?(Array) && axes.length==2 && axes.uniq.length==2 && axes.all? { |axis| axis.is_a?(Integer) && (0..2).include?(axis) }
       raise ExportError,'Revisá base y altura: hacen falta dos ejes locales distintos.' unless valid
       shape=geometry(node)
-      raise ExportError,'No se pueden identificar lados de una pieza no rectangular; revisá los ejes.' unless shape['rectangular']
+      refuse_shape!(node,'No se pueden identificar lados de una pieza no rectangular; revisá los ejes.') unless shape['rectangular']
       bounds=shape['localBounds'];thickness=([0,1,2]-axes).first
       sizes=physical_sizes(node,bounds)
       raise ExportError,'El espesor no es menor que base y altura; revisá los ejes antes de expandir lados.' unless axes.all? { |axis| sizes[thickness]<sizes[axis] }
@@ -180,6 +212,7 @@ module PlanosSanto
     # Immediate tools derive the local cutting plane from the physical piece,
     # including instance scale. This is evaluated on click, never on hover.
     def automatic_axes(node)
+      raise ExportError,OpenContext::PIECE if piece_open?(node)
       shape=geometry(node)
       raise ExportError,'No se puede pintar esta pieza con seguridad: no es una placa rectangular. No se aplicaron cambios.' unless shape['rectangular']
       sizes=physical_sizes(node,shape['localBounds'])

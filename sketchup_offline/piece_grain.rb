@@ -59,7 +59,7 @@ module PlanosSanto
             replaced=faces.map { |face| key(face) }.zip(@native.isolate_faces(write[:node],faces)).to_h
             ops=ops.map { |op| op.merge(face:replaced.fetch(key(op[:face]))) };isolated+=1
           end
-          world=Grain.world(write[:node]).to_a
+          world=world_of(write[:node]).to_a
           scales=Grain.scales(world);mirrored=Grain.mirrored?(world)
           ops.each do |op|
             mapping=Grain.mapping(op[:face],op[:material],scales,write[:axis],front:op[:front],mirrored:mirrored)
@@ -198,8 +198,10 @@ module PlanosSanto
       hit=touched.find { |_,entity| open.include?(key(entity)) }
       raise ExportError,"«#{hit[0]['displayName']}» está abierta para editar en SketchUp: salí de la pieza (Esc o clic afuera) antes de orientar la veta." if hit
     end
+    # Con el mueble abierto no se multiplica dos veces por él (OpenContext).
+    def world_of(node);@native.world(node['_parents']+[node['_entity']]);end
     def same_scale?(nodes)
-      shapes=nodes.map { |node| world=Grain.world(node).to_a;[Grain.scales(world),Grain.mirrored?(world)] }
+      shapes=nodes.map { |node| world=world_of(node).to_a;[Grain.scales(world),Grain.mirrored?(world)] }
       shapes.all? { |scales,mirrored| mirrored==shapes[0][1] && scales.zip(shapes[0][0]).all? { |a,b| (a-b).abs<=SCALE_TOLERANCE } }
     end
     # Identidad de SketchUp, no del objeto Ruby que envuelve la entidad.
@@ -214,7 +216,7 @@ module PlanosSanto
     def info(node)
       shape=@native.geometry(node)
       raise ExportError,'La veta solo se orienta en placas rectangulares: esta pieza no lo es.' unless shape['rectangular']
-      world=Grain.world(node).to_a
+      world=world_of(node).to_a
       lengths=Grain.scales(world).each_with_index.map { |scale,axis| (shape['localBounds']['max'][axis]-shape['localBounds']['min'][axis])*scale }
       found=Grain.info(lengths,world,override:Grain.override(node['_entity']),name:Grain.piece_name(node['_entity']))
       raise ExportError,'No se distingue el espesor de la pieza: no hay una cara ancha donde orientar la veta.' unless found

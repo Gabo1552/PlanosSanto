@@ -145,6 +145,7 @@ module Sketchup
     def pushpull(distance)
       @model.fail!(:pushpull)
       distance=-distance if @model.pushpull_flip
+      @model.pushpull_flip=false if @model.pushpull_flip==:once
       offset=Geom::Vector3d.new(@normal.x*distance,@normal.y*distance,@normal.z*distance)
       top=@points.map { |point| point+offset }
       center=@points.inject(Geom::Vector3d.new) { |sum,point| sum+Geom::Vector3d.new(*point.to_a) }
@@ -295,7 +296,7 @@ module Sketchup
   end
 
   class ModelDouble
-    attr_accessor :active_path,:edit_transform,:fail_at,:commit_result,:axes,:pushpull_flip
+    attr_accessor :active_path,:edit_transform,:fail_at,:fail_once,:commit_result,:axes,:pushpull_flip
     attr_reader :entities,:definitions,:selection,:active_view,:operations,:selected_tools,:undo_stack
     def initialize(unique_name: true)
       @objects=[];@collections=[];@ids=100;@operations=[];@undo_stack=[];@selected_tools=[]
@@ -306,7 +307,11 @@ module Sketchup
     def register(object);@objects << object;end
     def register_entities(collection);@collections << collection;end
     def next_id;@ids+=1;end
-    def fail!(step);raise RuntimeError,"fallo sintético en #{step}" if @fail_at==step;end
+    # fail_once: falla la primera vez y después anda (la corrección falla y volver atrás no).
+    def fail!(step)
+      return unless [@fail_at,@fail_once].include?(step)
+      @fail_once=nil;raise RuntimeError,"fallo sintético en #{step}"
+    end
     def parent_of(entity);@collections.find { |collection| collection.items.include?(entity) };end
     def active_entities;active_path && !active_path.empty? ? active_path.last.definition.entities : @entities;end
     def count_paths(definition,collection)
@@ -346,7 +351,14 @@ module Sketchup
       @undo_stack << @open unless transparent && !@undo_stack.empty?
       @open=nil;@operations << [:commit];notify(:onTransactionCommit);true
     end
-    def abort_operation;restore(@open) if @open;@open=nil;@operations << [:abort];true;end
+    # Model#abort_operation: abortar una operación transparente aborta también la operación a la que está encadenada.
+    def abort_operation
+      if @open
+        joined=@operations.reverse.find { |op| op[0]==:start }[4] && !@undo_stack.empty?
+        restore(joined ? @undo_stack.pop : @open)
+      end
+      @open=nil;@operations << [:abort];true
+    end
     def undo!;restore(@undo_stack.pop);notify(:onTransactionUndo);end
     # Structural state: everything a tool could have touched, deeply.
     def state

@@ -4,7 +4,17 @@ import {catalogComplete} from './workshopRules';
 // Pure helpers of the material library (Hito 7). No bridge, no DOM: tested by vitest.
 export type LibraryFilter='hardware'|'all'|'sheet'|'edge'|'other'|'review'|'archived';
 export type Rotation=0|90|180|270;
-export const searchText=(value:string)=>value.normalize('NFD').replace(/[̀-ͯ]/g,'').toLocaleLowerCase('es');
+// Los acentos van escapados: escritos tal cual, la paleta no abriría en una página que no declare UTF-8.
+export const searchText=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
+type Searchable={name:string;sku?:string;supplier?:string;thicknessMm?:number|null;thicknessesMm?:number[]};
+const squash=(value:string)=>value.replace(/\s+/g,'');
+/** Sin acentos ni mayúsculas, por palabras en cualquier orden; los espacios de más o de menos no cuentan. */
+export function matchesSearch(item:Searchable,query:string){
+ const words=searchText(query).split(/\s+/).filter(Boolean);if(!words.length)return true;
+ const measures=[item.thicknessMm,...(item.thicknessesMm||[])].filter((value):value is number=>typeof value==='number'&&Number.isFinite(value));
+ const text=searchText([item.name,item.sku,item.supplier,...measures.map(value=>`${value} mm ${formatMeasure(value)} mm`)].filter(Boolean).join(' '));
+ return words.every(word=>text.includes(word))||squash(text).includes(words.join(''));
+}
 function matchesFilter(item:CatalogItem,filter:LibraryFilter,archived:ReadonlySet<string>){
  if(filter==='archived')return archived.has(item.id);
  if(archived.has(item.id))return false;
@@ -14,8 +24,7 @@ function matchesFilter(item:CatalogItem,filter:LibraryFilter,archived:ReadonlySe
  return true;
 }
 export function filterItems(items:CatalogItem[],{filter,query,archived,favorites=false}:{filter:LibraryFilter;query:string;archived:ReadonlySet<string>;favorites?:boolean}){
- const needle=searchText(query.trim());
- return items.filter(item=>matchesFilter(item,filter,archived)&&(!favorites||item.favorite)&&searchText(`${item.name} ${item.sku} ${item.supplier} ${item.thicknessMm??''} ${((item as FichaItem).thicknessesMm||[]).map(value=>`${value} ${formatMeasure(value)}`).join(' ')}`).includes(needle))
+ return items.filter(item=>matchesFilter(item,filter,archived)&&(!favorites||item.favorite)&&matchesSearch(item,query))
   .sort((a,b)=>Number(b.favorite)-Number(a.favorite)||a.name.localeCompare(b.name,'es'));
 }
 export function filterCounts(items:CatalogItem[],archived:ReadonlySet<string>):Record<LibraryFilter,number>{
@@ -304,3 +313,54 @@ export const paintedEdgeName=(ref:string)=>ref.startsWith(PAINTED_EDGE)?ref.slic
 export function materialByName<T extends {name:string}>(materials:readonly T[],name:string):T|undefined{
  return materials.find(material=>material.name===name)||materials.find(material=>linkName(material.name)===linkName(name));
 }
+
+// --- 0.8.54: la misma ficha en dos SketchUp ----------------------------------
+// `base` es la ficha como estaba al abrirla, `mine` lo que se escribió y `theirs` lo que hay guardado ahora.
+/** Un dato que otro SketchUp cambió: lo guardado ahora y, si acá también se cambió, lo que se escribió. */
+export type FichaChange={label:string;theirs:string;mine?:string};
+const stable=(value:unknown):string=>Array.isArray(value)?`[${value.map(stable).join()}]`:value&&typeof value==='object'?`{${Object.keys(value).sort().filter(key=>(value as Record<string,unknown>)[key]!==undefined).map(key=>`${JSON.stringify(key)}:${stable((value as Record<string,unknown>)[key])}`).join()}}`:JSON.stringify(value??null);
+const same=(left:unknown,right:unknown)=>stable(left)===stable(right);
+const measures=(list:unknown)=>Array.isArray(list)&&list.length?`${list.map(value=>formatMeasure(value as number)).join(' · ')} mm`:'vacío';
+const fichaFields:[keyof FichaItem,string,(item:FichaItem)=>string][]=[
+ ['name','Nombre',item=>item.name],['kind','Tipo',item=>kindLabels[item.kind as Kind]||item.kind],['sku','SKU',item=>item.sku],['supplier','Proveedor',item=>item.supplier],
+ ['notes','Descripción',item=>notesText(item.notes||'')],['thicknessesMm','Espesores',item=>measures(item.thicknessesMm)],['thicknessMm','Espesor elegido',item=>formatMm(item.thicknessMm)],
+ ['widthsMm','Anchos',item=>measures(item.widthsMm)],['lengthMm','Largo',item=>formatMm(item.lengthMm)],['widthMm','Ancho',item=>formatMm(item.widthMm)],
+ ['grain','Veta',item=>item.grain===null?'sin definir':item.grain?'con veta':'sin veta'],['compatibleIds','Cantos compatibles',item=>String(item.compatibleIds.length)],
+ ['price','Precio',item=>item.price?`${formatMeasure(item.price.amount)} ${item.price.currency} por ${item.price.unit}`:'']];
+/**
+ * Junta lo escrito acá con lo guardado ahora: solo pisa los campos que se tocaron acá; el resto queda como lo dejó el otro.
+ * `changes` son los datos que el otro cambió. Con uno solo, no se guarda sin preguntar. El SKU automático sigue al nombre
+ * y el favorito se marca en la tarjeta: no cuentan.
+ */
+export function mergeFicha(base:FichaItem,mine:FichaItem,theirs:FichaItem):{item:FichaItem;changes:FichaChange[]}{
+ const item={...theirs} as FichaItem&Record<string,unknown>,changes:FichaChange[]=[];
+ const automatic=isAutoSku(base)&&isAutoSku(theirs),keepSku=isAutoSku(base)&&isAutoSku(mine)&&!isAutoSku(theirs);
+ for(const key of new Set([...Object.keys(theirs),...Object.keys(mine)]) as Set<keyof FichaItem>){
+  if(key==='id'||key==='observed'||(key==='sku'&&keepSku)||same(mine[key],base[key]))continue;
+  item[key as string]=mine[key];
+ }
+ const observed=(row:FichaItem)=>(row.observed||{}) as Record<string,unknown>,from={...observed(theirs)};
+ for(const key of new Set([...Object.keys(observed(base)),...Object.keys(observed(mine))])){
+  if((key==='autoSku'&&keepSku)||same(observed(mine)[key],observed(base)[key]))continue;
+  if(observed(mine)[key]===undefined)delete from[key];else from[key]=observed(mine)[key];
+ }
+ item.observed=from;
+ for(const [key,label,show] of fichaFields){
+  if(same(theirs[key],base[key])||same(theirs[key],mine[key])||(key==='sku'&&automatic))continue;
+  changes.push({label,theirs:show(theirs)||'vacío',...(same(mine[key],base[key])||(key==='sku'&&keepSku)?{}:{mine:show(mine)||'vacío'})});
+ }
+ const origin=(row:FichaItem)=>{const {autoSku:_auto,...rest}=observed(row);void _auto;return [rest,row.variantOf??null];};
+ if(!same(origin(theirs),origin(base)))changes.push({label:'Foto o textura',theirs:'cambió'});
+ return {item,changes};
+}
+/** La ficha para volver a guardarla si ya no está en la biblioteca: sin vínculos a fichas que tampoco están. */
+export function orphanFicha(mine:FichaItem,items:readonly {id:string;kind:string}[]):FichaItem{
+ return {...mine,compatibleIds:mine.compatibleIds.filter(id=>items.some(row=>row.id===id&&row.kind==='edge')),variantOf:mine.variantOf&&items.some(row=>row.id===mine.variantOf)?mine.variantOf:null};
+}
+
+// --- 0.8.54: biblioteca dañada -----------------------------------------------
+export type DamagedFile={kind:'catalog'|'assets'|'states';backup:{name:string;savedAt:number;count:number}|null};
+const damagedCopy={catalog:['La biblioteca de materiales está dañada','ficha','fichas'],assets:['La lista de texturas de la biblioteca está dañada','textura','texturas'],states:['La lista de fichas archivadas está dañada','ficha archivada','fichas archivadas']} as const;
+export const damagedTitle=(file:DamagedFile)=>damagedCopy[file.kind][0];
+export const damagedCount=(file:DamagedFile,count:number)=>`${count} ${damagedCopy[file.kind][count===1?1:2]}`;
+export const backupDate=(savedAt:number)=>new Date(savedAt).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
