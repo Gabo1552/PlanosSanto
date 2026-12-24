@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 # 0.8.53: controlador Ruby real con un modelo sintético para el control de piezas (tests/offline/control-0853.spec.ts).
 # Agrupar, borrar, copiar y Deshacer cambian las listas de entidades en memoria. NO es SketchUp y no abre ni escribe un SKP.
-# ARGV: carpeta de salida y modelo («uno», «tres» o «cuarenta»).
+# ARGV: carpeta de salida y modelo («uno», «tres», «cuarenta» o «cambio»).
 DIR=ARGV.fetch(0);MODEL=ARGV.fetch(1)
 $LOADED_FEATURES << 'sketchup.rb'
 module Kernel; def file_loaded?(_file); true; end; end
@@ -28,6 +28,14 @@ def fresh(definition); id=($did=($did||0)+1);definition.define_singleton_method(
 def piece(name,dims,paint,x=0,y=0,z=0,edge:false)
   $pid+=1;sides=paint ? GrainDouble::KEYS.to_h { |key| [key,paint] } : {};sides['-y']=EDGE if edge
   Sketchup::ComponentInstance.new($pid,name,fresh(GrainDouble.box(name,dims,sides,guid:"d-#{$pid}")),at(x,y,z))
+end
+# «Cambiar por otro…» (0.8.56, material-cambio-0856.spec.ts): dos alacenas que comparten el estante y un zócalo bloqueado.
+EDGE_OAK=material(105,'Canto Roble',[185,145,95],4,'thickness'=>'0.45mm','std_widths'=>'22mm')
+def change_model
+  shelf=piece('Estante doble',[550,290,18],WHITE);plinth=piece('Zócalo',[550,100,18],WHITE);plinth.locked_for_names=true
+  twin=Sketchup::ComponentInstance.new($pid+=1,'Estante doble',shelf.definition,at(0))
+  [base_cabinet,group('Alacena M02',[piece('Lateral izq',[18,306,664],WHITE),piece('Piso',[550,306,18],WHITE,18),shelf],1000),
+   group('Alacena M03',[piece('Lateral izq',[18,306,664],WHITE),plinth,twin],2000)]
 end
 # Una cuña: cinco caras, no es un rectángulo.
 def wedge(name,paint,x)
@@ -56,17 +64,20 @@ when 'tres'
   [base_cabinet,wall_cabinet('Alacena M02',1000),
    group('Torre M03',[piece('Lateral torre',[18,560,2000],WHITE),piece('Tapa sin pintar',[600,560,18],nil,18),wedge('Cuña',WHITE,700),piece('Tabla larga',[3000,300,18],OAK,0,600)],2000),
    piece('Regla suelta',[1000,60,18],WHITE,6000)]
+when 'cambio' then change_model
 when 'cuarenta' then (1..40).map { |i| wall_cabinet("Alacena #{i.to_s.rjust(2,'0')}",i*700) }
 else raise "modelo desconocido: #{MODEL}"
 end
 MODEL_DOUBLE=GrainDouble::Model.new(Sketchup::Model.new(entities,'control-sintetico','Control sintético',''))
-MODEL_DOUBLE.materials=[WHITE,OAK,BACK,EDGE]
+MODEL_DOUBLE.materials=[WHITE,OAK,BACK,EDGE,*(MODEL=='cambio' ? [EDGE_OAK] : [])]
 VIEW=HighlightViewDouble.new;MODEL_DOUBLE.define_singleton_method(:active_view) { VIEW }
 MODEL_DOUBLE.define_singleton_method(:select_tool) { |_tool| true }
 module Sketchup; def self.active_model; MODEL_DOUBLE; end; end
 require_relative '../build/planos_santo/offline'
 class ControlStdioController < PlanosSanto::OfflineController
   def reply(id,result:nil,error:nil); STDOUT.puts(JSON.generate({'version'=>1,'id'=>id,'result'=>result,'error'=>error}));STDOUT.flush; end
+  # En SketchUp este aviso llega a la ventana sola; acá sale como un renglón sin id y la prueba lo reenvía.
+  def publish_analysis_state; STDOUT.puts(JSON.generate({'event'=>'planos-santo-analysis-state','detail'=>analysis_state}));STDOUT.flush; end
 end
 controller=ControlStdioController.new;UNDO=[]
 root=lambda { |id| MODEL_DOUBLE.entities.find { |e| e.persistent_id.to_s==id.to_s } or raise "No está #{id}" }
@@ -87,6 +98,8 @@ STDIN.each_line do |line|
     mueble['notes'] << {'id'=>'11111111-2222-4333-8444-555555555555','pieceId'=>target['id'],'anchor'=>data.fetch('anchor'),'position'=>[718,32],'text'=>data.fetch('text')}
     MODEL_DOUBLE.set_attribute('PlanosSanto','guide_v1',JSON.generate(raw));true
   when '__undo' then list.replace(UNDO.pop);true
+  # Ctrl+Z de verdad: también vuelven los acabados de las caras.
+  when '__undo_model' then MODEL_DOUBLE.undo;true
   when '__ids' then list.map { |e| [e.name,e.persistent_id.to_s] }.to_h
   when '__guide' then (raw=MODEL_DOUBLE.get_attribute('PlanosSanto','guide_v1')) && JSON.parse(raw)
   when '__bind'

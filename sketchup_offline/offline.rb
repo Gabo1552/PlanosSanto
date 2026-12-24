@@ -947,7 +947,7 @@ module PlanosSanto
     MATERIAL_LIBRARY_MUTATIONS=%w[catalog_save catalog_add catalog_import catalog_import_model
       catalog_bind catalog_install skm_commit skm_install material_photo_create
       material_photo_install smart_assign_color smart_material_prepare smart_quick_start
-      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit
+      material_duplicate material_archive material_package_commit material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_commit material_change_apply
       project_materials_set library_restore].freeze
     def dispatch(action, data)
       # FUN-10: any request that may write the model or the library drops the cached Piezas reading first.
@@ -1034,7 +1034,7 @@ module PlanosSanto
     OPEN_CONTEXT_MESSAGE='Cerrá el grupo o componente que estás editando (Esc o clic afuera) y volvé a intentar.'
     GEOMETRY_ACTIONS=%w[scan generate save pdf guide_names_preview cutlist cutlist_csv obra_json hardware_place piece_grain
       order_plan order_save order_check order_export order_references order_references_partial order_edges
-      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt].freeze
+      order_audit order_propose order_confirm_bulk order_apply maderera_boards maderera_txt material_change_preview material_change_apply].freeze
     def closed_context!(action)
       return unless GEOMETRY_ACTIONS.include?(action)
       model=action=='scan' || !@model ? (Sketchup.respond_to?(:active_model) ? Sketchup.active_model : nil) : @model
@@ -2088,8 +2088,8 @@ module PlanosSanto
     # the smart paint tool; mutations are refused while it is active.
     MATERIAL_MANAGEMENT_ACTIONS=%w[material_extras material_duplicate material_archive
       material_package_export material_package_preview material_package_commit material_package_cancel
-      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel viewport_focus library_recovery library_restore].freeze
-    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
+      material_texture_preview material_texture_apply material_ocl_sync material_link_resolve material_link_auto material_model_preview material_model_commit material_model_cancel material_change_preview material_change_apply viewport_focus library_recovery library_restore].freeze
+    MATERIAL_MANAGEMENT_READONLY=%w[library_recovery material_change_preview material_extras material_package_cancel material_model_preview material_model_cancel viewport_focus].freeze
     def material_management_directory
       ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
     end
@@ -2169,6 +2169,17 @@ module PlanosSanto
         # RB-06 (0.8.46): «Vincular» en Materiales. Una operación de Deshacer, solo si algo cambia.
         active!;clean_for_link!
         refresh_after_material_change(management_library.auto_link!)
+      when 'material_change_preview'
+        # 0.8.56: «Cambiar por otro…» de Materiales. Mirar no escribe; una guía sin guardar no frena, como al vincular.
+        active!
+        directory=material_management_directory
+        @material_change=MaterialChange.new(@model,catalog:CatalogStore.new(directory:directory),directory:directory)
+        @material_change.preview(data)
+      when 'material_change_apply'
+        active!;clean_for_link!
+        raise ExportError,'Revisá de nuevo el cambio antes de aplicarlo.' unless @material_change
+        change=@material_change;@material_change=nil
+        refresh_after_material_change(change.apply(data))
       when 'material_texture_preview'
         active!
         photo_material.texture_preview(data)

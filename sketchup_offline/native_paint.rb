@@ -257,9 +257,10 @@ module PlanosSanto
     # 0.8.53: the boards of the piece, one material each (MaterialResolver.boards,
     # the rule Maderera and Piezas use). Read from the material: its ficha may be
     # missing from this computer's library.
-    def boards(node,inherited,data={})
+    # broad: the broad faces, when the caller already has them.
+    def boards(node,inherited,data={},broad: nil)
       shown=lambda { |list| list.map { |face| [face.material || inherited,face.back_material || inherited] } }
-      MaterialResolver.boards(shown.call(broad_faces(node,inherited,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
+      MaterialResolver.boards(shown.call(broad || broad_faces(node,inherited,data)),shown.call(faces(node))) { |material| MaterialResolver.sheet_id(material) }
     end
     # 0.8.53: what «Pintar pieza» also repaints: the other faces that show the
     # board the broad ones have now (same ficha or same material, own or
