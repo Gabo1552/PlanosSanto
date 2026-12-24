@@ -18,7 +18,7 @@ Origen: dos faltas de la revisión de la 0.8.52. La lista de herrajes no servía
 7. **Altura de cada estante y posición de cada divisor,** debajo del nombre en el listado. La altura va de la base del mueble, con patas o zócalo, a la cara de abajo de la pieza. La posición va de la cara de afuera del lateral izquierdo a la cara izquierda del divisor, mirando el frente. La hoja lo explica al pie del listado.
 8. Lo que no se puede medir con seguridad (piezas inclinadas, un dibujo que no mira el frente) sale sin valor. Puertas, patas y piezas de cajón no llevan.
 9. Las alturas nunca suman una hoja: si no entran en el listado van a las notas, y si tampoco entran se avisa.
-10. **En Interior, los códigos van a los costados del dibujo, con una línea a su pieza,** si entran todos. Una línea de trazos marca una pieza tapada. «Mostrar IDs» los prende o los apaga, y lo que una guía ya eligió no cambia.
+10. **En Interior, los códigos van a los costados del dibujo, con una línea a su pieza,** si entran todos. Si con ellos la hoja no sale, se imprime sin códigos. Una línea de trazos marca una pieza tapada. «Mostrar IDs» los prende o los apaga, y lo que una guía ya eligió no cambia.
 11. Las columnas Corte y Cantos salen solo con esa opción prendida. El aviso de forma no rectangular sale una sola vez. La flecha de una nota ya no queda bajo su círculo.
 
 ## Límites conocidos
@@ -33,4 +33,4 @@ Origen: dos faltas de la revisión de la 0.8.52. La lista de herrajes no servía
 - El TXT de la maderera no cambia: esta versión no toca su código.
 - Las alturas y posiciones se compararon con una cuenta a mano en un placard, un bajo mesada con patas, una alacena y un vestidor de 53 piezas; los dos primeros también corridos, girados 37° y espejados.
 - Pruebas anteriores que cambiaron: las que fijaban la columna Corte vacía y los códigos apagados por defecto en Interior, y una de cotas sin lugar, que ahora usa un mueble más grande.
-- Resultado local: 946 pruebas unitarias, 417 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. En la primera pasada una unitaria superó su límite de tiempo; se quitó un dibujo repetido y se repitió la serie completa.
+- Resultado local: 947 pruebas unitarias, 417 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. En la primera pasada una unitaria superó su límite de tiempo; se quitó un dibujo repetido y se repitió la serie completa. La revisión encontró que los códigos automáticos podían trabar una hoja con observaciones muy largas; se corrigió y se volvió a repetir.
