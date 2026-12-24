@@ -69,11 +69,18 @@ module PlanosSanto
        'grainAxis'=>grain['grainAxis'],'grainSource'=>grain['grainSource'],'grainReview'=>grain['grainReview'],'grainDirection'=>grain['grainDirection'],
        'vertices'=>node['mesh']['vertices'],'triangles'=>node['mesh']['triangles']}
     end
+    # 0.8.54: el «…» con que se acorta un nombre muy largo es para la pantalla y el PDF: al detalle va un guion. Uno escrito
+    # por la persona en SketchUp queda.
+    def detail_name(node)
+      shown=(@names[node['id']] || node['name']).to_s;meta=node['metadata'] || {}
+      full=meta['originalName'].to_s.strip.empty? ? meta['definitionName'].to_s : meta['originalName'].to_s
+      full.length>Exporter::MAX_NAME && !full.include?('…') ? shown.tr('…','-') : shown
+    end
     # Bare rows (one per physical piece) before the model proposal fills them.
     def proposal
       {'schema'=>1,'fingerprint'=>@fingerprint,'catalogRevision'=>@catalog['revision'],'maderera'=>MaderaProfile.binding(@maderera),'profile'=>@maderera ? @maderera.slice('encoding','decimal','header') : {'encoding'=>'utf8','decimal'=>'.','header'=>false},
        'rows'=>@nodes.values.map do |node|
-         self.class.normalize_row({'id'=>node['id'],'detail'=>(@names[node['id']] || node['name']).to_s[0,MAX_DETAIL]}.merge(@material_proposal ? @material_proposal.call(node['id']) : {}))
+         self.class.normalize_row({'id'=>node['id'],'detail'=>detail_name(node)[0,MAX_DETAIL]}.merge(@material_proposal ? @material_proposal.call(node['id']) : {}))
        end,
        'geometry'=>@nodes.transform_values { |node| geometry(node) }}
     end
