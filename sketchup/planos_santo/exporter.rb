@@ -325,11 +325,26 @@ module PlanosSanto
           errors << e.message
         end
       end
-      node = { 'id' => route.join('/'), 'name' => (name.empty? ? "Sin nombre · #{pid}" : name)[0,80],
+      node = { 'id' => route.join('/'), 'name' => self.class.short_name(name.empty? ? "Sin nombre · #{pid}" : name),
                'kind' => entity.is_a?(Sketchup::Group) ? 'group' : 'component',
                'definition' => definition.guid.to_s, 'transform' => matrix_mm(entity.transformation), 'metadata' => metadata, 'children' => children }
       node['mesh'] = mesh if mesh
       node
+    end
+
+    MAX_NAME = 80
+
+    # 0.8.54: un nombre de más de 80 caracteres se acorta por el medio, en un espacio si hay uno cerca: dos nombres que
+    # solo difieren al final («… izquierdo» y «… derecho») se siguen distinguiendo. El entero queda en originalName.
+    def self.short_name(name)
+      return name if name.length <= MAX_NAME
+      head = name[0, 40]
+      tail = name[-39, 39]
+      cut = head.rindex(' ')
+      head = head[0, cut] if cut && cut >= 28
+      cut = tail.index(' ')
+      tail = tail[(cut + 1)..-1] if cut && cut <= 11
+      "#{head.rstrip}…#{tail.lstrip}"
     end
 
     def self.each_node(nodes, &block)

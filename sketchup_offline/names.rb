@@ -46,6 +46,20 @@ module PlanosSanto
       (!entity.respond_to?(:valid?) || entity.valid?) && (!entity.respond_to?(:deleted?) || !entity.deleted?)
     end
 
+    # 0.8.54: `desired` es el nombre de más de 80 caracteres que tiene el modelo, tal como lo muestra la guía acortado (hasta
+    # la 0.8.53, sin el final): nadie lo escribió, así que no se lleva a SketchUp.
+    def shortened?(node, desired)
+      full = node['displayName'].to_s
+      full.length > Exporter::MAX_NAME && [Exporter.short_name(full), full[0, Exporter::MAX_NAME]].any? { |name| self.class.clean(name) == desired }
+    end
+
+    # La base sigue siendo la acortada («principio…final»): con otra obra o módulo adelante, a SketchUp iría cortada.
+    def cut_base?(node, base)
+      full = self.class.clean(node['displayName'], 1000)
+      head, tail = base.to_s.split('…', 2).map(&:strip)
+      full.length > Exporter::MAX_NAME && !tail.to_s.empty? && full.include?(head) && full.end_with?(tail)
+    end
+
     def locked?(entity)
       entity.respond_to?(:locked?) && entity.locked?
     end
@@ -277,7 +291,7 @@ module PlanosSanto
           root=snapshot[:index][f['id']]
           raise ExportError, "#{f['id']}: El grupo ya no existe. Actualizá desde el modelo." unless root
           desired=self.class.clean(f['groupName'])
-          if desired!=root['currentName'] && desired!=root['displayName']
+          if desired!=root['currentName'] && desired!=root['displayName'] && !shortened?(root,desired)
             if root['role']=='container'
               proposals[root['id']]={node:root,name:desired}
               entity=root['_entity']; old=metadata(entity,ROOT_KEY)
@@ -297,6 +311,15 @@ module PlanosSanto
           desired=prefix.empty? ? self.class.clean(base) : self.class.clean("#{prefix} #{self.class.clean(base)}")
           raise ExportError, "#{piece['id']}: El nombre de #{label.sub('La pieza','la pieza')} no coincide con obra, módulo y pieza. Actualizá desde el modelo." unless desired==piece['name']
           entity=node['_entity']
+          if shortened?(node,desired)
+            proposals[node['id']]={node:node,name:entity.name.to_s,kept:true}
+            next # La ventana dice en la fila que se ve acortado y que en SketchUp queda entero.
+          end
+          if cut_base?(node,base)
+            proposals[node['id']]={node:node,name:entity.name.to_s,kept:true}
+            skip(piece['id'],"El nombre pasa de #{Exporter::MAX_NAME} caracteres. Acortalo acá para agregarle la obra y el módulo.")
+            next
+          end
           proposals[node['id']]={node:node,name:desired}
           next if entity.name.to_s==desired
           unless node['role']=='piece'
@@ -317,7 +340,7 @@ module PlanosSanto
       end
       changes=changes.uniq { |change| [change[:entity].persistent_id, change[:key] || PIECE_KEY] }
       blocked=rejected.keys
-      definitions=definition_names(proposals.reject { |_route,proposal| blocked.include?(proposal[:node]['_entity'].persistent_id) || proposal[:node]['role']!='piece' }.map { |route,proposal| [route,proposal[:name]] },snapshot)
+      definitions=definition_names(proposals.reject { |_route,proposal| proposal[:kept] || blocked.include?(proposal[:node]['_entity'].persistent_id) || proposal[:node]['role']!='piece' }.map { |route,proposal| [route,proposal[:name]] },snapshot)
       lambda do
         changes.each do |change|
           entity=change[:entity]

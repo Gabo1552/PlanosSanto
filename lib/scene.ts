@@ -7,6 +7,7 @@ import {exteriorFromOrientation,proposeOrientation} from './nameSuggestions';
 import {pieceCodeMap,pieceRows,groupedNameIssues,groupedPieces,sheetCodeMap} from './pieceGroups';
 import { dimensionText,makeDimensions } from './dimensions';
 import {convexHull,paintOrder,type Solid} from './paintOrder';
+import {seenPieces,type Seen} from './visiblePieces';
 
 export const WIDTH = 960, HEIGHT = 580;
 export type View = 'front'|'back';
@@ -167,16 +168,55 @@ export function hiddenFrontsInDepth(f:Furniture,envelope:Envelope,hidden:Readonl
 export const SHEET_VIEW={width:320,height:450,widthMm:86,topMm:42,xMm:[8,99]} as const;
 /** front/back are stable storage keys: exterior/interior in configurable guides. */
 export function guideViews(f:Furniture):View[]{return f.presentation?.guide?.mode==='exterior'?['front']:f.presentation?.guide?.mode==='interior'?['back']:['front','back'];}
-/** 0.8.50: notes no printed view can point at (only the interior is printed and it hides their piece). Their text still prints. */
+/**
+ * 0.8.54: what the exterior shows of a guide, with its own camera and without the pieces painted over. One answer per
+ * furniture and camera, whatever the size of the drawing: the views, the notices and the text of the sheet agree.
+ * Points are along the camera's right and up axes, in millimetres.
+ */
+const seenCache=new WeakMap<object,{key:string;seen:Seen}>();
+export function exteriorSeen(f:Furniture):Seen{
+  const angles=guideCamera(f,'front'),key=`${angles.yaw}/${angles.pitch}`,hit=seenCache.get(f.pieces);
+  if(hit&&hit.key===key)return hit.seen;
+  const {right,up,forward}=cameraBasis('front',angles),flat=f.pieces.map(p=>prepared(p).world.map(v=>({x:v.dot(right),y:v.dot(up)})));
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(const points of flat)for(const p of points){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<y0)y0=p.y;if(p.y>y1)y1=p.y;}
+  // The size the piece has on the sheet with both views: the smallest drawing that is printed.
+  const unit=Math.min(SHEET_VIEW.width*.7/(x1-x0||1),SHEET_VIEW.height*.72/(y1-y0||1));
+  const seen=seenPieces(f.pieces.map((p,i)=>{
+    const data=prepared(p),screen=flat[i].map(q=>({x:q.x*unit,y:q.y*unit})),vertices=data.world;
+    return {id:p.id,convex:data.convex,faces:data.groups.filter(g=>g.normal.dot(forward)>.00001).map(g=>g.ring.map(j=>screen[j])),
+      solid:{vertices,axes:data.axes,hull:convexHull(screen),depth:vertices.reduce((s,v)=>s+v.dot(forward),0)/vertices.length}};
+  }),forward);
+  const result:Seen={points:new Map([...seen.points].map(([id,p])=>[id,{x:p.x/unit,y:p.y/unit}])),covered:(id,p)=>seen.covered(id,{x:p.x*unit,y:p.y*unit})};
+  seenCache.set(f.pieces,{key,seen:result});
+  return result;
+}
+/**
+ * Notes no printed view can point at: the interior hides their piece (0.8.50) or the exterior covers it (0.8.54).
+ * Their text still prints.
+ */
 export function notesWithoutArrow(f:Furniture):Note[]{
-  if(!f.presentation?.guide||guideViews(f).includes('front'))return [];
-  const hidden=new Set(interiorHidden(f));return f.notes.filter(n=>hidden.has(n.pieceId));
+  if(!f.presentation?.guide||!f.notes.length)return [];
+  const views=guideViews(f),hidden=new Set(views.includes('back')?interiorHidden(f):[]);
+  return f.notes.filter(n=>!(views.includes('back')&&!hidden.has(n.pieceId))&&!(views.includes('front')&&noteSeen(f,n)));
+}
+/** The exterior shows the point of the note, or at least a part of its piece. */
+function noteSeen(f:Furniture,note:Note):boolean{
+  return exteriorSeen(f).points.has(note.pieceId)||!noteCovered(f,note);
+}
+function noteCovered(f:Furniture,note:Note):boolean{
+  const piece=f.pieces.find(p=>p.id===note.pieceId);if(!piece)return true;
+  const {right,up}=cameraBasis('front',guideCamera(f,'front')),point=new Vector3(...note.anchor).applyMatrix4(new Matrix4().fromArray(piece.transform));
+  return exteriorSeen(f).covered(piece.id,{x:point.dot(right),y:point.dot(up)});
 }
 /** Names those notes: «Nota 2 (P08 Puerta) sin flecha: …». An advice, never a block. */
 function noteNotice(f:Furniture,codes:ReadonlyMap<string,string>):string|undefined{
   const notes=notesWithoutArrow(f),max=3;if(!notes.length)return undefined;
+  const one=notes.length===1,views=guideViews(f),hidden=views.includes('back')?undefined:new Set(interiorHidden(f));
   const names=notes.slice(0,max).map(n=>`${f.notes.indexOf(n)+1} (${codes.get(n.pieceId)||'?'} ${f.pieces.find(p=>p.id===n.pieceId)?.name||''}`.trim()+')').join(', ');
-  return `${notes.length===1?'Nota':'Notas'} ${names}${notes.length>max?` y ${notes.length-max} más`:''} sin flecha: ${notes.length===1?'su pieza no se ve':'sus piezas no se ven'} en Interior. El texto sale igual en la hoja.`;
+  const where=views.length>1?'en ninguna de las dos vistas':views[0]==='front'?'en Exterior':'en Interior';
+  const add=hidden&&notes.every(n=>!hidden.has(n.pieceId))?` Para señalarla${one?'':'s'}, imprimí también Interior.`:'';
+  return `${one?'Nota':'Notas'} ${names}${notes.length>max?` y ${notes.length-max} más`:''} sin flecha: ${one?'su pieza no se ve':'sus piezas no se ven'} ${where}. El texto sale igual en la hoja.${add}`;
 }
 export const isNoteNotice=(warning:string)=>/^Notas? \d+ \(.* sin flecha: /.test(warning);
 export function sheetView(f:Furniture){if(!f.presentation?.guide)return {width:460,height:640,widthMm:139,topMm:57,xMm:[10,156]};return guideViews(f).length===1?{width:640,height:450,widthMm:177,topMm:42,xMm:[8,8]}:SHEET_VIEW;}
@@ -306,6 +346,9 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   const hidden=new Set(view==='back'?interiorHidden(f):[]);
   const visiblePieces=f.pieces.filter(p=>!hidden.has(p.id));
   const visibleFurniture={...f,pieces:visiblePieces};
+  // 0.8.54: the exterior of a guide names, notes and measures only the pieces it shows; worked out when something needs it.
+  const exterior=!!guide&&view==='front'&&!options.camera&&!options.offsets&&options.explosion===undefined;
+  const seenNow=()=>exterior?exteriorSeen(f):undefined;
   const compact=!!f.presentation?.compact&&!guide,compactFront=compact&&view==='front';
   const pan=options.pan||[0,0];
   const origin={x:(sheet?width/2:options.frame==='sphere'?width/2:350)+pan[0],y:(compactFront?105:sheet?height/2-10:options.frame==='sphere'?height/2:290)+pan[1]};
@@ -334,7 +377,8 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
     scale = Math.min((sheet?(guide?width*.70:compact?400:270):540)/(maxX-minX || 1),(compactFront?180:sheet?(guide?height*.72:460):420)/(maxY-minY || 1)) * (options.zoom??f.zoom);
     cx = (minX+maxX)/2;cy=(minY+maxY)/2;
   }
-  function project(world: Vector3): Point { return {x:origin.x+(world.dot(right)-cx)*scale,y:origin.y-(world.dot(up)-cy)*scale}; }
+  const projectFlat=(p:Point):Point=>({x:origin.x+(p.x-cx)*scale,y:origin.y-(p.y-cy)*scale});
+  function project(world: Vector3): Point { return projectFlat({x:world.dot(right),y:world.dot(up)}); }
   function anchor(pieceId: string, local: Vec3) { return project(new Vector3(...local).applyMatrix4(transforms.get(pieceId)!)); }
   const edges: { pieceId:string; a:Point; b:Point }[] = [];
   // Faces of each piece, then the pieces in painter's order (lib/paintOrder): the same order for viewer and PDF.
@@ -362,9 +406,17 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   }
   const faces:Face[]=paintOrder(solids,forward).flatMap(i=>pieceFaces[i]);
   const markerRects:Rect[]=[];
+  // What the interior printed next to this exterior draws.
+  const inside=exterior&&f.notes.length&&guideViews(f).includes('back')?new Set(f.pieces.map(p=>p.id)):undefined;
+  if(inside)for(const id of interiorHidden(f))inside.delete(id);
   const notes=options.notes===false?[]:f.notes.flatMap((n,index)=>{
-    if(hidden.has(n.pieceId))return []; 
-    const target=anchor(n.pieceId,n.anchor);
+    if(hidden.has(n.pieceId))return [];
+    let target=anchor(n.pieceId,n.anchor);
+    // The exterior covers that spot: the interior points at it; printed alone, the arrow goes to the part of the piece that shows.
+    if(exterior&&noteCovered(f,n)){
+      const point=inside?.has(n.pieceId)?undefined:seenNow()!.points.get(n.pieceId);if(!point)return [];
+      target=projectFlat(point);
+    }
     let rect=noteRect(n);
     if(sheet){
       let found:Rect|undefined;
@@ -379,15 +431,18 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   const occupied: Rect[] = notes.map(n=>n.rect);
   const labels: Label[] = [];
   let labelsFit = true;
-  const byId=new Map(visiblePieces.map(p=>[p.id,p]));
+  const seen=labelling?seenNow():undefined,shownPieces=seen?visiblePieces.filter(p=>seen.points.has(p.id)):visiblePieces,shownFurniture=seen?{...f,pieces:shownPieces}:visibleFurniture;
+  const byId=new Map(shownPieces.map(p=>[p.id,p]));
   const printedGroups=printed?.map(ids=>ids.flatMap(id=>byId.get(id)||[])).filter(group=>group.length);
   const groupedSheet=!!guide&&sheet&&(!!f.groupIdentical||!!printedGroups);
   // A sheet labels one visible occurrence of each interchangeable type; the table retains total quantity.
-  const quantities=new Map(labelling?(printedGroups||groupedPieces(groupedSheet?visibleFurniture:f)).map(group=>[group[0].id,group.length]):[]);
+  const quantities=new Map(labelling?(printedGroups||groupedPieces(groupedSheet?shownFurniture:f)).map(group=>[group[0].id,group.length]):[]);
   const labelled=options.labels instanceof Set?options.labels:undefined;
-  for (const p of (options.labels===false||f.presentation?.hideIds||compactFront?[]:printedGroups?printedGroups.map(group=>group[0]):compact||groupedSheet?pieceRows(visibleFurniture):visiblePieces).filter(p=>!labelled||labelled.has(p.id))) {
+  for (const p of (options.labels===false||f.presentation?.hideIds||compactFront?[]:printedGroups?printedGroups.map(group=>group[0]):compact||groupedSheet?pieceRows(shownFurniture):shownPieces).filter(p=>!labelled||labelled.has(p.id))) {
     const quantity=compact||groupedSheet?quantities.get(p.id)||1:1,labelWidth=quantity>1?70:46;
-    const a = anchor(p.id,bounds(p.mesh).getCenter(new Vector3()).toArray());
+    let a = anchor(p.id,bounds(p.mesh).getCenter(new Vector3()).toArray());
+    // The middle of the piece lies under another one: its line goes to the part that shows.
+    if(seen?.covered(p.id,{x:(a.x-origin.x)/scale+cx,y:(origin.y-a.y)/scale+cy}))a=projectFlat(seen.points.get(p.id)!);
     let best: Rect | undefined;
     for (let radius=25;radius<430 && !best;radius+=22) {
       for(let angle=0;angle<Math.PI*2;angle+=Math.PI/8) {
@@ -418,7 +473,8 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   const warnings: string[] = [];
   if(guide&&visiblePieces.length===0)warnings.push('La vista interior no tiene piezas visibles. Restaurá al menos una pieza.');
   // A door hidden by itself in the interior never blocks the sheet: with the exterior printed its note is drawn there.
-  const noteWarning=view==='back'&&options.notes!==false?noteNotice(f,sheet&&options.groups?sheetCodeMap(f,options.groups):pieceCodeMap(f)):undefined;
+  // Said once, by the last view that prints.
+  const noteWarning=view===guideViews(f).slice(-1)[0]&&options.notes!==false?noteNotice(f,sheet&&options.groups?sheetCodeMap(f,options.groups):pieceCodeMap(f)):undefined;
   if(noteWarning)warnings.push(noteWarning);
   if(!labelsFit) warnings.push('No hay espacio legible para todas las etiquetas.');
   if (Number.isFinite(minX)&&(origin.x+(minX-cx)*scale<8||origin.x+(maxX-cx)*scale>width-8||origin.y-(maxY-cy)*scale<8||origin.y-(minY-cy)*scale>height-(sheet?40:8))) warnings.push('La vista queda fuera de la hoja. Reducí el zoom.');
@@ -431,7 +487,7 @@ export function makeScene(f: Furniture,options:SceneOptions={}) {
   // sheet (in the exterior view, or in the interior when it is the only view printed).
   const envelope=view==='front'||!guideViews(f).includes('front')?furnitureEnvelope(f):undefined;
   const totals=envelope&&{envelope,project:(p:Vec3)=>project(new Vector3(...p))};
-  const dimensionLayout=options.dimensions===false||(sheet&&view==='back'&&!guide)?{dimensions:[],warnings:[]}:makeDimensions(visibleFurniture,anchor,[...notes.map(n=>n.rect),...labels],notes.map(n=>({a:{x:n.rect.x+(n.marker?12:0),y:n.rect.y+(n.marker?12:20)},b:n.target,kind:'leader'})),notes.map(n=>n.rect),{width,height},view,totals);
+  const dimensionLayout=options.dimensions===false||(sheet&&view==='back'&&!guide)?{dimensions:[],warnings:[]}:makeDimensions(visibleFurniture,anchor,[...notes.map(n=>n.rect),...labels],notes.map(n=>({a:{x:n.rect.x+(n.marker?12:0),y:n.rect.y+(n.marker?12:20)},b:n.target,kind:'leader'})),notes.map(n=>n.rect),{width,height},view,totals,f.dimensionDisplay?.shownPieces?.length?seenNow()?.points:undefined);
   warnings.push(...dimensionLayout.warnings);
   const depth=envelope&&dimensionLayout.dimensions.find(d=>d.total==='profundidad'),fronts=depth&&hiddenFrontsInDepth(f,envelope,hidden);
   if(depth&&fronts)depth.fronts=fronts;

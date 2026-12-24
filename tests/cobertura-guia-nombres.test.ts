@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,describe,expect,it} from 'vitest';
 import {demoDocument} from '../lib/demo';
 import type {RawDocument} from '../lib/model';
+import {withNaming} from '../lib/naming';
 import {countPieces,editsFor,guideIssues,guideNotices,mergeGuide,modelGuidOf,rememberFoldTable,type Guide,type GuideFurniture} from '../sketchup_offline/ui/guide';
 import {carryEdits,carryNotice,compositeCode,FULL_NAME_LIMIT,nameChangeKind,nameDiff} from '../sketchup_offline/ui/names';
 import {isQuickIntent,noticeActionFor,shortcutFor} from '../sketchup_offline/ui/quickActions';
@@ -116,7 +117,10 @@ describe('Ediciones que vuelven a SketchUp y validación previa al PDF',()=>{
   expect(guideNotices([])).toEqual([]);
   expect(guideIssues({...f,groupName:'x'.repeat(81)})).toHaveLength(1);
   expect(guideIssues({...f,groupName:'x'.repeat(80)})).toEqual([]);
-  expect(guideIssues({...f,pieces:f.pieces.map((p,i)=>i?p:{...p,name:'x'.repeat(FULL_NAME_LIMIT+1)})})).toEqual(['Cada pieza necesita un nombre de hasta 80 caracteres.']);
+  expect(guideIssues({...f,naming:undefined,pieces:f.pieces.map((p,i)=>i?p:{...p,name:'x'.repeat(FULL_NAME_LIMIT+1)})})).toEqual([`Acortá el nombre de ${f.pieces[0].code}: pasa de 80 caracteres.`]);
+  // 0.8.54: dice cuáles y que el largo lo suman la obra y el módulo.
+  const composed=withNaming({...f,naming:{moduleCode:'M1',bases:f.pieces.map((p,i)=>({id:p.id,base:i<2?'x'.repeat(78):'Lateral'}))}},'VF');
+  expect(guideIssues(composed)).toEqual([`Acortá los nombres de ${f.pieces[0].code}, ${f.pieces[1].code}: con la obra y el módulo pasan de 80 caracteres.`]);
  });
 });
 

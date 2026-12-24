@@ -148,10 +148,11 @@ const rectHitsHull=(hull:Point[],r:Rect)=>hull.some((p,i)=>segmentHitsRect(p,hul
  * `totals` (0.8.31): the box of the whole furniture in its front frame (furnitureEnvelope) and the world-to-sheet
  * projection of the scene. Its three totals are placed first, outside the drawing (ancho below, alto beside it),
  * with the same free-position rules as the cotas of the pieces.
+ * `seen` (0.8.54): the pieces the exterior shows. Equal pieces share a cota, drawn on the first one that shows.
  */
-export function makeDimensions(f:Furniture,anchor:(pieceId:string,local:Vec3)=>Point,obstacles:Rect[],noteLeaders:DimensionSegment[]=[],protectedNotes:Rect[]=[],viewport={width:960,height:580},view:'front'|'back'='front',totals?:{envelope:Envelope;project:(world:Vec3)=>Point}){
+export function makeDimensions(f:Furniture,anchor:(pieceId:string,local:Vec3)=>Point,obstacles:Rect[],noteLeaders:DimensionSegment[]=[],protectedNotes:Rect[]=[],viewport={width:960,height:580},view:'front'|'back'='front',totals?:{envelope:Envelope;project:(world:Vec3)=>Point},seen?:{has:(pieceId:string)=>boolean}){
   const pieceRects:Rect[]=[],requests:Request[]=[],totalRequests:Request[]=[];
-  const choices=dimensionChoices(f),representatives=new Set(choices.map(c=>c.pieceId));
+  const choices=dimensionChoices(f).flatMap(c=>{const pieceId=seen?c.pieceIds.find(id=>seen.has(id)):c.pieceId;return pieceId===undefined?[]:[{...c,pieceId}];}),representatives=new Set(choices.map(c=>c.pieceId));
   const visible=new Set(choices.filter(c=>c.visible).map(c=>dimensionKey(c.pieceId,c.role)));
   const codes=pieceCodeMap(f);
   const manual=(pieceId:string,role:Dimension['role'])=>{

@@ -202,6 +202,49 @@ class QuickControllerTest < Minitest::Test
     @controller.dispatch('scan',{});@controller.active!
     assert_equal 0,@controller.quick_validation('guides')
   end
+  # 0.8.54: Windows tiene un solo modelo abierto. Abrir otro y volver entrega otro objeto para el mismo archivo.
+  def model_at(path,model=NamesFixture.model);model.define_singleton_method(:path) { path };model;end
+  def guide_open(path='C:\\Obras\\Cocina.skp')
+    @model=Sketchup.quick_model=model_at(path);@controller.show;@controller.dispatch('scan',{});ready
+    generated=@controller.dispatch('generate',{'ids'=>%w[1 2]});@controller.instance_variable_set(:@dirty,true);generated
+  end
+  def open_file(model);Sketchup.quick_model=model;Sketchup.observers.first.onOpenModel(model);@controller.smart_state;end
+  def edits(document)
+    document['furniture'].map do |root|
+      pieces=[];PlanosSanto::Exporter.each_node([root]) { |n| pieces << {'id'=>n['id'],'name'=>n['name'],'code'=>format('P%02d',pieces.length+1)} if n['mesh'] }
+      {'id'=>root['id'],'explosion'=>0,'zoom'=>1,'pieces'=>pieces,'notes'=>[]}
+    end
+  end
+  def test_reopening_the_file_of_the_guide_is_recognised_and_continues_on_the_new_model
+    guide_open;other=model_at('C:\\Obras\\Baño.skp')
+    state=open_file(other);assert state['contextChanged'];assert_equal false,state['guideReturned'],'Otra ruta con los mismos ids no es la guía'
+    error=assert_raises(PlanosSanto::ExportError) { @controller.dispatch('scan','resume'=>true) };assert_match(/no es el de la guía/,error.message)
+    assert_raises(PlanosSanto::ExportError) { @controller.active! };assert @controller.instance_variable_get(:@dirty),'El rechazo no toca lo pendiente'
+    back=model_at('c:/obras/COCINA.skp');state=open_file(back)
+    assert state['guideReturned'];assert state['contextChanged'],'Sigue bloqueado hasta que la persona elige'
+    assert_raises(PlanosSanto::ExportError) { @controller.active! }
+    @controller.dispatch('scan','resume'=>true);@controller.active!;refute @controller.smart_state['guideReturned'];refute @controller.smart_state['contextChanged']
+    generated=@controller.dispatch('generate',{'ids'=>%w[1 2]})
+    [@model,other,back].each { |model| assert_empty model.operations,'Reconocer y seguir no escribe en ningún modelo' }
+    @controller.dispatch('save',{'furniture'=>edits(generated['document']),'revision'=>0,'saveFile'=>false})
+    assert_equal 1,back.operations.count { |op| op[0]==:start };assert_empty @model.operations;assert_empty other.operations
+  end
+  def test_the_same_path_with_other_furniture_or_pieces_is_not_the_guide
+    guide_open
+    ids=model_at('C:\\Obras\\Cocina.skp');ids.entities.each_with_index { |e,i| e.persistent_id=900+i }
+    assert_equal false,open_file(ids)['guideReturned'],'Otros muebles'
+    pieces=model_at('C:\\Obras\\Cocina.skp');pieces.entities[0].definition.entities.grep(Sketchup::ComponentInstance).each_with_index { |e,i| e.persistent_id=900+i }
+    assert_equal false,open_file(pieces)['guideReturned'],'El mismo id con otras piezas'
+    missing=model_at('C:\\Obras\\Cocina.skp');missing.entities.delete_at(1)
+    assert open_file(missing)['guideReturned'],'Falta un mueble que no llegó a guardarse: se reconoce por los demás'
+    @controller.dispatch('scan',{});assert_equal false,open_file(model_at('C:\\Obras\\Cocina.skp'))['guideReturned'],'Analizar otro modelo cierra la guía anterior'
+  end
+  def test_an_unsaved_model_is_never_recognised_and_save_as_updates_the_path
+    guide_open('');assert_equal false,open_file(model_at(''))['guideReturned']
+    guide_open;path='D:\\Copia.skp';@model.define_singleton_method(:path) { path }
+    @controller.handle(JSON.generate('version'=>1,'id'=>'d','action'=>'dirty','data'=>{'value'=>true}))
+    assert_equal false,open_file(model_at('C:\\Obras\\Cocina.skp'))['guideReturned'];assert open_file(model_at(path))['guideReturned']
+  end
   # 0.8.52: con la ventana abierta no empieza; sin ella, la autoprueba decide según el modelo.
   def test_autoprueba_pide_cerrar_la_ventana
     calls=[];launch=lambda { |blocked:| calls << blocked }

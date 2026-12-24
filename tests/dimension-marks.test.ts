@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createA4Demo} from '../lib/a4Demo';
 import {dimensionChoices,dimensionKey,dimensionMarkHitsRect,dimensionText,segmentHitsRect,type Dimension,type DimensionSegment,type PieceRole,type Rect} from '../lib/dimensions';
-import {allDimensions,pieceDimensionsOnly} from './helpers/cotas';
+import {allDimensions,pieceDimensionsOnly,seenChoices} from './helpers/cotas';
 import {makeScene,sheetView} from '../lib/scene';
 
 // Public, synthetic geometry only: this fixture is not the operator's BM17 SKP.
@@ -58,7 +58,9 @@ describe('Cotas: máscaras de texto conservan marcas completas',()=>{
    const scene=makeScene(f,{view,layout:'sheet'});
    expect(scene.warnings).toEqual([]);
    assertMarksRemainVisible(scene.dimensions);
-   const hidden=new Set(view==='back'?f.presentation!.guide!.hiddenPieceIds:[]);
+   // 0.8.54: the exterior measures only the pieces it shows.
+   if(view==='front'){expect(scene.dimensions.filter(d=>!d.total).length).toBeGreaterThan(0);assertEveryMeasureDrawn(scene.dimensions,seenChoices(f));continue;}
+   const hidden=new Set(f.presentation!.guide!.hiddenPieceIds);
    assertEveryMeasureDrawn(scene.dimensions,dimensionChoices({...f,pieces:f.pieces.filter(p=>!hidden.has(p.id))}).filter(c=>c.visible));
   }
   expect(JSON.stringify(f)).toBe(before);
@@ -67,8 +69,10 @@ describe('Cotas: máscaras de texto conservan marcas completas',()=>{
  it('acota una composición densa sin perder medidas ni cambiar geometría',()=>{
   // 0.8.31: the same composition as before, all piece cotas and no totals (with the three totals it no longer fits free).
   const f=furniture(-20,27,.7);f.dimensionDisplay=pieceDimensionsOnly(f);
-  const before=JSON.stringify(f),choices=dimensionChoices(f).filter(c=>c.visible);
-  const scene=makeScene(f,{view:'front',layout:'sheet'});
+  // 0.8.54: dense in the interior, without the doors: the exterior no longer measures what they cover.
+  const hidden=new Set(f.presentation!.guide!.hiddenPieceIds);
+  const before=JSON.stringify(f),choices=dimensionChoices({...f,pieces:f.pieces.filter(p=>!hidden.has(p.id))}).filter(c=>c.visible);
+  const scene=makeScene(f,{view:'back',layout:'sheet'});
   expect(scene.warnings).toEqual([]);
   assertMarksRemainVisible(scene.dimensions);
   assertEveryMeasureDrawn(scene.dimensions,choices);

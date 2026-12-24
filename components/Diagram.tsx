@@ -77,6 +77,11 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
         {solid&&edge([...new Set(run.flatMap(face=>face.outline))].join(' '))}
       </g>;})}
     <DimensionLayer dimensions={visibleScene.dimensions} phase="lines"/>
+    {/* Every line before every box: with many codes a line never crosses another code (same order as the PDF). */}
+    <g className="piece-label-lines" pointerEvents="none">{visibleScene.labels.map(label=><g key={label.pieceId}>
+      <path d={`M${label.anchor.x},${label.anchor.y} L${label.x+label.w/2},${label.y+12}`} stroke="#1f4d78" strokeWidth="1"/>
+      <circle cx={label.anchor.x} cy={label.anchor.y} r="2" fill="#1f4d78"/>
+    </g>)}</g>
     {scene.notes.filter(n=>n.marker).map(note=><g key={note.id} data-note-marker={note.number}>
       <path d={`M${note.rect.x+12},${note.rect.y+12} L${note.target.x},${note.target.y}`} fill="none" stroke="#1f4d78" strokeWidth="1.8" markerEnd={`url(#arrow-${f.id}-${view})`}/>
       <circle cx={note.rect.x+12} cy={note.rect.y+12} r="12" fill="white" stroke="#1f4d78" strokeWidth="1.5"/>
@@ -106,8 +111,6 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
       </g>
     </g>)}
     {visibleScene.labels.map(label=><g key={label.pieceId} className="piece-label" data-label={label.code} aria-pressed={onPick?selectedIds.has(label.pieceId):undefined} role={onPick?'button':undefined} aria-label={onPick?labelNames.get(label.pieceId):undefined} tabIndex={onPick?0:undefined} onPointerDown={e=>{if(!onPick)return;e.stopPropagation();const p=f.pieces.find(p=>p.id===label.pieceId)!;onPick?.(p.id,p.mesh.vertices[0]);}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();const p=f.pieces.find(p=>p.id===label.pieceId)!;onPick?.(p.id,p.mesh.vertices[0]);}}}>
-      <path d={`M${label.anchor.x},${label.anchor.y} L${label.x+label.w/2},${label.y+12}`} stroke="#1f4d78" strokeWidth="1" pointerEvents="none"/>
-      <circle cx={label.anchor.x} cy={label.anchor.y} r="2" fill="#1f4d78" pointerEvents="none"/>
       <rect x={label.x} y={label.y} width={label.w} height={24} rx="4" fill={!print&&selectedIds.has(label.pieceId)?'#080c2e':'#ffffff'} stroke="#080c2e" strokeWidth="1.2"/>
       <text x={label.x+label.w/2} y={label.y+16.5} textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="700" fontSize="13" fill={!print&&selectedIds.has(label.pieceId)?'white':'#080c2e'}>{label.code}{label.quantity&&label.quantity>1?` ×${label.quantity}`:''}</text>
     </g>)}
