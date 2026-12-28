@@ -1,0 +1,28 @@
+.shelf-holes{padding:16px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px;background:#fff}
+.shelf-holes .hint{margin:8px 0 0}
+.shelf-holes button:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}
+.shelf-holes-marked{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none;max-height:120px;overflow:auto}
+.shelf-holes-marked button{min-height:32px;padding:4px 10px;font-size:13px;background:var(--surface-hover);color:var(--color-primary)}
+.shelf-holes-marked button[aria-pressed=true],.shelf-holes-choice button[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--text-on-primary)}
+.ux-shell .shelf-holes-marked button[aria-pressed=true] small{color:inherit}
+.shelf-holes-proposal{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;font-size:13px}
+.shelf-holes-proposal button{min-height:32px;padding:4px 12px}
+.shelf-holes-current{margin-top:12px}
+.shelf-holes-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;overflow-wrap:anywhere}
+.shelf-holes-choice{display:inline-flex;gap:4px;margin-top:8px;padding:4px;border:1px solid var(--border);border-radius:8px;background:#F6F5F0}
+.shelf-holes-choice button{min-height:34px;padding:6px 18px;border:0;background:transparent;color:var(--color-primary)}
+.shelf-holes-fields{display:grid;grid-template-columns:repeat(var(--shelf-columns,2),minmax(0,1fr));gap:10px 12px;margin-top:10px}
+.shelf-holes-field{display:grid;gap:4px;font-size:13px;min-width:0}
+.shelf-holes-input{display:flex;align-items:center;gap:6px}
+.shelf-holes-input input{width:100%;min-width:0;min-height:36px;box-sizing:border-box;padding:6px 10px;border:1px solid var(--border-input);border-radius:6px;background:#fff;color:var(--text);font:inherit}
+.shelf-holes-input input:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:1px}
+.shelf-holes-input input[aria-invalid=true]{border-color:#a0322a;background:#fff0eb}
+.shelf-holes-shared{margin:12px 0 0;padding:0;border:0;min-width:0}
+.shelf-holes-shared legend{padding:0;font-size:13px;font-weight:600}
+.shelf-holes-heights{margin-top:12px;font-size:13px;color:var(--text-muted)}
+.shelf-holes-heights p,.shelf-holes-heights ul{margin:0;padding:0;list-style:none}
+.shelf-holes-heights li{color:var(--text)}
+.shelf-holes-all{margin-top:12px;width:100%;min-height:36px}
+.shelf-holes-issues{margin:12px 0 0;padding:8px 10px;list-style:none;border-radius:6px;background:#fff1c9;font-size:13px}
+.shelf-holes-issues li+li{margin-top:6px}
+.ux-shell .shelf-holes-marked button[aria-pressed=true]:hover:not(:disabled),.ux-shell .shelf-holes-choice button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}

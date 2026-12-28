@@ -29,7 +29,7 @@ module PlanosSanto
       raise ExportError, 'La selección guardada es incompatible.' unless guide['selection'].all? { |id| id.is_a?(String) && id.length.between?(1,1000) }
       validate_work_code!(guide['workCode']) if guide.key?('workCode')
       guide['furniture'].each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware withoutHandle lastCode], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware withoutHandle shelfHoles lastCode], context: 'mueble de la guía')
         raise ExportError, 'Código guardado incompatible.' if f.key?('lastCode') && !piece_code?(f['lastCode'])
         text!(f['id'], 1000); finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
         raise ExportError, 'Listado guardado incompatible.' unless f['pieces'].is_a?(Array) && f['pieces'].length <= 500 && f['notes'].is_a?(Array) && f['notes'].length <= 40
@@ -43,6 +43,7 @@ module PlanosSanto
         validate_options!(f, f['pieces'].map { |p| p['id'] })
         validate_hardware!(f['hardware']) if f.key?('hardware')
         validate_without_handle!(f['withoutHandle'], f['pieces'].map { |p| p['id'] }) if f.key?('withoutHandle')
+        validate_shelf_holes!(f['shelfHoles'], f['pieces'].map { |p| p['id'] }) if f.key?('shelfHoles')
         f['notes'].each { |n| validate_note_format!(n) }
         raise ExportError, 'Notas guardadas repetidas.' unless f['notes'].map { |n| n['id'] }.uniq.length == f['notes'].length
       end
@@ -161,6 +162,27 @@ module PlanosSanto
       raise ExportError, 'Listado de piezas sin tirador inválido.' unless list.is_a?(Array) && list.length <= 500 && list.uniq.length == list.length && list.all? { |id| id.is_a?(String) && piece_ids.include?(id) }
     end
 
+    # 0.8.57: estantes regulables: las medidas de los agujeros del mueble (mm) y, por estante, cuántos van hacia arriba y
+    # hacia abajo de donde está dibujado. Los mismos topes que lib/shelfHoles.ts.
+    SHELF_HOLE_LIMITS = {'stepMm'=>[10,200],'edgeMm'=>[10,300],'diameterMm'=>[3,12],'depthMm'=>[3,30]}.freeze
+    MAX_SHELF_HOLES_EACH_WAY = 20
+    MAX_ADJUSTABLE_SHELVES = 200
+    def validate_shelf_holes!(value, piece_ids)
+      keys!(value, SHELF_HOLE_LIMITS.keys + %w[shelves], context: 'estantes regulables')
+      SHELF_HOLE_LIMITS.each do |key, (min, max)|
+        number = value[key]
+        raise ExportError, 'Medida de agujeros de estantes inválida.' unless number.is_a?(Numeric) && !number.is_a?(Complex) && number.finite? && number.between?(min, max)
+      end
+      shelves = value['shelves']
+      raise ExportError, 'Listado de estantes regulables inválido.' unless shelves.is_a?(Array) && shelves.length <= MAX_ADJUSTABLE_SHELVES
+      shelves.each do |row|
+        keys!(row, %w[pieceId up down], context: 'estante regulable')
+        raise ExportError, 'Listado de estantes regulables inválido.' unless piece_ids.include?(row['pieceId'])
+        raise ExportError, "Cantidad de agujeros inválida: un entero de 0 a #{MAX_SHELF_HOLES_EACH_WAY}." unless %w[up down].all? { |key| row[key].is_a?(Integer) && row[key].between?(0, MAX_SHELF_HOLES_EACH_WAY) }
+      end
+      raise ExportError, 'Listado de estantes regulables inválido.' unless shelves.map { |row| row['pieceId'] }.uniq.length == shelves.length
+    end
+
     def validate_work_code!(value)
       raise ExportError, 'La obra necesita dos letras mayúsculas (por ejemplo VF).' unless value.is_a?(String) && (value.empty? || value.match?(/\A[A-Z]{2}\z/))
     end
@@ -261,7 +283,7 @@ module PlanosSanto
       hidden_by_furniture = {}
       display_by_furniture = {}
       edits.each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware withoutHandle], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware withoutHandle shelfHoles], context: 'mueble de la guía')
         text!(f['groupName'],80) if f.key?('groupName')
         raise ExportError, 'Renumeración inválida.' if f.key?('renumber') && f['renumber'] != true
         finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
@@ -286,6 +308,7 @@ module PlanosSanto
         validate_options!(f, pieces.keys)
         validate_hardware!(f['hardware']) if f.key?('hardware')
         validate_without_handle!(f['withoutHandle'], pieces.keys) if f.key?('withoutHandle')
+        validate_shelf_holes!(f['shelfHoles'], pieces.keys) if f.key?('shelfHoles')
         previous_pieces = (previous || {}).fetch('pieces', []).to_h { |p| [p['id'], p] }
         previous_notes = (previous || {}).fetch('notes', []).to_h { |n| [n['id'], n] }
         raise ExportError, 'Listado de piezas inconsistente.' unless f['pieces'].is_a?(Array) && f['pieces'].map { |p| p.is_a?(Hash) && p['id'] }.sort == pieces.keys.sort
@@ -355,6 +378,12 @@ module PlanosSanto
           f['withoutHandle'] = prior['withoutHandle'].select { |id| f['pieces'].any? { |p| p['id']==id } }
         end
         f.delete('withoutHandle') if f['withoutHandle'] && f['withoutHandle'].empty?
+        # 0.8.57: estantes regulables, con la misma regla: sin ninguno marcado no se guarda nada.
+        if !f.key?('shelfHoles') && prior && prior.key?('shelfHoles')
+          f['shelfHoles'] = JSON.parse(JSON.generate(prior['shelfHoles']))
+          f['shelfHoles']['shelves'].select! { |row| f['pieces'].any? { |p| p['id']==row['pieceId'] } }
+        end
+        f.delete('shelfHoles') if f['shelfHoles'] && f['shelfHoles']['shelves'].empty?
         %w[presentation naming groupIdentical].each { |key| f[key]=JSON.parse(JSON.generate(prior[key])) if !f.key?(key) && prior && prior.key?(key) }
         # Inherited settings can refer to pieces deleted since the last analysis.
         # Fresh edits were validated above and must never silently accept foreign paths.

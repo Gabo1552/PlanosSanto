@@ -10,7 +10,10 @@ import {piecePlaces,placeReference,rowPlace,type RowPlace} from '../../lib/place
 import { DIMENSION_FONT_SIZE,isDimensionNotice } from '../../lib/dimensions';
 import {furnitureHardware,hardwareQuantity,type A4HardwareLine,type A4HardwareSource} from './a4Hardware';
 import {glyphPlace} from './a4Fix';
+import {A4_LAYOUT} from './a4Layout';
+import {drawShelfHoles,shelfHolePages} from './pdfShelfHoles';
 import release from '../version.json';
+export {A4_LAYOUT};
 const {version}=release;
 
 export const A4_LANDSCAPE_MM={width:297,height:210} as const;
@@ -18,7 +21,7 @@ const MM=72/25.4, PAGE_W=A4_LANDSCAPE_MM.width*MM, PAGE_H=A4_LANDSCAPE_MM.height
 const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46);
 const TEAL=rgb(7/255,54/255,62/255),RULE=rgb(0.72,0.77,0.82),WHITE=rgb(1,1,1),AMBER=rgb(0.6,0.36,0),BAND=rgb(0.87,0.91,0.94);
 
-type Fonts={regular:PDFFont;mono:PDFFont};
+export type Fonts={regular:PDFFont;mono:PDFFont};
 /** What the layout needs from a font: the embedded PDF font, or the same metrics read by fontkit for the viewer. */
 export type MetricFont=Pick<PDFFont,'widthOfTextAtSize'|'getCharacterSet'>;
 export type Metrics={regular:MetricFont;mono:MetricFont};
@@ -92,6 +95,8 @@ export type ListRow={piece:PieceRow;reference?:OrderReference;also:string[];pend
 /** `textures` (0.8.40): the real texture images by material id; a face without its image prints its flat color. */
 /** `hardware` (0.8.44, FUN-07): lo elegido por pieza y las fichas para el bloque «Herrajes»; sin él, los herrajes salen por el nombre. */
 export type A4Options={pending?:readonly string[];textures?:TextureImages;hardware?:A4HardwareSource};
+/** «b», «c»… after page «{n}a»; past «z», «z1», «z2»… */
+const pageLetter=(i:number)=>i<25?String.fromCharCode(98+i):`z${i-24}`;
 /** One printed page: `label` is «3» for a single-page furniture, «3a», «3b»… when it has a hoja 2. */
 /** `fit`: on page «{n}a» of a furniture whose list went on to hoja 2, why and what would keep it on one sheet (advice, never a block). */
 /** `notices`: cotas that found no free position and print where they obstruct least, and notes printed without arrow (advice, never a block). */
@@ -196,7 +201,7 @@ export function previewFileName(project:Pick<Project,'name'|'furniture'>,date=ne
   const base=Array.from(parts.join('-')||'PlanosSanto').slice(0,80).join('').replace(/[-.]+$/,'')||'PlanosSanto';
   return `${base}-A4-${day}.pdf`;
 }
-function linesFor(text:string,width:number,font:MetricFont,size:number):string[]{
+export function linesFor(text:string,width:number,font:MetricFont,size:number):string[]{
   ensureGlyphs(font,text);
   const result:string[]=[];
   for(const paragraph of text.split('\n')){
@@ -210,10 +215,10 @@ function linesFor(text:string,width:number,font:MetricFont,size:number):string[]
   }
   return result;
 }
-function text(page:PDFPage,value:string,x:number,top:number,size:number,font:PDFFont,color=INK){
+export function text(page:PDFPage,value:string,x:number,top:number,size:number,font:PDFFont,color=INK){
   ensureGlyphs(font,value);page.drawText(value.replace(/[\t\r\n]/g,' '),{x,y:PAGE_H-top-size,size,font,color});
 }
-function line(page:PDFPage,x1:number,y1:number,x2:number,y2:number,color=BLUE,width=0.7,dashArray?:number[]){
+export function line(page:PDFPage,x1:number,y1:number,x2:number,y2:number,color=BLUE,width=0.7,dashArray?:number[]){
   page.drawLine({start:{x:x1,y:PAGE_H-y1},end:{x:x2,y:PAGE_H-y2},color,thickness:width,...(dashArray?{dashArray}:{})});
 }
 /** Match the SVG viewer's CSS colors, including modern space-separated hsl/rgb. */
@@ -315,7 +320,6 @@ type TableRow={place?:{top:number;lines:string[]};piece:PieceRow;lines:string[];
  * (`tableX`, `tableWidth`) keeps «Notas del armador» under the rows, at least `notesMin` high.
  */
 /** SAL-08 (0.8.44): before anything moves to hoja 2, «Notas del armador» shrinks from `notesMin` down to `notesCompact`. */
-export const A4_LAYOUT={margin:8,headerRule:18,bandTop:20,bandHeight:5,contentTop:25,rowsTop:30,contentBottom:195,footerRule:197,viewsRight:197,viewGap:4,tableX:201,tableWidth:88,notesMin:35,notesCompact:15,notesGap:3,legendLimit:36} as const;
 const L=A4_LAYOUT,MARGIN=L.margin*MM,CONTENT_TOP=L.contentTop*MM,CONTENT_BOTTOM=L.contentBottom*MM,TABLE_X=L.tableX*MM,TABLE_W=L.tableWidth*MM,ROWS_TOP=L.rowsTop*MM;
 /** Columns of the page-1 list, from its left edge (mm): ID, Nombre, Largo, Ancho, Esp., Cant. */
 const TABLE_COLS=[0,10.5,45,57,69,79] as const;
@@ -671,6 +675,8 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   const listFor=(placing:Placing)=>sheetList(f,list,fonts,placing,reference,hardwareLines,ordered,label,references,pending),plain=listFor('none');
   // The ID must fit its own column, with 1,5 mm of padding. Measures shrink instead (tableRows, SAL-01).
   for(const {piece} of plain.rows)if(fonts.regular.widthOfTextAtSize(piece.code,TABLE_FONT)>tableRoom(0))fail(`${piece.code}: el código no entra en su columna.`,'table','Acortá el código de la pieza.');
+  // 0.8.57: the holes of the adjustable shelves go after hoja 2; the drawing says where, unless that costs the sheet something.
+  const shelfCode=(id:string)=>printed.codes.get(id)!,shelfHoles=shelfHolePages(f,fonts,shelfCode),sheetLetter=(own:{detailSheets?:DetailItem[][]})=>`${label.slice(0,-1)}${pageLetter(own.detailSheets?.length||0)}`;
   const auto=source.presentation?.hideIds===undefined&&guideViews(f).includes('back')&&fitsCallouts(f,printed.groups);
   // Ways of printing the heights that leave the same drawing box share its scene.
   const drawn=new Map<string,ReturnType<typeof makeScene>>();
@@ -694,20 +700,35 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   };
   // Codes nobody asked for never block a sheet that prints without them: their line in the legend can be the one too many.
   const automatic=(rows:TableRow[],extra:string[])=>{try{return drawing(rows,extra,true);}catch(error){if(error instanceof A4FitError)return undefined;throw error;}};
-  const draw=(rows:TableRow[],extra:string[])=>(auto&&automatic(rows,extra))||drawing(rows,extra,false)!;
+  const drawOnce=(rows:TableRow[],extra:string[])=>(auto&&automatic(rows,extra))||drawing(rows,extra,false)!;
+  const draw=(rows:TableRow[],extra:string[],own:{detailSheets?:DetailItem[][]})=>{
+    if(!f.shelfHoles?.shelves.length)return drawOnce(rows,extra);
+    // Without a page for the holes, the reasons go here; the codes alone when they do not fit.
+    const missing=`Estantes regulables sin agujeros calculados: ${[...new Set(f.shelfHoles.shelves.map(s=>shelfCode(s.pieceId)))].join(', ')}.`;
+    const entries=shelfHoles.pages.length?[`Estantes regulables: agujeros de los laterales y divisores en la hoja ${sheetLetter(own)}.`]:[`Estantes regulables sin agujeros calculados. ${shelfHoles.notices.join(' ')}`,missing];
+    let pointed:ReturnType<typeof drawOnce>|undefined;
+    for(const entry of entries){
+      let next:typeof pointed;try{next=drawOnce(rows,[entry,...extra]);}catch(error){if(!(error instanceof A4FitError))throw error;}
+      if(next&&(next.codes||!auto))return next;
+      pointed??=next;
+    }
+    const bare=drawOnce(rows,extra);return pointed&&!bare.codes?pointed:bare;
+  };
   let column=plain,sheet:ReturnType<typeof draw>|undefined;
   if(list.some(r=>r.place))for(const placing of ['rows','notes'] as const){
     // The heights never cost a sheet, nor block one that printed without them.
     const attempt=listFor(placing);if(attempt.detailMode!==plain.detailMode||(attempt.detailSheets?.length||0)>(plain.detailSheets?.length||0))continue;
-    try{sheet=draw(attempt.rows,placing==='notes'?placeEntries(list,reference):[]);column=attempt;break;}
+    try{sheet=draw(attempt.rows,placing==='notes'?placeEntries(list,reference):[],attempt);column=attempt;break;}
     // The notes only make the drawing smaller: what did not fit with the heights in the rows does not fit there either.
     catch(error){if(!(error instanceof A4FitError))throw error;if(error.kind==='view'||error.kind==='scale')break;}
   }
-  if(!sheet){column=plain;sheet=draw(plain.rows,[]);if(list.some(r=>r.place))sheet.notices.push(PLACES_NOTICE);}
+  if(!sheet){column=plain;sheet=draw(plain.rows,[],plain);if(list.some(r=>r.place))sheet.notices.push(PLACES_NOTICE);}
   if(column.detailSheets&&column.detailSheets.length>DETAIL_PAGES)fail(`El despiece completo necesita ${column.detailSheets.length} hojas; el máximo es ${DETAIL_PAGES} hojas por mueble.`,'size','Separá el mueble en dos grupos de SketchUp para imprimir cada uno con su despiece.');
   if(linesFor(f.name,HEADER_TEXT_W,fonts.regular,HEADER_NAME).length>1)fail('El nombre del mueble no entra en el encabezado.','header');
   if(linesFor(`${HEADER_KIND} · ${project.name}`,HEADER_TEXT_W,fonts.regular,HEADER_SMALL).length>1)fail('El nombre del proyecto no entra en el encabezado.','header',PROJECT_NAME_ACTION);
-  return {...column,...sheet,hardware:hardwareLines,ordered};
+  // Nothing to drill: what could not be calculated is said on page 1.
+  if(!shelfHoles.pages.length)sheet.notices.push(...shelfHoles.notices);
+  return {...column,...sheet,hardware:hardwareLines,ordered,shelfHoles,shelfCode};
   }catch(error){if(error instanceof A4FitError&&!error.furniture){
     // A character that no field of the guide holds: say where it is, because there is nowhere to go.
     if(error.kind==='glyph'&&error.character&&!glyphPlace(f,error.character))error.detail??=project.name.includes(error.character)?'Está en el nombre del archivo de SketchUp.':'Está en el nombre de un material o de un herraje.';
@@ -738,7 +759,7 @@ export async function createOfflinePdf(project:Project,fontBytes:Uint8Array,mono
   return (await createOfflinePdfPages(project,fontBytes,monoBytes,logoBytes,references,options)).bytes;
 }
 /** Title band (teal) over a view, the list or hoja 2. */
-function band(page:PDFPage,x:number,width:number,title:string,fonts:Fonts){
+export function band(page:PDFPage,x:number,width:number,title:string,fonts:Fonts){
   page.drawRectangle({x,y:PAGE_H-(L.bandTop+L.bandHeight)*MM,width,height:L.bandHeight*MM,color:TEAL});
   text(page,title,x+2*MM,(L.bandTop+1.25)*MM,7.5,fonts.regular,WHITE);
 }
@@ -788,7 +809,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     const texture=options.textures?.get(id);if(!texture)continue;
     try{images.set(id,texture.mime==='image/png'?await pdf.embedPng(texture.bytes):await pdf.embedJpg(texture.bytes));}catch{/* flat color */}
   }
-  const pages=prepared.reduce((n,p)=>n+1+(p.detailSheets?.length??0),0),printed:A4Page[]=[],pageRight=(L.tableX+L.tableWidth)*MM;
+  const pages=prepared.reduce((n,p)=>n+1+(p.detailSheets?.length??0)+p.shelfHoles.pages.length,0),printed:A4Page[]=[],pageRight=(L.tableX+L.tableWidth)*MM;
   const right=(page:PDFPage,value:string,top:number,size:number,color=INK)=>text(page,value,pageRight-fonts.regular.widthOfTextAtSize(value,size),top,size,fonts.regular,color);
   /**
    * A new page with the header strip (logo, furniture, «GUÍA DE ARMADO · obra», «Hoja N de M · X piezas» (sheetNumber), «A4 horizontal ·
@@ -810,8 +831,8 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     right(page,number,(L.footerRule+1.3)*MM,7,GRAY);
     return page;
   };
-  for(const [pageIndex,{f,pageRows:rows,continuation,hardwareBox,legendLines,legendTop,scenes,detailSheets,detailMode,detailColumns:columns,placeGuide,ordered,fit,notices,notice,notesBox}] of prepared.entries()){
-    const n=pageIndex+1,page=sheet(f,detailSheets?`${n}a`:String(n),fit,notices);
+  for(const [pageIndex,{f,pageRows:rows,continuation,hardwareBox,legendLines,legendTop,scenes,detailSheets,detailMode,detailColumns:columns,placeGuide,ordered,fit,notices,notice,notesBox,shelfHoles,shelfCode}] of prepared.entries()){
+    const n=pageIndex+1,page=sheet(f,detailSheets||shelfHoles.pages.length?`${n}a`:String(n),fit,notices);
     for(const {view,scene,box} of scenes){
       band(page,box.x,box.width,view==='front'?'VISTA EXTERIOR':'VISTA INTERIOR',fonts);
       page.drawRectangle({x:box.x,y:PAGE_H-box.top-box.height,width:box.width,height:box.height,borderColor:RULE,borderWidth:0.5});
@@ -850,7 +871,8 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     armadorNotes(page,notesBox,fonts);
     text(page,'NOTAS Y OBSERVACIONES DE ARMADO',MARGIN,legendTop,7.5,fonts.regular,BLUE);
     legendLines.forEach((s,i)=>text(page,s,MARGIN,legendTop+LEGEND_TITLE+i*LEGEND_LEADING,LEGEND_FONT,fonts.regular,GRAY));
-    detailSheets?.forEach((items,i)=>drawDetail(sheet(f,`${n}${String.fromCharCode(98+i)}`),items,fonts,columns,detailMode==='full'&&!ordered?'plain':detailMode));
+    detailSheets?.forEach((items,i)=>drawDetail(sheet(f,`${n}${pageLetter(i)}`),items,fonts,columns,detailMode==='full'&&!ordered?'plain':detailMode));
+    shelfHoles.pages.forEach((own,i)=>drawShelfHoles(sheet(f,`${n}${pageLetter((detailSheets?.length??0)+i)}`,undefined,i?[]:shelfHoles.notices),own,fonts,shelfCode,f.shelfHoles!.stepMm,f.shelfHoles!.diameterMm));
   }
   const bytes=await pdf.save();
   if(bytes.length>30*1024*1024)throw new A4FitError(undefined,{reason:'El PDF supera 30 MB; no se exportó un archivo incompleto.',kind:'size'});

@@ -265,6 +265,39 @@ class GuideStoreCoverageTest < Minitest::Test
       @model.attributes.clear
     end
   end
+  # --- Estantes regulables (0.8.57) -------------------------------------------------------------------
+  PRE_0857_FURNITURE_KEYS=(PRE_0855_FURNITURE_KEYS+%w[withoutHandle]).freeze
+  def shelf_holes(**own)
+    base={'stepMm'=>32,'edgeMm'=>37,'diameterMm'=>5,'depthMm'=>10,'shelves'=>[{'pieceId'=>'1/11','up'=>2,'down'=>2}]}
+    own.each { |key,value| base[key.to_s]=value };base
+  end
+  def test_shelf_holes_are_stored_inherited_and_cleared_without_leaving_the_field
+    f=edit;f['shelfHoles']=shelf_holes;saved=@store.save(@document,[f],0)['furniture'][0]
+    assert_equal shelf_holes,saved['shelfHoles'];assert_equal saved,@store.read['furniture'][0]
+    assert_equal ['shelfHoles'],saved.keys-PRE_0857_FURNITURE_KEYS,'Solo una guía que lo usa lleva el campo nuevo'
+    assert_equal shelf_holes,@store.save(@document,[edit],1)['furniture'][0]['shelfHoles'],'Una edición sin el campo conserva lo guardado'
+    f=edit;f['shelfHoles']=shelf_holes(shelves:[]);cleared=@store.save(@document,[f],2)['furniture'][0]
+    assert_empty cleared.keys-PRE_0857_FURNITURE_KEYS,'Sin estantes no se guarda: la guía vuelve a abrirse en versiones anteriores'
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('shelfHoles')
+  end
+  def test_shelf_holes_of_a_deleted_shelf_leave_with_it
+    gone={'pieceId'=>'1/99','up'=>1,'down'=>0}
+    old=edit;old['pieces'] << {'id'=>'1/99','name'=>'Estante','code'=>'P03'};old['shelfHoles']=shelf_holes(shelves:[gone]);stored(guide([old]))
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('shelfHoles')
+    old['shelfHoles']=shelf_holes(shelves:[gone,{'pieceId'=>'1/11','up'=>0,'down'=>4}]);stored(guide([old]))
+    assert_equal [{'pieceId'=>'1/11','up'=>0,'down'=>4}],@store.save(@document,[edit],3)['furniture'][0]['shelfHoles']['shelves']
+  end
+  def test_shelf_holes_validation_on_save_and_read
+    row=->(**own) { [{'pieceId'=>'1/11','up'=>2,'down'=>2}.merge(own.to_h { |key,value| [key.to_s,value] })] }
+    [[shelf_holes(stepMm:9),/Medida de agujeros/],[shelf_holes(depthMm:'10'),/Medida de agujeros/],[shelf_holes(edgeMm:nil),/Medida de agujeros/],[shelf_holes(diameterMm:13),/Medida de agujeros/],
+     [shelf_holes(shelves:{}),/regulables inválido/],[shelf_holes(shelves:row.call(pieceId:'1/99')),/regulables inválido/],[shelf_holes(shelves:row.call+row.call),/regulables inválido/],
+     [shelf_holes(shelves:row.call(up:21)),/Cantidad de agujeros/],[shelf_holes(shelves:row.call(down:1.5)),/Cantidad de agujeros/],[shelf_holes(shelves:row.call(down:-1)),/Cantidad de agujeros/],
+     [shelf_holes(otro:1),/Formato incompatible/],[[],/Formato incompatible/],[nil,/Formato incompatible/]].each do |bad,message|
+      f=edit;f['shelfHoles']=bad;refuse_save([f],message)
+      stored(guide([f]));before=@model.attributes.dup;refuse_read(message);assert_equal before,@model.attributes
+      @model.attributes.clear
+    end
+  end
   def test_naming_reference_reviews_module_and_bases
     naming={'moduleCode'=>'M01','bases'=>[{'id'=>'1/11','base'=>'Lateral'},{'id'=>'1/13/12','base'=>'Base'}],
             'reference'=>{'upAxis'=>2,'frontAxis'=>1,'frontSign'=>-1,'confirmed'=>true,'upSign'=>1},
