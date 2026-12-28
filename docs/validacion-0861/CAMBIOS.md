@@ -34,5 +34,5 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 
 ## Pruebas
 
-- Resultado local: PENDIENTE
+- Resultado local: 1063 pruebas unitarias, 437 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Las cuentas se compararon con muebles sintéticos hechos a mano, derechos, girados y espejados. Se probó con dobles de SketchUp, no dentro de SketchUp.
