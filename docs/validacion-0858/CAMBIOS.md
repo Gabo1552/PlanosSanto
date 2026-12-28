@@ -45,4 +45,4 @@ Origen: una revisión de los recorridos completos (medir, nombrar, comprar, cort
 - Medidas en Muebles, Planos A4 y el PDF comparadas para un frente con la veta vertical, también cuando falla la lectura.
 - Recortes corridos, girados y de a dos, contra piezas iguales y sin recorte.
 - 11.562 muebles sintéticos con cajones comunes: las correderas no cambian respecto de la 0.8.57.
-- Resultado local: PENDIENTE
+- Resultado local: 1039 pruebas unitarias, 429 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
