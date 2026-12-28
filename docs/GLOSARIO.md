@@ -20,7 +20,7 @@ Origen: UX-05, UX-06 y UX-07 de la revisión de la 0.8.41. Aplicado en 0.8.45.
 | **Maderera** | La sección que agrupa las piezas por placa y arma un TXT por placa para el portal de la maderera. | «TXT para la maderera», «pendiente en Maderera», «Imprimir placa y cantos de cada pieza (según Maderera)». |
 | **Placa / Canto / Herraje** | Los tipos de material. | En todas las secciones. |
 | **Paquete de obra** | El JSON de todos los muebles para App Santo. | Piezas › Más. |
-| **Actualizar desde el modelo** | La única acción para volver a leer el modelo de SketchUp: mismo nombre en Muebles, la franja de análisis desactualizado, Piezas, Herrajes, Maderera y la revisión de Materiales. En un aviso: «Actualizá desde el modelo». | Botones, avisos de error y mensajes de Ruby. |
+| **Actualizar desde el modelo** | La única acción para volver a leer el modelo de SketchUp. Desde la 0.8.60 está en «⋯ Opciones», y a la vista solo cuando es lo que toca: otro modelo activo, una lectura que falló, la franja de análisis desactualizado, un aviso que la pide o la revisión de Materiales. En un aviso: «Actualizá desde el modelo». | Botones, avisos de error y mensajes de Ruby. |
 | **Analizar** | Solo la primera lectura, cuando el modelo todavía no se analizó. | «Analizar el modelo», franja «Modelo sin analizar». |
 | **Guardar / Exportar** | «Guardar» escribe dentro del SKP (la guía); «Exportar» escribe un archivo aparte (PDF, CSV, TXT, paquete). | Encabezado, Piezas, Maderera. |
 | **Abrir / Abrir carpeta** | Después de exportar, abren el archivo recién escrito o su carpeta. | Aviso de éxito del PDF, CSV, paquete y TXT. |

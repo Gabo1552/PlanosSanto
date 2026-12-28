@@ -218,6 +218,6 @@ describe('listado de piezas: opciones y CSV',()=>{
     expect(highlightNotice({...base,focus:1,selected:1})).toBe('Pieza resaltada y encuadrada en SketchUp.');
     expect(highlightNotice({...base,context:'mixed',selected:0})).toBe('2 piezas resaltadas y encuadradas en SketchUp. Están en módulos distintos: con ‹ › se seleccionan de a una.');
     expect(highlightNotice({...base,pieceIds:['1/11'],count:1,total:3,missing:['1/12','1/13'],framed:false,context:'unavailable',selected:0}))
-      .toBe('Pieza resaltada en SketchUp. No se pudo mover la cámara: buscala por el contorno rojo. No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar. 2 piezas ya no están en el modelo: tocá «Actualizar desde el modelo».');
+      .toBe('Pieza resaltada en SketchUp. No se pudo mover la cámara: buscala por el contorno rojo. No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar. 2 piezas ya no están en el modelo: tocá Opciones → «Actualizar desde el modelo».');
   });
 });

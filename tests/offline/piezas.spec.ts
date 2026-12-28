@@ -67,8 +67,8 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // Como el listado de OpenCutList: abrir Piezas alcanza. Sin guías, se generan solas para los muebles marcados.
  const {view,summary,groups,result}=await openPieces(page);
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
- // Encabezado: Exportar CSV (principal), Actualizar, «Más» (Imprimir y Paquete de obra), Opciones y ayuda.
- for(const name of ['Actualizar desde el modelo','Exportar CSV','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ // Encabezado: Exportar CSV (principal), «Más» (Imprimir y Paquete de obra), Opciones y ayuda.
+ for(const name of ['Exportar CSV','Más','Opciones','Ayuda: Listado de piezas'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
  for(const name of ['Imprimir','Paquete de obra'])await expect(view.getByRole('button',{name,exact:true})).toHaveCount(0);
  await view.getByRole('button',{name:'Más',exact:true}).click();
  const listMenu=page.getByRole('menu',{name:'Más acciones del listado'});await expect(listMenu.getByRole('menuitem')).toHaveText(['Imprimir','Paquete de obra']);
@@ -76,9 +76,9 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await page.keyboard.press('Escape');await expect(listMenu).toHaveCount(0);await expect(view.getByRole('button',{name:'Más',exact:true})).toBeFocused();
  // Sin herrajes en este modelo: no hay renglón de herrajes.
  await expect(view.locator('.cutlist-hardware-link')).toHaveCount(0);
- // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos. 0.8.51: en Piezas es Exportar CSV, y Actualizar es secundario.
+ // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos. 0.8.51: en Piezas es Exportar CSV. 0.8.60: Actualizar está en Opciones, arriba.
  await expect(view.getByRole('button',{name:'Exportar CSV',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
- await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCSS('background-color','rgb(255, 255, 255)');
+ await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCount(0);
 
  // Resumen: placa del modelo (sin ficha), dos cantos pintados y la mezcla de materiales («?», Σ rayadas).
  await expect(summary.locator('thead th')).toHaveText(['Tipo','Espesor / Material','Cantidad','Σ','Longitud','Área','Volumen']);

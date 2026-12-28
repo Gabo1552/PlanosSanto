@@ -6,6 +6,7 @@ import {readFile,readdir,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {updateFromModel} from './fixtures/modules';
 
 // 0.8.50 · Piezas y Maderera: «Está bien», pieza que entra girada, CSV sin piezas borradas y con los herrajes de lo que
 // lleva, y Maderera que se actualiza sin cerrar el material abierto. Controlador Ruby real con dobles sintéticos de la API
@@ -159,7 +160,7 @@ test('0.8.52 y 0.8.56: los cambios desde el TXT siguen al ir a otra sección, vo
  await context({active:false,contextChanged:false,contextRestored:true});await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
  await back();await expect(line).toHaveText(removed);
  await visit('Muebles');await context({active:false,contextChanged:true,error:'Cambió el modelo activo.'});
- const scans=count('scan');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();
+ const scans=count('scan');await updateFromModel(page);
  await page.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await expect.poll(()=>count('scan')).toBeGreaterThan(scans);await expect(page.locator('.ux-busy')).toHaveCount(0);
  await back();await expect(line).toHaveText(removed);
@@ -203,7 +204,7 @@ test('Piezas: el CSV lleva los herrajes de las piezas que incluye y no sale con 
  const written=count('cutlist_csv');await expect(csvButton).toBeEnabled();await send('__names_remove_piece',{persistentId:12});await csvButton.click();
  await expect.poll(()=>count('cutlist_csv')).toBe(written+1);await expect(view.getByRole('alert').first()).toBeVisible();await expect(view.locator('.cutlist-notice')).toHaveCount(0);
  // Si releer falla, el CSV queda apagado hasta que el listado sea el del modelo.
- scanFails=true;await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).first().click();await expect(page.getByRole('alert').first()).toContainText('No se pudo leer el modelo (prueba).');await expect(csvButton).toBeDisabled();
+ scanFails=true;await updateFromModel(page);await expect(page.getByRole('alert').first()).toContainText('No se pudo leer el modelo (prueba).');await expect(csvButton).toBeDisabled();
  // 0.8.52: tampoco se imprime un listado viejo.
  await view.getByRole('button',{name:'Más',exact:true}).click();await expect(view.getByRole('menuitem',{name:'Imprimir',exact:true})).toBeDisabled();await page.keyboard.press('Escape');
  scanFails=false;await invalidate(page);await expect(csvButton).toBeEnabled();

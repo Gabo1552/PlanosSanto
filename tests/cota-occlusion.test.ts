@@ -36,7 +36,7 @@ describe('Texto de cotas protegido de los líderes del plano',()=>{
    expect(pdf.getPage(0).getWidth()*25.4/72).toBeCloseTo(297,8);expect(pdf.getPage(0).getHeight()*25.4/72).toBeCloseTo(210,8);
    for(const heading of ['VISTA EXTERIOR','VISTA INTERIOR']){
     const start=events.findIndex(e=>e.value===heading);
-    const end=events.findIndex((e,i)=>i>start&&!!e.value?.startsWith(heading==='VISTA EXTERIOR'?'COTAS EN mm':'INTERIOR ·'));
+    const end=events.findIndex((e,i)=>i>start&&!!e.value?.startsWith(heading==='VISTA EXTERIOR'?'VISTA INTERIOR':'LISTADO COMPLETO'));
     expect(start).toBeGreaterThan(-1);expect(end).toBeGreaterThan(start);
     const drawing=events.slice(start+1,end),dimensionIndices=drawing.flatMap((e,i)=>e.kind==='text'&&/^\d+(?:[,.]\d+)? mm$/.test(e.value||'')?[i]:[]);
     const idIndices=drawing.flatMap((e,i)=>e.kind==='text'&&/^P\d+(?: ×\d+)?$/.test(e.value||'')?[i]:[]);

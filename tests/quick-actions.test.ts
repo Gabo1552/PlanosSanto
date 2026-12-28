@@ -40,6 +40,8 @@ describe('Ayuda de atajos y recuperación de errores',()=>{
   const action={label:'Actualizar desde el modelo',kind:'analyze'};
   expect(noticeActionFor('SketchUp no respondió. No vuelvas a guardar todavía: revisá si sigue trabajando y luego analizá el modelo para recuperar el estado.','Guardando guía…')).toEqual(action);
   expect(noticeActionFor('No se pudo leer el grupo 12.','Analizando modelo…')).toEqual(action);
+  // 0.8.60: el botón ya no está suelto en cada sección; va en el aviso de la actualización que falló.
+  expect(noticeActionFor('No se pudo leer el grupo 12.','Actualizando desde el modelo…')).toEqual(action);
  });
  it('no ofrece reintentos que no sirven y deja sin acción los errores de validación',()=>{
   expect(noticeActionFor('Actualización pendiente: la ventana es 0.8.10, pero SketchUp sigue usando la versión 0.8.9.','Analizando modelo…')).toBeUndefined();

@@ -5,6 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {updateFromModel,optionsToggle} from './fixtures/modules';
 
 // 0.8.46 (UX-04) «Actualizar y conservar cambios»: después de corregir nombres, el modelo cambia en SketchUp (se borra
 // una pieza y se agrega otra) y la guía se actualiza sin perder lo editado. Controlador Ruby real con el modelo
@@ -121,7 +122,7 @@ test('«Actualizar desde el modelo» con cambios pregunta y la opción principal
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Lateral conservado');
  await send('__names_external',{name:'Alacena renombrada en SketchUp'});
- const update=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}),scans=count('scan');
+ const update={click:()=>updateFromModel(page)},scans=count('scan');
  await update.click();
  const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});
  const keep=confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true});
@@ -139,7 +140,7 @@ test('«Actualizar desde el modelo» con cambios pregunta y la opción principal
  await expect(name).toHaveValue('Lateral escrito con la pregunta abierta');
  // El nombre del mueble que no se editó en la ventana se lee de nuevo del modelo.
  await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena renombrada en SketchUp');
- await expect(update).toBeFocused();
+ await expect(optionsToggle(page)).toBeFocused();
 });
 
 // Los ID son de cada modelo: con otro modelo activo, conservar mezclaría los nombres de una obra con los muebles de otra.
@@ -150,7 +151,7 @@ test('con otro modelo activo no ofrece conservar los cambios: solo descartarlos 
  const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
  await switchModel(page);
  const scans=count('scan'),generates=count('generate');
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  const confirm=page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'});
  await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar']);
  expect(count('scan')).toBe(scans);
@@ -166,7 +167,7 @@ test('si el modelo cambia con la pregunta abierta, conservar no lee el otro mode
  await boot(page,info.outputDir);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre de la otra obra');
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  const keep=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Actualizar y conservar cambios',exact:true});
  await expect(keep).toBeVisible();
  const scans=count('scan');

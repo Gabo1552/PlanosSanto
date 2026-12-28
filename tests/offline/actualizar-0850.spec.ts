@@ -1,4 +1,5 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
+import {updateFromModel} from './fixtures/modules';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -29,14 +30,14 @@ async function boot(page:Page,folder:string){
 }
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
 const rows=(page:Page)=>page.locator('tr[data-piece-row]').evaluateAll(list=>list.map(row=>row.getAttribute('data-piece-row')));
-const update=(page:Page)=>page.getByRole('button',{name:'Actualizar desde el modelo',exact:true});
+const update=(alert:Locator)=>alert.getByRole('button',{name:'Actualizar desde el modelo',exact:true});
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});
 
 test('Muebles: Actualizar, Marcar todos y Usar selección no cierran la guía ni preguntan si no se editó nada',async({page},info)=>{
  await boot(page,info.outputDir);
  await page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true}).click();
  await send('__names_add_piece',{name:'Estante agregado'});
- await update(page).click();
+ await updateFromModel(page);
  await expect(page.getByText('Actualizado desde el modelo.',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true})).toHaveClass(/active/);
  await page.getByRole('navigation',{name:'Guías por mueble'}).getByRole('button').first().click();
@@ -61,18 +62,17 @@ test('Generar guías con cambios sin guardar los conserva sin preguntar',async({
  await expect(page.getByRole('alertdialog')).toHaveCount(0);await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-for(const [section,open] of [['Piezas',async()=>{}],['Herrajes',async(page:Page)=>{await page.getByTitle('Más acciones de herrajes').click();}],['Maderera',async()=>{}]] as const)
+for(const section of ['Piezas','Herrajes','Maderera'] as const)
  test(`${section}: «Actualizar desde el modelo» vuelve a leer el modelo, trae la pieza nueva y conserva lo editado`,async({page},info)=>{
   await boot(page,info.outputDir);await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
   await rail(page,section).click();await expect(page.locator('.ux-busy')).toHaveCount(0);
   const reads=()=>count(section==='Maderera'?'maderera_boards':'cutlist');await expect.poll(reads).toBeGreaterThan(0);
-  const button=section==='Herrajes'?page.getByRole('menuitem',{name:'Actualizar desde el modelo',exact:true}):update(page);
   await send('__names_add_piece',{name:'Estante agregado'});
-  // Falla la lectura: lo dice y el botón queda listo para probar de nuevo.
-  scanFails=true;await open(page);await expect(button).toBeEnabled();await button.click();
-  await expect(page.getByRole('alert').filter({hasText:'No se pudo leer el modelo.'})).toBeVisible();
+  // Falla la lectura: lo dice, con el botón para probar de nuevo en el aviso (0.8.60).
+  scanFails=true;await updateFromModel(page);await page.getByRole('alertdialog').getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();
+  const alert=page.getByRole('alert').filter({hasText:'No se pudo leer el modelo.'});await expect(alert).toBeVisible();
   scanFails=false;const before=reads(),scans=count('scan');
-  await open(page);await expect(button).toBeEnabled();await button.click();
+  await update(alert).click();await page.getByRole('alertdialog').getByRole('button',{name:'Actualizar y conservar cambios',exact:true}).click();
   await expect.poll(()=>count('scan')).toBe(scans+1);await expect.poll(reads).toBeGreaterThan(before);
   await expect(page.getByText('generá las guías',{exact:false})).toHaveCount(0);
   if(section==='Piezas')await expect(page.locator('.cutlist')).toContainText('Estante agregado');

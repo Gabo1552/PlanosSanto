@@ -106,14 +106,15 @@ export function setDimensionVisible(f:Furniture,ref:DimensionRef,visible:boolean
 export const showAllDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensionDisplay({...f.dimensionDisplay,shownPieces:dimensionChoices(f).map(c=>({pieceId:c.pieceId,role:c.role})),hiddenTotals:[]});
 /** Back to the default: the three totals and no piece cota; moved positions are kept. */
 export const onlyTotalDimensions=(f:Furniture):DimensionDisplay=>normalizeDimensionDisplay({...f.dimensionDisplay,shownPieces:[],hiddenTotals:[]});
+/** 0.8.51: which fronts, not drawn, the depth includes; empty when the drawing shows all it measures. */
+export const frontsCaption=(drawn?:readonly Pick<Dimension,'fronts'>[])=>{const fronts=drawn?.find(d=>d.fronts)?.fronts;return fronts?`PROF. CON ${fronts.toLocaleUpperCase('es')}`:'';};
 /** `drawn`: the cotas of the printed view (0.8.50). Equal measures share one and hidden pieces have none, so the choices alone count more. */
 /** 0.8.51: a depth that includes doors that are not drawn says so: the measure is right, the drawing shows less. */
 export function dimensionCaption(f:Furniture,drawn?:readonly Pick<Dimension,'total'|'fronts'>[]){
   const totals=drawn?drawn.filter(d=>d.total).length:totalChoices(f).filter(c=>c.visible).length,pieces=drawn?drawn.filter(d=>!d.total).length:dimensionChoices(f).filter(c=>c.visible).length;
   if(!totals&&!pieces)return 'COTAS OCULTAS · MEDIDAS EN LA TABLA';
-  const fronts=drawn?.find(d=>d.fronts)?.fronts;
   const total=totals===TOTAL_DIMENSIONS.length?'TOTALES DEL MUEBLE':totals?`${totals} TOTAL${totals===1?'':'ES'}`:'';
-  return `COTAS EN mm · ${[total,pieces?`${pieces} DE PIEZA`:'PIEZAS EN LA TABLA',fronts&&`PROF. CON ${fronts.toLocaleUpperCase('es')}`].filter(Boolean).join(' · ')}`;
+  return `COTAS EN mm · ${[total,pieces?`${pieces} DE PIEZA`:'PIEZAS EN LA TABLA',frontsCaption(drawn)].filter(Boolean).join(' · ')}`;
 }
 
 /** Two cotas are the same measure within this tolerance, and only if they also print the same text. */

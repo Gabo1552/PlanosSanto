@@ -82,9 +82,12 @@ export const EDGE_REVIEW_MARK='?';
 const sideUnknown=(reference:OrderReference,side:number)=>reference.edgeMap?.[side]===0&&!!reference.reviewSides?.includes(side);
 const hasReview=(reference?:OrderReference)=>hasEdgeMap(reference)&&reference.edgeMap.some((_role,side)=>sideUnknown(reference,side));
 export const edgeCode=(reference?:OrderReference)=>hasEdgeMap(reference)?reference.edgeMap.map((role,side)=>sideUnknown(reference,side)?EDGE_REVIEW_MARK:role).join('·'):'';
-export function boardLine(reference:OrderReference){
-  const board=reference.board||reference.text;
-  return typeof reference.base==='number'&&typeof reference.height==='number'?`${board} · corte ${plainMm(reference.base)} × ${plainMm(reference.height)}`:board;
+const cutText=(reference?:OrderReference)=>typeof reference?.base==='number'&&typeof reference.height==='number'?`${plainMm(reference.base)} × ${plainMm(reference.height)}`:'';
+/** 0.8.60: the cut only when it says something else than the Largo and Ancho printed in that row (`measures`). */
+const ownCut=(reference:OrderReference|undefined,measures:readonly number[])=>{const cut=cutText(reference);return cut===`${plainMm(measures[0])} × ${plainMm(measures[1])}`?'':cut;};
+export function boardLine(reference:OrderReference,measures?:readonly number[]){
+  const board=reference.board||reference.text,cut=measures?ownCut(reference,measures):cutText(reference);
+  return cut?`${board} · corte ${cut}`:board;
 }
 const referenceKey=(reference?:OrderReference)=>reference?JSON.stringify([reference.board??reference.text,reference.edgeMap??null,reference.principal??null,reference.secondary??null,reference.base??null,reference.height??null,...(hasReview(reference)?[edgeCode(reference)]:[])]):'';
 /** 0.8.58: Largo and Ancho of a row in the order of the cut: the base of its order row when it has one, else what Piezas says (`grainShort`). */
@@ -313,7 +316,7 @@ function diagram(page:PDFPage,f:Furniture,fonts:Fonts,view:View,scene:ReturnType
   const caption=sheetCaption(f,view,scene.dimensions,scene.labels);
   // The footer goes in the strip the sheet scene keeps free at its bottom (40 units, no piece, ID, note or placed cota):
   // it never covers a measured edge and leaves the whole box to the drawing.
-  const captions=linesFor(caption,box.width-4*MM,fonts.regular,CAPTION_FONT);
+  const captions=caption?linesFor(caption,box.width-4*MM,fonts.regular,CAPTION_FONT):[];
   captions.forEach((value,index)=>text(page,value,box.x+2*MM,box.top+box.height-1.5*MM-(captions.length-index)*CAPTION_LEADING,CAPTION_FONT,fonts.regular,GRAY));
 }
 
@@ -351,11 +354,12 @@ const TABLE_LIMIT=roomFor(L.notesCompact);
 const SPLIT_SHARE=1/3;
 /**
  * Name (and «también …», then «pendiente en Maderera» for a row still under review) inside the Nombre cell; with an order row, the edge glyph at the cell's right and,
- * below, one line «1·1·0·2  SKU / 18 mm · corte 720 × 560» that spans the measure columns (they hold a single value).
+ * below, one line «1·1·0·2  SKU / 18 mm» that spans the measure columns (they hold a single value); « · corte 720 × 560» goes after
+ * it only when the cut is not the Largo × Ancho of the row (0.8.60).
  */
 function tableRows(rows:ListRow[],fonts:Metrics):TableRow[]{
   return rows.map(({piece,reference,also,pending:waiting,place})=>{
-    const glyph=hasEdgeMap(reference),width=glyph?NAME_W-GLYPH_W:NAME_W;
+    const glyph=hasEdgeMap(reference),width=glyph?NAME_W-GLYPH_W:NAME_W,measures=rowMeasures(piece,reference);
     const lines=linesFor(piece.name,width,fonts.regular,TABLE_FONT);
     const legacy=reference&&!glyph?linesFor(reference.text,width,fonts.regular,REF_FONT):[];
     const pending=waiting?linesFor(PENDING_TEXT,width,fonts.regular,REF_FONT):[];
@@ -365,12 +369,12 @@ function tableRows(rows:ListRow[],fonts:Metrics):TableRow[]{
     if(glyph){
       const code=edgeCode(reference);ensureGlyphs(fonts.mono,code);
       const codeWidth=fonts.mono.widthOfTextAtSize(code,CODE_FONT)+1.5*MM;
-      detail={code,codeWidth,top:Math.max(nameBlock,GLYPH_H+1),lines:linesFor(boardLine(reference),DETAIL_W-codeWidth,fonts.regular,REF_FONT)};
+      detail={code,codeWidth,top:Math.max(nameBlock,GLYPH_H+1),lines:linesFor(boardLine(reference,measures),DETAIL_W-codeWidth,fonts.regular,REF_FONT)};
     }
     const written=detail?detail.top+detail.lines.length*REF_LEADING:nameBlock;
     const placed=place?{top:written,lines:placeTexts(place).flatMap(value=>linesFor(value,DETAIL_W,fonts.regular,REF_FONT))}:undefined;
     const content=written+(placed?placed.lines.length*REF_LEADING:0);
-    const cells=[...rowMeasures(piece,reference).map(plainMm),String(piece.quantity)].map((value,i)=>({text:value,size:cellFont(fonts.regular,value,tableRoom(i+2))}));
+    const cells=[...measures.map(plainMm),String(piece.quantity)].map((value,i)=>({text:value,size:cellFont(fonts.regular,value,tableRoom(i+2))}));
     return {piece,lines,extra,reference,detail,place:placed,height:Math.max(5.6*MM,content+6),pending:pending.length,cells};
   });
 }
@@ -435,15 +439,16 @@ function tableDiagnosis(f:Furniture,list:ListRow[],fonts:Metrics,used:number,ext
 
 const DETAIL_X=MARGIN,SHEET2_W=281*MM,DETAIL_HEAD=L.contentTop*MM,DETAIL_TOP=(L.contentTop+5.5)*MM,DETAIL_BOTTOM=CONTENT_BOTTOM,DETAIL_PAGES=20;
 /**
- * Columns of hoja 2 (mm), only the ones that have something to say (0.8.55): Corte and Cantos with the Maderera data on,
+ * Columns of hoja 2 (mm), only the ones that have something to say (0.8.55): Cantos with the Maderera data on, Corte when
+ * some cut is not the Largo × Ancho of its row (0.8.60),
  * Altura and Desde la izq. when some piece has them. Nombre takes the rest.
  */
 type DetailKey='code'|'name'|'largo'|'ancho'|'esp'|'cant'|'height'|'left'|'cut'|'edges';
 type DetailColumns={key:DetailKey;title:string;x:number;w:number}[];
-function detailColumns(ordered:boolean,placed:boolean):DetailColumns{
+function detailColumns(ordered:boolean,placed:boolean,cuts:boolean):DetailColumns{
   const tight=ordered&&placed,measure=tight?16:18,small=tight?13:14;
   const columns:[DetailKey,string,number][]=[['code','Cód.',14],['name','Nombre',0],['largo','Largo',measure],['ancho','Ancho',measure],['esp','Esp.',small],['cant','Cant.',14],
-    ...(placed?[['height','Altura',tight?34:54],['left','Desde la izq.',tight?24:36]] as [DetailKey,string,number][]:[]),...(ordered?[['cut','Corte',tight?30:36],['edges','Cantos',tight?44:71]] as [DetailKey,string,number][]:[])];
+    ...(placed?[['height','Altura',tight?34:54],['left','Desde la izq.',tight?24:36]] as [DetailKey,string,number][]:[]),...(ordered&&cuts?[['cut','Corte',tight?30:36]] as [DetailKey,string,number][]:[]),...(ordered?[['edges','Cantos',tight?44:71]] as [DetailKey,string,number][]:[])];
   const name=281-columns.reduce((n,c)=>n+c[2],0);let x=0;
   return columns.map(([key,title,w])=>{const width=w||name,column={key,title,x:DETAIL_X+x*MM,w:width*MM};x+=width;return column;});
 }
@@ -459,7 +464,7 @@ const piecesText=(n:number)=>`${n} ${n===1?'pieza':'piezas'}`;
  * Without Maderera data (`ordered` false: option off, or not read) nothing says whether a piece has a board.
  */
 function detailGroups(rows:ListRow[],ordered:boolean){
-  if(!ordered)return [{title:`Placa, corte y cantos: no se imprimen · ${piecesText(rows.reduce((n,r)=>n+r.piece.quantity,0))}`,rows}];
+  if(!ordered)return [{title:`Placa y cantos: no se imprimen · ${piecesText(rows.reduce((n,r)=>n+r.piece.quantity,0))}`,rows}];
   const groups=new Map<string,{title:string;rank:[number,number,string];rows:ListRow[]}>();
   for(const row of rows){
     const board=row.reference?row.reference.board||row.reference.text:undefined,key=board!==undefined?`placa:${board}`:row.pending?'pending':'none';
@@ -492,7 +497,7 @@ function detailPages(rows:ListRow[],fonts:Metrics,mode:DetailMode,hardware:A4Har
   for(const group of groups)group.rows.forEach(({piece,reference,also,pending,place:at},index)=>{
     const lines=linesFor(piece.name,nameW,fonts.regular,TABLE_FONT),extra=also.length?linesFor(`también ${also.join(', ')}`,nameW,fonts.regular,REF_FONT):[];
     const code=edgeCode(reference);ensureGlyphs(fonts.mono,code);
-    const cut=reference&&typeof reference.base==='number'&&typeof reference.height==='number'?`${plainMm(reference.base)} × ${plainMm(reference.height)}`:'—';
+    const cut=cutText(reference)||'—';
     const cell=(value:string|undefined,key:DetailKey)=>value&&columns.some(c=>c.key===key)?linesFor(value,wide(key),fonts.regular,TABLE_FONT):[];
     const placed={height:cell(at?.height,'height'),left:cell(at?.left??at?.shelfLeft,'left')};
     const row:DetailRow={kind:'row',piece,reference,pending,lines,extra,cut,code,place:placed,height:Math.max(5.6*MM,Math.max(lines.length*TABLE_LEADING+extra.length*REF_LEADING,placed.height.length*TABLE_LEADING,placed.left.length*TABLE_LEADING)+6)};
@@ -560,8 +565,9 @@ function sheetViews(f:Furniture,legendHeight:number):SheetView[]{
 /** Legend of page 1 and the views above it. The PDF and the editor viewer both compose the sheet from here. */
 function sheetFrame(f:Furniture,rows:TableRow[],entries:string[],fonts:Metrics,fail:Fail){
   const cantos=edgeLegend(rows),waiting=rows.some(r=>r.pending)?PENDING_LEGEND:undefined,order=[cantos,waiting].filter(o=>!!o);
+  // 0.8.60: with nothing to say there is no title either, and the drawing takes the room.
   // Automatic notes only: «Notas del armador», under the list, is the blank space to write by hand.
-  const legendFor=(first:string[]=[])=>{const lines=[...first,...entries].flatMap(entry=>linesFor(entry,L.viewsRight*MM-MARGIN,fonts.regular,LEGEND_FONT));return {lines,height:LEGEND_TITLE+lines.length*LEGEND_LEADING+2};};
+  const legendFor=(first:string[]=[])=>{const lines=[...first,...entries].flatMap(entry=>linesFor(entry,L.viewsRight*MM-MARGIN,fonts.regular,LEGEND_FONT));return {lines,height:lines.length?LEGEND_TITLE+lines.length*LEGEND_LEADING+2:0};};
   // The order legends (edges, pending rows) are not editable: their compact forms are tried before blaming the notes, and a failure caused by them says so.
   let legend=legendFor(order.map(o=>o.full));
   if(legend.height>LEGEND_LIMIT&&order.length)legend=legendFor(order.map(o=>o.compact));
@@ -612,7 +618,7 @@ function sheetList(f:Furniture,list:ListRow[],fonts:Metrics,placing:Placing,refe
   const hardware=hardwareBlock(hardwareLines,fonts),hardwareNeed=hardware?hardware.height+L.notesGap*MM:0;
   const guide=placing==='rows'?[reference.height&&`Altura: ${reference.height}.`,reference.left&&`Desde la izquierda: ${reference.left}.`].filter(v=>!!v).join(' '):'';
   const guideLines=guide?linesFor(guide,TABLE_W-4*MM,fonts.regular,REF_FONT):[],guideHeight=guideLines.length?guideLines.length*REF_LEADING+1.5*MM:0,limit=TABLE_LIMIT-guideHeight;
-  const columns=detailColumns(ordered,placing!=='none'&&list.some(r=>r.place)),detailReference=columns.some(c=>c.key==='height')?[reference.height&&`Altura: ${reference.height}.`,reference.left&&`Desde la izq.: ${reference.left}.`].filter(v=>!!v).join(' '):'';
+  const columns=detailColumns(ordered,placing!=='none'&&list.some(r=>r.place),list.some(r=>ownCut(r.reference,rowMeasures(r.piece,r.reference)))),detailReference=columns.some(c=>c.key==='height')?[reference.height&&`Altura: ${reference.height}.`,reference.left&&`Desde la izq.: ${reference.left}.`].filter(v=>!!v).join(' '):'';
   const details=(part:ListRow[],mode:DetailMode,lines:A4HardwareLine[])=>detailPages(part,fonts,mode,lines,ordered,columns,part.some(r=>r.place)?detailReference:'');
   const firstLabel=label.replace(/b$/,'a'),line=(value:string)=>linesFor(value,TABLE_W-4*MM,fonts.regular,CONTINUE_FONT);
   let detailSheets:DetailItem[][]|undefined,detailMode:DetailMode='full',fit:A4FitAdvice|undefined,pageRows=rows,continuation:string[]|undefined,hardwareOnPage=!!hardware;
@@ -835,7 +841,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     right(page,'A4 horizontal · medidas en mm',13.2*MM,HEADER_SMALL,GRAY);
     line(page,MARGIN,L.headerRule*MM,pageRight,L.headerRule*MM,INK,0.8);
     line(page,MARGIN,L.footerRule*MM,pageRight,L.footerRule*MM,TEAL,0.6);
-    text(page,'PLANOS SANTO · 297 × 210 mm · Imprimir al 100 % · No medir sobre el dibujo',MARGIN,(L.footerRule+1.3)*MM,7,fonts.regular,GRAY);
+    text(page,'PLANOS SANTO · Imprimir al 100 % · No medir sobre el dibujo',MARGIN,(L.footerRule+1.3)*MM,7,fonts.regular,GRAY);
     right(page,number,(L.footerRule+1.3)*MM,7,GRAY);
     return page;
   };
@@ -877,7 +883,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     }
     if(hardwareBox)hardwareList(page,hardwareBox,fonts);
     armadorNotes(page,notesBox,fonts);
-    text(page,'NOTAS Y OBSERVACIONES DE ARMADO',MARGIN,legendTop,7.5,fonts.regular,BLUE);
+    if(legendLines.length)text(page,'NOTAS Y OBSERVACIONES DE ARMADO',MARGIN,legendTop,7.5,fonts.regular,BLUE);
     legendLines.forEach((s,i)=>text(page,s,MARGIN,legendTop+LEGEND_TITLE+i*LEGEND_LEADING,LEGEND_FONT,fonts.regular,GRAY));
     detailSheets?.forEach((items,i)=>drawDetail(sheet(f,`${n}${pageLetter(i)}`),items,fonts,columns,detailMode==='full'&&!ordered?'plain':detailMode));
     shelfHoles.pages.forEach((own,i)=>drawShelfHoles(sheet(f,`${n}${pageLetter((detailSheets?.length??0)+i)}`,undefined,i?[]:shelfHoles.notices),own,fonts,shelfCode,f.shelfHoles!.stepMm,f.shelfHoles!.diameterMm));

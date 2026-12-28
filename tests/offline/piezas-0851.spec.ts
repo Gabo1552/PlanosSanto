@@ -104,10 +104,10 @@ test('Piezas: resumen y acciones en un renglón, CSV como botón principal y nin
  await expect(head.locator('.cutlist-totals')).toHaveText(/^36 piezas · 3 materiales · \d,\d\d m² · \d+,\d\d m de canto · 2 sin material$/);expect((await head.boundingBox())!.height).toBeLessThanOrEqual(40);
  const area=kitchen(true).pieces.filter(piece=>piece.material).reduce((sum,piece)=>sum+(piece.lengthMm as number)*(piece.widthMm as number)*(piece.quantity as number)/1e6,0);
  await expect(head.locator('.cutlist-totals')).toContainText(` ${area.toFixed(2).replace('.',',')} m² `);
- // Un solo botón oscuro: Exportar CSV. Actualizar es secundario.
+ // Un solo botón oscuro: Exportar CSV. 0.8.60: Actualizar está en Opciones.
  const dark=view.locator('button').filter({visible:true});
  expect(await dark.evaluateAll(list=>list.filter(item=>getComputedStyle(item).backgroundColor==='rgb(0, 0, 40)').map(item=>item.textContent))).toEqual(['Exportar CSV']);
- await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCSS('background-color','rgb(255, 255, 255)');
+ await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCount(0);
  // La fila dice código y mueble; medidas y material, en su columna y en el título. El volumen de los cantos es «—».
  await expect(view.locator('td.designation').first()).toHaveText('Tablero 1 de prueba (M2·P01 · Cajonera M2)');
  for(const row of await view.locator('.cutlist-summary tr.is-edge').all())await expect(row.locator('td').last()).toHaveText(/^—/);

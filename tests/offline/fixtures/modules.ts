@@ -10,7 +10,7 @@ export async function openMaterialTools(page:Page){
  if(await tools.getAttribute('open')===null)await tools.locator('summary').click();
 }
 // 0.8.26: las opciones de guardado, Plegar, el último aviso y la ayuda viven en el menú «Opciones» de la cabecera.
-export const optionsToggle=(page:Page)=>page.locator('.ux-topbar').getByRole('button',{name:'Opciones: guardado, ventana y ayuda',exact:true});
+export const optionsToggle=(page:Page)=>page.locator('.ux-topbar').getByRole('button',{name:'Opciones: modelo, guardado, ventana y ayuda',exact:true});
 /** Abre o cierra el menú, como hacía antes un clic en «Opciones de guardado». */
 export async function toggleOptions(page:Page){await optionsToggle(page).click();}
 export async function openOptions(page:Page){
@@ -26,3 +26,5 @@ export async function planosTab(page:Page,name:'Hoja A4'|'Ajustar vistas'){
  const tab=page.getByRole('tablist',{name:'Planos A4',exact:true}).getByRole('tab',{name,exact:true});
  await tab.click();await expect(tab).toHaveAttribute('aria-selected','true');
 }
+/** 0.8.60: «Actualizar desde el modelo» está en un solo lugar, el menú «Opciones»; al tocarlo el menú se cierra. */
+export async function updateFromModel(page:Page){await openOptions(page);await page.locator('#ux-options-panel').getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.locator('#ux-options-panel')).toHaveCount(0);}

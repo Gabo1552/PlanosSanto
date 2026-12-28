@@ -30,6 +30,8 @@ export type CutlistViewProps={
   load?:(options?:CutlistLoadOptions)=>Promise<CutlistData>;
   /** 0.8.50: vuelve a leer el modelo y rehace la guía conservando lo editado; al terminar cambia `load`. */
   onRefresh?:()=>Promise<boolean>;
+  /** 0.8.60: no se pudo releer el modelo: el listado es el de antes, y no se exporta ni se imprime. */
+  outOfDate?:boolean;
   /** Guardado del CSV; por defecto la acción Ruby `cutlist_csv` (diálogo nativo para elegir el archivo). */
   saveCsv?:(csv:string,modelName:string)=>Promise<ExportReply>;
   /** Clic en una pieza o tira: todas las instancias de la fila (o una, con `focus`). Por defecto la acción Ruby
@@ -91,7 +93,6 @@ function readOptions(){try{return parseOptions(localStorage.getItem(OPTIONS_KEY)
 
 // Íconos propios, trazos simples a 16 px.
 const PATHS:Record<string,ReactNode>={
-  refresh:<><path d="M13.5 8a5.5 5.5 0 1 1-1.7-4"/><path d="M12.5 1.5v3h-3"/></>,
   print:<><path d="M4.5 6V2h7v4"/><rect x="2" y="6" width="12" height="5.5" rx="1"/><path d="M4.5 9.5h7V14h-7z"/></>,
   export:<><path d="M8 10V2"/><path d="M5 4.5 8 1.5l3 3"/><path d="M3 8v5.5h10V8"/></>,
   options:<><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></>,
@@ -133,7 +134,7 @@ function MaterialName({row}:{row:Pick<SummaryRow,'kind'|'name'|'thicknessMm'|'wi
 }
 
 export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,highlight=defaultHighlight,restoreView=defaultRestore,onGoToFurniture,onEditMaterial,onOptimizeMaterial,onCreateMaterial,onDataLoaded,addThickness=defaultAddThickness,changeGrain=changePieceGrain,obraFurniture,saveObra=defaultSaveObra,loadCatalog=defaultLoadCatalog,
-  hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials,onRefresh,target,onTargetShown}:CutlistViewProps){
+  hardwareStatus=defaultHardwareStatus,onGoToHardware,onOpenMaterials,onRefresh,outOfDate=false,target,onTargetShown}:CutlistViewProps){
   const [data,setData]=useState<CutlistData>(),[errorAt,setErrorAt]=useState({text:'',key:''}),[loading,setLoading]=useState(false),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file:ExportedFile}>(),[failed,setFailed]=useState(false),[noticeKey,setNoticeKey]=useState('');
   const [furnitureId,setFurnitureId]=useState(''),[query,setQuery]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(()=>new Set()),[hidden,setHidden]=useState<Set<string>>(()=>new Set());
   const [look,setLook]=useState<Look>(),[canRestore,setCanRestore]=useState(false),[announce,setAnnounce]=useState(''),[flash,setFlash]=useState('');
@@ -206,7 +207,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const shownIds=new Set(shownSheets.flatMap(section=>section.pieces.map(piece=>piece.id))),whole=wholeFurniture(data?.pieces||[],shownIds);
   const csvHardware=hardwareOf(hardware.lines,shownIds),csvManual=manual.filter(line=>whole.has(line.furnitureId));
   // Un listado que se está releyendo o que no se pudo releer puede tener piezas que ya no están: no sale en el CSV ni en el paquete.
-  const outdated=loading||updating||failed;
+  const outdated=loading||updating||failed||outOfDate;
   // 0.8.52: el papel sale del taller sin la pantalla al lado: si no está todo, lo dice.
   const offSections=groups.filter(group=>hidden.has(group.row.key)).map(({row})=>row.kind==='edge'?row.name:sectionTitle(row));
   const partialFilters=[furnitureId&&`mueble ${data?.furniture.find(f=>f.id===furnitureId)?.name||''}`,query.trim()&&`búsqueda «${query.trim()}»`].filter(Boolean).join(' · ');
@@ -405,7 +406,6 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       <p className="cutlist-totals" role="status">{data?`${plural(totals.pieces,'pieza','piezas')} · ${plural(totals.materials,'material','materiales')} · ${formatM2(totals.areaM2)} · ${formatMetres(edgeMetres)} de canto`:loading?'Leyendo piezas del modelo…':''}{data&&totals.unassigned>0&&<strong className="cutlist-totals-loose"> · {formatMm(totals.unassigned)} sin material</strong>}</p>
       <div className="cutlist-actions page-header-actions">
         <button type="button" className="primary" disabled={!data||outdated||!shown.length||exporting||!rolesSettled} title={data&&!shown.length?'No hay piezas a la vista para exportar':'Guardar un CSV con las piezas que se ven y sus herrajes'} onClick={()=>void exportCsv()}><Icon name="export"/>Exportar CSV</button>
-        <button type="button" disabled={loading||updating} title="Actualizar desde el modelo: piezas, materiales y cantos" onClick={()=>void update()}><Icon name="refresh"/>Actualizar desde el modelo</button>
         <ActionMenu label="Más acciones del listado" text="Más" items={[
           {label:'Imprimir',disabled:!data||outdated,onSelect:print},
           {label:'Paquete de obra',disabled:!data||outdated||!obraFurniture?.length||exporting||!rolesSettled,onSelect:()=>void exportObra()},

@@ -55,7 +55,7 @@ test('a 1366×768 los avisos de guardar y de bloqueo quedan a la vista aunque se
 test('cabecera compacta: una fila, estado y motivo visibles, menú Opciones accesible y dos filas a 650 px',async({page},info)=>{
  await boot(page,info.outputDir);
  const header=page.locator('.ux-topbar'),chip=page.locator('.ux-project-chip'),save=page.getByRole('button',{name:'Guardar guía',exact:true}),pdf=page.getByRole('button',{name:'Exportar PDF A4',exact:true}),toggle=optionsToggle(page),panel=page.locator('#ux-options-panel');
- const spread=()=>page.evaluate(()=>{const c=['.ux-corporate-logo','.ux-module-heading','.ux-project-chip','.ux-save-button','.ux-document-actions .primary','.ux-options-toggle'].map(s=>{const b=document.querySelector(s)!.getBoundingClientRect();return b.top+b.height/2;});return Math.max(...c)-Math.min(...c);});
+ const spread=()=>page.evaluate(()=>{const c=['.ux-corporate-logo','.ux-module-heading','.ux-project-chip','.ux-save-button','.ux-export-button','.ux-options-toggle'].map(s=>{const b=document.querySelector(s)!.getBoundingClientRect();return b.top+b.height/2;});return Math.max(...c)-Math.min(...c);});
  for(const width of [1500,1100,1000]){await page.setViewportSize({width,height:900});expect(await spread()).toBeLessThan(14);expect((await header.boundingBox())!.height).toBeLessThan(72);}
  await expect(chip).toHaveAttribute('data-tone','idle');await expect(chip).toContainText('Sin guía');await expect(page.locator('#export-block-reason')).toBeVisible();
  await expect(pdf).toHaveAccessibleDescription('Primero generá las guías en Muebles');await expect(save).toHaveAccessibleDescription('Primero generá las guías en Muebles');await expect(pdf).toHaveAttribute('title',/Primero generá las guías en Muebles/);
@@ -65,7 +65,7 @@ test('cabecera compacta: una fila, estado y motivo visibles, menú Opciones acce
  await save.click();await expect.poll(()=>count('save')).toBe(1);await expect(page.locator('#save-state')).toHaveText('falta SKP');await expect(chip).toContainText('Falta guardar SKP');
  // Teclado: Enter abre, Tab entra al menú, Escape cierra y devuelve el foco; clic afuera también cierra.
  await toggle.focus();await page.keyboard.press('Enter');await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(panel).toBeVisible();
- await page.keyboard.press('Tab');await expect(panel.getByRole('checkbox').first()).toBeFocused();
+ await page.keyboard.press('Tab');await expect(panel.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(panel.getByRole('checkbox').first()).toBeFocused();
  await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(toggle).toBeFocused();await expect(toggle).toHaveAttribute('aria-expanded','false');
  await toggle.click();await expect(panel.getByRole('button',{name:'Plegar',exact:true})).toBeVisible();await expect(panel.getByText(/^Último aviso/)).toBeVisible();
  await page.locator('.ux-module-heading').click();await expect(panel).toHaveCount(0);
@@ -121,10 +121,11 @@ test('ayuda global: ? abre atajos y diagnóstico desde cualquier módulo, y el d
 test('un solo h1, estados vacíos con el siguiente paso y plurales correctos',async({page},info)=>{
  await boot(page,info.outputDir);
  const steps=page.locator('.ux-next-steps strong');await expect(steps).toHaveText(['1. Materiales','2. Muebles','3. Piezas','4. Herrajes','5. Maderera','6. Planos A4']);
+ // Sin muebles elegidos, Planos A4 dice qué falta. 0.8.60: con alguno elegido arma las guías sola.
+ await page.keyboard.press('Alt+3');for(const name of ['Bajo Mesada','Otro mueble'])await page.getByRole('checkbox',{name,exact:false}).first().uncheck();
  await page.keyboard.press('Alt+7');await expect(page.locator('h1')).toHaveCount(1);await expect(page.getByRole('heading',{level:2,name:'Primero generá las guías en Muebles'})).toBeVisible();
- await page.getByRole('checkbox',{name:'Otro mueble',exact:false}).first().uncheck();
- // 0.8.45 (DIS-20): the empty Planos A4 has one «Generar guías», in «Elegí los muebles»; it stays in Planos A4.
- await page.getByRole('button',{name:'Generar guías (1)',exact:true}).click();await expect(page.locator('.a4-sheet-preview')).toBeVisible();await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');
+ await page.getByRole('button',{name:'Ir a Muebles',exact:true}).click();await page.getByRole('checkbox',{name:'Bajo Mesada',exact:false}).first().check();
+ await page.keyboard.press('Alt+7');await expect(page.locator('.a4-sheet-preview')).toBeVisible();await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');
  await expect(page.locator('h1')).toHaveCount(1);await expect(page.locator('.guide-heading h2')).toBeVisible();
  await expect(page.locator('.furniture-tabs small').first()).toHaveText(/^\d+ piezas?$/);await expect(page.locator('.tree small').first()).not.toContainText(/^1 piezas/);
  await page.keyboard.press('Alt+1');await expect(page.locator('.ux-current-job p')).toContainText(/^1 mueble · \d+ piezas? en revisión$/);

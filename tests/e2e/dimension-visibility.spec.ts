@@ -23,7 +23,7 @@ test('web: clic y lista ocultan/restauran cotas, persisten y llegan al PDF sin c
   const drawing=execFileSync('pdftotext',['-f','1','-l','1','-x','22','-y','70','-W','540','-H','458','-raw',path,'-'],{encoding:'utf8'});
   const values=[...drawing.matchAll(/(\d+(?:,\d+)?)\s+mm\b/g)].map(m=>Number(m[1].replace(',','.'))).sort((a,b)=>a-b);
   const kept=[...before];kept.splice(kept.indexOf(depthMm),1);
-  expect(values).toEqual(kept.sort((a,b)=>a-b));expect(drawing).toContain('2 TOTALES');expect(drawing).not.toContain('profundidad');
+  expect(values).toEqual(kept.sort((a,b)=>a-b));expect(drawing).not.toMatch(/TOTAL|COTAS/);expect(drawing).not.toContain('profundidad');
   await page.locator('.dimension-controls>summary').click();await expect(page.getByRole('checkbox',{name:'Mostrar cota total profundidad',exact:true})).not.toBeChecked();
   await page.getByRole('checkbox',{name:'Mostrar cota P01 largo',exact:true}).check();
   await expect(page.locator('[data-dimension][data-role="largo"]')).toHaveCount(1);

@@ -1331,13 +1331,13 @@ module PlanosSanto
           rescue StandardError
             @session=nil
           end
-          reason=error.is_a?(ExportError) ? error.message : "error interno (#{error.class}). Actualizá desde el modelo en Muebles."
+          reason=error.is_a?(ExportError) ? error.message : "error interno (#{error.class}). Actualizá desde el modelo en Opciones."
           result['warnings'] << "La veta se guardó, pero el listado no se pudo actualizar: #{reason}"
         ensure
           begin
             mark_stale('material')
           rescue StandardError => error
-            result['warnings'] << "La veta se guardó, pero no se pudo avisar que el análisis quedó desactualizado (#{error.class}). Actualizá desde el modelo en Muebles."
+            result['warnings'] << "La veta se guardó, pero no se pudo avisar que el análisis quedó desactualizado (#{error.class}). Actualizá desde el modelo en Opciones."
           end
         end
         result.merge('stale'=>true)
