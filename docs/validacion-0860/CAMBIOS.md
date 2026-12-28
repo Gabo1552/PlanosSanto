@@ -31,5 +31,5 @@ Mismo trabajo, con menos texto y menos botones. El TXT, las medidas, los nombres
 
 ## Pruebas
 
-- Resultado local: PENDIENTE.
+- Resultado local: 1044 pruebas unitarias, 434 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Las pantallas y el PDF se probaron con dobles de SketchUp, no dentro de SketchUp.
