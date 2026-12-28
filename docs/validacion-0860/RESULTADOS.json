@@ -5,7 +5,7 @@
   "nativeSketchupExecuted": false,
   "sketchup2022Executed": false,
   "productionParityApproved": false,
-  "rbzSha256": "921909992322f95d8f55b545168896a7a0e09bafc0bbb48da005ccfb1163c336",
+  "rbzSha256": "66aa1f62b92e32efa23d967124df3b8ae56f7200c76d512b4d7c08d8da67d89c",
   "checks": {
     "typecheck": "PASS",
     "lint": "PASS",
@@ -35,8 +35,8 @@
     },
     "checkRuby27": "PASS",
     "playwrightOfflineChromium141": {
-      "tests": 434,
-      "passed": 434
+      "tests": 435,
+      "passed": 435
     },
     "nextBuild": "PASS",
     "playwrightWeb": {

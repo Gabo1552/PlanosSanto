@@ -45,10 +45,11 @@ class SelfTestTest < Minitest::Test
   def test_no_usa_la_biblioteca_del_taller_y_borra_la_temporal
     Dir.mktmpdir do |folder|
       old=ENV['PLANOS_SANTO_DATA_DIR'];ENV['PLANOS_SANTO_DATA_DIR']=folder
-      temporary=Dir.glob(File.join(Dir.tmpdir,'planos-santo-prueba-*'))
+      # Solo las carpetas de este proceso (el nombre lleva su número): otra corrida a la vez tiene las suyas.
+      own=File.join(Dir.tmpdir,"planos-santo-prueba-*-#{$$}-*");temporary=Dir.glob(own)
       run_test
       assert_empty Dir.children(folder)
-      assert_equal temporary,Dir.glob(File.join(Dir.tmpdir,'planos-santo-prueba-*'))
+      assert_equal temporary,Dir.glob(own)
     ensure
       ENV['PLANOS_SANTO_DATA_DIR']=old
     end
