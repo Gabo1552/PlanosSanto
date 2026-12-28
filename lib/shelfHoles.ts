@@ -92,8 +92,8 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
   const rows=measured(f),drillings=new Map<string,Drilling>(),movable=new Set(holes.shelves.map(s=>s.pieceId));
   const issue=(pieceId:string,text:string)=>{if(!plan.issues.some(i=>i.text===text))plan.issues.push({pieceId,text});};
   const radius=holes.diameterMm/2,fixed=rows?[...rows.values()].filter(r=>!movable.has(r.p.id)):[];
-  // Drawing a shelf as wide as its gap is the usual thing: one notice per measure, not one per shelf.
-  const tight=new Map<string,{pieceId:string;names:Set<string>}>();
+  // Drawing a shelf as wide as its gap is the usual thing: one notice for all of them. A shelf wider than its gap says both measures.
+  const tight=new Map<string,{pieceId:string;names:Set<string>;count:number}>();
   for(const {pieceId,up,down} of holes.shelves){
     const shelf=rows?.get(pieceId);if(!rows||!shelf)continue;
     // Two shelves of one code: the height says which one the notice is about.
@@ -111,7 +111,7 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
     const left=holder(-1),right=holder(1);
     if(!left||!right){issue(pieceId,`${name}: no hay un lateral o divisor al lado ${!left&&!right?'de sus puntas':!left?'de su punta izquierda':'de su punta derecha'}; no se calculan sus agujeros.`);continue;}
     const play=right.box.across[0]-left.box.across[1]-size(box.across);
-    if(play<PLAY-.05){const key=`${print(size(box.across))} mm y el hueco ${print(size(box.across)+play)}`,same=tight.get(key);if(same)same.names.add(own);else tight.set(key,{pieceId,names:new Set([own])});}
+    if(play<PLAY-.05){const key=Math.abs(play)<=.05?'':`${print(size(box.across))} mm y el hueco ${print(size(box.across)+play)}`,same=tight.get(key);if(same){same.names.add(own);same.count++;}else tight.set(key,{pieceId,names:new Set([own]),count:1});}
     const sides=[{panel:left,inner:left.box.across[1],toward:1 as const},{panel:right,inner:right.box.across[0],toward:-1 as const}];
     // The shelf has to rest on every pin: a notch over a column leaves it in the air.
     const under=faceAt(shelf,'up',box.up[0]),ends=[box.across[0]+TOUCH,box.across[1]-TOUCH];
@@ -149,7 +149,10 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
       if(holes.depthMm>drilling.thickness-2)issue(id,`${code(id)}: con ${print(holes.depthMm)} mm de profundidad el agujero pasa una placa de ${print(drilling.thickness)}.`);
     }
   }
-  for(const [text,{pieceId,names}] of tight){const list=[...names];issue(pieceId,`${list.length>1?`${list.slice(0,-1).join(', ')} y ${list[list.length-1]}: miden`:`${list[0]}: mide`} ${text}. Un estante regulable necesita algo de juego para entrar.`);}
+  for(const [text,{pieceId,names,count}] of tight){
+    const list=[...names].sort(),many=list.length>1||count>1,who=list.length>6?`${count} estantes`:list.length>1?`${list.slice(0,-1).join(', ')} y ${list[list.length-1]}`:list[0];
+    issue(pieceId,text?`${who}: ${many?'miden':'mide'} ${text}. Un estante regulable necesita algo de juego para entrar.`:`${who}: ${many?'miden':'mide'} lo mismo que el hueco. Un estante regulable necesita algo de juego para entrar.`);
+  }
   for(const d of drillings.values()){
     // Two shelves of one column: holes that touch each other weaken the board and the pin moves.
     for(const [i,a] of d.holes.entries())for(const b of d.holes.slice(i+1)){
@@ -194,8 +197,6 @@ export function heightsText(heights:readonly number[],regular:boolean,step:numbe
   if(list.length===1)return `1 altura, ${list[0]}`;
   return regular&&list.length>2?`${list.length} alturas, de ${list[0]} a ${list[list.length-1]} cada ${plainMm(step)}`:`${list.length} alturas: ${list.join(' · ')}`;
 }
-/** Number of holes of a drilling: two shelves can share one. */
-export const holeCount=(d:Drilling)=>new Set(d.holes.map(h=>`${h.height}|${h.front}`)).size;
 
 /** The marks after turning `ids` adjustable or fixed; undefined-like empty list when none is left. */
 export function markShelves(f:Furniture,ids:readonly string[],adjustable:boolean,defaults:Omit<ShelfHoles,'shelves'>&{up:number;down:number}):ShelfHoles{

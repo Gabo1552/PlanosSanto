@@ -64,7 +64,7 @@ test('elegir un estante, marcarlo regulable y tener las alturas en el PDF',async
  // A mano: 440 − 100 = 340 en el lateral y 440 − 118 = 322 en el divisor.
  const heights=panel(page).getByRole('list',{name:'Alturas de los agujeros'});await expect(heights).toContainText('P05: 5 alturas, de 276 a 404 cada 32');await expect(heights).toContainText('P12: 5 alturas, de 258 a 386 cada 32');
  await shots(page,name=>info.outputPath(name),'marcado');await axe(page);
- const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','340 · P13','322 · P13','57 del frente','503 del frente','Soporte para estante Ø5 4 u','P13: mide 562 mm y el hueco 562.'])expect(text).toContain(value);
+ const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','P13 276 a 404','P13 258 a 386',' 57 ',' 503 ','Soporte para estante Ø5 4 u','P13: mide lo mismo que el hueco.'])expect(text).toContain(value);
  await field(page,'Agujeros hacia arriba').fill('0');await field(page,'Agujeros hacia abajo').fill('1');await field(page,'Distancia entre alturas en mm').fill('25');
  await expect(heights).toContainText('P05: 2 alturas: 315 · 340');
  // Un valor que no vale se marca, no se usa y al salir vuelve el anterior.

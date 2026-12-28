@@ -239,10 +239,10 @@ export function runnerName(name:string):boolean{
 }
 /** «Soporte para estante», «Perno de estante regulable», «Soporte estante Ø5». Una ménsula es otra cosa. */
 const supportName=(name:string)=>/(?<![a-z0-9])(?:soportes?|pernos?|portaestantes?|sostenes?|sosten)(?![a-z0-9])/.test(fold(name))&&/estantes?(?![a-z0-9])/.test(fold(name))&&!/mensula/.test(fold(name));
-/** El diámetro que dice el nombre: lo que sigue a Ø, si no lo que va en mm, si no cualquier número. */
+/** El diámetro que dice el nombre: lo que sigue a Ø o, si no, lo que va en mm. Otro número puede ser la cantidad del paquete o un código. */
 function saysDiameter(name:string,diameterMm:number):boolean|undefined{
   const text=fold(name).replace(/(\d),(\d)/g,'$1.$2'),all=(re:RegExp)=>[...text.matchAll(re)].map(m=>Number(m[1]));
-  const said=[/(?:ø|⌀|diam[a-z.]*)\s*(\d+(?:\.\d+)?)/g,/(\d+(?:\.\d+)?)\s*mm(?![a-z])/g,/(\d+(?:\.\d+)?)/g].map(all).find(list=>list.length);
+  const said=[/(?:ø|⌀|diam[a-z.]*)\s*(\d+(?:\.\d+)?)/g,/(\d+(?:\.\d+)?)\s*mm(?![a-z])/g].map(all).find(list=>list.length);
   return said&&said.includes(diameterMm);
 }
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */

@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {Furniture,ShelfHoles} from '../lib/model';
-import {SHELF_HOLES_DEFAULT,groupDrillings,heightsText,holeCount,markShelves,shelfCandidates,shelfPlan} from '../lib/shelfHoles';
+import {SHELF_HOLES_DEFAULT,groupDrillings,heightsText,markShelves,shelfCandidates,shelfPlan} from '../lib/shelfHoles';
 import {createOfflinePdfPages} from '../sketchup_offline/ui/pdf';
 import {furnitureHardware} from '../sketchup_offline/ui/a4Hardware';
 import {hardwareTotals,matchFicha,type HardwareCatalogItem} from '../sketchup_offline/ui/hardwareModel';
@@ -22,6 +22,8 @@ const short=(id:string)=>id.split('/').pop()!;
 const plan=(f:Furniture)=>shelfPlan(f,short);
 const drawn=(f:Furniture)=>Object.fromEntries(plan(f).drillings.map(d=>[`${short(d.panelId)} ${d.face}`,d.shelves.map(s=>`${short(s.pieceId)} ${s.heights.join('·')} a ${s.fronts.join(' y ')}`).join(' | ')]));
 /** 600 × 560 × 900, estante de 560 (2 de juego de cada lado) a ras del frente, cara de abajo a 350 del canto del lateral. */
+/** Agujeros de una cara: dos estantes pueden compartir alguno. */
+const holeCount=(d:ReturnType<typeof shelfPlan>['drillings'][number])=>new Set(d.holes.map(h=>`${h.height}|${h.front}`)).size;
 const modulo=(transform=place.recto,extra:Parameters<typeof furnitureOf>[2]=[],shelf=board('MO/e','Estante',[560,540,18],[20,0,350]))=>furnitureOf('MO','Módulo',[
   board('MO/li','Lateral',[18,560,900],[0,0,0]),board('MO/ld','Lateral',[18,560,900],[582,0,0]),
   board('MO/piso','Piso',[564,560,18],[18,0,0]),board('MO/techo','Techo',[564,560,18],[18,0,882]),board('MO/fondo','Fondo',[600,3,900],[0,560,0]),
@@ -48,7 +50,7 @@ describe('agujeros de un estante regulable',()=>{
     expect(drawn(marked(placard(),{'PL/ea0':[0,0]}))).toEqual({'li right':'ea0 450 a 57 y 523','d1 left':'ea0 352 a 57 y 523'});
   });
   it('un estante a medida exacta del hueco avisa que necesita juego y dice cuánto mide cada cosa',()=>{
-    expect(plan(marked(bajo(),{'BM/e1':[1,1]})).issues.map(i=>i.text)).toEqual(['e1: mide 562 mm y el hueco 562. Un estante regulable necesita algo de juego para entrar.']);
+    expect(plan(marked(bajo(),{'BM/e1':[1,1]})).issues.map(i=>i.text)).toEqual(['e1: mide lo mismo que el hueco. Un estante regulable necesita algo de juego para entrar.']);
     expect(plan(marked(modulo(),['MO/e'])).issues).toEqual([]);
   });
   it('divisor con estantes de los dos lados: avisa si los agujeros se encuentran, no si quedan separados',()=>{
@@ -126,16 +128,27 @@ describe('hoja de perforado',()=>{
     const {pages,text}=await printed(marked(modulo(),['MO/e']),bajo());
     expect(pages.map(p=>p.label)).toEqual(['1a','1b','2']);
     expect(text[0]).toContain('Estantes regulables: agujeros de los laterales y divisores en la hoja 1b.');expect(text[0]).toContain('Soporte para estante Ø5 4 u');expect(text[0]).toContain('Hoja 1a (1 de 3)');
-    for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','P01 Lateral','Lado izquierdo, cara de adentro','10 agujeros Ø5 · prof. 10','Igual pero espejado: P01 (lado derecho, cara de adentro).','414','382','350 · P06','318','286','37 del frente','503 del frente','Hoja 1b (2 de 3)'])expect(text[1]).toContain(value);
+    for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','Alturas desde abajo, un agujero cada 32 mm. Distancias desde el frente. Agujeros de Ø5 y 10 mm de profundidad.','P01 Lateral','Lado izquierdo','Igual y espejado: P01 lado derecho','P06 286 a 414',' 37 ',' 503 ','Hoja 1b (2 de 3)'])expect(text[1]).toContain(value);
     expect(text[1]).not.toContain('PARA REVISAR');expect(text[2]).not.toContain('regulable');
   });
-  it('sigue la letra de la hoja 2 del listado y ninguna altura queda sin imprimir en un vestidor de 43 estantes',async()=>{
+  it('sigue la letra de la hoja 2 del listado y las alturas y distancias de cada estante están en un vestidor de 43 estantes',async()=>{
     const base=vestidor(),f=marked(base,shelfCandidates(base).map(c=>c.piece.id)),{pages,text}=await printed(f),first=pages.findIndex((_,i)=>text[i].includes('AGUJEROS PARA ESTANTES'));
     expect(pages.map(p=>p.label)).toEqual(pages.map((_,i)=>`1${String.fromCharCode(97+i)}`));expect(text[0]).toContain(`en la hoja ${pages[first].label}.`);
     const all=text.slice(first).join(' ');
-    for(const d of groupDrillings(shelfPlan(f).drillings))for(const h of d.drilling.holes)expect(all).toMatch(new RegExp(`(?<!\\d)${h.height}(?!\\d)`));
+    // Los 43 tienen fondos distintos: cada uno dice sus dos distancias junto a sus alturas.
+    for(const {drilling} of groupDrillings(shelfPlan(f).drillings))for(const s of drilling.shelves)expect(all).toMatch(new RegExp(`a ${s.fronts[0]} y ${s.fronts[1]} (?:· )?${s.heights[0]} a ${s.heights[4]}(?!\\d)`));
     // Un solo aviso de juego para los 43.
-    expect(all.split('miden 432 mm y el hueco 432')).toHaveLength(2);
+    expect(all.split('43 estantes: miden lo mismo que el hueco')).toHaveLength(2);
+  });
+  it('un lateral con más estantes de los que se leen sale en varios dibujos; una altura sacada no se une a las otras',async()=>{
+    const tall=furnitureOf('T','Alto',[board('T/li','Lateral',[18,560,2600],[0,0,0]),board('T/ld','Lateral',[18,560,2600],[582,0,0]),
+      ...Array.from({length:30},(_,i)=>board(`T/e${i}`,'Estante',[560,540,18],[20,0,100+80*i]))],place.recto);
+    const {text}=await printed(marked(tall,Object.fromEntries(tall.pieces.slice(2).map(p=>[p.id,[0,0]])))),all=text.slice(1).join(' ');
+    for(const part of ['parte 1 de 3','parte 2 de 3','parte 3 de 3'])expect(all).toContain(part);
+    for(let i=0;i<30;i++)expect(all).toMatch(new RegExp(`(?<!\\d)${100+80*i}(?!\\d)`));
+    // 350 a 510 seguidas; 542 choca con el travesaño de 555 a 573, el agujero de 574 lo pisa, y 606 y 638 quedan libres encima.
+    const rail=modulo(place.recto,[board('MO/tr','Travesaño',[564,40,18],[18,0,555])]);
+    expect((await printed(marked(rail,{'MO/e':[9,0]}))).text[1]).toContain('350 a 510 · 606 · 638');
   });
   it('si no se puede calcular ninguno, la hoja 1 lo dice y no se agrega una hoja vacía',async()=>{
     const open=modulo();open.pieces=open.pieces.filter(p=>p.id!=='MO/ld');
@@ -155,7 +168,7 @@ describe('soportes, guía y medidas recordadas',()=>{
     // Un soporte no se toma por corredera, bisagra ni tirador, ni una ménsula por soporte.
     const items=catalog('Soporte para estante');for(const kind of ['hinge','handle'] as const)expect(matchFicha(items,kind,null).ficha).toBeNull();
     // De otro diámetro, o que no lo dice: no se toma, y el renglón conserva Ø5.
-    for(const name of ['Soporte para estante Ø6','Soporte para estante','Soporte estante 6 mm x 5 u'])expect(line(marked(bajo(),['BM/e1']),catalog(name))[0].name).toBe('Soporte para estante Ø5');
+    for(const name of ['Soporte para estante Ø6','Soporte para estante','Soporte estante 6 mm x 5 u','Soporte para estante pack 5 unidades'])expect(line(marked(bajo(),['BM/e1']),catalog(name))[0].name).toBe('Soporte para estante Ø5');
     expect(matchFicha(catalog('Soporte para estante'),'support',null,5).warning).toBe('La ficha «Soporte para estante» no dice el diámetro: agregalo al nombre');
     expect(matchFicha(catalog('Ménsula soporte de estante'),'support',null).ficha).toBeNull();
   });

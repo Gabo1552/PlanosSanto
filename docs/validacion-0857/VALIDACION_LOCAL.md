@@ -22,7 +22,7 @@
 ## Medir antes de agujerear
 
 1. Exportá el PDF e imprimí la hoja «Agujeros para estantes regulables».
-2. **En SketchUp, medí con la cinta** desde el canto de abajo del lateral hasta la cara de abajo del estante. Tiene que dar la altura marcada en azul.
+2. **En SketchUp, medí con la cinta** desde el canto de abajo del lateral hasta la cara de abajo del estante. Con 2 agujeros hacia abajo cada 32, tiene que dar 64 más que la primera altura de la hoja.
 3. Repetilo en el divisor: su altura es otra, porque arranca más arriba.
 4. Mirá que FRENTE quede del lado correcto en un lateral izquierdo y en uno derecho.
 5. **Probá en un retazo** con dos soportes reales antes de agujerear una placa.

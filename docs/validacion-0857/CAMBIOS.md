@@ -15,7 +15,7 @@ Origen: pedido del taller. La altura de los agujeros para estantes regulables se
 
 ## Hoja de agujeros
 
-7. La guía suma una hoja al final del mueble con **cada lateral y divisor visto por la cara que se agujerea**: la altura de cada agujero, las distancias de las dos columnas y el estante en línea de puntos.
+7. La guía suma una hoja al final del mueble con **cada lateral y divisor visto por la cara que se agujerea**. De cada estante dice solo la altura del primer agujero y la del último («286 a 414»), y abajo las distancias de las dos columnas. Cada cuánto van, el diámetro y la profundidad se dicen una sola vez, arriba.
 8. **Las alturas se miden desde el canto de abajo de esa pieza** y las distancias desde su canto del frente, para marcar antes de armar. No son las alturas de estantes de la hoja 1, que se miden desde la base del mueble.
 9. Dos piezas con los mismos agujeros salen en un solo dibujo, que dice si la otra va espejada.
 10. La hoja 1 dice en qué hoja están los agujeros. Un mueble sin estantes marcados imprime lo mismo que antes.
@@ -41,5 +41,5 @@ Origen: pedido del taller. La altura de los agujeros para estantes regulables se
 ## Pruebas
 
 - Alturas y distancias comparadas con cuentas hechas a mano: mueble derecho, corrido, girado y espejado; con patas, con zócalo y con divisores que arrancan más arriba que el lateral.
-- PDF real de un vestidor de 43 estantes: están impresas todas las alturas.
-- Resultado local: 991 pruebas unitarias, 425 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. Antes, una revisión independiente encontró que se podía tomar una ficha de soporte de otro diámetro y que, con muchos agujeros, alguno caía del otro lado de un estante fijo. Se corrigieron los dos y se corrió la serie completa después.
+- PDF real de un vestidor de 43 estantes: cada estante tiene impresas sus alturas y sus distancias.
+- Resultado local: PENDIENTE.
