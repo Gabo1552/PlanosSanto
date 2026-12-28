@@ -154,7 +154,8 @@ module PlanosSanto
       raise ExportError,'No se pudo generar la vista previa de la imagen.' unless value.is_a?(Integer)
       value
     end
-    def image_preview(rep)
+    def image_preview(rep);'data:image/png;base64,'+Base64.strict_encode64(preview_bytes(rep));end
+    def preview_bytes(rep)
       side=THUMBNAIL_SIDE.to_f
       ratio=[side/rep.width,side/rep.height,1.0].min
       width=[(rep.width*ratio).round,1].max;height=[(rep.height*ratio).round,1].max
@@ -168,7 +169,7 @@ module PlanosSanto
         bytes=File.binread(path,MAX_THUMBNAIL+1)
         raise ExportError,'La vista previa supera el tamaño permitido.' if bytes.bytesize>MAX_THUMBNAIL
         info=image_info(bytes);reject_image! unless info['format']=='png' && info['widthPx']<=THUMBNAIL_SIDE && info['heightPx']<=THUMBNAIL_SIDE
-        'data:image/png;base64,'+Base64.strict_encode64(bytes)
+        bytes
       end
     end
     def normalized(name);name.to_s.unicode_normalize(:nfc).downcase.strip;end
@@ -220,7 +221,9 @@ module PlanosSanto
       end
       [name,target]
     end
-    def thumbnail_bytes(material)
+    # 0.8.59: SketchUp puede negarse a escribir la miniatura (visto en 2026 con una imagen de 32 px). El material está
+    # bien igual: entonces sale de la misma foto, por el camino de la vista previa, o de la textura del material.
+    def thumbnail_bytes(material,photo_path=nil)
       raise ExportError,'Esta instalación no permite generar miniaturas del material real.' unless material.respond_to?(:write_thumbnail)
       Tempfile.create(['.planos-material-thumb-','.png'],LocalFiles.tmpdir) do |file|
         path=file.path;file.close
@@ -233,7 +236,7 @@ module PlanosSanto
             false
           end
         end
-        raise ExportError,'No se pudo generar la miniatura del material real.' unless written
+        next own_thumbnail(material,photo_path) unless written
         bytes=File.binread(path,MAX_THUMBNAIL+1)
         raise ExportError,'La miniatura del material supera el tamaño permitido.' if bytes.bytesize>MAX_THUMBNAIL
         info=image_info(bytes)
@@ -241,6 +244,18 @@ module PlanosSanto
         load_image(path,expected:info)
         bytes
       end
+    end
+    def own_thumbnail(material,photo_path)
+      rep=if photo_path
+        load_image(photo_path,expected:image_info(File.binread(photo_path,MAX_BYTES+1)))
+      else
+        texture=material.respond_to?(:texture) && material.texture
+        texture && texture.respond_to?(:image_rep) ? texture.image_rep(true) : nil
+      end
+      raise ExportError unless rep && [24,32].include?(rep.bits_per_pixel) && rep.width>0 && rep.height>0
+      preview_bytes(rep)
+    rescue StandardError
+      raise ExportError,'No se pudo generar la miniatura del material real.'
     end
     def options(data)
       allowed=%w[revision name kind thicknessMm action existingId confirmed replaceConfirmed textureWidthMm textureHeightMm]
@@ -338,7 +353,7 @@ module PlanosSanto
           raise ExportError,'SketchUp no pudo crear un material nuevo; el material existente no se modificó.' unless material && !previous_materials.include?(material) && material.respond_to?(:texture=)
           material.texture=scale['verified'] ? [image_path,data['textureWidthMm']/25.4,data['textureHeightMm']/25.4] : image_path
           raise ExportError,'SketchUp no pudo aplicar la textura real.' unless material.texture
-          bytes=thumbnail_bytes(material)
+          bytes=thumbnail_bytes(material,image_path)
           metadata['thumbnailAsset']=blob(bytes,'.png',created).first
           binding=MaterialResolver.binding_for(item)
           material.set_attribute(MaterialResolver::DICT,MaterialResolver::KEY,JSON.generate(binding))
@@ -525,7 +540,7 @@ module PlanosSanto
             raise ExportError,"SketchUp no aplicó la escala pedida a «#{material.name}»; no se verificó el ajuste y se revirtió." unless ok
             material.set_attribute(MaterialResolver::DICT,PHOTO_KEY,JSON.generate('schema'=>1,'sourceHash'=>photo['sourceHash']))
           end
-          photo['thumbnailAsset']=blob(thumbnail_bytes(targets.first),'.png',created).first
+          photo['thumbnailAsset']=blob(thumbnail_bytes(targets.first,image_path),'.png',created).first
           item['observed']=item['observed'].merge('photo'=>photo)
           raise ExportError,'SketchUp no pudo guardar el SKM reutilizable.' unless @library.archive(targets.first,item,index,true)
           record=index['records'].find { |row| row['catalogId']==item['id'] }
