@@ -23,3 +23,4 @@ El TXT, las medidas, los nombres y los herrajes no cambian.
 
 - Si la foto tampoco se puede leer, el material no se crea y el modelo y la biblioteca quedan como estaban.
 - La pintura, la veta y el TXT todavía no se probaron dentro de SketchUp: dependían de esta comprobación.
+- Resultado local: 1039 pruebas unitarias, 429 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
