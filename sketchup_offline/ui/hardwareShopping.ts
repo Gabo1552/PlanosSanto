@@ -15,7 +15,7 @@ function lengthIn(name:string):number|null{
   const found=[...new Set((name.match(/(?<![\d.,])\d{3,4}(?![\d.,]*\d)/g)||[]).map(Number))];
   return found.length===1?found[0]:null;
 }
-const ORDER:HardwareKind[]=['hinge','runner','handle'];
+const ORDER:HardwareKind[]=['hinge','runner','handle','support'];
 
 export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[]):ShoppingItem[]{
   const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind}>();
@@ -49,7 +49,7 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   // Los muebles de cada renglón, en el orden de las tarjetas.
   const place=new Map(cards.map((card,index)=>[card.id,index]));
   for(const item of items.values())item.furniture.sort((a,b)=>place.get(a.id)!-place.get(b.id)!);
-  const rank=(item:{kind?:HardwareKind;unit:string})=>item.kind?ORDER.indexOf(item.kind):item.unit==='par'?1:3;
+  const rank=(item:{kind?:HardwareKind;unit:string})=>item.kind?ORDER.indexOf(item.kind):item.unit==='par'?1:ORDER.length;
   return [...items.values()].sort((a,b)=>rank(a)-rank(b)||(a.unit==='par'?(a.lengthMm??Infinity)-(b.lengthMm??Infinity)||0:0)||a.name.localeCompare(b.name,'es',{numeric:true}))
     .map(({kind:_kind,...item})=>{void _kind;return item;});
 }

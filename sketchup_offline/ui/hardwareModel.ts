@@ -2,9 +2,10 @@
 // reglas del taller. Lógica pura sobre el listado de Piezas (nombres, cantidades y códigos) y los muebles generados
 // (alto de la puerta y profundidad del mueble medidos con el frente confirmado). No toca el modelo.
 import {Matrix4,Vector3} from 'three';
-import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,bounds,type Furniture,type ManualHardware} from '../../lib/model';
+import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,bounds,plainMm,type Furniture,type ManualHardware} from '../../lib/model';
 import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
+import {SUPPORTS_PER_SHELF} from '../../lib/shelfHoles';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 
 /** Reglas del taller (a confirmar en uso real). Bisagras: hasta `upTo` mm de alto, `count` bisagras.
@@ -22,7 +23,8 @@ export const HARDWARE_RULES={
   boxSideMaxMm:40,boxGapMm:60,
 } as const;
 
-export type HardwareKind='hinge'|'runner'|'handle';
+/** `support` (0.8.57): los soportes de los estantes marcados como regulables en Planos A4 (Furniture.shelfHoles). */
+export type HardwareKind='hinge'|'runner'|'handle'|'support';
 export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
 export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean};
@@ -213,6 +215,7 @@ const NAMES:Record<HardwareKind,(length:number|null)=>string>={
   hinge:()=>'Bisagra cazoleta 35 mm',
   runner:length=>length?`Par de correderas ${length} mm`:'Par de correderas (largo a definir)',
   handle:()=>'Tirador',
+  support:()=>'Soporte para estante',
 };
 /** Un cajón donde no entra ni la corredera más corta (0.8.53): el par se cuenta igual y el nombre dice por qué no tiene
  * largo, porque ni el paquete de obra ni la hoja A4 llevan avisos. */
@@ -234,11 +237,13 @@ export function runnerName(name:string):boolean{
   const text=fold(name);
   return (names(text,RUNNER)&&!RUNNER_OTHER.test(text))||(names(text,GUIDE)&&!GUIDE_OTHER.test(text));
 }
+/** «Soporte para estante», «Perno de estante regulable», «Soporte estante Ø5». Una ménsula es otra cosa. */
+const supportName=(name:string)=>/(?<![a-z0-9])(?:soportes?|pernos?|portaestantes?|sostenes?|sosten)(?![a-z0-9])/.test(fold(name))&&/estantes?(?![a-z0-9])/.test(fold(name))&&!/mensula/.test(fold(name));
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
 export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null):{ficha:HardwareFicha|null;warning:string|null}{
-  const named={hinge:hingeName,runner:runnerName,handle:handleName}[kind];
+  const named={hinge:hingeName,runner:runnerName,handle:handleName,support:supportName}[kind];
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
     if(lengthMm==null)return {ficha:null,warning:'Sin largo de corredera'};
@@ -341,17 +346,27 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       addHandles(piece,drawers);
     }
   }
-  const order:HardwareKind[]=['hinge','runner','handle'];
+  // 0.8.57: cuatro soportes por estante regulable. El diámetro es parte del nombre: uno de Ø5 no entra en un agujero de Ø6.
+  for(const f of furniture)if(f.shelfHoles){
+    const {diameterMm,shelves}=f.shelfHoles,chosen=new Set(shelves.map(s=>s.pieceId));
+    for(const piece of data.pieces){
+      const ids=piece.furnitureId===f.id?piece.ids.filter(id=>chosen.has(id)):[];if(!ids.length)continue;
+      const key=`support:${diameterMm}`,quantity=SUPPORTS_PER_SHELF*ids.length;let line=lines.get(key);
+      if(!line)lines.set(key,line={key,kind:'support',name:`${NAMES.support(null)} Ø${plainMm(diameterMm)}`,unit:'u',lengthMm:null,quantity:0,...matchFicha(catalog,'support',null),sources:[]});
+      line.quantity+=quantity;line.sources.push({piece,ids,perPiece:SUPPORTS_PER_SHELF,quantity});
+    }
+  }
+  const order:HardwareKind[]=['hinge','runner','handle','support'];
   return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{})};
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano
  * suma a su clase si es el mismo herraje que uno calculado o una corredera; lo demás va junto, también por unidades (0.8.51). */
 export function hardwareTotals(lines:Pick<HardwareLine,'kind'|'quantity'|'name'|'ficha'>[],manual:Pick<ManualLine,'name'|'quantity'|'unit'>[]):string[]{
-  const kinds=new Map(lines.map(line=>[line.ficha?.name||line.name,line.kind])),total={hinge:0,runner:0,handle:0,other:0};
+  const kinds=new Map(lines.map(line=>[line.ficha?.name||line.name,line.kind])),total={hinge:0,runner:0,handle:0,support:0,other:0};
   for(const line of lines)total[line.kind]+=line.quantity;
   for(const line of manual){const kind=line.unit==='par'?'runner':kinds.get(line.name);if(kind)total[kind]+=line.quantity;else total.other+=line.quantity;}
-  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.handle,'tirador','tiradores'],[total.other,'agregado a mano','agregados a mano']] as const)
+  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.handle,'tirador','tiradores'],[total.support,'soporte de estante','soportes de estante'],[total.other,'agregado a mano','agregados a mano']] as const)
     .filter(([count])=>count>0).map(([count,one,many])=>`${count.toLocaleString('es-AR')} ${count===1?one:many}`);
 }
 
