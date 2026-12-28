@@ -10,7 +10,7 @@ import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
 
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>;orphan?:boolean};
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles};
 
 export const validRoles=(value:unknown):HardwareRoles=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,role])=>role==='door'||role==='drawer'||role==='none')) as HardwareRoles:{};

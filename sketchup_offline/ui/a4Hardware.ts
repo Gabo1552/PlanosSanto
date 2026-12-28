@@ -12,7 +12,7 @@ export type A4HardwareSource={roles?:HardwareRoles;catalog?:HardwareCatalogItem[
 export type A4HardwareLine={name:string;quantity:number;unit:'u'|'par';manual:boolean};
 
 /** Lo que computeHardware lee de cada fila: nombre, ids, mueble y el lado más largo (solo sin mueble generado). */
-function pieceRows(f:Furniture):CutlistPiece[]{
+export function pieceRows(f:Furniture):CutlistPiece[]{
   return f.pieces.map(p=>({id:p.id,ids:[p.id],code:p.code,codes:[p.code],name:p.name,furnitureId:f.id,furnitureName:f.name,quantity:1,
     lengthMm:Math.max(...p.dimensions),widthMm:0,thicknessMm:0,rectangular:true,mirrored:false,material:null,sectionKey:'',edges:[],strips:[],grain:'none',notes:[]}) as unknown as CutlistPiece);
 }

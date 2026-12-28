@@ -298,6 +298,34 @@ class GuideStoreCoverageTest < Minitest::Test
       @model.attributes.clear
     end
   end
+  # 0.8.61: agujeros de bisagras, con la misma regla que los estantes: solo lo usa la guía que los tiene.
+  def test_hinge_holes_are_stored_inherited_and_cleared_without_leaving_the_field
+    rows=[{'pieceId'=>'1/11','side'=>'left','heights'=>[100,350.5]},{'pieceId'=>'1/13/12','side'=>'right'}]
+    f=edit;f['hingeHoles']=rows;saved=@store.save(@document,[f],0)['furniture'][0]
+    assert_equal rows,saved['hingeHoles'];assert_equal saved,@store.read['furniture'][0]
+    assert_equal ['hingeHoles'],saved.keys-PRE_0857_FURNITURE_KEYS-%w[shelfHoles]
+    assert_equal rows,@store.save(@document,[edit],1)['furniture'][0]['hingeHoles'],'Una edición sin el campo conserva lo guardado'
+    f=edit;f['hingeHoles']=[];refute @store.save(@document,[f],2)['furniture'][0].key?('hingeHoles'),'Vacío no se guarda: abre en versiones anteriores'
+    refute @store.save(@document,[edit],3)['furniture'][0].key?('hingeHoles')
+  end
+  def test_hinge_holes_of_a_deleted_door_leave_with_it
+    gone={'pieceId'=>'1/99','side'=>'left','heights'=>[100]};kept={'pieceId'=>'1/11','side'=>'right'}
+    old=edit;old['pieces'] << {'id'=>'1/99','name'=>'Puerta','code'=>'P03'};old['hingeHoles']=[gone,kept];stored(guide([old]))
+    assert_equal [kept],@store.save(@document,[edit],3)['furniture'][0]['hingeHoles']
+    old['hingeHoles']=[gone];stored(guide([old]));refute @store.save(@document,[edit],3)['furniture'][0].key?('hingeHoles')
+  end
+  def test_hinge_holes_validation_on_save_and_read
+    row=->(**own) { {'pieceId'=>'1/11','side'=>'left','heights'=>[100]}.merge(own.to_h { |key,value| [key.to_s,value] }) }
+    [[{},/bisagras inválido/],[nil,/bisagras inválido/],[[row.call(pieceId:'1/99')],/bisagras inválido/],[[row.call(side:'arriba')],/bisagras inválido/],[[row.call,row.call],/bisagras inválido/],
+     [[row.call(heights:[])],/Altura de bisagra/],[[row.call(heights:nil)],/Altura de bisagra/],[[row.call(heights:['100'])],/Altura de bisagra/],[[row.call(heights:[-1])],/Altura de bisagra/],
+     [[row.call(heights:[10_001])],/Altura de bisagra/],[[row.call(heights:[100]*21)],/Altura de bisagra/],[[row.call(otro:1)],/Formato incompatible/]].each do |bad,message|
+      f=edit;f['hingeHoles']=bad;refute_save_and_read(f,message)
+    end
+  end
+  def refute_save_and_read(f,message)
+    refuse_save([f],message);stored(guide([f]));before=@model.attributes.dup;refuse_read(message);assert_equal before,@model.attributes
+    @model.attributes.clear
+  end
   def test_naming_reference_reviews_module_and_bases
     naming={'moduleCode'=>'M01','bases'=>[{'id'=>'1/11','base'=>'Lateral'},{'id'=>'1/13/12','base'=>'Base'}],
             'reference'=>{'upAxis'=>2,'frontAxis'=>1,'frontSign'=>-1,'confirmed'=>true,'upSign'=>1},

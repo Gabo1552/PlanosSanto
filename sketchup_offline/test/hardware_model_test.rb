@@ -180,6 +180,19 @@ class HardwareModelTest < Minitest::Test
     assert_equal ['101'], hardware_groups.map { |group| group.get_attribute(H::DICTIONARY, 'furnitureId') }
   end
 
+  # 0.8.61: la altura queda en cada bisagra; las dibujadas antes no la dicen y el estado no la inventa.
+  def test_each_hinge_keeps_its_height_from_the_door_bottom
+    placed = [100.0, 575.5].map { |height| hinge_at('202/2', 'left', height).merge('heightMm' => height) }
+    status = H.place(@model, @document, [{ 'id' => '202', 'placements' => placed }])['status']
+    assert_equal({ '202/2' => [100.0, 575.5] }, status[0]['heights'])
+    refute H.place(@model, @document, [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', 100.0)] }])['status'][0].key?('heights')
+    operations = @model.operations.length
+    [-1, 10_001, '100', Float::NAN].each do |height|
+      assert_raises(PlanosSanto::ExportError) { H.place(@model, @document, [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', 100.0).merge('heightMm' => height)] }]) }
+    end
+    assert_equal operations, @model.operations.length
+  end
+
   def test_validates_everything_before_opening_the_operation
     bad = {
       'mueble que no está' => [{ 'id' => '999', 'placements' => [] }],

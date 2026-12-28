@@ -150,6 +150,22 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeEnabled();
 });
 
+test('Herrajes: el lado y la altura de una bisagra se guardan con la guía y vuelven al abrir',async({page},info)=>{
+ // 0.8.61: guardado y lectura por el controlador Ruby real. La puerta del doble mide 19 mm de alto.
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page),door=card('Otro mueble').locator('.hinge-door');
+ await door.getByRole('radio',{name:/Derecha/}).check();await expect(view.locator('.hardware-unsaved')).toHaveCount(0);
+ await door.getByRole('button',{name:/^Cambiar las alturas/}).click();
+ const low=door.getByRole('textbox',{name:/^Bisagra 1 de/});await low.fill('6,5');
+ await expect(view.locator('.hardware-unsaved')).toBeVisible();
+ // Con el campo todavía en foco: lo escrito no se pierde.
+ await page.keyboard.press('Control+s');await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
+ const saved=calls.filter(call=>call.action==='save').at(-1)!.data.furniture as {hingeHoles?:{side:string;heights:number[]}[]}[];
+ expect(saved.flatMap(f=>f.hingeHoles||[]).map(h=>[h.side,h.heights[0]])).toEqual([['right',6.5]]);
+ await page.reload();const again=(await openHardware(page)).card('Otro mueble').locator('.hinge-door');
+ await expect(again.getByRole('radio',{name:/Derecha/})).toBeChecked();await expect(again).toContainText('Alturas: 6,5 ·');await expect(again).not.toContainText('automáticas');
+});
+
 test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar, y Deshacer en SketchUp actualiza el estado',async({page},info)=>{
  // 0.8.37: el modelo de esta prueba no tiene piezas llamadas Puerta ni Fte; el estado (lo dibujado antes) lo responde la prueba.
  await boot(page,info.outputDir,'materials-cutlist');

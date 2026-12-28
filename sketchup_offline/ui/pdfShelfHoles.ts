@@ -10,17 +10,31 @@ import {groupDrillings,shelfPlan,type Drilling,type DrillingGroup} from '../../l
 import {A4_LAYOUT} from './a4Layout';
 import {band,line,linesFor,text,type Fonts,type Metrics} from './pdf';
 
+// 0.8.61: la hoja de bisagras (pdfHingeHoles.ts) usa la misma página: título, notas, dibujos en columnas y avisos.
 const L=A4_LAYOUT,MM=72/25.4,PAGE_H=210*MM,LEFT=L.margin*MM,WIDTH=(L.tableX+L.tableWidth-L.margin)*MM,TOP=L.contentTop*MM+2*MM,BOTTOM=L.contentBottom*MM;
-const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46),RULE=rgb(0.72,0.77,0.82),AMBER=rgb(0.6,0.36,0),BOARD=rgb(0.97,0.96,0.93),SHELF=rgb(0.86,0.83,0.76);
-const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12,FRONT=8,FRONT_ROOM=4.5*MM;
+export const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46),RULE=rgb(0.72,0.77,0.82),AMBER=rgb(0.6,0.36,0),BOARD=rgb(0.97,0.96,0.93),SHELF=rgb(0.86,0.83,0.76);
+export const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,FRONT=8,FRONT_ROOM=4.5*MM;
+const GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12;
 export const SHELF_HOLES_TITLE='AGUJEROS PARA ESTANTES REGULABLES';
 
 type Part=DrillingGroup&{part?:string};
-type Block={group:Part;title:string[];sub:string[]};
-export type ShelfHolePage={intro:string[];blocks:Block[];notices:string[]};
+export type HoleBlock<G>={group:G;title:string[];sub:string[]};
+export type HolePage<G>={intro:string[];blocks:HoleBlock<G>[];notices:string[]};
+export type ShelfHolePage=HolePage<Part>;
+/** Hojas de agujeros: `count` dibujos repartidos en columnas; `block` escribe el título de cada uno en el ancho que le toca. */
+export function holePages<G>(groups:readonly G[],introText:string,all:readonly string[],where:string,fonts:Metrics,block:(group:G,lines:(s:string,size:number)=>string[])=>Omit<HoleBlock<G>,'group'>):HolePage<G>[]{
+  const size=Math.min(COLUMNS,Math.max(3,groups.length)),width=(WIDTH-(size-1)*GAP)/size,intro=linesFor(introText,WIDTH-4*MM,fonts.regular,INTRO);
+  const blocks=groups.map(group=>({group,...block(group,(s,font)=>linesFor(s,width,fonts.regular,font))}));
+  // What could not be calculated prints too: without it a missing one would read as nothing to drill.
+  const printed=all.slice(0,all.length>NOTICES?NOTICES-1:NOTICES),rest=all.length-printed.length;
+  if(rest)printed.push(`Hay ${rest} avisos más en ${where}.`);
+  const lines=printed.flatMap(s=>linesFor(s,WIDTH-4*MM,fonts.regular,FONT)),pages:HolePage<G>[]=[];
+  for(let i=0;i<blocks.length;i+=size)pages.push({intro,blocks:blocks.slice(i,i+size),notices:i?[]:lines});
+  return pages;
+}
 
 /** Where a drilled piece stands, seen from the front: two equal laterals print the same code. */
-function where(f:Furniture,d:Drilling):string{
+export function where(f:Furniture,d:Pick<Drilling,'panelId'|'face'>):string{
   const place=piecePlaces(f).pieces.get(d.panelId),inside=d.face==='right'?'derecha':'izquierda';
   if(place?.divider&&place.left!==undefined)return `a ${plainMm(Number(place.left.toFixed(1)))} de la izquierda, cara ${inside}`;
   if(place?.upright&&place.left!==undefined)return d.face==='right'?'lado izquierdo':'lado derecho';
@@ -43,31 +57,30 @@ function heightsRange(heights:readonly number[],step:number):string{
 /** Pages of holes of a furniture, without drawing them; none when no shelf is marked. `code`: the printed one. */
 export function shelfHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string):{pages:ShelfHolePage[];notices:string[]}{
   const holes=f.shelfHoles;if(!holes?.shelves.length)return {pages:[],notices:[]};
-  const {drillings,issues}=shelfPlan(f,code),groups=groupDrillings(drillings,code).flatMap(split),notices=issues.map(i=>i.text),size=Math.min(COLUMNS,Math.max(3,groups.length));
-  const width=(WIDTH-(size-1)*GAP)/size,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
-  const intro=linesFor(`Alturas desde el canto de abajo de cada pieza, un agujero cada ${plainMm(holes.stepMm)} mm. Distancias desde el canto marcado FRENTE. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad.`,WIDTH-4*MM,fonts.regular,INTRO);
-  const blocks=groups.map((group):Block=>{
+  const {drillings,issues}=shelfPlan(f,code),groups=groupDrillings(drillings,code).flatMap(split),notices=issues.map(i=>i.text);
+  const name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
+  const intro=`Alturas desde el canto de abajo de cada pieza, un agujero cada ${plainMm(holes.stepMm)} mm. Distancias desde el canto marcado FRENTE. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad.`;
+  const pages=holePages<Part>(groups,intro,notices,'Planos A4',fonts,(group,lines)=>{
     const d=group.drilling,also=(mirrored:boolean)=>{const own=group.also.filter(a=>a.mirrored===mirrored);return own.length?[`${mirrored?'Igual y espejado':'Igual'}: ${own.map(a=>`${code(a.drilling.panelId)} ${where(f,a.drilling)}`).join('; ')}`]:[];};
-    return {group,title:linesFor(`${code(d.panelId)} ${name.get(d.panelId)}`,width,fonts.regular,TITLE),
-      sub:[`${where(f,d)}${group.part?` · parte ${group.part}`:''}`,...also(false),...also(true)].flatMap(s=>linesFor(s[0].toLocaleUpperCase('es')+s.slice(1),width,fonts.regular,FONT))};
+    return {title:lines(`${code(d.panelId)} ${name.get(d.panelId)}`,TITLE),
+      sub:[`${where(f,d)}${group.part?` · parte ${group.part}`:''}`,...also(false),...also(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
   });
-  // What could not be calculated prints too: without it a missing shelf would read as a fixed one.
-  const printed=notices.slice(0,notices.length>NOTICES?NOTICES-1:NOTICES),rest=notices.length-printed.length;
-  if(rest)printed.push(`Hay ${rest} avisos más en Planos A4.`);
-  const lines=printed.flatMap(s=>linesFor(s,WIDTH-4*MM,fonts.regular,FONT)),pages:ShelfHolePage[]=[];
-  for(let i=0;i<blocks.length;i+=size)pages.push({intro,blocks:blocks.slice(i,i+size),notices:i?[]:lines});
   return {pages,notices};
 }
 
 /** Texts one under another without overlapping, each as near as possible to its own point. `heights`: of each one. */
-function spread(wanted:number[],heights:number[],from:number,to:number):number[]{
+export function spread(wanted:number[],heights:number[],from:number,to:number):number[]{
   const at=[...wanted];
   for(let i=0;i<at.length;i++)at[i]=Math.max(at[i],i?at[i-1]+heights[i-1]:from);
   for(let i=at.length-1;i>=0;i--)at[i]=Math.min(at[i],(i<at.length-1?at[i+1]:to)-heights[i]);
   return at;
 }
-export function drawShelfHoles(page:PDFPage,{intro,blocks,notices}:ShelfHolePage,fonts:Fonts,code:(id:string)=>string,step:number,diameter:number){
-  band(page,LEFT,WIDTH,SHELF_HOLES_TITLE,fonts);
+export type HoleBox={x:number;top:number;width:number;bottom:number};
+export function drawShelfHoles(page:PDFPage,sheet:ShelfHolePage,fonts:Fonts,code:(id:string)=>string,step:number,diameter:number){
+  drawHolePage(page,SHELF_HOLES_TITLE,sheet,fonts,(group,box)=>panel(page,group.drilling,box,fonts,code,step,diameter));
+}
+export function drawHolePage<G>(page:PDFPage,title:string,{intro,blocks,notices}:HolePage<G>,fonts:Fonts,draw:(group:G,box:HoleBox)=>void){
+  band(page,LEFT,WIDTH,title,fonts);
   let top=TOP;intro.forEach((s,i)=>text(page,s,LEFT+2*MM,top+i*(INTRO+3),INTRO,fonts.regular,INK));top+=intro.length*(INTRO+3)+4*MM;
   const noticeTop=notices.length?BOTTOM-(notices.length+1)*LEADING:BOTTOM;
   if(notices.length){text(page,'PARA REVISAR ANTES DE AGUJEREAR',LEFT+2*MM,noticeTop,FONT,fonts.regular,AMBER);notices.forEach((s,i)=>text(page,s,LEFT+2*MM,noticeTop+(i+1)*LEADING,FONT,fonts.regular));}
@@ -76,12 +89,12 @@ export function drawShelfHoles(page:PDFPage,{intro,blocks,notices}:ShelfHolePage
     const x=LEFT+i*(width+GAP);let y=top;
     for(const s of block.title){text(page,s,x,y,TITLE,fonts.regular,INK);y+=TITLE+2;}
     for(const s of block.sub){text(page,s,x,y,FONT,fonts.regular,GRAY);y+=LEADING;}
-    panel(page,block.group.drilling,{x,top:top+head+3*MM,width,bottom:noticeTop-3*MM},fonts,code,step,diameter);
+    draw(block.group,{x,top:top+head+3*MM,width,bottom:noticeTop-3*MM});
   });
 }
 /** What is written beside the board for each shelf: its code, small, and its heights. */
 type Beside={shelf:Drilling['shelves'][number];small:string[];big:string[];size:number;height:number};
-function panel(page:PDFPage,d:Drilling,box:{x:number;top:number;width:number;bottom:number},fonts:Fonts,code:(id:string)=>string,step:number,diameter:number){
+function panel(page:PDFPage,d:Drilling,box:HoleBox,fonts:Fonts,code:(id:string)=>string,step:number,diameter:number){
   const font=fonts.regular,wide=(s:string,size=FONT)=>font.widthOfTextAtSize(s,size),fronts=[...new Set(d.holes.map(h=>h.front))].sort((a,b)=>a-b);
   // Shelves of different depth have their own columns: each one says its distances beside its heights, not under the board.
   const uneven=new Set(d.shelves.map(s=>s.fronts.join('|'))).size>1,under=uneven?2*MM:(fronts.length+1)*LEADING+2*MM;

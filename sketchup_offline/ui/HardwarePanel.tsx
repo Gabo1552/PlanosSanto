@@ -10,9 +10,10 @@ import {shoppingCsv,shoppingList} from './hardwareShopping';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
 import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
+import HingeDoors,{hingesMoved} from './HingeDoors';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,hardwareDraft,hardwareView,keepHardwareDraft,keepHardwareView,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
-import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type ManualHardware} from '../../lib/model';
+import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type HingeHoles,type ManualHardware} from '../../lib/model';
 import './tokens.css';
 import './cutlist.css';
 import './hardware.css';
@@ -31,6 +32,8 @@ export type HardwarePanelProps={
   onChangeManual?:(furnitureId:string,rows:ManualHardware[])=>void;
   /** 0.8.55: puertas y frentes sin tirador de ese mueble. Se guarda con la guía, como lo agregado a mano. */
   onChangeWithoutHandle?:(furnitureId:string,ids:string[])=>void;
+  /** 0.8.61: lado y alturas de las bisagras de ese mueble (con alguna fila, la guía suma la hoja de agujeros). Va con la guía. */
+  onChangeHingeHoles?:(furnitureId:string,rows:HingeHoles[])=>void;
   /** 0.8.55: escribe la lista de compra (CSV); por defecto, con el selector de archivos de SketchUp. */
   saveShopping?:(csv:string,modelName:string)=>Promise<ExportReply>;
   /** Hay herrajes agregados a mano sin guardar (0.8.42: lo lleva App, así el aviso sigue al volver al módulo). */
@@ -74,7 +77,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
     onChange={event=>{setText(event.target.value);const next=manualQuantity(event.target.value);if(next!=null&&next!==value)onCommit(next);}} onBlur={()=>setText(String(value))}/>;
 }
 
-export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,onChangeWithoutHandle,saveShopping=defaultSaveShopping,unsaved=false,onGoToFurniture,onRefresh,onEditMaterial,loadCatalog=defaultLoadCatalog,
+export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,onChangeWithoutHandle,onChangeHingeHoles,saveShopping=defaultSaveShopping,unsaved=false,onGoToFurniture,onRefresh,onEditMaterial,loadCatalog=defaultLoadCatalog,
   hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState<{text:string;card?:string;row?:string}|null>(null),[busy,setBusy]=useState(false);
   const [furnitureId,setFurnitureId]=useState('');
@@ -139,6 +142,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const placedHere=cards.flatMap(card=>card.placed?[card.placed]:[]);
   const unconfirmed=cards.flatMap(card=>card.shape.unconfirmed);
   const sidesChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>row.sides[door.pieceId]&&row.sides[door.pieceId]!==door.side)));
+  const heightsChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>hingesMoved(row,door))));
   const totals=hardwareTotals(cards.flatMap(card=>card.computed.lines),cards.flatMap(card=>card.manual));
   // 0.8.51: los que no tienen ficha se nombran una vez arriba; en su renglón queda la marca.
   const withoutFicha=[...new Set(cards.flatMap(card=>card.computed.lines.filter(line=>line.warning===NO_FICHA).map(line=>line.name)))];
@@ -249,7 +253,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           <p>Bisagras según el alto de la puerta: {HARDWARE_RULES.hinges.map(rule=>rule.upTo===Infinity?`más alto, ${rule.count}`:`hasta ${formatMm(rule.upTo)} mm, ${rule.count}`).join('; ')}. Correderas: el largo más grande ({HARDWARE_RULES.runnerLengthsMm.map(formatMm).join(', ')} mm) que entra en la profundidad del mueble menos {formatMm(HARDWARE_RULES.runnerMarginMm)} mm y detrás del frente, sin pasar el largo de la caja del cajón; si no entra ninguno, el par queda con el largo a definir. Siempre se cuentan por par. El nombre sale de la ficha de herraje de la biblioteca (la favorita si hay varias).</p>
           <p>Lista de compra: un renglón por artículo con el total de toda la obra. La × junto a una pieza en «Tirador» le saca solo el tirador.</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
-          <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p></HelpPopover>
+          <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p>
+          <p>Alturas de las bisagras: del canto de abajo de la puerta al centro de cada una. «Cambiar» las deja escribir; «Automáticas» vuelve atrás. La hoja de agujeros sale al final de cada mueble en la guía, con las cazoletas en las puertas y las bases en los laterales.</p></HelpPopover>
       </div>
     </header>
     <div className="cutlist-sheet hardware-sheet">
@@ -259,6 +264,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
       {unsaved&&<p className="hardware-unsaved" role="note">{furniture?.some(f=>f.hardware)?'Herrajes agregados':'Herrajes'} sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {!shopping&&sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
+      {!shopping&&heightsChanged&&<p className="cutlist-warning" role="note">Cambió la altura de alguna bisagra: volvé a colocar.</p>}
       {!shopping&&unconfirmed.length>0&&<p className="hardware-hint" role="note">Para sugerir por la forma en {unconfirmed.join(', ')}, confirmá el frente en Muebles.</p>}
       {!shopping&&withoutFicha.length>0&&<p className="cutlist-warning hardware-no-ficha-note" role="note"><span>{NO_FICHA}: {listed(withoutFicha)}.</span>
         {onEditMaterial&&<button type="button" className="cutlist-link-button" onClick={()=>onEditMaterial('')}>Cargar en Materiales</button>}</p>}
@@ -347,12 +353,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
               {card.computed.withoutHandle?.map(source=>{const label=sourceLabel(source);return <li key={source.ids[0]} data-chosen={`${source.piece.id}:tirador`}><span>{label}: sin tirador</span>
                 {onChangeWithoutHandle&&<button type="button" className="cutlist-icon-button" disabled={busy} aria-label={`Volver a poner el tirador de ${label}`} title="Volver a poner el tirador" onClick={()=>changeHandle(card,source,false)}><Cross/></button>}</li>;})}</ul>
           </div>}
-          {doors.length>0&&<fieldset className="cutlist-hinge-sides"><legend>Lado de las bisagras</legend>
-            {doors.map(door=>{const label=`${door.name}${door.code?` ${door.code}`:''}`;return <div key={door.pieceId} className="cutlist-hinge-side" role="radiogroup" aria-label={`Bisagras de ${label}`}>
-              <span>{label} <small>· {plural(door.hinges,'bisagra','bisagras')}</small></span>
-              {(['left','right'] as const).map(side=><label key={side}><input type="radio" name={`${uid}-side-${door.pieceId}`} checked={door.side===side} disabled={busy} onChange={()=>setSides(old=>({...old,[door.pieceId]:side}))}/>{side==='left'?'Izquierda':'Derecha'}{door.suggested===side&&<small> (sugerida)</small>}</label>)}
-            </div>;})}
-          </fieldset>}
+          {doors.length>0&&<HingeDoors doors={doors} saved={card.generated?.hingeHoles} disabled={busy} onSide={(id,side)=>setSides(old=>({...old,[id]:side}))}
+            onChange={onChangeHingeHoles&&card.generated?rows=>onChangeHingeHoles(card.id,rows):undefined}/>}
         </section>;
       })}
     </div>
