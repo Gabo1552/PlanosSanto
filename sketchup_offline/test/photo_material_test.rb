@@ -194,9 +194,10 @@ class PhotoMaterialTest < Minitest::Test
   def test_failures_in_texture_thumbnail_save_and_commit_restore_model_catalog_and_assets
     %i[next_texture_failure next_thumbnail_failure next_save_failure].each do |flag|
       result=pick;@model.materials.public_send(flag.to_s+'=',true)
+      Sketchup::ImageRep.fail_save=flag==:next_thumbnail_failure # 0.8.59: sin miniatura nativa ni propia
       assert_raises(PlanosSanto::ExportError) { create(result) }
       assert_empty @model.materials;assert_empty immutable_assets;assert_nil catalog_bytes;assert_nil index_bytes
-      @model.materials.public_send(flag.to_s+'=',false)
+      @model.materials.public_send(flag.to_s+'=',false);Sketchup::ImageRep.fail_save=false
     end
     result=pick;@model.fail_commit=true
     assert_raises(PlanosSanto::ExportError) { create(result) }
@@ -433,6 +434,29 @@ class PhotoMaterialTest < Minitest::Test
     assert_equal [256,256],@service.image_info(bytes).values_at('widthPx','heightPx')
     broken=PhotoFixture::Material.new(78,'Roto');broken.thumbnail_failure=true
     assert_raises(PlanosSanto::ExportError) { @service.thumbnail_bytes(broken) }
+  end
+  # Informe real del 28/12/2026 (SketchUp 26.2): con una imagen de 32 px SketchUp no escribió la miniatura y el material no se creaba.
+  def test_0859_sin_miniatura_de_sketchup_el_material_se_crea_con_la_de_la_foto
+    @model.materials.next_thumbnail_failure=true
+    [['Chica.png',32,32,[32,32]],['Grande.png',1024,512,[512,256]]].each do |name,width,height,expected|
+      created=create(pick(name,PhotoFixture.png(width,height)),{'name'=>name})
+      item=created['catalog']['items'].find { |row| row['id']==created['catalogId'] }
+      bytes=File.binread(File.join(@directory,'photo-assets',item.dig('observed','photo','thumbnailAsset')))
+      assert_equal expected,@service.image_info(bytes).values_at('widthPx','heightPx')
+      assert_equal 'data:image/png;base64,'+Base64.strict_encode64(bytes),created['thumbnail']
+      assert @service.thumbnails.key?(created['catalogId'])
+    end
+  end
+  def test_0859_un_material_del_modelo_usa_su_propia_textura
+    material=PhotoFixture::Material.new(79,'Del modelo');material.thumbnail_failure=true
+    pixels=("\x70\x56\x29\xff".b*(40*20)).b;asked=nil
+    rep=Sketchup::ImageRep.new.set_data(40,20,32,0,pixels)
+    texture=Object.new;texture.define_singleton_method(:image_rep) { |colorized=false| asked=colorized;rep }
+    material.define_singleton_method(:texture) { texture }
+    assert_equal [40,20],@service.image_info(@service.thumbnail_bytes(material)).values_at('widthPx','heightPx')
+    assert asked,'con el color que se ve en SketchUp'
+    texture.define_singleton_method(:image_rep) { |_colorized=false| raise 'sin imagen' }
+    assert_raises(PlanosSanto::ExportError) { @service.thumbnail_bytes(material) }
   end
   def test_nil_without_pixel_proof_never_accepts_dimensions_alone
     [{proof:false},{data:nil},{data:''},{data:'truncated'},{bits:0},{bits:7},{bits:24.0},{bits:136},{padding:-1},{padding:4}].each do |options|

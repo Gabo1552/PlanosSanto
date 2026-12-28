@@ -550,11 +550,19 @@ module PlanosSanto
       verify(@uuids.values.uniq.length==3,'Los materiales instalados comparten vínculo.')
       texture=material('wood').texture
       verify(texture,'El material de la foto quedó sin textura.')
+      note("Miniatura de SketchUp con una imagen de #{texture.image_width} px: #{[32,256,512].map { |side| "#{side} #{native_thumbnail?(side) ? 'sí' : 'no'}" }.join(' · ')}.")
       size=[texture.width,texture.height].map { |value| value.to_f/MM }
       verify(size.zip(TEXTURE).all? { |a,b| near?(a,b,0.5) },"La textura mide #{size.map { |v| number(v) }.join(' × ')} mm; tenía que medir #{TEXTURE.map { |v| number(v) }.join(' × ')}.")
       nil
     end
 
+    # 0.8.59: solo informa. Si SketchUp no escribe un tamaño, la extensión arma la miniatura con la foto.
+    def native_thumbnail?(side)
+      path=File.join(@directory,"miniatura-#{side}.png")
+      material('wood').write_thumbnail(path,side)!=false && File.size?(path) ? true : false
+    rescue StandardError
+      false
+    end
     def paint_materials;PaintMaterials.new(@model,catalog:@catalog,directory:@library);end
     def material(key)
       @model.materials.to_a.find { |row| MaterialResolver.observe_binding(row).dig('binding','uuid')==@uuids[key] } || raise(Failure,'Falta un material de la prueba en el modelo.')
