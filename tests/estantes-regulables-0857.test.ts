@@ -88,6 +88,11 @@ describe('agujeros de un estante regulable',()=>{
     const turned=modulo(place.recto,[],board('MO/e','Estante',[500,400,18],[40,40,350],new Matrix4().makeRotationZ(.1)));
     expect(plan(marked(turned,['MO/e']))).toMatchObject({drillings:[],issues:[{text:'e: no está horizontal o derecho respecto del frente; no se calculan sus agujeros.'}]});
   });
+  it('una distancia entre alturas menor que el agujero y 3 mm más se avisa una vez',()=>{
+    const near='Con Ø12 cada 10 mm los agujeros quedan casi encimados. Dejá 15 mm o más entre alturas.',say=(own:Partial<ShelfHoles>,shelves:Parameters<typeof marked>[1]=['MO/e'])=>plan(marked(modulo(),shelves,own)).issues.map(i=>i.text);
+    expect(say({stepMm:10,diameterMm:12})).toEqual([near]);expect(say({stepMm:15,diameterMm:12})).toEqual([]);
+    expect(say({stepMm:10,diameterMm:12},{'MO/e':[0,0]})).toEqual([]);
+  });
   it('una profundidad que pasa la placa se avisa',()=>{
     expect(plan(marked(modulo(),['MO/e'],{depthMm:17})).issues.map(i=>i.text)).toEqual(['li: con 17 mm de profundidad el agujero pasa una placa de 18.','ld: con 17 mm de profundidad el agujero pasa una placa de 18.']);
   });

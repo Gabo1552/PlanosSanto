@@ -165,6 +165,9 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
     if(other&&2*holes.depthMm>d.thickness-1&&d.holes.some(a=>other.holes.some(b=>Math.hypot(a.height-b.height,a.front-b.front)<holes.diameterMm)))
       issue(d.panelId,`${code(d.panelId)}: los agujeros de las dos caras se encuentran dentro de la placa. Usá ${print(Math.max(SHELF_HOLES_LIMITS.depthMm[0],Math.floor((d.thickness-2)/2)))} mm de profundidad o menos.`);
   }
+  // The same for the holes of one shelf: the step is of the whole furniture, one notice says it.
+  const close=holes.stepMm<holes.diameterMm+WEB?[...drillings.values()].flatMap(d=>d.shelves).find(s=>s.heights.length>1):undefined;
+  if(close)issue(close.pieceId,`Con Ø${print(holes.diameterMm)} cada ${print(holes.stepMm)} mm los agujeros quedan casi encimados. Dejá ${print(holes.diameterMm+WEB)} mm o más entre alturas.`);
   // From left to right, as the furniture is seen from the front.
   const at=(d:Drilling)=>rows!.get(d.panelId)!.box.across[0]+(d.face==='right'?.1:0);
   plan.drillings=[...drillings.values()].sort((a,b)=>at(a)-at(b));
