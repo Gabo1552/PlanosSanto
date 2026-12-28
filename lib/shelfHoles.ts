@@ -96,7 +96,9 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
   const tight=new Map<string,{pieceId:string;names:Set<string>}>();
   for(const {pieceId,up,down} of holes.shelves){
     const shelf=rows?.get(pieceId);if(!rows||!shelf)continue;
-    const name=code(pieceId),{box}=shelf;
+    // Two shelves of one code: the height says which one the notice is about.
+    const own=code(pieceId),{box}=shelf,at=piecePlaces(f).pieces.get(pieceId)?.height;
+    const name=at!==undefined&&holes.shelves.some(s=>s.pieceId!==pieceId&&rows.has(s.pieceId)&&code(s.pieceId)===own)?`${own} a ${print(at)} mm`:own;
     if(piecePlaces(f).pieces.get(pieceId)?.height===undefined||!flatBoard(shelf)){issue(pieceId,`${name}: no está horizontal o derecho respecto del frente; no se calculan sus agujeros.`);continue;}
     if(size(box.deep)<2*holes.edgeMm+2*holes.diameterMm){issue(pieceId,`${name}: tiene ${print(size(box.deep))} mm de fondo y no entran dos agujeros a ${print(holes.edgeMm)} mm del frente y del fondo.`);continue;}
     const columns=[box.deep[1]-holes.edgeMm,box.deep[0]+holes.edgeMm];
@@ -109,7 +111,7 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
     const left=holder(-1),right=holder(1);
     if(!left||!right){issue(pieceId,`${name}: no hay un lateral o divisor al lado ${!left&&!right?'de sus puntas':!left?'de su punta izquierda':'de su punta derecha'}; no se calculan sus agujeros.`);continue;}
     const play=right.box.across[0]-left.box.across[1]-size(box.across);
-    if(play<PLAY-.05){const key=`${print(size(box.across))} mm y el hueco ${print(size(box.across)+play)}`,same=tight.get(key);if(same)same.names.add(name);else tight.set(key,{pieceId,names:new Set([name])});}
+    if(play<PLAY-.05){const key=`${print(size(box.across))} mm y el hueco ${print(size(box.across)+play)}`,same=tight.get(key);if(same)same.names.add(own);else tight.set(key,{pieceId,names:new Set([own])});}
     const sides=[{panel:left,inner:left.box.across[1],toward:1 as const},{panel:right,inner:right.box.across[0],toward:-1 as const}];
     // The shelf has to rest on every pin: a notch over a column leaves it in the air.
     const under=faceAt(shelf,'up',box.up[0]),ends=[box.across[0]+TOUCH,box.across[1]-TOUCH];
@@ -117,6 +119,9 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
     const blocked=(move:number):string|undefined=>{
       const moved:Box={...box,up:[box.up[0]+move,box.up[1]+move]};
       for(const r of fixed)if(intersects(moved,r.box)&&!intersects(box,r.box))return `el estante choca con ${code(r.p.id)}`;
+      // A fixed shelf or the piso in between: the hole would be in another compartment.
+      const way:Box={...box,up:[box.up[0]+Math.min(0,move),box.up[1]+Math.max(0,move)]},wall=fixed.find(r=>flatBoard(r)&&2*overlap(r.box.deep,box.deep)>=size(box.deep)&&intersects(way,r.box)&&!intersects(box,r.box));
+      if(wall)return `el estante queda del otro lado de ${code(wall.p.id)}`;
       const h=box.up[0]+move;
       for(const {panel,inner,toward} of sides)for(const d of columns){
         const face=faceAt(panel,'across',inner);
@@ -138,7 +143,7 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
       drilling.shelves.push({pieceId,bottom:mm(box.up[0]-b.up[0]),thickness:mm(size(box.up)),from:mm(b.deep[1]-box.deep[1]),to:mm(b.deep[1]-box.deep[0]),heights,fronts,regular:free[free.length-1]-free[0]===free.length-1});
       for(const [i,height] of heights.entries())for(const front of fronts)drilling.holes.push({height,front,shelfId:pieceId,drawn:free[i]===0});
       // The tape hooks on the lower and front edges: where the piece has a notch there, say from where to measure.
-      const own=faceAt(panel,'across',inner),low=columns.every(d=>covers(own,d,b.up[0]+TOUCH)),straight=free.every(k=>covers(own,b.deep[1]-TOUCH,box.up[0]+k*holes.stepMm));
+      const skin=faceAt(panel,'across',inner),low=columns.every(d=>covers(skin,d,b.up[0]+TOUCH)),straight=free.every(k=>covers(skin,b.deep[1]-TOUCH,box.up[0]+k*holes.stepMm));
       if(!low)issue(id,`${code(id)}: tiene un recorte abajo. Las alturas se miden desde su punto más bajo, no desde el recorte.`);
       if(!straight)issue(id,`${code(id)}: su canto del frente no es recto a la altura de los agujeros. Las distancias se miden desde su punto más saliente.`);
       if(holes.depthMm>drilling.thickness-2)issue(id,`${code(id)}: con ${print(holes.depthMm)} mm de profundidad el agujero pasa una placa de ${print(drilling.thickness)}.`);

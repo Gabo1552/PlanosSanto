@@ -703,10 +703,15 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   const drawOnce=(rows:TableRow[],extra:string[])=>(auto&&automatic(rows,extra))||drawing(rows,extra,false)!;
   const draw=(rows:TableRow[],extra:string[],own:{detailSheets?:DetailItem[][]})=>{
     if(!f.shelfHoles?.shelves.length)return drawOnce(rows,extra);
-    const entry=shelfHoles.pages.length?`Estantes regulables: agujeros de los laterales y divisores en la hoja ${sheetLetter(own)}.`:`Estantes regulables sin agujeros calculados: ${[...new Set(f.shelfHoles.shelves.map(s=>shelfCode(s.pieceId)))].join(', ')}.`;
+    // Without a page for the holes, the reasons go here; the codes alone when they do not fit.
+    const missing=`Estantes regulables sin agujeros calculados: ${[...new Set(f.shelfHoles.shelves.map(s=>shelfCode(s.pieceId)))].join(', ')}.`;
+    const entries=shelfHoles.pages.length?[`Estantes regulables: agujeros de los laterales y divisores en la hoja ${sheetLetter(own)}.`]:[`Estantes regulables sin agujeros calculados. ${shelfHoles.notices.join(' ')}`,missing];
     let pointed:ReturnType<typeof drawOnce>|undefined;
-    try{pointed=drawOnce(rows,[entry,...extra]);}catch(error){if(!(error instanceof A4FitError))throw error;}
-    if(pointed&&(pointed.codes||!auto))return pointed;
+    for(const entry of entries){
+      let next:typeof pointed;try{next=drawOnce(rows,[entry,...extra]);}catch(error){if(!(error instanceof A4FitError))throw error;}
+      if(next&&(next.codes||!auto))return next;
+      pointed??=next;
+    }
     const bare=drawOnce(rows,extra);return pointed&&!bare.codes?pointed:bare;
   };
   let column=plain,sheet:ReturnType<typeof draw>|undefined;

@@ -239,15 +239,27 @@ export function runnerName(name:string):boolean{
 }
 /** «Soporte para estante», «Perno de estante regulable», «Soporte estante Ø5». Una ménsula es otra cosa. */
 const supportName=(name:string)=>/(?<![a-z0-9])(?:soportes?|pernos?|portaestantes?|sostenes?|sosten)(?![a-z0-9])/.test(fold(name))&&/estantes?(?![a-z0-9])/.test(fold(name))&&!/mensula/.test(fold(name));
+/** El diámetro que dice el nombre: lo que sigue a Ø, si no lo que va en mm, si no cualquier número. */
+function saysDiameter(name:string,diameterMm:number):boolean|undefined{
+  const text=fold(name).replace(/(\d),(\d)/g,'$1.$2'),all=(re:RegExp)=>[...text.matchAll(re)].map(m=>Number(m[1]));
+  const said=[/(?:ø|⌀|diam[a-z.]*)\s*(\d+(?:\.\d+)?)/g,/(\d+(?:\.\d+)?)\s*mm(?![a-z])/g,/(\d+(?:\.\d+)?)/g].map(all).find(list=>list.length);
+  return said&&said.includes(diameterMm);
+}
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
-export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null):{ficha:HardwareFicha|null;warning:string|null}{
+export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null,diameterMm:number|null=null):{ficha:HardwareFicha|null;warning:string|null}{
   const named={hinge:hingeName,runner:runnerName,handle:handleName,support:supportName}[kind];
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
     if(lengthMm==null)return {ficha:null,warning:'Sin largo de corredera'};
     found=found.filter(item=>item.lengthMm===lengthMm||new RegExp(`(?<!\\d)${lengthMm}(?!\\d)`).test(item.name));
+  }
+  // Un soporte de otro diámetro no entra en el agujero: la ficha tiene que decir el suyo.
+  if(kind==='support'&&diameterMm!=null&&found.length){
+    const same=found.filter(item=>saysDiameter(item.name,diameterMm)),silent=found.find(item=>saysDiameter(item.name,diameterMm)===undefined);
+    if(!same.length&&silent)return {ficha:null,warning:`La ficha «${silent.name}» no dice el diámetro: agregalo al nombre`};
+    found=same;
   }
   if(found.length>1){const favorites=found.filter(item=>item.favorite);if(favorites.length===1)found=favorites;}
   if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:found[0].sku||null},warning:null};
@@ -352,7 +364,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     for(const piece of data.pieces){
       const ids=piece.furnitureId===f.id?piece.ids.filter(id=>chosen.has(id)):[];if(!ids.length)continue;
       const key=`support:${diameterMm}`,quantity=SUPPORTS_PER_SHELF*ids.length;let line=lines.get(key);
-      if(!line)lines.set(key,line={key,kind:'support',name:`${NAMES.support(null)} Ø${plainMm(diameterMm)}`,unit:'u',lengthMm:null,quantity:0,...matchFicha(catalog,'support',null),sources:[]});
+      if(!line)lines.set(key,line={key,kind:'support',name:`${NAMES.support(null)} Ø${plainMm(diameterMm)}`,unit:'u',lengthMm:null,quantity:0,...matchFicha(catalog,'support',null,diameterMm),sources:[]});
       line.quantity+=quantity;line.sources.push({piece,ids,perPiece:SUPPORTS_PER_SHELF,quantity});
     }
   }

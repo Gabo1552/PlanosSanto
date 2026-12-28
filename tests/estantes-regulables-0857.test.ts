@@ -64,6 +64,9 @@ describe('agujeros de un estante regulable',()=>{
     const {drillings,issues}=plan(marked(modulo(),{'MO/e':[0,11]}));
     expect(drillings[0].shelves[0].heights[0]).toBe(30);expect(drillings[0].shelves[0].heights).toHaveLength(11);
     expect(issues.map(i=>i.text)).toEqual(['e: se sacó 1 altura porque el estante choca con piso.']);
+    // Un estante fijo de 400 a 418: con 382 el estante termina justo en 400, 414 choca, y 446 y 478 quedan en el hueco de arriba.
+    const fixed=plan(marked(modulo(place.recto,[board('MO/f','Estante fijo',[564,530,18],[18,0,400])]),{'MO/e':[4,0]}));
+    expect(fixed.drillings[0].shelves[0].heights).toEqual([350,382]);expect(fixed.issues.map(i=>i.text)).toEqual(['e: se sacó 1 altura porque el estante choca con f.','e: se sacaron 2 alturas porque el estante queda del otro lado de f.']);
     // Un travesaño entre 404 y 442: 382 + 18 = 400 pasa por debajo, 414 choca y el agujero de 446 (443,5) queda libre arriba.
     const rail=plan(marked(modulo(place.recto,[board('MO/tr','Travesaño',[564,80,38],[18,0,404])]),{'MO/e':[3,0]}));
     expect(rail.drillings[0].shelves[0]).toMatchObject({heights:[350,382,446],regular:false});
@@ -137,7 +140,7 @@ describe('hoja de perforado',()=>{
   it('si no se puede calcular ninguno, la hoja 1 lo dice y no se agrega una hoja vacía',async()=>{
     const open=modulo();open.pieces=open.pieces.filter(p=>p.id!=='MO/ld');
     const {pages,text}=await printed(marked(open,['MO/e']));
-    expect(pages).toHaveLength(1);expect(text[0]).toContain('Estantes regulables sin agujeros calculados: P06.');expect(pages[0].notices?.join(' ')).toContain('P06: no hay un lateral o divisor al lado de su punta derecha');
+    expect(pages).toHaveLength(1);for(const said of [text[0],pages[0].notices?.join(' ')])expect(said).toContain('P06: no hay un lateral o divisor al lado de su punta derecha');expect(text[0]).toContain('Estantes regulables sin agujeros calculados.');
   });
 });
 
@@ -147,10 +150,13 @@ describe('soportes, guía y medidas recordadas',()=>{
     const line=(f:Furniture,items:HardwareCatalogItem[]=[])=>furnitureHardware(f,{catalog:items}).filter(l=>/soporte|perno/i.test(l.name));
     expect(line(bajo())).toEqual([]);
     expect(line(marked(bajo(),['BM/e1','BM/e2'],{diameterMm:6}))).toEqual([{name:'Soporte para estante Ø6',quantity:8,unit:'u',manual:false}]);
-    expect(line(marked(bajo(),['BM/e1']),catalog('Soporte de corredera','Perno estante niquelado'))).toEqual([{name:'Perno estante niquelado',quantity:4,unit:'u',manual:false}]);
+    expect(line(marked(bajo(),['BM/e1']),catalog('Soporte de corredera','Perno estante 5 mm niquelado','Soporte para estante Ø6'))).toEqual([{name:'Perno estante 5 mm niquelado',quantity:4,unit:'u',manual:false}]);
     expect(hardwareTotals([{kind:'support',quantity:8,name:'Soporte para estante Ø5',ficha:null}],[])).toEqual(['8 soportes de estante']);
     // Un soporte no se toma por corredera, bisagra ni tirador, ni una ménsula por soporte.
     const items=catalog('Soporte para estante');for(const kind of ['hinge','handle'] as const)expect(matchFicha(items,kind,null).ficha).toBeNull();
+    // De otro diámetro, o que no lo dice: no se toma, y el renglón conserva Ø5.
+    for(const name of ['Soporte para estante Ø6','Soporte para estante','Soporte estante 6 mm x 5 u'])expect(line(marked(bajo(),['BM/e1']),catalog(name))[0].name).toBe('Soporte para estante Ø5');
+    expect(matchFicha(catalog('Soporte para estante'),'support',null,5).warning).toBe('La ficha «Soporte para estante» no dice el diámetro: agregalo al nombre');
     expect(matchFicha(catalog('Ménsula soporte de estante'),'support',null).ficha).toBeNull();
   });
   it('va y vuelve con la guía; el estante que ya no está sale de la lista y sin marcar no se envía el campo',()=>{
