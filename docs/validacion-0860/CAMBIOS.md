@@ -9,7 +9,7 @@ Mismo trabajo, con menos texto y menos botones. El TXT, las medidas, los nombres
 1. El corte se imprime solo cuando no es el Largo × Ancho de la fila. Antes se repetía en todas: «2400 · 580 · … · corte 2400 × 580».
 2. En la hoja 2, la columna «Corte» aparece solo si algún corte es distinto. El lugar queda para el nombre.
 3. «Medidas en mm» va una vez, arriba, y «Imprimir al 100 % · No medir sobre el dibujo» una vez, abajo.
-4. Debajo del dibujo queda solo lo que el dibujo no dice: cotas ocultas, profundidad que incluye puertas o frentes, y línea de trazos de una pieza tapada.
+4. Debajo del dibujo queda solo lo que el dibujo no dice: cotas ocultas, profundidad que incluye puertas o frentes, y línea de trazos de una pieza tapada. Si ocultás a mano una sola cota, la hoja ya no cuenta cuántas quedan («2 TOTALES»); si las ocultás todas, lo sigue avisando.
 5. Si no hay notas, avisos ni cantos que explicar, no sale el título suelto y el dibujo usa ese lugar.
 
 ## Las pantallas

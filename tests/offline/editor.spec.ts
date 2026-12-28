@@ -190,7 +190,8 @@ test('cotas: totales por defecto; activar una de pieza y ocultar una total, guar
   const pdfPath=resolve(info.outputDir,'PlanosSanto-A4.pdf');
   const drawing=execFileSync('pdftotext',['-f','1','-l','1','-x','22','-y','70','-W','262','-H','458','-raw',pdfPath,'-'],{encoding:'utf8'});
   expect(drawing).toMatch(/609,6\s+mm/);expect(drawing).toMatch(/alto\s+\d/);expect(drawing).toMatch(/ancho\s+\d/);expect(drawing).not.toContain('profundidad');
-  expect(drawing).toContain('2 TOTALES');expect(drawing).toContain('1 DE PIEZA');
+  // 0.8.60: la hoja no cuenta las cotas; se ven las dos totales y la de la pieza.
+  expect(drawing.match(/\d\s+mm\b/g)).toHaveLength(3);expect(drawing).not.toMatch(/TOTAL|DE PIEZA|COTAS/);
   const tablePdf=execFileSync('pdftotext',['-f','1','-l','1','-x','566','-y','70','-W','254','-H','484','-raw',pdfPath,'-'],{encoding:'utf8'});
   expect(tablePdf).toContain('609,6');expect(tablePdf).toContain('406,4');expect(tablePdf).toContain('P01');expect(tablePdf).toContain('P02');
   await page.locator('.dimension-controls>summary').click();
