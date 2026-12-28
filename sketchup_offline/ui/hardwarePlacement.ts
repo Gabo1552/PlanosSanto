@@ -3,7 +3,7 @@
 // hacia afuera) y las filas de Piezas que ya suman herrajes (hardwareModel.ts). Ruby solo construye lo que esto
 // calcula, en un grupo propio fuera de los muebles.
 import {Matrix4,Vector3} from 'three';
-import {bounds,type Furniture} from '../../lib/model';
+import {bounds,plainMm,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
 import {DRAWER_BOX,computeHardware,doorOf,hingeCount,unionRanges,type HardwareRoles} from './hardwareModel';
@@ -30,8 +30,8 @@ export type HingeBase={panelId:string;face:HingeSide;height:number;front:number;
 /** `heights`: del canto de abajo de la puerta al centro de cada bisagra, como se guardaron (al editar pueden no estar en orden);
  * `automatic`: las que calcula la extensión; `custom`: se usan las escritas. `bases`: una por altura, o nada si ahí no hay lateral. */
 export type DoorHinges={pieceId:string;name:string;code:string;suggested:HingeSide;side:HingeSide;hinges:number;
-  /** `leftMm`: de la izquierda del mueble al canto izquierdo de la puerta: distingue las que comparten código. */
-  leftMm:number;widthMm:number;heightMm:number;heights:number[];automatic:number[];custom:boolean;bases:(HingeBase|undefined)[];issues:string[]};
+  /** `leftMm` y `bottomMm`: de la izquierda y de la base del mueble a la puerta: distinguen las que comparten código. */
+  leftMm:number;bottomMm:number;widthMm:number;heightMm:number;heights:number[];automatic:number[];custom:boolean;bases:(HingeBase|undefined)[];issues:string[]};
 export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];notes:string[]};
 
 type Range=[number,number];
@@ -73,6 +73,8 @@ export function hingeHeightValue(value:string,doorMm:number):number|null{
 }
 export const sortedHeights=(heights:readonly number[])=>[...heights].sort((a,b)=>a-b);
 const written=(value:number)=>String(value).replace('.',',');
+/** Dónde está una puerta que comparte código con `twins`: la altura se dice solo si hay otra justo arriba o abajo. */
+export const doorPosition=(door:DoorHinges,twins:readonly DoorHinges[])=>`a ${plainMm(door.leftMm)} de la izquierda${twins.some(d=>d.pieceId!==door.pieceId&&Math.abs(d.leftMm-door.leftMm)<.5)?` y ${plainMm(door.bottomMm)} de la base`:''}`;
 
 /**
  * Herrajes de un mueble: `rows`, sus filas de Piezas; `sides`, el lado de las bisagras elegido por puerta (si no,
@@ -141,7 +143,7 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     });
     for(const [name,list] of hit)issues.push(`${list.length===1?`la bisagra a ${at(list)} mm choca`:`las bisagras a ${at(list)} mm chocan`} con ${name}`);
     if(sortedHeights(heights).some((h,i,all)=>i>0&&h-all[i-1]<PLACEMENT_RULES.hingeApartMm))issues.push(`hay dos bisagras a menos de ${PLACEMENT_RULES.hingeApartMm} mm una de otra`);
-    plan.doors.push({pieceId:id,name:parts?doorOf(parts):row.name,code,suggested,side,hinges:count,leftMm:round(r.ancho[0]-envelope.min.ancho,1),widthMm:round(r.ancho[1]-r.ancho[0],1),heightMm:round(doorMm,1),heights,automatic,custom,bases,issues});
+    plan.doors.push({pieceId:id,name:parts?doorOf(parts):row.name,code,suggested,side,hinges:count,leftMm:round(r.ancho[0]-envelope.min.ancho,1),bottomMm:round(r.alto[0]-envelope.min.alto,1),widthMm:round(r.ancho[1]-r.ancho[0],1),heightMm:round(doorMm,1),heights,automatic,custom,bases,issues});
     // Codo 0: la bisagra queda en el canto del lado elegido. Ejes derechos en los dos lados (la bisagra es simétrica en z).
     const left=side==='left',edge=left?r.ancho[0]:r.ancho[1];
     const x=axes.ancho.clone().multiplyScalar(left?1:-1),y=axes.profundidad.clone().negate(),z=axes.alto.clone().multiplyScalar(left?1:-1);

@@ -119,6 +119,17 @@ describe('hoja de agujeros de bisagras',()=>{
     expect(pages[1].notices).toHaveLength(3);expect(new Set(pages[1].notices).size).toBe(3);
     expect(pages[1].notices!.some(n=>/a 635 de la izquierda: no encontré el lateral/.test(n))).toBe(true);
   });
+  it('cuatro puertas iguales con el mismo código y dos dibujos: cada una dice dónde va',async()=>{
+    const row=(prefix:string,z:number)=>[0,1,2,3].map(i=>board(`CU/${prefix}${i}`,'Puerta',[446,18,716],[2+450*i,-18,z+2]));
+    const sides=(z:number)=>[0,450,900,1350,1782].map((x,i)=>board(`CU/s${z}-${i}`,i%4?'Divisor':'Lateral',[18,560,720],[x,0,z]));
+    const rows=(prefix:string):HingeHoles[]=>[0,1,2,3].map(i=>({pieceId:`CU/${prefix}${i}`,side:'left',heights:i<2?[100,616]:[150,500]}));
+    const one=(await printed(withHoles(furnitureOf('CU','Bajo largo',[...sides(0),...row('p',0)]),...rows('p')))).text.join(' ');
+    expect(one).toContain('Otra igual: a 452 de la izquierda');expect(one).toContain('Otra igual: a 1352 de la izquierda');
+    expect(one).toContain('A 2 de la izquierda');expect(one).toContain('A 902 de la izquierda');expect(one).not.toContain('de la base');
+    // Una arriba de la otra: la distancia a la izquierda sola no alcanza.
+    const two=(await printed(withHoles(furnitureOf('CU','Torre',[...sides(0),...sides(720),...row('p',0).slice(0,1),...row('q',720).slice(0,1)]),{pieceId:'CU/p0',side:'left',heights:[150,500]},{pieceId:'CU/q0',side:'left'}))).text.join(' ');
+    expect(two).toContain('A 2 de la izquierda y 2 de la base');expect(two).toContain('A 2 de la izquierda y 722 de la base');
+  });
   it('una puerta más ancha que alta avisa que puede ser rebatible',async()=>{
     const f=furnitureOf('RE','Alacena',[board('RE/li','Lateral',[18,320,400],[0,0,0]),board('RE/ld','Lateral',[18,320,400],[782,0,0]),board('RE/p','Puerta',[796,18,396],[2,-18,2])]);
     expect((await printed(withHoles(f,{pieceId:'RE/p',side:'left'}))).pages[1].notices!.join(' ')).toMatch(/más ancha que alta\. Si es rebatible/);

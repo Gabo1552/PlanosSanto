@@ -3,7 +3,7 @@
 import {useEffect,useId,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
-import {hingeHeightValue,hingeLimits,sortedHeights,type DoorHinges,type HingeSide} from './hardwarePlacement';
+import {doorPosition,hingeHeightValue,hingeLimits,sortedHeights,type DoorHinges,type HingeSide} from './hardwarePlacement';
 import type {HardwareStatus} from './hardwareState';
 
 const written=(value:number)=>String(value).replace('.',',');
@@ -36,7 +36,7 @@ export default function HingeDoors({doors,saved,disabled,onSide,onChange}:{doors
   const automatic=({heights:_heights,...row}:HingeHoles):HingeHoles=>{void _heights;return row;};
   return <fieldset className="cutlist-hinge-sides"><legend>Bisagras</legend>
     {doors.map(door=>{
-      const label=`${door.name}${door.code?` ${door.code}`:''}`,id=door.pieceId,opened=open===id&&!!onChange,panel=`${uid}-heights-${id}`,[low,high]=hingeLimits(door.heightMm);
+      const same=doors.filter(d=>d.name===door.name&&d.code===door.code),label=`${door.name}${door.code?` ${door.code}`:''}${same.length>1?` ${doorPosition(door,same)}`:''}`,id=door.pieceId,opened=open===id&&!!onChange,panel=`${uid}-heights-${id}`,[low,high]=hingeLimits(door.heightMm);
       const twins=doors.filter(d=>d!==door&&d.hinges===door.hinges&&Math.abs(d.heightMm-door.heightMm)<.1),behind=twins.filter(d=>String(sortedHeights(d.heights))!==String(sortedHeights(door.heights)));
       return <div key={id} className="hinge-door" data-door={id}>
         <div className="cutlist-hinge-side" role="radiogroup" aria-label={`Bisagras de ${label}`}>

@@ -5,7 +5,7 @@ import {degrees,rgb,type PDFPage} from 'pdf-lib';
 import {plainMm,type Furniture} from '../../lib/model';
 import {printedName} from '../../lib/pieceGroups';
 import {pieceRows,type A4HardwareSource} from './a4Hardware';
-import {PLACEMENT_RULES,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide} from './hardwarePlacement';
+import {PLACEMENT_RULES,doorPosition,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide} from './hardwarePlacement';
 import {line,text,type Fonts,type Metrics} from './pdf';
 import {BLUE,BOARD,FONT,FRONT,FRONT_ROOM,GRAY,INK,LEADING,TITLE,VALUE,drawHolePage,holePages,spread,where,type HoleBox,type HolePage} from './pdfShelfHoles';
 
@@ -35,7 +35,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   catch{return {pages:[],notices:['No se pudo calcular la hoja de agujeros de las bisagras. Revisá las puertas en Herrajes.']};}
   const {doors}=plan,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   // Dos puertas con el mismo código se distinguen por dónde están.
-  const twin=(d:DoorHinges)=>doors.some(o=>o!==d&&code(o.pieceId)===code(d.pieceId)),position=(d:DoorHinges)=>`a ${plainMm(d.leftMm)} de la izquierda`;
+  const twin=(d:DoorHinges)=>doors.some(o=>o!==d&&code(o.pieceId)===code(d.pieceId)),position=(d:DoorHinges)=>doorPosition(d,doors.filter(o=>code(o.pieceId)===code(d.pieceId)));
   const notices=doors.flatMap(d=>d.issues.map(issue=>`${code(d.pieceId)}${twin(d)?` ${position(d)}`:''}: ${issue}.`));
   // Una rebatible lleva las bisagras arriba, y acá se calculan de costado (Herrajes también lo avisa).
   for(const d of doors)if(d.widthMm>d.heightMm+.5)notices.push(`${code(d.pieceId)}${twin(d)?` ${position(d)}`:''}: es más ancha que alta. Si es rebatible, no uses esta hoja para esa puerta.`);
@@ -57,20 +57,25 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   const sides=[...panels.values()].sort((a,b)=>a.across-b.across);
   for(const board of sides)board.holes.sort((a,b)=>a.height-b.height);
   const intro=`Puertas: vistas por la cara de adentro, cazoletas de Ø${plainMm(PLACEMENT_RULES.cupDiameterMm)}, altura desde el canto de abajo de la puerta. Laterales y divisores: centro de cada base, altura desde el canto de abajo de esa pieza. Confirmá con tu bisagra las distancias al canto antes de agujerear.`;
-  const doorGroups=grouped(cups,code),apart=(id:string)=>doorGroups.filter(g=>[g.board,...g.also].some(b=>code(b.id)===code(id))).length>1;
+  const doorGroups=grouped(cups,code);
+  // Un código con más de un dibujo: cada puerta dice dónde va. Un par con bisagras a cada lado ya se distingue por el lado.
+  const apart=(id:string)=>{
+    const drawn=doorGroups.map(g=>[g.board,...g.also].filter(b=>code(b.id)===code(id))).filter(g=>g.length),all=drawn.flat();
+    return drawn.length>1||all.length>2&&new Set(all.map(b=>b.side)).size>1;
+  };
   const pages=holePages<HingeGroup>([...doorGroups,...grouped(sides,code)],intro,notices,'Herrajes',fonts,({board,also},lines)=>{
     const own=(b:Board)=>b.kind==='door'?`bisagras ${sideText(b.side)}, mirando de frente`:where(f,{panelId:b.id,face:b.side});
     const door=doors.find(d=>d.pieceId===board.id);
     const same=(mirrored:boolean)=>{
       const list=also.filter(b=>(b.side!==board.side)===mirrored);if(!list.length)return [];
       if(board.kind==='panel')return [`${mirrored?'Igual y espejado':'Igual'}: ${list.map(b=>`${code(b.id)} ${own(b)}`).join('; ')}`];
-      // Puertas iguales pueden llevar el mismo código: se dice cuántas son.
-      const names=[...new Set(list.map(b=>code(b.id)))].filter(c=>c!==code(board.id)),count=list.length>1?`${list.length} iguales`:'Otra igual';
-      return [`${count}${mirrored?` y espejada${list.length>1?'s':''}`:''}${names.length?`: ${names.join(', ')}`:''}${mirrored?`, bisagras ${sideText(list[0].side)}`:''}`];
+      // Puertas iguales pueden llevar el mismo código: se dice cuántas son y, si ese código tiene otro dibujo, cuáles.
+      const names=[...new Set(list.map(b=>[code(b.id)===code(board.id)?'':code(b.id),apart(b.id)?position(doors.find(d=>d.pieceId===b.id)!):''].filter(Boolean).join(' ')))].filter(Boolean),count=list.length>1?`${list.length} iguales`:'Otra igual';
+      return [`${count}${mirrored?` y espejada${list.length>1?'s':''}`:''}${names.length?`: ${names.join('; ')}`:''}${mirrored?`, bisagras ${sideText(list[0].side)}`:''}`];
     };
     const parts=board.kind==='door'&&door&&door.name!==f.pieces.find(p=>p.id===board.id)?.name;
     return {title:lines(`${code(board.id)} ${parts?printedName(door!.name):name.get(board.id)}`,TITLE),
-      sub:[own(board),...(door&&apart(board.id)&&!also.length?[position(door)]:[]),...same(false),...same(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
+      sub:[own(board),...(door&&apart(board.id)?[position(door)]:[]),...same(false),...same(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
   });
   return {pages,notices};
 }
