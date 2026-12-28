@@ -11,13 +11,14 @@ import {openOptions,optionsToggle,updateFromModel} from './fixtures/modules';
 // UI empaquetada + controlador Ruby real con dobles de la API: NO es SketchUp.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:unknown;error:string|null};
-let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:string[],errors:string[],generateFails=false,hold:Promise<void>|undefined;
+let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,calls:string[],errors:string[],generateFails=false,scanFails=false,hold:Promise<void>|undefined;
 function send(message:string):Promise<Reply>{return new Promise(done=>{const msg=JSON.parse(message);calls.push(msg.action);
+ if(scanFails&&msg.action==='scan'){done({version:1,id:msg.id,result:null,error:'No se pudo leer el modelo.'});return;}
  if(generateFails&&msg.action==='generate'){done({version:1,id:msg.id,result:null,error:'No se pudo armar la guía (prueba).'});return;}
  const go=()=>{pending.set(msg.id,done);child.stdin.write(message+'\n');};if(hold&&msg.action==='generate')void hold.then(go);else go();});}
 const act=async(action:string,data:unknown={})=>{const reply=await send(JSON.stringify({version:1,id:randomUUID(),action,data}));expect(reply.error).toBeNull();return reply.result;};
 async function boot(page:Page,folder:string){
- pending=new Map();calls=[];errors=[];generateFails=false;hold=undefined;await mkdir(folder,{recursive:true});
+ pending=new Map();calls=[];errors=[];generateFails=false;scanFails=false;hold=undefined;await mkdir(folder,{recursive:true});
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'materials-cutlist'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
  child.stderr.on('data',()=>{});createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line) as Reply,done=pending.get(reply.id);if(done){pending.delete(reply.id);done(reply);}});
  await page.exposeFunction('simpleRequest',(raw:string)=>send(raw));
@@ -73,4 +74,11 @@ test('con otro modelo activo el botón queda a la vista, porque es lo que toca h
  const update=page.locator('.ux-topbar').getByRole('button',{name:'Actualizar desde el modelo',exact:true});await expect(update).toBeVisible();await expect.poll(()=>dark(page)).toEqual(['Actualizar desde el modelo']);
  for(const width of [1100,700,440]){await page.setViewportSize({width,height:800});expect(await update.evaluate(node=>node.getBoundingClientRect().right<=innerWidth)).toBe(true);}
  const scans=count('scan');await update.click();await expect.poll(()=>count('scan')).toBe(scans+1);await idle(page);await expect(update).toHaveCount(0);
+});
+
+test('una lectura que falló frena el CSV de Piezas, y generar las guías de nuevo lo destraba',async({page},info)=>{
+ await boot(page,info.outputDir);await rail(page,'Piezas').click();const csv=page.getByRole('button',{name:'Exportar CSV',exact:true});await expect(csv).toBeEnabled();
+ scanFails=true;await updateFromModel(page);await expect(page.getByRole('alert').filter({hasText:'No se pudo leer el modelo.'})).toBeVisible();await expect(csv).toBeDisabled();
+ scanFails=false;await rail(page,'Muebles').click();await page.getByRole('button',{name:/^Generar guías \(\d+\)$/}).click();await idle(page);
+ await rail(page,'Piezas').click();await expect(csv).toBeEnabled();
 });

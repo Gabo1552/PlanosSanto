@@ -17,7 +17,7 @@ Mismo trabajo, con menos texto y menos botones. El TXT, las medidas, los nombres
 1. Un solo botón oscuro por sección, el del paso que sigue: «Generar guías» en Muebles (con la guía hecha, «Guardar guía»), «Exportar CSV» en Piezas, «Colocar en el modelo» en Herrajes, «Exportar todos los TXT…» en Maderera y «Exportar PDF A4» en Planos A4. Los otros botones siguen, en blanco.
 2. «Actualizar desde el modelo» pasa a **⋯ Opciones**. La extensión ya se actualiza sola; el botón queda para cuando algo no coincide.
 3. Ese botón aparece a la vista cuando es lo que toca hacer: si cambiaste de archivo en SketchUp, si falló una lectura o si un aviso lo pide.
-4. Si no se pudo volver a leer el modelo, Piezas no exporta ni imprime el listado viejo. Antes pasaba solo con el botón de Piezas; ahora, también cuando falla la actualización automática.
+4. Si no se pudo volver a leer el modelo, Piezas no exporta ni imprime el listado viejo. Antes pasaba solo con el botón de Piezas; ahora, también cuando falla la actualización automática. Se destraba al actualizar o al generar las guías de nuevo.
 
 ## Planos A4
 

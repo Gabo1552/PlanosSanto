@@ -499,6 +499,8 @@ export default function App(){
     choice.current='hand';
     setIds(current=>current.includes(id)?current.filter(x=>x!==id):[...current.filter(x=>!x.startsWith(id+'/')&&!id.startsWith(x+'/')),id]);
   }
+  // 0.8.60: guides rebuilt from the live model end a failed reading, whichever button did it; Piezas reads its list again.
+  const readRecovered=()=>{if(!readFailed)return;setReadFailed(false);freshRead.current=true;setModelReads(value=>value+1);};
   async function generate(selectedIds=ids,target:Module='furniture',confirmed=false,focus:string[]=[]){
     // 0.8.50: with edits, generating again keeps them (as choosing other furniture does): nothing to ask. Only another
     // active model, where the ids mean something else, asks to discard them.
@@ -519,6 +521,7 @@ export default function App(){
       const merged=mergeGuide(result.document,result.guide);
       const code=workCodeNow.current;merged.project.furniture=autoModules(merged.project.furniture.map(f=>ensureGuide(withNaming(f,code))),code);
       namesRead.current=readNames(merged.project);userEdited.current=false;setNameWarnings({});setHardwareEdited(false);setProposals(undefined);setMarkingFront(false);setDestination(target);setIds(selectedIds);setProject(merged.project);setOrphans(merged.orphans);setUnsavedCodes(merged.unsaved);setRenamedPieces(merged.renamed);setRenumbered(new Set());setRevision(result.guide.revision);setFingerprint(result.fingerprint);
+      readRecovered();
       const unsaved=editsFor(merged.project,merged.orphans).some(f=>JSON.stringify(f)!==JSON.stringify(withoutCodeHistory(result.guide.furniture.find(saved=>saved.id===f.id))));
       setPieceQuery('');setOnlySelected(false);setFurnitureId((merged.project.furniture.find(f=>focus.some(path=>sameBranch(path,f.id)))||merged.project.furniture[0]).id);setPieceId('');setNoteId('');setPicking(undefined);setDirty(unsaved);
       await request('dirty',{value:unsaved});
@@ -558,7 +561,7 @@ export default function App(){
     // The scan was accepted but the guides on screen are still the old ones (the model can change between the two
     // requests): they stay out of date, so the automatic refresh tries again and the banner can show.
     }catch(error){if(rescan)setModelAnalysisStale(true);throw error;}
-    refreshed();
+    refreshed();readRecovered();
     // 0.8.53: lo de un mueble que ya no está queda en la ventana; el que volvió trae lo suyo.
     const gone=available?selection.filter(id=>!available!.has(id)):[],live=onScreen.current;
     if(available)rememberLost(lost.current,gone.length?selection:[],available,{project:source&&source!==project?source:live.project,orphans:live.orphans,edited:userEdited.current,names:namesRead.current,renumbered},result.guide.furniture);
