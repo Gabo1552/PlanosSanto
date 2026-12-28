@@ -22,7 +22,8 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 1. Sale al final del mueble cuando cambiás una altura. Con las automáticas también se puede pedir: «Sumar a la guía la hoja de agujeros».
 2. Trae todas las puertas con bisagras del mueble, vistas por la cara de adentro, con la altura de cada cazoleta.
 3. Trae cada lateral o divisor por la cara que se agujerea, con la altura del centro de cada base **medida desde el canto de abajo de esa pieza**.
-4. La hoja 1 no cambia.
+4. Si varias puertas llevan el mismo código y distintos agujeros, dice dónde va cada una: «a 452 de la izquierda».
+5. La hoja 1 no cambia.
 
 ## Límites conocidos
 
@@ -34,5 +35,5 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 
 ## Pruebas
 
-- Resultado local: 1063 pruebas unitarias, 437 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1064 pruebas unitarias, 437 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Las cuentas se compararon con muebles sintéticos hechos a mano, derechos, girados y espejados. Se probó con dobles de SketchUp, no dentro de SketchUp.
