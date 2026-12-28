@@ -45,7 +45,7 @@ module SelfTestDouble
       path,width,height=value.is_a?(Array) ? value : [value,1.0,1.0]
       @texture=value && Texture.new(path,width,height)
     end
-    # 0.8.59: como en SketchUp 2026, una miniatura más grande que la imagen no se escribe (informe real del 28/12/2026).
+    # 0.8.59: como en SketchUp 2026, la miniatura de una imagen de 32 px no se escribe (informe real del 28/12/2026).
     def write_thumbnail(path,size)
       return false if texture && size>[texture.image_width,texture.image_height].min
       File.binwrite(path,SelfTestDouble.png(size,size));true
