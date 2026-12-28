@@ -42,4 +42,4 @@ Origen: pedido del taller. La altura de los agujeros para estantes regulables se
 
 - Alturas y distancias comparadas con cuentas hechas a mano: mueble derecho, corrido, girado y espejado; con patas, con zócalo y con divisores que arrancan más arriba que el lateral.
 - PDF real de un vestidor de 43 estantes: están impresas todas las alturas.
-- Resultado local: PENDIENTE.
+- Resultado local: 991 pruebas unitarias, 425 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan. Antes, una revisión independiente encontró que se podía tomar una ficha de soporte de otro diámetro y que, con muchos agujeros, alguno caía del otro lado de un estante fijo. Se corrigieron los dos y se corrió la serie completa después.
