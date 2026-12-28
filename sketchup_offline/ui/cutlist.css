@@ -226,6 +226,7 @@
 /* Herrajes (0.8.36-0.8.39): piezas compartidas con el módulo Herrajes (hardware.css). */
 .cutlist-hardware-notes{margin:6px 0 0;padding:0;list-style:none;font-size:12px}
 .cutlist-hardware-notes li{display:flex;gap:6px;align-items:flex-start;margin:2px 0;color:var(--cl-warn-ink)}
+.cutlist-hardware-notes li.cutlist-note-action{align-items:center}
 .cutlist-hinge-sides{margin:6px 0;padding:6px 8px;border:1px solid var(--cl-line);border-radius:6px}
 .cutlist-hinge-sides legend{font-size:12px;font-weight:600}
 .cutlist-hinge-side{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:3px 0;font-size:12px}

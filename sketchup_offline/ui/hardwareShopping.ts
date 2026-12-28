@@ -2,14 +2,13 @@
 // y lo agregado a mano de todos los muebles. Lógica pura sobre las mismas líneas que muestra cada tarjeta de Herrajes:
 // cada unidad de una tarjeta va en un renglón y en uno solo.
 import {csvCell} from './cutlistModel';
-import {NO_FICHA,runnerName,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
+import {NO_FICHA,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
 export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[]};
 export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
   /** Lo que falta para poder pedirlo: «Sin ficha», «Definir largo», «Elegir ficha»… Vacío si está todo. */
   pending:string[];furniture:{id:string;name:string;quantity:number}[]};
 
-const same=(name:string)=>name.normalize('NFC').toLocaleLowerCase('es');
 /** El único largo escrito en el nombre («Corredera telescópica 450 mm»); null si no hay o hay varios. */
 function lengthIn(name:string):number|null{
   const found=[...new Set((name.match(/(?<![\d.,])\d{3,4}(?![\d.,]*\d)/g)||[]).map(Number))];

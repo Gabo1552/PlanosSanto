@@ -55,7 +55,7 @@ const both=()=>{const f=bajo();return {...f,pieces:f.pieces.map(p=>p.id==='BM/e2
 
 test('elegir un estante, marcarlo regulable y tener las alturas en el PDF',async({page},info)=>{
  await boot(page,info.outputDir,bajo);
- await expect(panel(page)).toContainText('Tocá un estante en el dibujo o en la lista de piezas.');
+ await expect(panel(page)).toContainText('Elegí un estante de la lista.');
  expect(await exported(page,info.outputDir)).not.toContain('AGUJEROS PARA ESTANTES');
  await choose(page,'P13');const fixed=panel(page).getByRole('button',{name:'Fijo',exact:true}),adjustable=panel(page).getByRole('button',{name:'Regulable',exact:true});
  await expect(panel(page)).toContainText('P13 Estante');await expect(panel(page)).toContainText('a 440 mm de la base');await expect(fixed).toHaveAttribute('aria-pressed','true');
@@ -77,17 +77,19 @@ test('elegir un estante, marcarlo regulable y tener las alturas en el PDF',async
 test('usar en todos los estantes, la lista de marcados y el nombre «regulable» propuesto',async({page},info)=>{
  await boot(page,info.outputDir,both);
  await expect(panel(page)).toContainText('P14 se llama regulable.');await panel(page).getByRole('button',{name:'Marcarlo',exact:true}).click();
- const list=panel(page).getByRole('list',{name:'Estantes marcados como regulables'});await expect(list.getByRole('button')).toHaveText(['P14 a 380']);
- await list.getByRole('button').click();await field(page,'Agujeros hacia arriba').fill('3');
+ const list=panel(page).getByRole('list',{name:'Estantes del mueble'}),none=panel(page).getByRole('button',{name:'Dejar todos fijos',exact:true});await expect(list.getByRole('button')).toHaveText(['✓ P14 a 380 regulable','P13 a 440']);await expect(none).toHaveCount(0);
+ await list.getByRole('button',{name:/P14/}).click();await field(page,'Agujeros hacia arriba').fill('3');
  await panel(page).getByRole('button',{name:'Usar en todos los estantes del mueble',exact:true}).click();
- await expect(list.getByRole('button')).toHaveCount(2);await expect(panel(page).getByRole('button',{name:'Usar en todos los estantes del mueble',exact:true})).toHaveCount(0);
+ await expect(list.locator('[data-adjustable]')).toHaveCount(2);await expect(panel(page).getByRole('button',{name:'Usar en todos los estantes del mueble',exact:true})).toHaveCount(0);
  await choose(page,'P13');await expect(field(page,'Agujeros hacia arriba')).toHaveValue('3');
  await expect(panel(page).getByRole('status')).toContainText('P12: los agujeros de las dos caras se encuentran dentro de la placa. Usá 8 mm de profundidad o menos.');
  await field(page,'Profundidad del agujero en mm').fill('8');await expect(panel(page).getByRole('status')).not.toContainText('se encuentran');
  await shots(page,name=>info.outputPath(name),'todos');
+ // 0.8.58: volver atrás con un solo clic.
+ await none.click();await expect(list.locator('[data-adjustable]')).toHaveCount(0);await expect(none).toHaveCount(0);await expect(field(page,'Agujeros hacia arriba')).toHaveCount(0);
 });
 test('placard: tocar el estante en el dibujo lo elige; piso y techo no se ofrecen',async({page},info)=>{
- await boot(page,info.outputDir,placard);await choose(page,'P03');await expect(panel(page)).toContainText('Tocá un estante');
+ await boot(page,info.outputDir,placard);await choose(page,'P03');await expect(panel(page)).toContainText('Elegí un estante');
  await planosTab(page,'Ajustar vistas');await page.locator('.assembly-drawing [data-piece="PL/maletero"]').first().click({force:true});
  await expect(panel(page)).toContainText('P13 Estante maletero');await panel(page).getByRole('button',{name:'Regulable',exact:true}).click();
  await expect(panel(page)).toContainText('P07: 5 alturas, de 1838 a 1966 cada 32');

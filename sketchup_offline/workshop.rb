@@ -90,6 +90,13 @@ module PlanosSanto
     rescue ExportError
       {}
     end
+    # 0.8.58: los módulos repetidos que dejan sin código a piezas de estas placas, con la misma guía que los códigos.
+    def repeated_modules(plan,boards)
+      return [] unless @session&.document
+      OrderProposal.repeated_modules(@session.document,@window_guide || GuideStore.new(@model).read,plan,boards.flat_map { |board| board['rowIds'] })
+    rescue ExportError
+      []
+    end
     # Nombre de cada pieza en la guía de la ventana (id → nombre), o nil sin ella: el detalle sigue al modelo.
     def window_names
       return nil unless @window_guide
@@ -300,7 +307,7 @@ module PlanosSanto
     def boards(rotate: false, method: 'general')
       service,plan=board_plan;listed=board_list(rotate:rotate,method:method);names=board_file_names(listed['boards'])
       {'plan'=>service.board_draft(plan,rotate:rotate,method:method),'catalog'=>@order_catalog,'modelName'=>project_name,'boards'=>listed['boards'].map { |board| board.merge('fileName'=>names[board['key']]) },'outside'=>listed['outside'],
-       'unlinkedEdges'=>listed['unlinkedEdges'],'sent'=>sent}
+       'unlinkedEdges'=>listed['unlinkedEdges'],'repeatedModules'=>repeated_modules(plan,listed['boards']),'sent'=>sent}
     end
     # 0.8.56: lo que se mandó en el último TXT de cada placa. Solo informa: si no se puede leer, Maderera abre igual.
     def sent

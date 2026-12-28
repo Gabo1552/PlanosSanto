@@ -97,6 +97,17 @@ export type EdgeAllowance={kind:'strip';mm:number}|{kind:'percent';factor:number
 export const edgeWithAllowance=(line:Pick<EdgeTotal,'metres'|'sides'>,allowance:EdgeAllowance)=>allowance.kind==='strip'?line.metres+line.sides*allowance.mm/1000:line.metres*allowance.factor;
 /** «+30 mm por tira» o «+15 %»: cómo se calculó la columna «Con sobrante». */
 export const allowanceText=(allowance:EdgeAllowance)=>allowance.kind==='strip'?`+${mm(allowance.mm)} mm por tira`:`+${Math.round((allowance.factor-1)*100)} %`;
+/** 0.8.58: módulo que está en más de un mueble (OrderProposal.repeated_modules): sus códigos se repiten y no van en el TXT. */
+export type RepeatedModule={module:string;furniture:string[]};
+const joined=(list:string[],max=3)=>list.length>max?`${list.slice(0,max).join(', ')} y ${list.length-max} más`:list.length>1?`${list.slice(0,-1).join(', ')} y ${list[list.length-1]}`:list.join('');
+/** Un solo aviso para Maderera, o '' si no hay repetidos. Los muebles copiados sin cambiar el nombre se cuentan juntos. */
+export function moduleRepeatText(modules:readonly RepeatedModule[]|undefined):string{
+ if(!modules?.length)return '';
+ const furniture=(m:RepeatedModule)=>{const count=new Map<string,number>();for(const name of m.furniture){const text=name.trim()||'Sin nombre';count.set(text,(count.get(text)||0)+1);}
+  const list=[...count],rest=list.slice(3).reduce((sum,[,n])=>sum+n,0),names=list.slice(0,3).map(([name,n])=>n>1?`${name} ×${n}`:name);return rest?`${names.join(', ')} y ${rest} más`:joined(names);};
+ if(modules.length===1){const [m]=modules,n=m.furniture.length;return `${m.module} está en ${n} muebles (${furniture(m)}): sus piezas salen en el TXT sin código. ${n===2?'Cambiale el módulo a uno':'Dejá uno solo con ese módulo'} en Muebles.`;}
+ return `Hay ${modules.length} módulos repetidos: ${joined(modules.map(m=>`${m.module} (${furniture(m)})`))}. Las piezas de esos muebles salen en el TXT sin código. Cambiá los repetidos en Muebles.`;
+}
 // --- Corte de la seccionadora (0.8.20) -------------------------------------------------------------------------
 /** Campos simples que reemplazan al perfil de maderera, con los mismos rangos que aceptaba el perfil. */
 export const cutFields={kerfMm:{label:'Disco (kerf) mm',short:'Disco',range:[0,10]},trimMm:{label:'Refilado por lado mm',short:'Refilado',range:[0,50]},edgeExtraMm:{label:'Sobrante de canto por tira mm',short:'Sobrante de canto',range:[0,200]}} as const;

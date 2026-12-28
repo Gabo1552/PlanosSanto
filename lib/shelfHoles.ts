@@ -33,8 +33,8 @@ export type Drilling={panelId:string;face:'left'|'right';width:number;height:num
   shelves:{pieceId:string;bottom:number;thickness:number;from:number;to:number;heights:number[];fronts:[number,number];regular:boolean}[]};
 export type ShelfIssue={pieceId:string;text:string};
 export type ShelfPlan={drillings:Drilling[];issues:ShelfIssue[]};
-/** A piece that can be marked as adjustable. `named`: its name already says so. */
-export type ShelfCandidate={piece:Piece;height:number;named:boolean};
+/** A piece that can be marked as adjustable. `named`: its name already says so. `left`: from the left lateral, when it is known. */
+export type ShelfCandidate={piece:Piece;height:number;left?:number;named:boolean};
 
 const size=(r:Range)=>r[1]-r[0],mm=(value:number)=>Number(value.toFixed(1)),print=(value:number)=>plainMm(mm(value));
 const thick=(p:Piece)=>p.dimensions[2],near=(a:number,b:number)=>Math.abs(a-b)<=SQUARE;
@@ -80,8 +80,8 @@ export function shelfCandidates(f:Furniture):ShelfCandidate[]{
   const places=piecePlaces(f).pieces,rows=places.size?measured(f):undefined;if(!rows)return [];
   return f.pieces.flatMap(piece=>{
     const place=places.get(piece.id),base=baseName(f,piece);
-    return place?.shelf&&place.height!==undefined&&flatBoard(rows.get(piece.id)!)&&size(rows.get(piece.id)!.box.deep)>=MIN_DEEP&&!FIXED.test(base)?[{piece,height:mm(place.height),named:NAMED.test(base)}]:[];
-  }).sort((a,b)=>a.height-b.height);
+    return place?.shelf&&place.height!==undefined&&flatBoard(rows.get(piece.id)!)&&size(rows.get(piece.id)!.box.deep)>=MIN_DEEP&&!FIXED.test(base)?[{piece,height:mm(place.height),...(place.left===undefined?{}:{left:mm(place.left)}),named:NAMED.test(base)}]:[];
+  }).sort((a,b)=>a.height-b.height||(a.left??0)-(b.left??0));
 }
 export const isAdjustable=(f:Furniture,id:string)=>!!f.shelfHoles?.shelves.some(s=>s.pieceId===id);
 
@@ -92,13 +92,13 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
   const rows=measured(f),drillings=new Map<string,Drilling>(),movable=new Set(holes.shelves.map(s=>s.pieceId));
   const issue=(pieceId:string,text:string)=>{if(!plan.issues.some(i=>i.text===text))plan.issues.push({pieceId,text});};
   const radius=holes.diameterMm/2,fixed=rows?[...rows.values()].filter(r=>!movable.has(r.p.id)):[];
+  // Two shelves of one code: the height says which one a notice is about.
+  const named=(id:string)=>{const own=code(id),at=rows&&piecePlaces(f).pieces.get(id)?.height;return at!==undefined&&holes.shelves.some(s=>s.pieceId!==id&&rows!.has(s.pieceId)&&code(s.pieceId)===own)?`${own} a ${print(at)} mm`:own;};
   // Drawing a shelf as wide as its gap is the usual thing: one notice for all of them. A shelf wider than its gap says both measures.
   const tight=new Map<string,{pieceId:string;names:Set<string>;count:number}>();
   for(const {pieceId,up,down} of holes.shelves){
     const shelf=rows?.get(pieceId);if(!rows||!shelf)continue;
-    // Two shelves of one code: the height says which one the notice is about.
-    const own=code(pieceId),{box}=shelf,at=piecePlaces(f).pieces.get(pieceId)?.height;
-    const name=at!==undefined&&holes.shelves.some(s=>s.pieceId!==pieceId&&rows.has(s.pieceId)&&code(s.pieceId)===own)?`${own} a ${print(at)} mm`:own;
+    const own=code(pieceId),{box}=shelf,name=named(pieceId);
     if(piecePlaces(f).pieces.get(pieceId)?.height===undefined||!flatBoard(shelf)){issue(pieceId,`${name}: no está horizontal o derecho respecto del frente; no se calculan sus agujeros.`);continue;}
     if(size(box.deep)<2*holes.edgeMm+2*holes.diameterMm){issue(pieceId,`${name}: tiene ${print(size(box.deep))} mm de fondo y no entran dos agujeros a ${print(holes.edgeMm)} mm del frente y del fondo.`);continue;}
     const columns=[box.deep[1]-holes.edgeMm,box.deep[0]+holes.edgeMm];
@@ -158,7 +158,7 @@ export function shelfPlan(f:Furniture,code:(id:string)=>string=id=>f.pieces.find
     for(const [i,a] of d.holes.entries())for(const b of d.holes.slice(i+1)){
       if(a.shelfId===b.shelfId)continue;
       const apart=Math.hypot(a.height-b.height,a.front-b.front);
-      if(apart>.05&&apart<holes.diameterMm+WEB)issue(d.panelId,`${code(d.panelId)}: agujeros de ${code(a.shelfId)} y ${code(b.shelfId)} quedan casi encimados. Cambiá cuántos llevan hacia arriba o hacia abajo.`);
+      if(apart>.05&&apart<holes.diameterMm+WEB)issue(d.panelId,`${code(d.panelId)}: agujeros de ${named(a.shelfId)} y ${named(b.shelfId)} quedan casi encimados. Cambiá cuántos llevan hacia arriba o hacia abajo.`);
     }
     // A divider drilled from both faces at the same place.
     const other=d.face==='right'?drillings.get(`${d.panelId}|left`):undefined;

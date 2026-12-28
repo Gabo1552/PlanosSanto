@@ -71,8 +71,8 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
 /** 0.8.45 (UX-13): the controls that fix the sheet live in another tab. `onReveal` shows them (synchronously) before
  *  «Ir a corregir» focuses one; `onProblem` tells the editor the last composed sheet does not fit, to flag that tab. */
 /** 0.8.50: `onFixElsewhere` opens what is not a control of Planos A4 (a note, Muebles); without it that problem has no
- *  button. `orderFailed`: placa y cantos were asked for and could not be read. `guideCount`: furniture in the exported PDF. */
-export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,pendingReason,activeFurnitureId,onActivate,onReveal,onProblem,onFixElsewhere,orderFailed=false,guideCount=project.furniture.length}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void;onReveal?:()=>void;onProblem?:(problem:boolean)=>void;onFixElsewhere?:(place:FixPlace,furnitureId:string)=>void;orderFailed?:boolean;guideCount?:number}){
+ *  button. `reading` (0.8.58): the order of Largo and Ancho is still being read; the sheet shows, but it is not given out yet. `orderFailed`: placa y cantos were asked for and could not be read. `guideCount`: furniture in the exported PDF. */
+export default function A4SheetPreview({project,textures,references,pending,hardware,disabled=false,reading=false,pendingReason,activeFurnitureId,onActivate,onReveal,onProblem,onFixElsewhere,orderFailed=false,guideCount=project.furniture.length}:{project:Project;textures?:TextureImages;references?:OrderReferences;pending?:readonly string[];hardware?:A4HardwareSource;disabled?:boolean;reading?:boolean;pendingReason?:string;activeFurnitureId?:string;onActivate?:(furnitureId:string)=>void;onReveal?:()=>void;onProblem?:(problem:boolean)=>void;onFixElsewhere?:(place:FixPlace,furnitureId:string)=>void;orderFailed?:boolean;guideCount?:number}){
   const [composed,setComposed]=useState<Composed>(),[sheet,setSheet]=useState<Sheet>(),[attempt,setAttempt]=useState(0),[page,setPage]=useState(0),[synced,setSynced]=useState<string>(),[note,setNote]=useState<{text:string;live:string}>(),[pendingFix,setPendingFix]=useState<{id:string;place:FixPlace}>();
   const blockedId=useId(),copyButton=useRef<HTMLButtonElement>(null);
   // A sheet of another project or set of furniture is never shown as "the previous version"; dropping it releases its URL.
@@ -98,7 +98,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
   // The previous sheet stays on screen until its replacement exists; only then is its URL released.
   useEffect(()=>{const url=sheet?.url;return()=>{if(url)URL.revokeObjectURL(url);};},[sheet?.url]);
   const current=composed?.project===project&&composed?.references===references&&composed?.pending===pending&&composed?.hardware===hardware&&composed?.attempt===attempt?composed:undefined;
-  const fresh=!!current&&!current.error,pages=sheet?.list.length||project.furniture.length,shown=Math.min(page,Math.max(0,pages-1));
+  const fresh=!!current&&!current.error&&!reading,pages=sheet?.list.length||project.furniture.length,shown=Math.min(page,Math.max(0,pages-1));
   const go=(next:number)=>setPage(Math.max(0,Math.min(pages-1,next)));
   function keys(event:KeyboardEvent<HTMLElement>){
     if(pages<2||(event.target as HTMLElement).closest('textarea,input'))return;
@@ -109,7 +109,7 @@ export default function A4SheetPreview({project,textures,references,pending,hard
   // keep the whole meaning in their accessible names.
   const alone=project.furniture.length===1&&guideCount>1,openLabel=alone?'Abrir solo este mueble':'Abrir PDF',saveLabel=alone?'Descargar solo este mueble':'Descargar vista previa';
   const coverage=referenceCoverage(project,references,pending||[]),waiting=references?coverage.pending:0,missing=coverage.total-coverage.covered-waiting,doubts=edgesToReview(project,references);
-  const status=disabled?pendingReason||'Aplicá o cancelá los cambios de visibilidad para preparar la hoja completa.':!current?(sheet?'Actualizando…':'Componiendo la hoja con piezas, cotas y anotaciones…'):current.error!==undefined?'La hoja no se actualizó':sheet?'Hoja lista':'';
+  const status=disabled?pendingReason||'Aplicá o cancelá los cambios de visibilidad para preparar la hoja completa.':!current||(reading&&current.error===undefined)?(sheet?'Actualizando…':'Componiendo la hoja con piezas, cotas y anotaciones…'):current.error!==undefined?'La hoja no se actualizó':sheet?'Hoja lista':'';
   // One live region: an action's notice is announced in place of the state and gives way when the state changes.
   const setNotice=(text:string)=>setNote({text,live:status}),live=note&&note.live===status?note.text:status,acting=live!==status;
   async function copy(){
@@ -157,14 +157,14 @@ export default function A4SheetPreview({project,textures,references,pending,hard
         <button type="button" disabled={shown>=pages-1} aria-keyshortcuts="PageDown Alt+ArrowRight" onClick={()=>go(shown+1)}>Siguiente <span aria-hidden="true">›</span></button>
       </div>}
       <nav aria-label="Acciones de vista previa">{!disabled&&sheet&&(fresh?<><a href={sheet.url} target="_blank" rel="noreferrer" aria-label={openLabel} title="PDF real del exportador. Si la vista previa no se ve en SketchUp, abrilo acá.">Abrir</a><a href={sheet.url} download={sheet.fileName} aria-label={saveLabel} title={sheet.fileName}>Descargar</a></>:<><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-label={openLabel} aria-describedby={blockedId} title={BLOCKED_REASON}>Abrir</a><a role="link" tabIndex={0} className="a4-link-disabled" aria-disabled="true" aria-label={saveLabel} aria-describedby={blockedId} title={BLOCKED_REASON}>Descargar</a><span id={blockedId} className="sr-only">{BLOCKED_REASON}</span></>)}
-        <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
+        <button ref={copyButton} type="button" className="a4-copy-table" disabled={!project.furniture.length||reading} title="Copia el listado de piezas separado por tabulaciones" onClick={()=>void copy()}>Copiar tabla</button></nav>
       {!disabled&&sheet&&(notices=>!!notices?.length&&<small className="a4-sheet-notice" data-testid="a4-sheet-notice">{notices.join(' ')}</small>)(sheet.list[shown]?.notices)}
       {!disabled&&sheet&&(advice=>advice&&<small className="a4-sheet-notice" data-testid="a4-sheet-fit">{advice.lead??'El listado sigue en la hoja 2.'} {advice.detail} Para que entre en una sola hoja: {advice.action}</small>)(sheet.list.find(p=>p.fit&&p.furnitureId===sheet.list[shown]?.furnitureId)?.fit)}
     </header>
     {!disabled&&<>
       {current?.error!==undefined&&<FitProblem error={current.error} stale={!!sheet} onRetry={()=>setAttempt(n=>n+1)} onFix={reachable?fix:undefined}/>}
       {sheet&&<>
-        <div className={`a4-sheet-frame${fresh?'':' is-stale'}`}>{!current&&<span className="a4-stale-badge" aria-hidden="true">Actualizando…</span>}<iframe key={`${sheet.url}#${shown}`} title="PDF A4 generado" src={`${sheet.url}#page=${shown+1}&view=FitH&toolbar=0`} data-pdf-bytes={sheet.bytes} data-stale={fresh?undefined:'true'}/></div>
+        <div className={`a4-sheet-frame${fresh?'':' is-stale'}`}>{(!current||reading)&&<span className="a4-stale-badge" aria-hidden="true">Actualizando…</span>}<iframe key={`${sheet.url}#${shown}`} title="PDF A4 generado" src={`${sheet.url}#page=${shown+1}&view=FitH&toolbar=0`} data-pdf-bytes={sheet.bytes} data-stale={fresh?undefined:'true'}/></div>
       </>}
     </>}
   </section>;

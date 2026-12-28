@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {request} from './bridge';
 import {mm} from '../../lib/model';
-import {catalogComplete,completeness,cutFields,cutText,parseCut,plural,readCutText,type CutField,type MaderaCut} from './workshopRules';
+import {catalogComplete,completeness,cutFields,cutText,moduleRepeatText,parseCut,plural,readCutText,type CutField,type MaderaCut,type RepeatedModule} from './workshopRules';
 import CatalogV2Tools,{CompatibleEdges,ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type MaterialOptimization,type OptimizationMethod} from './sheetOptimizer';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,unplacedCount,unplacedText,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
@@ -27,7 +27,7 @@ export type OrderRow={id:string;include:boolean;excludeReason:string;detail:stri
 export type Geometry={lengths:number[];bounds:{min:number[];max:number[]};scales:number[];mirrored:boolean;rectangular:boolean;vertices:number[][];triangles:number[][]};
 export type OrderPlan={schema:1;fingerprint:string;catalogRevision:number;profile:{encoding:string;decimal:string;header:boolean};rows:OrderRow[];geometry:Record<string,Geometry>;detailCode?:'none'|'module_piece'|'module_piece_if_any';codes?:Record<string,string>};
 /** 0.8.20 «Maderera»: todas las piezas de los muebles analizados, por placa (Workshop#boards). */
-type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];unlinkedEdges?:UnlinkedEdges;guideUnsaved?:boolean;/** 0.8.56: lo mandado en el último TXT de cada placa. */sent?:Sent};
+type BoardsResult={plan:OrderPlan;catalog:Catalog;modelName:string;boards:ProjectBoard[];outside:OutsidePiece[];unlinkedEdges?:UnlinkedEdges;repeatedModules?:RepeatedModule[];guideUnsaved?:boolean;/** 0.8.56: lo mandado en el último TXT de cada placa. */sent?:Sent};
 type SentReply={sent?:Sent;/** El TXT se guardó y no se pudo recordar. */sentNotice?:string};
 type TxtFile={key:string;name:string;sku:string;thicknessMm:number;edges:BoardEdge[];pieces:number;textRows:number;rotated:number};
 type TxtResult=SentReply&{cancelled?:boolean;path:string;guideUnsaved?:boolean;openId?:string;fileName?:string}&TxtFile;
@@ -52,7 +52,7 @@ const portalHint=(file:Pick<TxtFile,'name'|'thicknessMm'|'edges'>)=>`En el porta
  * piezas igual que el PDF; si falta o tiene un nombre incompleto, Ruby usa la última guía guardada y lo avisa. */
 type WindowGuide=()=>GuideFurniture[]|undefined;
 const withGuide=(windowGuide?:WindowGuide)=>{try{const furniture=windowGuide?.();return furniture?{furniture}:{};}catch{return {};}};
-export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads=0,onRefresh,model}:{onRefresh?:()=>Promise<boolean>;/** 0.8.53: el modelo analizado y los muebles de la guía, para contar todas las piezas. */model?:ControlModel;onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void;/** 0.8.50: ficha de la biblioteca en Materiales. */onEditMaterial?:(catalogId:string)=>void;/** Fila de la pieza en Piezas. */onShowPiece?:(id:string)=>void;/** Cambia cuando la ventana releyó el modelo: Maderera vuelve a pedir sus datos sin cerrar lo que se mira. */modelReads?:number}){
+export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChange,embedded=false,initialCatalogId,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,onGoToFurniture,modelReads=0,onRefresh,model}:{/** 0.8.58: ir a Muebles, para cambiar un módulo repetido. */onGoToFurniture?:()=>void;onRefresh?:()=>Promise<boolean>;/** 0.8.53: el modelo analizado y los muebles de la guía, para contar todas las piezas. */model?:ControlModel;onClose:()=>void;initialTab?:'catalog'|'order';onDirtyChange?:(dirty:boolean)=>void;embedded?:boolean;initialCatalogId?:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void;/** 0.8.50: ficha de la biblioteca en Materiales. */onEditMaterial?:(catalogId:string)=>void;/** Fila de la pieza en Piezas. */onShowPiece?:(id:string)=>void;/** Cambia cuando la ventana releyó el modelo: Maderera vuelve a pedir sus datos sin cerrar lo que se mira. */modelReads?:number}){
  const boards=initialTab==='order';
  const [busy,setBusy]=useState(false),[activity,setActivity]=useState({label:'',action:''}),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[exported,setExported]=useState<{text:string;file?:ExportedFile;missing?:boolean}>(),[listOpen,setListOpen]=useState(false);
  const dialog=useRef<HTMLElement>(null),restoreFocus=useRef<HTMLElement|null>(null);
@@ -81,7 +81,7 @@ export default function WorkshopPanel({onClose,initialTab='catalog',onDirtyChang
   <div className="workshop-body">
    <p role="status" aria-live="polite" className={`workshop-live${busy?' workshop-busy':''}`}>{status}</p>{error&&<div className="workshop-error-row"><p role="alert" className="workshop-error">{error}</p></div>}
    {!busy&&exported&&exported.text===notice&&<div className="workshop-export-actions">{exported.missing&&<button type="button" onClick={showList}>Ver qué falta</button>}{exported.file&&<ExportOpenActions file={exported.file} onError={setError}/>}</div>}
-   {boards?<BoardsSection onRefresh={onRefresh} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} modelReads={modelReads} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file,missing)=>{setNotice(text);setExported(file||missing?{text,file,missing}:undefined);}} model={model} listOpen={listOpen} setListOpen={setListOpen} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
+   {boards?<BoardsSection onRefresh={onRefresh} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} onGoToFurniture={onGoToFurniture} modelReads={modelReads} windowGuide={windowGuide} optimizationTarget={optimizationTarget} busy={busy} run={run} label={label} notify={(text,file,missing)=>{setNotice(text);setExported(file||missing?{text,file,missing}:undefined);}} model={model} listOpen={listOpen} setListOpen={setListOpen} keepFocus={keepFocus} current={busy?activity.action:''}/>:<CatalogSection busy={busy} dirty={dirty} mark={mark} run={run} label={label} notify={setNotice} initialCatalogId={initialCatalogId}/>}
   </div></section></div>;
 }
 
@@ -89,7 +89,7 @@ type Run=(operation:()=>Promise<void>,label?:string,action?:string,keep?:boolean
 type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>string;notify:(text:string,file?:ExportedFile,missing?:boolean)=>void};
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
-function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,modelReads,onRefresh,model,listOpen,setListOpen}:SectionProps&{model?:ControlModel;listOpen:boolean;setListOpen:(open:boolean)=>void;onRefresh?:()=>Promise<boolean>;modelReads:number;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
+function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,onGoToFurniture,modelReads,onRefresh,model,listOpen,setListOpen}:SectionProps&{onGoToFurniture?:()=>void;model?:ControlModel;listOpen:boolean;setListOpen:(open:boolean)=>void;onRefresh?:()=>Promise<boolean>;modelReads:number;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
  const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen),[detail,setDetail]=useState(false);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
@@ -148,6 +148,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
  // El aviso de un TXT es de esa placa: al abrir otra se va.
  const opened=(key:string)=>{if(lastExport.current&&lastExport.current!==key){lastExport.current='';notify('');}};
  const cutSummary=method==='experto'?'Experto · disco 4,4 mm · refilado 10 mm total':`General · disco ${mm(cut.kerfMm)} mm · refilado ${mm(cut.trimMm)} mm${cut.allowRotate?' · gira sin veta':''} · canto +${mm(cut.edgeExtraMm)} mm por tira`;
+ const repeated=moduleRepeatText(data?.repeatedModules);
  const toggleSettings=()=>setSettingsOpen(open=>{const next=!open;try{window.localStorage.setItem(SETTINGS_KEY,next?'1':'0');}catch{/* solo de sesión */}return next;});
  return <>
   <div className="workshop-toolbar">
@@ -164,6 +165,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
    </fieldset>}
   </div>}
   {control&&<PieceControlView control={control} open={listOpen} onToggle={setListOpen}/>}
+  {repeated&&<p className="workshop-hint workshop-note" role="note">{repeated}{onGoToFurniture&&<> <button type="button" disabled={busy} onClick={onGoToFurniture}>Ir a Muebles</button></>}</p>}
   {data?.sent&&<SentChanges sent={data.sent} data={data}/>}
   {data?.guideUnsaved&&<p className="workshop-hint workshop-note" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; el TXT usa los nombres de la última guía guardada.</p>}
   {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} unassigned={unassigned} counted methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} refreshing={busy} exporting={current} onExport={exportBoard} onHighlight={highlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} onOpen={opened} onDetail={setDetail}>

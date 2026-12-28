@@ -21,7 +21,11 @@ const isMirrored=(t:number[])=>t[0]*(t[5]*t[10]-t[6]*t[9])-t[4]*(t[1]*t[10]-t[2]
 
 /** Tolerances of the physical equivalence used to group name suggestions (0.8.26). */
 export const PHYSICAL_TOLERANCE_MM=0.5,SHAPE_TOLERANCE=0.002;
-type Physical={piece:Piece;scales:number[];mirrored:boolean;material:string;grain:number|null;rectangular:boolean|null;fill:number;skin:number};
+/** Share of its box that a board has to lack to be compared by where it lacks it: over the noise of a drawing, under a hinge cup. */
+const SMALLEST_CUT=0.0005;
+type Physical={piece:Piece;scales:number[];mirrored:boolean;material:string;grain:number|null;rectangular:boolean|null;fill:number;skin:number;size:number[];missing?:Missing};
+/** 0.8.58: what a shaped board lacks of its box: where its middle is, from the middle of the box, and how it spreads (mm and mm²). */
+type Missing={middle:number[];spread:number[][]};
 /** Shape invariants in the piece's own scaled axes: how much of its box the solid fills and how much of the box
  *  surface it has. Rectangular boards give 1 and 1; a notch, a bevel or a hole lowers them. Independent of
  *  vertex order and of the local origin, so equal boards drawn as different definitions still match. */
@@ -30,18 +34,38 @@ function physical(p:Piece):Physical{
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(const x of v)for(let i=0;i<3;i++){if(x[i]<min[i])min[i]=x[i];if(x[i]>max[i])max[i]=x[i];}
   const size=max.map((m,i)=>m-min[i]);
+  const center=min.map((m,i)=>(m+max[i])/2),first=[0,0,0],second=[[0,0,0],[0,0,0],[0,0,0]];
   let volume=0,area=0;
   for(const [a,b,c] of p.mesh.triangles){
     const [ax,ay,az]=v[a],[bx,by,bz]=v[b],[cx,cy,cz]=v[c];
     volume+=(ax*(by*cz-bz*cy)-ay*(bx*cz-bz*cx)+az*(bx*cy-by*cx))/6;
+    // Moments of the tetrahedron from the middle of the box: they do not depend on how the faces are triangulated.
+    const q=[v[a],v[b],v[c]].map(x=>x.map((n,i)=>n-center[i])),[A,B,C]=q,part=(A[0]*(B[1]*C[2]-B[2]*C[1])-A[1]*(B[0]*C[2]-B[2]*C[0])+A[2]*(B[0]*C[1]-B[1]*C[0]))/6;
+    const sum=[0,1,2].map(i=>A[i]+B[i]+C[i]);
+    for(let i=0;i<3;i++){first[i]+=part*sum[i]/4;for(let j=0;j<3;j++)second[i][j]+=part*(sum[i]*sum[j]+A[i]*A[j]+B[i]*B[j]+C[i]*C[j])/20;}
     const ux=bx-ax,uy=by-ay,uz=bz-az,wx=cx-ax,wy=cy-ay,wz=cz-az;
     area+=Math.hypot(uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx)/2;
   }
   const box=size[0]*size[1]*size[2],skin=2*(size[0]*size[1]+size[1]*size[2]+size[0]*size[2]);
+  // The box has its middle at the origin: what is missing weighs the opposite of what is there.
+  const sign=volume<0?-1:1,gone=box-Math.abs(volume);
+  const missing=box>0&&gone/box>SMALLEST_CUT?{middle:first.map(n=>-sign*n/gone),spread:second.map((row,i)=>row.map((n,j)=>((i===j?box*size[i]**2/12:0)-sign*n)/gone))}:undefined;
   const faces=[...new Set((p.mesh.faceMaterials||[]).flatMap(m=>[m.front?.id,m.back?.id]).filter(Boolean))].sort();
   const axis=p.metadata?.grainAxis;
   return {piece:p,scales,mirrored:isMirrored(t),material:JSON.stringify([p.metadata?.material?.id??null,faces]),
-    grain:axis===undefined?null:size[axis],rectangular:p.metadata?.rectangular??null,fill:box>0?Math.abs(volume)/box:0,skin:skin>0?area/skin:0};
+    grain:axis===undefined?null:size[axis],rectangular:p.metadata?.rectangular??null,fill:box>0?Math.abs(volume)/box:0,skin:skin>0?area/skin:0,size,missing};
+}
+/** Every way of laying one box over another of the same size without mirroring it: where each axis goes and its sense. */
+const TURNS=[[0,1,2],[1,2,0],[2,0,1],[0,2,1],[2,1,0],[1,0,2]].flatMap((axes,n)=>[1,-1].flatMap(x=>[1,-1].map(y=>({axes,senses:[x,y,x*y*(n<3?1:-1)]}))));
+/** Millimetres that the middle and the spread of the missing part may move for two boards to be the same one. */
+const CUT_TOLERANCE=1;
+/** 0.8.58: the same amount of notch or hole in another place is another board. */
+function sameCut(a:Physical,b:Physical):boolean{
+  if(!a.missing||!b.missing)return !a.missing===!b.missing;
+  const m=a.missing,n=b.missing;
+  return TURNS.some(({axes,senses})=>axes.every((to,i)=>Math.abs(a.size[i]-b.size[to])<=PHYSICAL_TOLERANCE_MM)
+    &&axes.every((to,i)=>Math.abs(m.middle[i]-senses[i]*n.middle[to])<=CUT_TOLERANCE)
+    &&axes.every((to,i)=>axes.every((too,j)=>Math.abs(m.spread[i][j]-senses[i]*senses[j]*n.spread[to][too])<=CUT_TOLERANCE*(a.size[i]+a.size[j])/2)));
 }
 /** A board that fills its whole box: its mirrored copy is the same board to cut. */
 const plainBoard=(a:Physical)=>Math.abs(a.fill-1)<=SHAPE_TOLERANCE&&Math.abs(a.skin-1)<=SHAPE_TOLERANCE;
@@ -53,7 +77,7 @@ function equivalent(a:Physical,b:Physical,anyHand=false){
   if((a.grain===null)!==(b.grain===null)||(a.grain!==null&&!near(a.grain,b.grain!)))return false;
   // Instances of one definition with the same scale share their mesh: equal shape by construction.
   if(a.piece.definition&&a.piece.definition===b.piece.definition&&a.scales.every((v,i)=>Math.abs(v-b.scales[i])<=1e-8))return true;
-  return Math.abs(a.fill-b.fill)<=SHAPE_TOLERANCE&&Math.abs(a.skin-b.skin)<=SHAPE_TOLERANCE;
+  return Math.abs(a.fill-b.fill)<=SHAPE_TOLERANCE&&Math.abs(a.skin-b.skin)<=SHAPE_TOLERANCE&&sameCut(a,b);
 }
 /**
  * Physical equivalence for name suggestions (0.8.26), across definitions: sorted measures within ±0,5 mm,

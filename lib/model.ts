@@ -42,7 +42,10 @@ export const rawDocumentSchema = z.object({
   exporter:z.object({name:z.literal('Planos Santo Ruby'),version:z.enum(['0.2.0','0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1','0.6.2','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.7.0','0.7.1','0.7.2','0.7.3','0.7.4','0.7.5','0.8.0','0.8.1','0.8.2','0.8.3','0.8.4','0.8.5','0.8.6','0.8.7','0.8.8','0.8.9','0.8.10','0.8.11','0.8.12','0.8.13','0.8.14','0.8.15','0.8.16','0.8.17','0.8.18','0.8.19','0.8.20','0.8.21','0.8.22','0.8.23','0.8.24','0.8.25','0.8.26','0.8.27','0.8.28','0.8.29','0.8.30','0.8.31','0.8.32','0.8.33','0.8.34','0.8.35','0.8.36','0.8.37','0.8.38','0.8.39','0.8.40','0.8.41','0.8.42','0.8.43','0.8.44','0.8.45','0.8.46','0.8.47','0.8.48','0.8.49','0.8.50','0.8.51','0.8.52','0.8.53','0.8.54','0.8.55','0.8.56','0.8.57','0.8.58']),sketchupVersion:z.string().max(100),modelGuid:z.string().min(1).max(200),modelName:z.string().max(200),exportedAt:z.iso.datetime(),selectionPaths:z.array(z.string()).min(1).max(MAX_FURNITURE),reviewed:z.literal(true),warnings:z.array(z.string().max(500)).max(500)}).optional(),
 });
 export type RawDocument = z.infer<typeof rawDocumentSchema>;
-export type Piece = { id: string; code: string; name: string; definition?: string; mesh: Mesh; transform: number[]; dimensions: Vec3; quantity: 1; warnings: string[]; metadata?:NodeMetadata };
+export type Piece = { id: string; code: string; name: string; definition?: string; mesh: Mesh; transform: number[]; dimensions: Vec3; quantity: 1; warnings: string[]; metadata?:NodeMetadata;
+  /** 0.8.58: la veta va a lo largo del lado más corto: Largo y Ancho se escriben al revés que `dimensions` (de mayor a menor), como en
+   * Piezas y el TXT. Sale de la lectura de Piezas (ui/cutSides), nunca se guarda y no cambia la geometría. */
+  grainShort?:true };
 export const noteSchema = z.object({
   id: z.uuid(), pieceId: z.string().min(1).max(1000), anchor: vec3,
   position: z.tuple([number.min(16).max(734), number.min(22).max(528)]),
@@ -219,6 +222,8 @@ export function applyEdit(project: Project, input: unknown): Project {
 export function toEdit(p: Project): Edit {
   return { revision: p.revision, furniture: p.furniture.map(f => ({ id: f.id, explosion: f.explosion, zoom: f.zoom, pieces: f.pieces.map(p => ({ id: p.id, name: p.name })), groupIdentical:f.groupIdentical||false, hiddenDimensions:f.hiddenDimensions||[], ...(f.dimensionDisplay?{dimensionDisplay:normalizeDimensionDisplay(f.dimensionDisplay)}:{}), presentation:f.presentation||{}, notes: f.notes })) };
 }
+/** Largo, Ancho y Espesor como se escriben en listas y hojas: con veta, el largo es la medida a lo largo de la veta. */
+export const listedMeasures=(p:{dimensions:Vec3;grainShort?:true}):Vec3=>p.grainShort?[p.dimensions[1],p.dimensions[0],p.dimensions[2]]:p.dimensions;
 /** Printed and exported measures (PDF A4, CSV, TXT, cotas): decimal comma, no thousands separator («2400», «1193,05»). */
 export const plainMm = (n: number) => Number(n.toFixed(2)).toLocaleString('es-AR', { maximumFractionDigits: 2, useGrouping: false });
 // On-screen measures only (outputs use plainMm). 0.8.26: thousands grouped by hand. The ICU of Chromium 88 (SketchUp 2022) does not

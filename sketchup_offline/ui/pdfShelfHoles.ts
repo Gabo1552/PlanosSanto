@@ -2,7 +2,7 @@
 // a escala. Lo mínimo para marcar: de qué altura a qué altura van los agujeros de cada estante y a qué distancia del frente las
 // columnas; lo que vale para toda la hoja (cada cuánto, diámetro, profundidad) se dice una sola vez arriba.
 // Va al final de las hojas del mueble y solo si tiene estantes marcados. Las cuentas son de lib/shelfHoles.
-import {rgb,type PDFPage} from 'pdf-lib';
+import {degrees,rgb,type PDFPage} from 'pdf-lib';
 import {plainMm,type Furniture} from '../../lib/model';
 import {piecePlaces} from '../../lib/placement';
 import {printedName} from '../../lib/pieceGroups';
@@ -12,7 +12,7 @@ import {band,line,linesFor,text,type Fonts,type Metrics} from './pdf';
 
 const L=A4_LAYOUT,MM=72/25.4,PAGE_H=210*MM,LEFT=L.margin*MM,WIDTH=(L.tableX+L.tableWidth-L.margin)*MM,TOP=L.contentTop*MM+2*MM,BOTTOM=L.contentBottom*MM;
 const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46),RULE=rgb(0.72,0.77,0.82),AMBER=rgb(0.6,0.36,0),BOARD=rgb(0.97,0.96,0.93),SHELF=rgb(0.86,0.83,0.76);
-const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12;
+const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12,FRONT=8,FRONT_ROOM=4.5*MM;
 export const SHELF_HOLES_TITLE='AGUJEROS PARA ESTANTES REGULABLES';
 
 type Part=DrillingGroup&{part?:string};
@@ -45,7 +45,7 @@ export function shelfHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   const holes=f.shelfHoles;if(!holes?.shelves.length)return {pages:[],notices:[]};
   const {drillings,issues}=shelfPlan(f,code),groups=groupDrillings(drillings,code).flatMap(split),notices=issues.map(i=>i.text),size=Math.min(COLUMNS,Math.max(3,groups.length));
   const width=(WIDTH-(size-1)*GAP)/size,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
-  const intro=linesFor(`Alturas desde abajo, un agujero cada ${plainMm(holes.stepMm)} mm. Distancias desde el frente. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad.`,WIDTH-4*MM,fonts.regular,INTRO);
+  const intro=linesFor(`Alturas desde el canto de abajo de cada pieza, un agujero cada ${plainMm(holes.stepMm)} mm. Distancias desde el canto marcado FRENTE. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad.`,WIDTH-4*MM,fonts.regular,INTRO);
   const blocks=groups.map((group):Block=>{
     const d=group.drilling,also=(mirrored:boolean)=>{const own=group.also.filter(a=>a.mirrored===mirrored);return own.length?[`${mirrored?'Igual y espejado':'Igual'}: ${own.map(a=>`${code(a.drilling.panelId)} ${where(f,a.drilling)}`).join('; ')}`]:[];};
     return {group,title:linesFor(`${code(d.panelId)} ${name.get(d.panelId)}`,width,fonts.regular,TITLE),
@@ -85,7 +85,7 @@ function panel(page:PDFPage,d:Drilling,box:{x:number;top:number;width:number;bot
   const font=fonts.regular,wide=(s:string,size=FONT)=>font.widthOfTextAtSize(s,size),fronts=[...new Set(d.holes.map(h=>h.front))].sort((a,b)=>a-b);
   // Shelves of different depth have their own columns: each one says its distances beside its heights, not under the board.
   const uneven=new Set(d.shelves.map(s=>s.fronts.join('|'))).size>1,under=uneven?2*MM:(fronts.length+1)*LEADING+2*MM;
-  const drawTop=box.top+LEADING+1*MM,room=box.bottom-under-drawTop,sideMax=box.width*.62-7*MM;
+  const drawTop=box.top+1*MM,room=box.bottom-under-drawTop,sideMax=box.width*.62-7*MM;
   const range=(s:Drilling['shelves'][number])=>heightsRange(s.heights,step);
   const write=(size:number,together:boolean)=>[...d.shelves].reverse().map((shelf):Beside=>{
     const own=`${code(shelf.pieceId)}${uneven?`: a ${shelf.fronts.map(plainMm).join(' y ')}`:''}`;
@@ -94,16 +94,19 @@ function panel(page:PDFPage,d:Drilling,box:{x:number;top:number;width:number;bot
   });
   const roomy=write(VALUE,false),beside=roomy.reduce((sum,b)=>sum+b.height,0)<=room?roomy:write(FONT,true);
   const side=Math.min(box.width*.62,Math.max(16*MM,...beside.flatMap(b=>[...b.small.map(s=>wide(s)),...b.big.map(s=>wide(s,b.size))]))+7*MM);
-  const scale=Math.min((box.width-side)/d.width,room/d.height),w=d.width*scale,h=d.height*scale,base=drawTop+h;
+  const scale=Math.min((box.width-side-FRONT_ROOM)/d.width,room/d.height),w=d.width*scale,h=d.height*scale,base=drawTop+h;
   // The front goes on the side where it is seen when looking at that face from inside the furniture.
-  const frontLeft=d.face==='right',boardX=frontLeft?box.x:box.x+box.width-w,X=(front:number)=>frontLeft?boardX+front*scale:boardX+w-front*scale,Y=(height:number)=>base-height*scale;
+  const frontLeft=d.face==='right',boardX=frontLeft?box.x+FRONT_ROOM:box.x+box.width-FRONT_ROOM-w,X=(front:number)=>frontLeft?boardX+front*scale:boardX+w-front*scale,Y=(height:number)=>base-height*scale;
   page.drawRectangle({x:boardX,y:PAGE_H-base,width:w,height:h,color:BOARD});
   for(const s of d.shelves){
     const x1=X(Math.max(0,s.from)),x2=X(Math.min(d.width,s.to));
     page.drawRectangle({x:Math.min(x1,x2),y:PAGE_H-Y(s.bottom),width:Math.abs(x2-x1),height:s.thickness*scale,color:SHELF});
   }
   for(const [a,b] of d.outline)line(page,X(a[0]),Y(a[1]),X(b[0]),Y(b[1]),INK,0.8);
-  text(page,'FRENTE',frontLeft?boardX:boardX+w-wide('FRENTE',7),drawTop-LEADING,7,font,BLUE);
+  // 0.8.58: along the front edge, thick: written over the board it read as the name of the upper edge.
+  const frontX=X(0),word=wide('FRENTE',FRONT);
+  line(page,frontX,drawTop,frontX,base,BLUE,2.4);
+  page.drawText('FRENTE',{x:frontLeft?frontX-3:frontX+3+FRONT*.72,y:PAGE_H-(drawTop+base)/2-word/2,size:FRONT,font,color:BLUE,rotate:degrees(90)});
   const seen=new Set<string>();
   for(const o of d.holes){
     const key=`${o.height}|${o.front}`;if(seen.has(key))continue;seen.add(key);

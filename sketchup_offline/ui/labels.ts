@@ -1,6 +1,6 @@
 import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, setLineWidth, setStrokingColor, TextRenderingMode, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import type { Project } from '../../lib/model';
+import { listedMeasures, type Project } from '../../lib/model';
 import { A4FitError, hasEdgeMap, orderReference, type OrderReferences } from './pdf';
 import { compositeCode } from './names';
 import release from '../version.json';
@@ -58,7 +58,7 @@ export function labelItems(project:Project,references?:OrderReferences,pending?:
       const reference=references?orderReference(references[p.id]):undefined,state:LabelState=waiting.has(p.id)?'pending':reference?'order':'none';
       const ordered=state==='order'?reference:undefined,ids=copies.get(p.code)!;
       const oriented=!!ordered&&typeof ordered.base==='number'&&typeof ordered.height==='number'&&ordered.base>0&&ordered.height>0;
-      const measures:[number,number,number]=oriented?[ordered!.base!,ordered!.height!,p.dimensions[2]]:[p.dimensions[0],p.dimensions[1],p.dimensions[2]];
+      const measures:[number,number,number]=oriented?[ordered!.base!,ordered!.height!,p.dimensions[2]]:[...listedMeasures(p)];
       const item:LabelItem={furnitureId:f.id,furnitureName:f.name,pieceId:p.id,code:reference?.code||compositeCode(f.naming?.moduleCode,p.code),name:p.name.trim(),measures,oriented,state,copy:ids.indexOf(p.id)+1,copies:ids.length};
       if(ordered&&hasEdgeMap(ordered))item.edgeMap=[...ordered.edgeMap];
       if(ordered&&validLot(ordered.lot))item.lot=ordered.lot;
