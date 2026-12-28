@@ -27,7 +27,8 @@ export default function ShelfHolesPanel({furniture:f,selectedId,codeOf,disabled,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- solo dependen de la geometría, el frente y los nombres
   const candidates=useMemo(()=>shelfCandidates(f),[pieces,naming,referenceTransform]);
   const marked=f.shelfHoles?.shelves||[],code=(id:string)=>codeOf(id)||pieces.find(p=>p.id===id)?.code||'';
-  const plan=useMemo(()=>marked.length?shelfPlan(f,code):undefined,[f]);// eslint-disable-line react-hooks/exhaustive-deps
+  // Girar la vista o mover una cota no cambia los agujeros: no se vuelven a calcular.
+  const plan=useMemo(()=>marked.length?shelfPlan(f,code):undefined,[pieces,naming,referenceTransform,f.shelfHoles,f.groupIdentical]);// eslint-disable-line react-hooks/exhaustive-deps
   if(!candidates.length&&!marked.length)return null;
   const current=candidates.find(c=>c.piece.id===selectedId),own=marked.find(s=>s.pieceId===selectedId);
   const proposed=candidates.filter(c=>c.named&&!marked.some(s=>s.pieceId===c.piece.id)).map(c=>c.piece.id);

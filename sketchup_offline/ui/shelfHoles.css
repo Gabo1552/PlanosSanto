@@ -25,3 +25,4 @@
 .shelf-holes-all{margin-top:12px;width:100%;min-height:36px}
 .shelf-holes-issues{margin:12px 0 0;padding:8px 10px;list-style:none;border-radius:6px;background:#fff1c9;font-size:13px}
 .shelf-holes-issues li+li{margin-top:6px}
+.ux-shell .shelf-holes-marked button[aria-pressed=true]:hover:not(:disabled),.ux-shell .shelf-holes-choice button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}
