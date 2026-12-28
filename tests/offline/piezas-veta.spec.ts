@@ -5,6 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {updateFromModel} from './fixtures/modules';
 
 // Piezas 0.8.26 · veta por pieza: columna Veta (↕/↔, auto/manual), «Girar veta 90°» y «Veta automática» por fila,
 // sobre la UI empaquetada y el controlador Ruby real con dobles de la API (names_bridge_driver.rb, modo
@@ -92,7 +93,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  grain=await send('__grain_inspect') as Record<string,Grain>;expect(grain['11'].axis).toBe(-1);
 
  // Bloqueos: un contenedor bloqueado deja el aviso en la fila y sin botones; un fallo al girar queda en la fila.
- await send('__names_lock',{persistentId:'2'});await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await send('__names_lock',{persistentId:'2'});await updateFromModel(page);
  await expect(other.locator('.cutlist-grain-blocked')).toHaveText('La pieza o un contenedor está bloqueado.');
  await expect(other.getByRole('button',{name:/Girar veta/})).toHaveCount(0);
  await send('__names_lock',{persistentId:'12'});
@@ -107,7 +108,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await send('__names_undo');grain=await send('__grain_inspect') as Record<string,Grain>;expect(grain['11'].axis).toBe(1);
  await send('__names_undo');grain=await send('__grain_inspect') as Record<string,Grain>;
  expect(grain['11'].axis).toBeNull();expect(grain['11'].definition).toBe(grain['21'].definition);expect(grain['11'].positioned).toBe(0);
- await view.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');
  expect(found).toEqual([]);
 });

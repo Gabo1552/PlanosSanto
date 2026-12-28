@@ -1,4 +1,4 @@
-import {openOptions} from './fixtures/modules';
+import {openOptions,updateFromModel,optionsToggle} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -41,7 +41,6 @@ test('atajos: Alt+número cambia de módulo y Ctrl+S guarda con las mismas prote
  await boot(page,info.outputDir);
  await expect(rail(page,'Muebles')).toHaveAttribute('aria-keyshortcuts','Alt+3');await expect(rail(page,'Muebles')).toHaveAttribute('title',/Alt\+3/);
  await expect(page.getByRole('button',{name:'Guardar guía',exact:true})).toHaveAttribute('aria-keyshortcuts','Control+S');
- await page.keyboard.press('Alt+7');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-keyshortcuts','Alt+7');
  await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');
  await page.keyboard.press('Control+s');await expect(page.getByRole('alert')).toContainText('No se puede guardar. Primero generá las guías en Muebles.');expect(count('save')).toBe(0);
  await page.keyboard.press('Control+Shift+E');await expect(page.getByRole('alert')).toContainText('No se puede exportar');expect(count('pdf')).toBe(0);
@@ -50,7 +49,9 @@ test('atajos: Alt+número cambia de módulo y Ctrl+S guarda con las mismas prote
  // 0.8.51: lo sin guardar de la guía se ve una vez, en la barra; el riel lo sigue diciendo a los lectores de pantalla.
  await expect(page.locator('.ux-project-chip')).toContainText('Sin guardar');await expect(page.locator('.ux-rail-badge')).toHaveCount(0);await expect(rail(page,'Muebles')).toHaveAttribute('title',/Guía sin guardar/);await expect(rail(page,'Muebles')).toHaveAccessibleDescription('Guía sin guardar');
  await name.focus();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);
- await expect(page.getByRole('status').filter({hasText:'Guía guardada'})).toBeVisible();await expect(rail(page,'Muebles')).not.toHaveAttribute('title',/Guía sin guardar/);});
+ await expect(page.getByRole('status').filter({hasText:'Guía guardada'})).toBeVisible();await expect(rail(page,'Muebles')).not.toHaveAttribute('title',/Guía sin guardar/);
+ await page.keyboard.press('Alt+7');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-current','page');await expect(rail(page,'Planos A4')).toHaveAttribute('aria-keyshortcuts','Alt+7');
+});
 
 test('motivo visible del bloqueo de exportar y avisos que se cierran o traen la acción para resolverlos',async({page},info)=>{
  await boot(page,info.outputDir);const exportButton=page.getByRole('button',{name:'Exportar PDF A4',exact:true});
@@ -90,13 +91,13 @@ test('los avisos de éxito se van solos a los 20 s salvo con el puntero encima; 
 
 test('confirmación integrada al descartar cambios: Escape conserva, el botón nombra la acción y el progreso muestra segundos',async({page},info)=>{
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
- const reanalyze=page.getByRole('button',{name:'Actualizar desde el modelo',exact:true});const scans=count('scan');await reanalyze.click();
+ const reanalyze={click:()=>updateFromModel(page)};const scans=count('scan');await reanalyze.click();
  // 0.8.46 (UX-04): la confirmación ofrece conservar (principal, con el foco) o descartar (secundaria).
  const confirm=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(confirm).toBeVisible();await expect(confirm).toContainText('se conservan los nombres, códigos, notas, frentes marcados y piezas ocultas que editaste en 2 muebles');await expect(confirm).toContainText('Descartar los pierde');
  await expect(confirm.getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar','Actualizar y conservar cambios']);
  await expect(confirm.getByRole('button',{name:'Actualizar y conservar cambios',exact:true})).toBeFocused();
- await page.keyboard.press('Escape');await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();await expect(name).toHaveValue('Nombre a conservar');expect(count('scan')).toBe(scans);
- await reanalyze.click();await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);await expect(reanalyze).toBeFocused();
+ await page.keyboard.press('Escape');await expect(confirm).toHaveCount(0);await expect(optionsToggle(page)).toBeFocused();await expect(name).toHaveValue('Nombre a conservar');expect(count('scan')).toBe(scans);
+ await reanalyze.click();await confirm.getByRole('button',{name:'Descartar y actualizar',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);await expect(optionsToggle(page)).toBeFocused();
  // UX-02: con la confirmación abierta los atajos siguen vivos: Ctrl+S la cancela (conserva la edición) y guarda.
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await name.fill('Nombre a guardar');await reanalyze.click();await expect(confirm).toBeVisible();
  const saves=count('save');await page.keyboard.press('Control+s');await expect(confirm).toHaveCount(0);await expect.poll(()=>count('save')).toBe(saves+1);
@@ -130,28 +131,28 @@ test('una guía recién generada o la opción Sincronizar nombres no piden desca
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  const confirm=page.locator('.ux-confirm'),scans=count('scan'),generates=count('generate');
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);
+ await updateFromModel(page);await expect.poll(()=>count('scan')).toBe(scans+1);await expect(confirm).toHaveCount(0);
  // 0.8.50: «Actualizar» también rehace la guía, sin cerrarla.
  await expect.poll(()=>count('generate')).toBe(generates+1);await expect(page.locator('.ux-busy')).toHaveCount(0);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+2);await expect(confirm).toHaveCount(0);await expect(page.locator('.ux-busy')).toHaveCount(0);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect.poll(()=>count('generate')).toBe(generates+3);await expect(confirm).toHaveCount(0);
  // Con la guía guardada sin edición posterior tampoco hay nada que perder.
- await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(confirm).toBeVisible();
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral guardado');await updateFromModel(page);await expect(confirm).toBeVisible();
  await confirm.getByRole('button',{name:'Seguir editando',exact:true}).click();await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);await expect(page.locator('.ux-busy')).toHaveCount(0);
  await openOptions(page);await page.getByRole('checkbox',{name:'Sincronizar nombres de grupos y piezas en SketchUp',exact:true}).check();await page.keyboard.press('Escape');
  await expect(page.locator('#save-state')).not.toHaveText('sin guardar');
- const rescans=count('scan');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect.poll(()=>count('scan')).toBe(rescans+1);await expect(confirm).toHaveCount(0);
+ const rescans=count('scan');await updateFromModel(page);await expect.poll(()=>count('scan')).toBe(rescans+1);await expect(confirm).toHaveCount(0);
 });
 
 test('la confirmación de descarte se cancela al cambiar de sección y Alt+N sigue el orden del riel',async({page},info)=>{
  await boot(page,info.outputDir);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();const name=page.getByLabel('Nombre P01',{exact:true});await name.fill('Nombre a conservar');
- const confirm=page.locator('.ux-confirm');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(confirm).toBeVisible();
+ const confirm=page.locator('.ux-confirm');await updateFromModel(page);await expect(confirm).toBeVisible();
  for(const [key,label] of [['Alt+4','Piezas'],['Alt+5','Herrajes'],['Alt+6','Maderera'],['Alt+7','Planos A4'],['Alt+1','Inicio'],['Alt+2','Materiales'],['Alt+3','Muebles']] as const){
   await page.keyboard.press(key);await expect(rail(page,label)).toHaveAttribute('aria-current','page');await expect(rail(page,label)).toHaveAttribute('aria-keyshortcuts',key);await expect(confirm).toHaveCount(0);
  }
  await expect(name).toHaveValue('Nombre a conservar');
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(confirm).toBeVisible();
+ await updateFromModel(page);await expect(confirm).toBeVisible();
  await rail(page,'Maderera').click();await expect(confirm).toHaveCount(0);await page.keyboard.press('Control+s');await expect.poll(()=>count('save')).toBe(1);
 });
 
@@ -175,7 +176,7 @@ test('los avisos de éxito no pasan a otra sección y se ven como máximo dos a 
  await page.keyboard.press('Alt+3');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(done).toBeVisible();await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral editado');
  // Un error que sigue vigente (cambió el modelo activo) se suma al aviso de éxito y a la confirmación: se ven dos.
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-smart-paint',{detail:{contextChanged:true}})));const alert=page.getByRole('alert');await expect(alert).toContainText('Cambió el modelo activo');
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.locator('.ux-confirm')).toBeVisible();
+ await updateFromModel(page);await expect(page.locator('.ux-confirm')).toBeVisible();
  await expect(page.locator('.ux-notices > *')).toHaveCount(2);await expect(alert).toBeVisible();await expect(done).toHaveCount(0);
  // Al cambiar de sección el error vigente queda; la confirmación se cancela.
  await page.keyboard.press('Alt+1');await expect(rail(page,'Inicio')).toHaveAttribute('aria-current','page');await expect(alert).toContainText('Cambió el modelo activo');await expect(page.locator('.ux-confirm')).toHaveCount(0);

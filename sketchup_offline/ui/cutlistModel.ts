@@ -322,6 +322,6 @@ export function highlightNotice(result:CutlistHighlight):string{
   if(!result.framed)parts.push('No se pudo mover la cámara: buscala por el contorno rojo.');
   if(result.focus==null&&result.context==='mixed')parts.push('Están en módulos distintos: con ‹ › se seleccionan de a una.');
   if(result.context==='unavailable')parts.push('No se pudo abrir el grupo que la contiene: quedó marcada sin seleccionar.');
-  if(result.missing.length)parts.push(`${result.missing.length===1?'1 pieza ya no está':`${result.missing.length} piezas ya no están`} en el modelo: tocá «Actualizar desde el modelo».`);
+  if(result.missing.length)parts.push(`${result.missing.length===1?'1 pieza ya no está':`${result.missing.length} piezas ya no están`} en el modelo: tocá Opciones → «Actualizar desde el modelo».`);
   return parts.join(' ');
 }

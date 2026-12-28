@@ -6,6 +6,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {updateFromModel} from './fixtures/modules';
 
 // 0.8.54: en Windows SketchUp tiene un solo modelo abierto. Con la guía editada sin guardar se abre otro archivo y se
 // vuelve al primero: la ventana lo reconoce (ruta e ids) y ofrece seguir. Controlador Ruby real con modelos sintéticos.
@@ -42,7 +43,7 @@ async function openFile(page:Page,path:string,offset?:number){
 }
 async function guide(page:Page,folder:string){
  await boot(page,folder);await send('__model_path',{path:COCINA});
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
  await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();await expect(page.locator('.ux-busy')).toHaveCount(0);
 }
@@ -82,7 +83,7 @@ test('decidir después deja todo como está y «Actualizar desde el modelo» vue
  await openFile(page,'C:\\Obras\\Baño.skp');await openFile(page,COCINA);
  await question(page).getByRole('button',{name:'Decidir después',exact:true}).click();await expect(question(page)).toHaveCount(0);
  await expect(name(page)).toHaveValue('Lateral corregido');await expect(saveButton(page)).toBeDisabled();
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  await question(page).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await expect(name(page)).toHaveValue('Lateral - Blanco');await expect(page.getByText('Modelo cambiado',{exact:true})).toHaveCount(0);
 });
@@ -93,7 +94,7 @@ test('otro archivo, o la misma ruta con otros muebles, nunca recibe la guía',as
  // Con la pregunta abierta se vuelve a cambiar de archivo: la pregunta se va y nada se aplica.
  await openFile(page,COCINA);await expect(question(page)).toBeVisible();
  await openFile(page,'D:\\Copias\\Cocina.skp');await expect(question(page)).toHaveCount(0);
- const scans=count('scan');await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ const scans=count('scan');await updateFromModel(page);
  await expect(page.getByRole('alertdialog',{name:'Descartar cambios y actualizar desde el modelo'}).getByRole('button')).toHaveText(['Seguir editando','Descartar y actualizar']);
  expect(count('scan')).toBe(scans);expect((await inspect()).operations).toEqual([]);
 });
@@ -117,7 +118,7 @@ test('la guía guardada sin guardar el SKP también está pendiente: el archivo 
 test('un nombre de más de 80 caracteres se avisa en su fila y guardar no lo toca en SketchUp',async({page},info)=>{
  const piece='Lateral de bajo mesada para lavavajillas con recorte de zócalo y pasacables para el lado izquierdo',root='Bajo mesada de cocina con cajonera a la izquierda y lugar para lavavajillas de 60, módulo M5';
  await boot(page,info.outputDir);await send('__names_rename',{persistentId:11,name:piece});await send('__names_rename',{persistentId:1,name:root});
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
  await expect(name(page)).toHaveValue(/^Lateral de bajo mesada .*….*lado izquierdo$/);
  await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue(/^Bajo mesada de cocina .*….*módulo M5$/);

@@ -118,10 +118,12 @@ describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes
  it('reemplaza la línea «Observaciones:» por el recuadro y conserva las notas automáticas compactas',async()=>{
   const project=module(),f=project.furniture[0];
   const text=pdftotext((await createOfflinePdfPages(project,regular,mono)).bytes,['-raw']).replace(/\s+/g,' ');
-  expect(text).toContain(NOTES_TITLE);expect(text).toContain('NOTAS Y OBSERVACIONES DE ARMADO');expect(text).not.toContain('Observaciones:');
+  expect(text).toContain(NOTES_TITLE);expect(text).not.toContain('Observaciones:');
+  // 0.8.60: sin notas, avisos ni observaciones no hay título suelto; con alguna, sí.
+  expect(text).not.toContain('NOTAS Y OBSERVACIONES DE ARMADO');
   f.presentation!.guide!.observations='Verificar escuadra antes del ajuste final.';
   const withObservations=pdftotext((await createOfflinePdfPages(project,regular,mono)).bytes,['-raw']).replace(/\s+/g,' ');
-  expect(withObservations.match(/Observaciones de armado: Verificar escuadra/g)).toHaveLength(1);expect(withObservations).toContain(NOTES_TITLE);
+  expect(withObservations.match(/Observaciones de armado: Verificar escuadra/g)).toHaveLength(1);expect(withObservations).toContain('NOTAS Y OBSERVACIONES DE ARMADO');expect(withObservations).toContain(NOTES_TITLE);
  });
  it('el encabezado ocupa una franja de 10 mm (antes 25 mm) y nada impreso baja de 6 pt',async()=>{
   const project=module(),{bytes}=await createOfflinePdfPages(project,regular,mono,logo),page=words(bytes);

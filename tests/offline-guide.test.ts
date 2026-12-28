@@ -69,7 +69,7 @@ describe('Guías locales; fixtures sintéticos, sin ejecutar SketchUp',()=>{
       const text=execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
       for(const f of project.furniture)for(const p of f.pieces){expect(text).toContain(p.code);expect(text).toContain(p.name);}
       // 0.8.47: sin elegir vistas se imprime solo el interior, con los totales.
-      expect(text).toContain('VISTA INTERIOR');expect(text).not.toContain('VISTA EXTERIOR');expect(text).toContain('INTERIOR · COTAS EN mm · TOTALES DEL MUEBLE');
+      expect(text).toContain('VISTA INTERIOR');expect(text).not.toContain('VISTA EXTERIOR');expect(text).not.toContain('COTAS EN mm');
       expect(text).toContain('Alinear unión y después');expect(text).toContain('fijar');
     }finally{await rm(dir,{recursive:true,force:true});}
     expect(JSON.stringify(project.furniture.map(f=>f.pieces))).toBe(before);

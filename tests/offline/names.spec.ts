@@ -1,4 +1,4 @@
-import {toggleOptions,openMaterialTool,toMuebles,toPlanos,planosTab} from './fixtures/modules';
+import {toggleOptions,openMaterialTool,toMuebles,toPlanos,planosTab,updateFromModel} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -75,7 +75,7 @@ test('configuración integrada detecta cambios externos y muestra texto sin ejec
  await expect(page.locator('.selected-piece-summary')).toContainText('<img src=x onerror=evil()>');expect(await page.locator('.parts-config img').count()).toBe(0);
  await send('__names_external');await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByRole('alert')).toContainText(/cambi[oó]/);
  expect((await snapshot()).operations).toHaveLength(0);
- await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
+ await updateFromModel(page);await page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'}).getByRole('button',{name:'Descartar y actualizar',exact:true}).click();
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(page.getByLabel('Nombre del mueble',{exact:true})).toHaveValue('Alacena externa');
 });
 
@@ -156,12 +156,12 @@ test('obra/módulo/tabla sincronizan instancias; rotación, ID y cota se guardan
 });
 
 test('el nuevo número del grupo se toma al analizar y recompone nombres sin acumular prefijos',async({page},info)=>{
- await boot(page,info.outputDir);await send('__names_external',{name:'M01 Estantería izq. Util.'});await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await boot(page,info.outputDir);await send('__names_external',{name:'M01 Estantería izq. Util.'});await updateFromModel(page);
  await page.getByLabel('Abreviatura de la obra').fill('VF');await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByLabel('Módulo de este mueble')).toHaveValue('M01');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral');
  await page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true}).click();await page.getByLabel('Módulo de este mueble').fill('M02');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
- await send('__names_external',{name:'M03 Estantería izq. Util.'});await page.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
+ await send('__names_external',{name:'M03 Estantería izq. Util.'});await updateFromModel(page);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await expect(page.getByLabel('Módulo de este mueble')).toHaveValue('M03');await expect(page.locator('tbody tr').first()).toContainText('VF M03 Lateral');
  await page.getByRole('button',{name:'Guardar guía',exact:true}).click();await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  expect((await snapshot()).names['11']).toBe('VF M03 Lateral');

@@ -33,7 +33,7 @@ describe('Guía offline A4 horizontal sin páginas adicionales',()=>{
  });
  it('imprime una vista exterior, listado completo y observaciones',async()=>{
   const {text}=await exportPage(sample('exterior'));
-  expect(text).toContain('VISTA EXTERIOR');expect(text).not.toContain('VISTA INTERIOR');expect(text).toContain('Verificar escuadra');expect(text).toContain('Lateral izquierdo');expect(text).toContain('764');expect(text).toContain('297 × 210 mm');
+  expect(text).toContain('VISTA EXTERIOR');expect(text).not.toContain('VISTA INTERIOR');expect(text).toContain('Verificar escuadra');expect(text).toContain('Lateral izquierdo');expect(text).toContain('764');expect(text).toContain('Imprimir al 100 % · No medir sobre el dibujo');
  });
  it('imprime interior con piezas ocultas conservadas en tabla y anotaciones ancladas visibles',async()=>{
   const project=sample('interior'),f=project.furniture[0];f.presentation!.guide!.hiddenPieceIds=[f.pieces[0].id];

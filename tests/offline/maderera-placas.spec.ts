@@ -6,6 +6,7 @@ import {readFile,readdir,mkdir} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
+import {updateFromModel} from './fixtures/modules';
 
 // 0.8.20 «Maderera» (pedido de Gabriel): la sección queda solo con la optimización de las placas de todo el proyecto
 // (material + espesor real de la pieza) y un TXT por placa en el formato que acepta la maderera. Sin perfil de maderera,
@@ -166,7 +167,7 @@ test('maderera: una pieza que no entra en la medida útil avisa, una que no entr
  // Con una placa más chica que la pieza, Ruby frena ese TXT y dice por qué; se puede ver la pieza en el modelo.
  const lib=await send('catalog_load') as Library,items=lib.catalog.items.map(item=>item.id===sheet.id?{...item,lengthMm:600,widthMm:400}:item);
  await send('catalog_save',{revision:lib.catalog.revision,items});
- await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  const problems=board.getByRole('list',{name:'Problemas de Melamina Jade · 19,05 mm'});await expect(problems.locator(':scope > li')).toHaveCount(2);
  await expect(problems).toContainText('La pieza no entra en la placa: mide 609,6 × 406,4 mm y la placa es 600 × 400 mm.');
  await expect(board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true})).toBeDisabled();
@@ -198,7 +199,7 @@ test('girar una placa sin veta revalida los botones y el TXT; volver a bloquear 
  const {plan}=await send('order_plan') as {plan:{rows:Record<string,unknown>[]}};
  plan.rows.forEach(row=>Object.assign(row,{principalId:null,secondaryId:null,edgeMap:[0,0,0,0]}));
  await send('order_save',{plan});
- await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ await updateFromModel(page);
  await region.getByRole('button',{name:/^Melamina Jade · 19,05 mm/}).click();
  const board=region.getByRole('region',{name:'Melamina Jade · 19,05 mm'});
  const button=board.getByRole('button',{name:'Exportar TXT de Melamina Jade · 19,05 mm',exact:true});
@@ -228,7 +229,7 @@ test('Experto: ficha real, giro con canto asimétrico, compra +15 %, método per
  const cut=region.getByRole('group',{name:'Corte de la seccionadora'});await cut.getByLabel('Disco (kerf) mm').fill('3.2');await cut.getByLabel('Refilado por lado mm').fill('15');
  const data=await send('maderera_boards',{method:'general',rotate:false}) as {boards:{rowIds:string[]}[]};
  const {plan}=await send('order_plan') as {plan:{rows:Record<string,unknown>[]}};const included=new Set(data.boards[0].rowIds);
- plan.rows.forEach(row=>Object.assign(row,{include:included.has(String(row.id)),excludeReason:included.has(String(row.id))?'':'Fuera del ensayo',principalId:edge.id,secondaryId:null,edgeMap:[1,0,0,0]}));await send('order_save',{plan});await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();
+ plan.rows.forEach(row=>Object.assign(row,{include:included.has(String(row.id)),excludeReason:included.has(String(row.id))?'':'Fuera del ensayo',principalId:edge.id,secondaryId:null,edgeMap:[1,0,0,0]}));await send('order_save',{plan});await updateFromModel(page);
  const edges=region.getByRole('region',{name:'Total de cantos del proyecto'});await expect(edges.locator('tbody tr td').nth(2)).toHaveText('2 metros');
  // Sobrante por tira configurable: 100 mm × 3 tiras lleva la compra a 3 metros; se vuelve al sugerido.
  await cut.getByLabel('Sobrante de canto por tira mm').fill('100');await page.keyboard.press('Enter');await expect(edges.locator('tbody tr td').nth(2)).toHaveText('3 metros');await expect(edges).toContainText('+100 mm por tira');

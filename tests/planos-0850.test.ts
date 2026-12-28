@@ -59,7 +59,7 @@ describe('3 · una nota de una pieza que no se ve no frena el PDF',()=>{
 describe('4 · la hoja 2 dice por qué no hay placa',()=>{
  it('opción apagada: no dice «sin placa»; opción prendida: la pieza quedó fuera de Maderera',async()=>{
   const project=many(45),off=text(await createOfflinePdf(project,regular,mono));
-  expect(off).toContain('Placa, corte y cantos: no se imprimen · 45 piezas');expect(off).not.toMatch(/sin placa/i);expect(off).not.toContain('agrupado por placa');expect(off).not.toContain('AGRUPADO POR PLACA');
+  expect(off).toContain('Placa y cantos: no se imprimen · 45 piezas');expect(off).not.toMatch(/sin placa/i);expect(off).not.toContain('agrupado por placa');expect(off).not.toContain('AGRUPADO POR PLACA');
   const on=text(await createOfflinePdf(project,regular,mono,undefined,{[project.furniture[0].pieces[0].id]:board('TEST-18')}));
   expect(on).toContain('Fuera de Maderera, sin placa · 44 piezas');expect(on).toContain('agrupado por placa');
   // The option is on and no piece of this furniture is in Maderera: it is not «no se imprimen».

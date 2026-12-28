@@ -32,14 +32,14 @@ describe('4 · la profundidad con puertas se aclara, no cambia',()=>{
  it('el pie lo dice en el visor y en el PDF, con la misma medida',async()=>{
   const project=cabinet(doors),f=project.furniture[0];expect(frontPieceIds(f)).toHaveLength(2);
   expect(back(project).dimensions.find(d=>d.total==='profundidad')).toMatchObject({text:'profundidad 581 mm',valueMm:581});
-  expect(caption(project)).toBe('INTERIOR · COTAS EN mm · TOTALES DEL MUEBLE · PIEZAS EN LA TABLA · PROF. CON PUERTAS');
+  expect(caption(project)).toBe('PROF. CON PUERTAS');
   const dir=mkdtempSync(join(tmpdir(),'ps-0851-'));try{const path=join(dir,'h.pdf');writeFileSync(path,await createOfflinePdf(project,regular,mono));
    const text=execFileSync('pdftotext',['-raw',path,'-'],{encoding:'utf8'});expect(text.match(/PROF\. CON PUERTAS/g)).toHaveLength(1);expect(text).toContain('profundidad 581 mm');
   }finally{rmSync(dir,{recursive:true,force:true});}
  });
  it('nombra lo que tapa: frentes de cajón, o las dos cosas',()=>{
-  expect(caption(cabinet([{name:'Frente cajón 1'},{name:'Frente cajón 2'}]))).toMatch(/ · PROF\. CON FRENTES$/);
-  expect(caption(cabinet([{name:'Puerta'},{name:'Frente cajón'}]))).toMatch(/ · PROF\. CON PUERTAS Y FRENTES$/);
+  expect(caption(cabinet([{name:'Frente cajón 1'},{name:'Frente cajón 2'}]))).toBe('PROF. CON FRENTES');
+  expect(caption(cabinet([{name:'Puerta'},{name:'Frente cajón'}]))).toBe('PROF. CON PUERTAS Y FRENTES');
  });
  it('no aparece si la medida no cambia, si se dibujan o si la cota no está',()=>{
   expect(caption(cabinet([]))).not.toContain('PROF.');

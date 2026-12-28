@@ -1,4 +1,4 @@
-import {openMaterialTool} from './fixtures/modules';
+import {openMaterialTool,updateFromModel} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -46,7 +46,7 @@ test('maderera embebida: región sin diálogo, sin botones de salida duplicados 
  const status=region.getByRole('status');await expect(status).toHaveCount(1);await expect(status).toHaveAttribute('aria-live','polite');
  // Sin placas pintadas no hay TXT que exportar: el botón queda deshabilitado y el estado sigue montado al actualizar.
  await expect(region.getByRole('button',{name:'Exportar todos los TXT…',exact:true})).toBeDisabled();
- await region.getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toBeVisible();await expect(status).toHaveCount(1);
+ await updateFromModel(page);await expect(region.getByRole('list',{name:'Piezas fuera de las placas'})).toBeVisible();await expect(status).toHaveCount(1);
  expect(actions.filter(a=>/^order_/.test(a))).toEqual([]);
 });
 

@@ -45,7 +45,7 @@ describe('OPT-14 hoja 2: despiece completo, automática desde 0.8.16 (punto 29)'
   const detail=pages.slice(1).map((page,i)=>{const value=pageText(bytes,i+2),number=`Hoja ${page.label} (${i+2} de ${pages.length})`;expect(value).toContain(`${number} · 45 piezas`);expect(value.split(number).length).toBe(3);expect(value).toContain('Cant.');expect(value).not.toContain('Corte');expect(value).not.toContain('Cantos');return value;}).join(' ');
   const codes=[...detail.matchAll(/\bP\d{2}\b/g)].map(m=>m[0]);
   expect(codes.sort()).toEqual(f.pieces.map(p=>p.code).sort());
-  expect(detail).toContain('Placa, corte y cantos: no se imprimen · 45 piezas');expect(detail).toContain('Pieza 45');
+  expect(detail).toContain('Placa y cantos: no se imprimen · 45 piezas');expect(detail).toContain('Pieza 45');
  },60000);
  it('agrupa por placa ordenando por lote, con corte y cantos, y deja al final las pendientes y las sin pedido',async()=>{
   const project=many(45),ids=project.furniture[0].pieces.map(p=>p.id);

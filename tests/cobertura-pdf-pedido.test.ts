@@ -229,7 +229,7 @@ describe('Errores de encaje A4: causa, acción y detalle',()=>{
   expect(doc.getPage(0).getWidth()*25.4/72).toBeCloseTo(A4_LANDSCAPE_MM.width,6);
  });
  it('una leyenda de cantos que no entra completa cae a su forma compacta y, si aun así no entra, culpa a las notas',async()=>{
-  const project=single('Revisar escuadra.\n'.repeat(9).trim()),f=project.furniture[0];
+  const project=single('Revisar escuadra.\n'.repeat(10).trim()),f=project.furniture[0];
   const references=Object.fromEntries(f.pieces.map(p=>[p.id,placa]));
   const legend=await fitError(project,references);
   expect(legend.kind).toBe('legend');
