@@ -3,7 +3,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { Color } from 'three';
 import { fitsCallouts, makeScene, guideViews, isNoteNotice, type Face, type View } from '../../lib/scene';
 import type { TextureImages } from '../../lib/textures';
-import { plainMm, type Furniture, type Piece, type Project } from '../../lib/model';
+import { listedMeasures, plainMm, type Furniture, type Piece, type Project } from '../../lib/model';
 import {groupedNameIssues,groupedPieces,printedName,sheetCodeMap,sheetGroups,type PieceRow} from '../../lib/pieceGroups';
 import { sheetCaption, sheetEntries } from '../../lib/sheet';
 import {piecePlaces,placeReference,rowPlace,type RowPlace} from '../../lib/placement';
@@ -87,6 +87,13 @@ export function boardLine(reference:OrderReference){
   return typeof reference.base==='number'&&typeof reference.height==='number'?`${board} · corte ${plainMm(reference.base)} × ${plainMm(reference.height)}`:board;
 }
 const referenceKey=(reference?:OrderReference)=>reference?JSON.stringify([reference.board??reference.text,reference.edgeMap??null,reference.principal??null,reference.secondary??null,reference.base??null,reference.height??null,...(hasReview(reference)?[edgeCode(reference)]:[])]):'';
+/** 0.8.58: Largo and Ancho of a row in the order of the cut: the base of its order row when it has one, else what Piezas says (`grainShort`). */
+export function rowMeasures(piece:Pick<PieceRow,'dimensions'|'grainShort'>,reference?:OrderReference):readonly number[]{
+  const [long,wide,thick]=piece.dimensions,{base,height}=reference||{};
+  // An order row of other measures says nothing about these.
+  const cut=(a:number,b:number)=>typeof base==='number'&&typeof height==='number'&&Math.abs(base-a)<=1&&Math.abs(height-b)<=1;
+  return cut(long,wide)?piece.dimensions:cut(wide,long)?[wide,long,thick]:listedMeasures(piece);
+}
 const normalName=(name:string)=>name.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es');
 /** `pending`: no order assignment yet, but the row is included in the order and still under review (F-DESP-B). */
 /** `place` (0.8.55): the height of its shelves and the distance of its dividers from the left (lib/placement). */
@@ -139,7 +146,7 @@ function foldRows(rows:ListRow[]):ListRow[]{
   const folded=new Map<string,ListRow>();
   for(const row of rows){
     const {piece}=row,material=piece.metadata?.material;
-    const key=JSON.stringify([piece.dimensions.map(d=>Math.round(d*10)/10),material?material.id||material.name:null,referenceKey(row.reference),!!row.pending,normalName(piece.name)]);
+    const key=JSON.stringify([listedMeasures(piece).map(d=>Math.round(d*10)/10),material?material.id||material.name:null,referenceKey(row.reference),!!row.pending,normalName(piece.name)]);
     const match=folded.get(key);
     if(!match){folded.set(key,{...row,piece:{...piece,memberIds:[...piece.memberIds]}});continue;}
     match.piece.quantity+=piece.quantity;match.piece.memberIds.push(...piece.memberIds);
@@ -175,7 +182,7 @@ export function exportTableTsv(project:Project,references?:OrderReferences,pendi
   const listed=project.furniture.map(f=>({f,rows:listRows(f,references,undefined,pending).map(row=>({...row,also:others(row.piece)}))})),folded=listed.some(({rows})=>rows.some(r=>r.also.length));
   const lines=[['Mueble','Código','Nombre','Largo','Ancho','Esp.','Cant.',...(folded?['También']:[]),...(withOrder?['Placa','Cantos']:[])].join('\t')];
   for(const {f,rows} of listed)for(const {piece,reference,also,pending:waiting} of rows){
-    lines.push([tsvCell(f.name),tsvCell(piece.code),tsvCell(piece.name),...piece.dimensions.map(plainMm),String(piece.quantity),
+    lines.push([tsvCell(f.name),tsvCell(piece.code),tsvCell(piece.name),...rowMeasures(piece,reference).map(plainMm),String(piece.quantity),
       ...(folded?[tsvCell(also.join(', '))]:[]),...(withOrder?[tsvCell(reference?reference.board||reference.text:''),waiting?PENDING_TEXT:edgeCode(reference)]:[])].join('\t'));
   }
   return {text:lines.join('\r\n')+'\r\n',rows:lines.length-1,furniture:project.furniture.length};
@@ -363,7 +370,7 @@ function tableRows(rows:ListRow[],fonts:Metrics):TableRow[]{
     const written=detail?detail.top+detail.lines.length*REF_LEADING:nameBlock;
     const placed=place?{top:written,lines:placeTexts(place).flatMap(value=>linesFor(value,DETAIL_W,fonts.regular,REF_FONT))}:undefined;
     const content=written+(placed?placed.lines.length*REF_LEADING:0);
-    const cells=[...piece.dimensions.map(plainMm),String(piece.quantity)].map((value,i)=>({text:value,size:cellFont(fonts.regular,value,tableRoom(i+2))}));
+    const cells=[...rowMeasures(piece,reference).map(plainMm),String(piece.quantity)].map((value,i)=>({text:value,size:cellFont(fonts.regular,value,tableRoom(i+2))}));
     return {piece,lines,extra,reference,detail,place:placed,height:Math.max(5.6*MM,content+6),pending:pending.length,cells};
   });
 }
@@ -467,14 +474,15 @@ function detailGroups(rows:ListRow[],ordered:boolean){
 }
 /**
  * Full-width list of hoja 2, paginated without truncating: a group header opens each group and each continued page.
- * `mode` «rows» keeps the order of page 1 in one group (SAL-08); `hardware` lines go last, under their own header (FUN-07).
+ * `mode` «rows» keeps the order of page 1 (SAL-08), under the board of each row when the sheet prints it (0.8.58); `hardware` lines go last, under their own header (FUN-07).
  */
 function detailPages(rows:ListRow[],fonts:Metrics,mode:DetailMode,hardware:A4HardwareLine[],ordered:boolean,columns:DetailColumns,guide=''):DetailItem[][]{
   const header=(title:string):DetailItem=>{const lines=linesFor(title,SHEET2_W-4*MM,fonts.regular,TABLE_FONT);return {kind:'group',lines,height:Math.max(6*MM,lines.length*TABLE_LEADING+6)};};
   const wide=(key:DetailKey)=>(columns.find(c=>c.key===key)?.w??0)-2*MM,nameW=wide('name'),pages:DetailItem[][]=[];let page:DetailItem[]=[],top=0;
   // How Altura and Desde la izq. are taken: once, over the first rows.
   if(guide){const lines=linesFor(guide,SHEET2_W-4*MM,fonts.regular,REF_FONT),height=lines.length*REF_LEADING+4;page.push({kind:'note',lines,height});top=height;}
-  const groups=mode==='full'?detailGroups(rows,ordered):rows.length?[{title:`Sigue el listado · ${piecesText(rows.reduce((n,r)=>n+r.piece.quantity,0))}`,rows}]:[];
+  // 0.8.58: the rows that go on here say their board too: only page 1 has it in the row.
+  const groups=mode==='full'||ordered?detailGroups(rows,ordered):rows.length?[{title:`Sigue el listado · ${piecesText(rows.reduce((n,r)=>n+r.piece.quantity,0))}`,rows}]:[];
   const place=(item:DetailItem,title:string,first:boolean)=>{
     let lead=first||!page.length?header(title):undefined;
     if(page.length&&top+(lead?.height??0)+item.height>DETAIL_BOTTOM-DETAIL_TOP){pages.push(page);page=[];top=0;lead=header(title);}
@@ -526,7 +534,7 @@ function drawDetail(page:PDFPage,items:DetailItem[],fonts:Fonts,columns:DetailCo
     text(page,piece.code,DETAIL_X+MM,top+3,TABLE_FONT,fonts.regular);
     block('name',lines);
     extra.forEach((s,i)=>text(page,s,at('name')!.x+MM,top+3+lines.length*TABLE_LEADING+i*REF_LEADING,REF_FONT,fonts.regular,GRAY));
-    piece.dimensions.map(plainMm).forEach((s,i)=>value((['largo','ancho','esp'] as const)[i],s));
+    rowMeasures(piece,reference).map(plainMm).forEach((s,i)=>value((['largo','ancho','esp'] as const)[i],s));
     value('cant',String(piece.quantity));block('height',place.height);block('left',place.left);value('cut',cut);
     if(edges&&hasEdgeMap(reference)){edgeGlyph(page,reference,edges.x+MM+GLYPH_W,top+3);text(page,code,edges.x+GLYPH_W+3*MM,top+3,TABLE_FONT,fonts.mono);}
     else if(edges&&pending)text(page,PENDING_TEXT,edges.x+MM,top+3,REF_FONT,fonts.regular,AMBER);

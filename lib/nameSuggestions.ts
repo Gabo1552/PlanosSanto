@@ -207,6 +207,72 @@ function slidingLeaves(leaves:Placed[],bodyFace:number|null):Set<Context>{
  }));
  return found;
 }
+type SidePanel='Puerta'|'Frente cajón'|'Fondo';
+/** Luz de una puerta apoyada, hueco hasta el canto que tapa, y brazo mínimo y profundidad máxima de un módulo que abre al costado (mm). */
+const APPLIED={luz:.9,gap:5,arm:200,depth:700} as const;
+/** Un canto de una placa horizontal que mira al costado. `far`: la otra punta de la placa a esa altura; `empty`: en un piso en L, de qué lado falta el cuarto de adelante. */
+type SideEdge={at:number;y:Span;z:Span;far:{left:number;right:number};empty:-1|0|1};
+function sideEdges(c:Context,right:Vector3,front:Vector3,up:Vector3):SideEdge[]{
+ const vertices=c.p.mesh.vertices.map(v=>{const q=new Vector3(...v).applyMatrix4(c.m);return [q.dot(right),q.dot(front),q.dot(up)];}),planes=new Map<number,{at:number;y:Span;z:Span}>();
+ for(const t of c.p.mesh.triangles){
+  const [a,b,d]=t.map(i=>vertices[i]);if(Math.abs(a[0]-b[0])>.05||Math.abs(a[0]-d[0])>.05)continue;
+  const key=Math.round(a[0]*2),plane=planes.get(key)||{at:a[0],y:[Infinity,-Infinity] as Span,z:[Infinity,-Infinity] as Span};planes.set(key,plane);
+  for(const v of [a,b,d]){plane.y=[Math.min(plane.y[0],v[1]),Math.max(plane.y[1],v[1])];plane.z=[Math.min(plane.z[0],v[2]),Math.max(plane.z[1],v[2])];}
+ }
+ const edges=[...planes.values()].filter(e=>e.y[1]-e.y[0]>=50),x=range(c.box,right),y=range(c.box,front);
+ return edges.map(e=>{
+  const level=edges.filter(o=>overlap(o.y,e.y)>50).map(o=>o.at),left=Math.min(...level),far=Math.max(...level),long=e.y[1]-e.y[0];
+  // Los dos brazos y el cuarto que falta son anchos: una muesca o el encastre de un divisor no hacen un esquinero.
+  const inner=y[1]-e.y[1]<=TOUCH&&long>=APPLIED.arm&&y[1]-y[0]-long>=APPLIED.arm&&e.at-x[0]>=APPLIED.arm&&x[1]-e.at>=APPLIED.arm;
+  return {...e,far:{left,right:far},empty:!inner?0:e.at-left<1?-1:far-e.at<1?1:0};
+ });
+}
+/**
+ * 0.8.58: paneles que miran al costado y no son un lateral ni un divisor: la puerta (o el frente) y el fondo de un módulo que
+ * abre hacia ese lado, como el brazo de un esquinero o la punta de una península. Un lateral también tapa los cantos del
+ * piso y del techo, pero enteros. La puerta apoyada por fuera deja a la vista una parte (la luz), o cierra el rincón de un
+ * piso en L. Un fondo es fino, o es el panel de enfrente de esa puerta. Lo que está parado sobre una placa es del cuerpo.
+ */
+function sidePanels(sides:Placed[],boards:Context[],right:Vector3,front:Vector3,up:Vector3):Map<Context,SidePanel>{
+ const found=new Map<Context,SidePanel>();if(!sides.length)return found;
+ const flat=boards.map(c=>({x:range(c.box,right) as Span,y:range(c.box,front) as Span,z:range(c.box,up) as Span,edges:sideEdges(c,right,front,up)})),edges=flat.flatMap(b=>b.edges),lowest=Math.min(...flat.map(b=>b.z[0]));
+ const over=(b:typeof flat[number],p:Placed)=>middle(p.x)>b.x[0]&&middle(p.x)<b.x[1]&&middle(p.y)>b.y[0]&&middle(p.y)<b.y[1];
+ const loose=sides.filter(p=>!flat.some(b=>Math.abs(b.z[1]-p.z[0])<=1&&over(b,p)));
+ const doorName=(p:Placed):SidePanel=>p.d>p.h&&p.h<DRAWER.lowDrawer?'Frente cajón':'Puerta';
+ // Tapa ese canto desde afuera: 1 si está a la derecha de la placa, −1 si está a la izquierda, 0 si no lo tapa.
+ const covers=(p:Placed,e:SideEdge):-1|0|1=>{
+  if(overlap(p.y,e.y)<Math.min(p.d,e.y[1]-e.y[0])*.5||overlap(p.z,e.z)<Math.min(5,(e.z[1]-e.z[0])*.5))return 0;
+  const near=(gap:number)=>gap>=-1&&gap<=APPLIED.gap;
+  return near(p.x[0]-e.at)&&e.at-e.far.left>50?1:near(e.at-p.x[1])&&e.far.right-e.at>50?-1:0;
+ };
+ // El panel del otro lado de la placa que cierra una puerta: el fondo de ese módulo.
+ const across=(e:SideEdge,side:-1|1,y:Span,tall:number)=>{
+  const far=side>0?e.far.left:e.far.right;if(Math.abs(far-e.at)>APPLIED.depth)return [];
+  // El más pegado a esa punta: detrás puede estar el lateral del módulo de al lado.
+  const away=(q:Placed)=>Math.max(0,q.x[0]-far,far-q.x[1]),near=sides.filter(q=>away(q)<=25&&q.h>=tall*.5&&overlap(q.y,y)>=(y[1]-y[0])*.5).sort((a,b)=>away(a)-away(b)||a.w-b.w);
+  return near.filter(q=>Math.abs(middle(q.x)-middle(near[0].x))<=1);
+ };
+ const backs=new Set<Placed>();
+ for(const p of loose)for(const e of edges){
+  const side=covers(p,e);if(!side)continue;
+  if(e.empty===side||p.z[0]-e.z[0]>=APPLIED.luz||e.z[1]-p.z[1]>=APPLIED.luz){found.set(p.c,doorName(p));across(e,side,p.y,p.h).forEach(q=>backs.add(q));}
+  else if(p.w<=THIN_BACK){backs.add(p);across(e,side,p.y,p.h).filter(q=>edges.some(o=>covers(q,o))).forEach(q=>found.set(q.c,doorName(q)));}
+ }
+ // El fondo del brazo de un esquinero, aunque la puerta no esté dibujada.
+ const bodyHeight=Math.max(...sides.map(p=>p.z[1]))-lowest;
+ for(const e of edges)if(e.empty&&e.z[0]-lowest<=TOUCH)across(e,e.empty,e.y,bodyHeight).forEach(q=>backs.add(q));
+ // Apoyada en la cara de afuera de un lateral, con luz arriba y abajo y sin nada del cuerpo de su lado.
+ for(const p of loose)for(const q of sides){
+  if(p===q||found.has(p.c))continue;
+  const side=Math.abs(p.x[0]-q.x[1])<=APPLIED.gap?1:Math.abs(q.x[0]-p.x[1])<=APPLIED.gap?-1:0,outer=side>0?p.x[1]:p.x[0];
+  if(!side||p.z[0]-q.z[0]<APPLIED.luz||q.z[1]-p.z[1]<APPLIED.luz||p.h<q.h*.5||overlap(p.y,q.y)<p.d*.98)continue;
+  if(!flat.some(b=>overlap(b.z,p.z)>=-1&&overlap(b.y,p.y)>50&&(side>0?b.x[1]>outer+APPLIED.gap:b.x[0]<outer-APPLIED.gap)))found.set(p.c,doorName(p));
+ }
+ // Los frentes de la misma columna: el del medio no tapa ningún canto.
+ for(const p of loose)if(!found.has(p.c)&&sides.some(q=>found.has(q.c)&&!backs.has(q)&&overlap(p.z,q.z)<=0&&[p.x[0]-q.x[0],p.x[1]-q.x[1],p.y[0]-q.y[0],p.y[1]-q.y[1]].every(n=>Math.abs(n)<=1)))found.set(p.c,doorName(p));
+ for(const p of backs)if(!found.has(p.c))found.set(p.c,'Fondo');
+ return found;
+}
 /**
  * Name proposals, one row per set of pieces that will share a name.
  * groupEqual (0.8.26): physically equal pieces (see physicalGroups: measures ±0,5 mm, material, grain, mirror and shape,
@@ -244,6 +310,7 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
  // Levels of the body's horizontal boards: the lowest is the piso, the highest the tapa.
  const levels=flat.filter(c=>!plinth.has(c)&&!drawer(c)),lowest=Math.min(...levels.map(c=>range(c.box,up)[0])),highest=Math.max(...levels.map(c=>range(c.box,up)[1]));
  const structural=bodyHeight>100&&new Set(levels.map(c=>Math.round(range(c.box,up)[0]))).size>1;
+ const sideways=sidePanels(bodySides,contexts.filter(c=>horizontal(c)&&!plinth.has(c)&&!drawer(c)),right,front,up);
  function classify(p:Piece){
   if(!orientation.confirmed||orientation.upAxis===orientation.frontAxis)return {base:'Sin clasificar',confidence:'unclassified' as const,reason:'Falta confirmar vertical y frente del mueble.',position:'Sin frente confirmado'};
   const context=contexts.find(c=>c.p.id===p.id)!,{center,normal,ordered,irregular}=context;
@@ -275,7 +342,10 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
    if(z>.85||(structural&&top&&!bottom&&z>.65))return top&&wide?result('Tapa','high','Panel horizontal más alto del mueble y del ancho del mueble.'):result('Tapa','review','Panel horizontal superior; confirmar tapa o techo.');
    return result('Estante','review','Panel horizontal intermedio (Est); también puede ser piso de otro módulo. Requiere revisión.');
   }
-  if(Math.abs(normal.dot(right))>.95){if(inDrawer)return result('Lateral cajón','review','Panel vertical en conjunto anidado bajo con vecinos; revisar si es lateral de cajón.');return result(x<.15||x>.85?'Lateral':'Divisor','high',x<.15||x>.85?'Panel vertical extremo (Lat) con frente confirmado; posición referida al mueble.':'Panel vertical interior que divide el ancho, con frente confirmado.');}
+  if(Math.abs(normal.dot(right))>.95){if(inDrawer)return result('Lateral cajón','review','Panel vertical en conjunto anidado bajo con vecinos; revisar si es lateral de cajón.');
+   const applied=sideways.get(context);
+   if(applied)return result(applied,'review',applied==='Fondo'?'Panel que mira al costado, en el fondo de un módulo que abre hacia el otro lado: parece fondo. Confirmar.':`Panel que mira al costado, apoyado por fuera sobre el cuerpo: parece ${applied==='Puerta'?'puerta':'frente de cajón'}. Confirmar.`);
+   return result(x<.15||x>.85?'Lateral':'Divisor','high',x<.15||x>.85?'Panel vertical extremo (Lat) con frente confirmado; posición referida al mueble.':'Panel vertical interior que divide el ancho, con frente confirmado.');}
   if(Math.abs(normal.dot(front))>.95){
    if(inDrawer)return result('Divisor cajón','review','Panel dentro del grupo del cajón, detrás de su frente. Confirmar.');
    if(y<.15)return ordered[2]<=THIN_BACK&&span(context.box,right)>=width*.5&&span(context.box,up)>=bodyHeight*.4?result('Fondo','high','Panel delgado detrás, opuesto al frente elegido.'):result('Fondo','review','Panel posterior respecto al frente elegido; confirmar Fondo o respaldo.');

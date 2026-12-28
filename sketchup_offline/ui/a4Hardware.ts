@@ -3,7 +3,7 @@
 // conteo es por pieza física, así que agrupar filas no cambia los números.
 import type {Furniture} from '../../lib/model';
 import type {CutlistPiece} from './cutlistModel';
-import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareRoles} from './hardwareModel';
+import {computeHardware,manualLines,sameName,type HardwareCatalogItem,type HardwareRoles} from './hardwareModel';
 
 /** `roles`: lo elegido en Piezas por pieza física (sin leer: los herrajes salen por el nombre, como el CSV).
  * `catalog`: fichas activas de la biblioteca para nombrar los herrajes (sin ellas, el nombre genérico). */
@@ -22,7 +22,7 @@ export function furnitureHardware(f:Furniture,{roles={},catalog=[]}:A4HardwareSo
   const computed=computeHardware({pieces:pieceRows(f)},[f],catalog,roles).lines.map((line):A4HardwareLine=>({name:line.ficha?.name||line.name,quantity:line.quantity,unit:line.unit,manual:false}));
   const rows=new Map<string,A4HardwareLine>();
   for(const line of [...computed,...manualLines(f.hardware,catalog).map((line):A4HardwareLine=>({name:line.name,quantity:line.quantity,unit:line.unit,manual:true}))]){
-    const key=`${line.unit}:${line.name}`,same=rows.get(key);
+    const key=`${line.unit}:${sameName(line.name)}`,same=rows.get(key);
     if(same)same.quantity+=line.quantity;else rows.set(key,line);
   }
   return [...rows.values()];

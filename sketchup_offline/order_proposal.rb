@@ -219,16 +219,31 @@ module PlanosSanto
     # Sin módulo no se inventa uno; esa pieza queda sin código.
     # Un mismo código en dos piezas (dos muebles con el mismo módulo) queda vacío: se bloquea, no se usa.
     def self.codes(document,guide)
-      roots=document.fetch('furniture',[]).to_h { |node| [node['id'],node] }
-      found=Array(guide['furniture']).each_with_object({}) do |furniture,out|
+      found=coded_furniture(document,guide).each_with_object({}) do |entry,out|
+        entry['pieces'].each { |id,code| out[id]="#{entry['module']}·#{code}" }
+      end
+      repeated=found.values.tally.select { |_,count| count>1 }.keys
+      found.transform_values { |code| repeated.include?(code) ? '' : code }
+    end
+    # Muebles de la guía con módulo: {'module','name','pieces'=>{id=>código}}. El nombre es el de la ventana, como en Piezas.
+    def self.coded_furniture(document,guide)
+      roots=document.fetch('furniture',[]).to_h { |node| [node['id'],node] };names=guide['names'].is_a?(Hash) ? guide['names'] : {}
+      Array(guide['furniture']).filter_map do |furniture|
         root=roots[furniture['id']];next unless root
         module_code=furniture.dig('naming','moduleCode').to_s.upcase
         module_code=root['name'].to_s[/(?:\A|[^\p{L}\p{N}])(M\d{1,3})(?![\p{L}\p{N}])/i,1].to_s.upcase unless module_code.match?(/\AM\d{1,3}\z/)
         next if module_code.empty?
-        furniture['pieces'].each { |piece| out[piece['id']]="#{module_code}·#{piece['code']}" }
+        {'module'=>module_code,'name'=>(names[furniture['id']] || root['name']).to_s.strip,'pieces'=>furniture['pieces'].to_h { |piece| [piece['id'],piece['code']] }}
       end
-      repeated=found.values.tally.select { |_,count| count>1 }.keys
-      found.transform_values { |code| repeated.include?(code) ? '' : code }
+    end
+    # 0.8.58: módulos que están en más de un mueble y dejan sin código a piezas del TXT (`ids`): [{'module','furniture'=>
+    # nombres}]. Solo informa: Maderera lo avisa antes de exportar. Un pedido que no imprime códigos no tiene qué avisar.
+    def self.repeated_modules(document,guide,draft,ids)
+      return [] unless %w[module_piece module_piece_if_any].include?(draft['detailCode'])
+      codes=codes(document,guide);lost=ids.select { |id| codes[id]=='' }.to_h { |id| [id,true] }
+      coded_furniture(document,guide).group_by { |entry| entry['module'] }.sort.filter_map do |code,list|
+        {'module'=>code,'furniture'=>list.map { |entry| entry['name'] }} if list.length>1 && list.any? { |entry| entry['pieces'].any? { |id,_| lost[id] } }
+      end
     end
     def self.detail_text(draft,row,codes)
       mode=draft['detailCode']

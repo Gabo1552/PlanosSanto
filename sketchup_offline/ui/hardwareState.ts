@@ -3,6 +3,7 @@
 // y el lado de las bisagras. Las acciones Ruby son las de 0.8.36 a 0.8.39; acá solo se leen y se avisan los cambios.
 import {useCallback,useEffect,useState,type SetStateAction} from 'react';
 import {request} from './bridge';
+import type {Furniture} from '../../lib/model';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
@@ -26,6 +27,12 @@ export const defaultLoadCatalog=async()=>{
 
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
 export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.some(id=>roles[id]==='door'||roles[id]==='drawer'||(!roles[id]&&!!hardwareRole(piece.name)));
+
+/** 0.8.58: hay herrajes para calcular: una puerta, un frente de cajón o un estante marcado como regulable en Planos A4. */
+export const hasHardware=(pieces:readonly CutlistPiece[],roles:HardwareRoles,furniture:readonly Pick<Furniture,'shelfHoles'>[]=[])=>{
+  const shelves=new Set(furniture.flatMap(f=>f.shelfHoles?.shelves.map(shelf=>shelf.pieceId)||[]));
+  return pieces.some(piece=>pieceHasRole(piece,roles)||piece.ids.some(id=>shelves.has(id)));
+};
 
 /** FUN-06: el lado de las bisagras elegido en esta sesión vive fuera del panel, para que no se pierda al ir a otro
  * módulo y volver (el modelo solo guarda el lado de lo ya colocado). Por pieza física; dura lo que dura el diálogo. */
@@ -51,8 +58,10 @@ export const rememberSessionSide=(id:string,side:HingeSide)=>{sessionSides={...s
 
 export type HardwareStateOptions={hardwareStatus:()=>Promise<HardwareStatusReply>;loadCatalog:()=>Promise<HardwareCatalogItem[]>;
   /** Leer la biblioteca aunque ninguna pieza lleve herrajes (lo agregado a mano o el selector de fichas la necesitan). */
-  wantCatalog?:boolean};
-export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,loadCatalog,wantCatalog=false}:HardwareStateOptions){
+  wantCatalog?:boolean;
+  /** 0.8.58: los muebles generados, para contar también los soportes de los estantes regulables. */
+  furniture?:readonly Furniture[]};
+export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,loadCatalog,wantCatalog=false,furniture}:HardwareStateOptions){
   // Fichas de la biblioteca: sin ellas los herrajes salen igual, con el nombre genérico y el aviso «Sin ficha».
   const [catalog,setCatalog]=useState<HardwareCatalogItem[]>([]);
   // Lo dibujado en el modelo, el lado de las bisagras elegido por puerta y lo elegido por pieza.
@@ -60,7 +69,7 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
   const setSides=useCallback((update:SetStateAction<Record<string,HingeSide>>)=>setSidesState(old=>{const next=typeof update==='function'?update(old):update;sessionSides=next;return next;}),[]);
   // Lo elegido se lee con cada listado: hasta tenerlo, lo que depende de los herrajes (CSV, paquete, colocar) espera.
   const [rolesState,setRolesState]=useState<{ready:boolean;error:string}>({ready:false,error:''});
-  const needsHardware=!!data?.pieces.some(piece=>pieceHasRole(piece,roles));
+  const needsHardware=!!data&&hasHardware(data.pieces,roles,furniture);
   const catalogNeeded=needsHardware||wantCatalog;
   useEffect(()=>{
     if(!data||!catalogNeeded)return;

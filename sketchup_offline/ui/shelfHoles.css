@@ -1,10 +1,12 @@
 .shelf-holes{padding:16px;margin-bottom:12px;border:1px solid var(--border);border-radius:10px;background:#fff}
 .shelf-holes .hint{margin:8px 0 0}
 .shelf-holes button:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:2px}
-.shelf-holes-marked{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none;max-height:120px;overflow:auto}
+.shelf-holes-marked{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none;max-height:160px;overflow:auto}
 .shelf-holes-marked button{min-height:32px;padding:4px 10px;font-size:13px;background:var(--surface-hover);color:var(--color-primary)}
 .shelf-holes-marked button[aria-pressed=true],.shelf-holes-choice button[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--text-on-primary)}
+.shelf-holes-marked button[data-adjustable]{font-weight:700}
 .ux-shell .shelf-holes-marked button[aria-pressed=true] small{color:inherit}
+.shelf-holes-none{margin-top:6px;min-height:32px;padding:4px 0}
 .shelf-holes-proposal{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;font-size:13px}
 .shelf-holes-proposal button{min-height:32px;padding:4px 12px}
 .shelf-holes-current{margin-top:12px}

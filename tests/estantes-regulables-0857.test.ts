@@ -133,7 +133,7 @@ describe('hoja de perforado',()=>{
     const {pages,text}=await printed(marked(modulo(),['MO/e']),bajo());
     expect(pages.map(p=>p.label)).toEqual(['1a','1b','2']);
     expect(text[0]).toContain('Estantes regulables: agujeros de los laterales y divisores en la hoja 1b.');expect(text[0]).toContain('Soporte para estante Ø5 4 u');expect(text[0]).toContain('Hoja 1a (1 de 3)');
-    for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','Alturas desde abajo, un agujero cada 32 mm. Distancias desde el frente. Agujeros de Ø5 y 10 mm de profundidad.','P01 Lateral','Lado izquierdo','Igual y espejado: P01 lado derecho','P06 286 a 414',' 37 ',' 503 ','Hoja 1b (2 de 3)'])expect(text[1]).toContain(value);
+    for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','Alturas desde el canto de abajo de cada pieza, un agujero cada 32 mm. Distancias desde el canto marcado FRENTE. Agujeros de Ø5 y 10 mm de profundidad.','P01 Lateral','Lado izquierdo','Igual y espejado: P01 lado derecho','P06 286 a 414',' 37 ',' 503 ','Hoja 1b (2 de 3)'])expect(text[1]).toContain(value);
     expect(text[1]).not.toContain('PARA REVISAR');expect(text[2]).not.toContain('regulable');
   });
   it('sigue la letra de la hoja 2 del listado y las alturas y distancias de cada estante están en un vestidor de 43 estantes',async()=>{

@@ -162,8 +162,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   const [updating,setUpdating]=useState(false);
   const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);setError('');try{if(!await onRefresh())setFailed(true);}finally{setUpdating(false);}};
   // Herrajes (0.8.36 a 0.8.41): lo elegido por pieza y las fichas, para sumarlos al CSV y al paquete de obra.
-  const manualWithFicha=!!obraFurniture?.some(f=>f.hardware?.some(row=>row.catalogId));
-  const {catalog,roles,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:manualWithFicha});
+  // 0.8.58: un nombre libre también puede ser el de una ficha (manualLines).
+  const anyManual=!!obraFurniture?.some(f=>f.hardware?.length);
+  const {catalog,roles,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:anyManual,furniture:obraFurniture});
   // FUN-09: el CSV y el paquete esperan a leer lo elegido por pieza; si no se pudo leer, salen igual (por el nombre) con aviso.
   const rolesSettled=rolesState.ready||!!rolesState.error,rolesMissing=rolesState.error?' Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.':'';
   useEffect(()=>{try{localStorage.setItem(OPTIONS_KEY,JSON.stringify(options));}catch{/* almacenamiento bloqueado: las opciones duran esta sesión */}},[options]);
