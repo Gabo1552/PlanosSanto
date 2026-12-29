@@ -22,7 +22,9 @@ module PlanosSanto
     HINGE_ARM = [[21.0, 0.0, -8.0], [40.0, 45.0, 8.0]].freeze
     HINGE_PLATE = [[18.0, 20.0, -20.0], [21.0, 60.0, 20.0]].freeze
     RUNNER = { half: 6.25, height: 35.0 }.freeze
-    RAIL = { half: 12.0, height: 10.0 }.freeze
+    # 0.8.64: del espesor de una hoja: los rieles de dos corredizas vecinas no se pisan.
+    RAIL = { half: 9.0, height: 10.0 }.freeze
+    RAIL_MIN = 100
     RAIL_MAX = 6000
     # 0.8.39: lo elegido en Piezas por pieza física (puerta, frente de cajón o ninguno), en un atributo del modelo.
     # 0.8.63: también puerta corrediza ('sliding'), que se elige con la herramienta Herrajes.
@@ -310,7 +312,7 @@ module PlanosSanto
       if placement['kind'] == 'runner'
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
       elsif placement['kind'] == 'rail'
-        raise ExportError, 'Largo de riel inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, RAIL_MAX)
+        raise ExportError, 'Largo de riel inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(RAIL_MIN, RAIL_MAX)
       else
         raise ExportError, 'Lista de herrajes inválida.' unless length.nil?
         height = placement['heightMm']
@@ -341,7 +343,8 @@ module PlanosSanto
 
     # Una definición por forma y largo, reutilizada entre muebles y colocaciones.
     def definition(model, kind, length)
-      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{length.round}"
+      # Los rieles de la 0.8.63 eran más anchos: llevan otra clave para no reutilizar su forma.
+      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{length.round}#{'-18' if kind == 'rail'}"
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
       created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · #{kind == 'rail' ? 'Riel' : 'Corredera'} #{length.round} mm")

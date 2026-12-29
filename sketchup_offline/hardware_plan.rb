@@ -101,7 +101,7 @@ module PlanosSanto
       found=[id];queue=[id]
       while (current=queue.shift)
         near.each do |other,_|
-          next if found.include?(other) || !joined?(ranges[current],ranges[other],apart?(names[current],names[other],ranges[current],ranges[other],kind))
+          next if found.include?(other) || (kind=='sliding' && leaves?(names[current],names[other],ranges[current],ranges[other])) || !joined?(ranges[current],ranges[other],apart?(names[current],names[other],ranges[current],ranges[other],kind))
           found << other;queue << other
         end
       end
@@ -111,6 +111,13 @@ module PlanosSanto
       return true if [one,other].all? { |name| name.to_s.match?(NAMED) && !name.to_s.match?(PART) }
       # Frentes de cajón sin nombre, uno arriba del otro y del mismo ancho.
       kind=='drawer' && (0..1).all? { |i| (a[:ancho][i]-b[:ancho][i]).abs<=1 } && overlap(a[:alto],b[:alto])<=1
+    end
+    # 0.8.64: dos corredizas, aunque estén abiertas una sobre la otra y se toquen: las dos se llaman puerta o miden lo mismo
+    # y están corridas. Dos placas pegadas (una puerta de 36) no están corridas.
+    def leaves?(one,other,a,b)
+      return true if [one,other].all? { |name| name.to_s.match?(NAMED) && !name.to_s.match?(PART) }
+      [a,b].all? { |r| [size(r[:alto]),size(r[:ancho])].min>=200 } && (size(a[:ancho])-size(b[:ancho])).abs<=1 &&
+        (0..1).all? { |i| (a[:alto][i]-b[:alto][i]).abs<=1 } && (a[:ancho][0]-b[:ancho][0]).abs>1
     end
     def joined?(a,b,whole=false)
       spans=AXES.map { |axis| overlap(a[axis],b[axis]) }
@@ -301,18 +308,17 @@ module PlanosSanto
       inner-[left[1],right[1],*backs.map { |r| r[:profundidad][1] }].max
     end
 
-    # Un riel arriba y otro abajo de la hoja, de punta a punta del hueco: entre los laterales que llegan hasta ella o, si
-    # corre por delante, a todo el ancho del mueble.
+    # 0.8.64: un riel arriba y otro abajo de cada hoja, de su mismo ancho y en su profundidad: con dos o tres corredizas,
+    # cada una lleva los suyos. Los laterales del hueco solo dicen de qué mueble es la hoja.
     def sliding(lead,parts,front,members,axes,names)
       center=middle(front[:ancho]);depth=middle(front[:profundidad])
       beside=panels(members,parts,names).values.select { |p| p[:profundidad][0]<depth && p[:profundidad][1]>depth && overlap(p[:alto],front[:alto])>=size(front[:alto])/2 }
-      left=beside.map { |p| p[:ancho][1] }.select { |face| face<=center }.max;right=beside.map { |p| p[:ancho][0] }.select { |face| face>=center }.min
-      whole=union([front,*members.values])[:ancho];held=!!(left && right)
-      from=left || whole[0];to=right || whole[1];length=round(to-from,0)
-      raise ExportError,"El hueco mide #{text(length)} mm: es demasiado largo para un riel." if length>HardwareModel::RAIL_MAX
+      held=beside.any? { |p| p[:ancho][1]<=center } && beside.any? { |p| p[:ancho][0]>=center }
+      length=round(size(front[:ancho]),0)
+      raise ExportError,"La hoja mide #{text(length)} mm de ancho: no sirve para un riel." unless length.between?(HardwareModel::RAIL_MIN,HardwareModel::RAIL_MAX)
       x=axes[:ancho];y=scale(axes[:profundidad],-1)
       {held:held,length:length,count:2,text:"Riel arriba y abajo de #{text(length)} mm",
-       placements:[['top',front[:alto][1]],['bottom',front[:alto][0]-HardwareModel::RAIL[:height]]].map { |side,alto| placement(lead,'rail',side,length,matrix(x,y,axes[:alto],point(axes,alto,from,depth))) }}
+       placements:[['top',front[:alto][1]],['bottom',front[:alto][0]-HardwareModel::RAIL[:height]]].map { |side,alto| placement(lead,'rail',side,length,matrix(x,y,axes[:alto],point(axes,alto,front[:ancho][0],depth))) }}
     end
   end
 end

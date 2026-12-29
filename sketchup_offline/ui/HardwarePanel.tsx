@@ -282,7 +282,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           <p>Lista de compra: un renglón por artículo con el total de toda la obra. La × junto a una pieza en «Tirador» le saca solo el tirador.</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
           <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p>
-          <p>Poner tocando (también en la barra de SketchUp, «Herrajes»): elegís Puerta, Cajón o Corrediza y cada clic le pone a esa pieza lo que lleva por su tamaño; «Quitar» lo saca. La corrediza lleva un riel arriba y otro abajo; el sistema corredizo se agrega a mano a la compra.</p>
+          <p>Poner tocando (también en la barra de SketchUp, «Herrajes»): elegís Puerta, Cajón o Corrediza y cada clic le pone a esa pieza lo que lleva por su tamaño; «Quitar» lo saca. Cada corrediza lleva un riel arriba y otro abajo, de su mismo ancho; el sistema corredizo se agrega a mano a la compra.</p>
           <p>Alturas de las bisagras: del canto de abajo de la puerta al centro de cada una. Automáticas: la primera y la última a {PLACEMENT_RULES.endMarginMm} mm de las puntas (menos en puertas chicas) y el resto parejo. «Cambiar» las deja escribir; «Automáticas» vuelve atrás. La hoja de agujeros sale al final de cada mueble en la guía, con las cazoletas en las puertas y las bases en los laterales.</p></HelpPopover>
       </div>
     </header>

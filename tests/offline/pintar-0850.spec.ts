@@ -189,7 +189,10 @@ for(const [width,height,least] of [[680,320,10],[680,281,5],[360,260,3],[440,760
 test('0.8.51: un solo botón oscuro, el que sigue: «Pintar» en pausa, «+ Material» sin materiales',async({page},info)=>{
  await boot(page,info.outputDir,{active:optionsFor('roble18')});
  await menu(page).click();expect(await dark(page)).toEqual([]);await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');await expect.poll(()=>dark(page)).toEqual(['Pintar']);
+ await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');
+ // 0.8.64: «Pintar» aparece donde estaba «Terminar», debajo del cursor: se tiene que leer igual.
+ const paint=page.getByRole('button',{name:'Pintar',exact:true});await paint.hover();await expect(paint).toHaveCSS('background-color','rgb(26, 26, 74)');await expect(paint).toHaveCSS('color','rgb(255, 255, 255)');
+ await page.mouse.move(2,2);await expect.poll(()=>dark(page)).toEqual(['Pintar']);
  await expect(page.getByRole('button',{name:'Pintar pieza',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 test('0.8.51: sin materiales hay un solo cartel y no ofrece elegir lo que no existe',async({page},info)=>{
