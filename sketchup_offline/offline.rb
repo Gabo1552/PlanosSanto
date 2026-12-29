@@ -288,7 +288,7 @@ module PlanosSanto
       ensure_paint_context!
       @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
       generation=@tool_generation || 0
-      @smart_tool=HardwareBrushTool.new(@model,options:@hardware_options || {},guard:lambda { tool_guard!(generation,true) },
+      @smart_tool=HardwareBrushTool.new(@model,options:@hardware_options || {},guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
         on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| @hardware_options=options },
         furniture_for:lambda { |piece_id| hardware_furniture(piece_id) },on_placed:lambda { notify_hardware_changed })
       @smart_in_view=true

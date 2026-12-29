@@ -153,12 +153,11 @@ module PlanosSanto
     end
     # Quitar: lo dibujado para esa pieza (o para la puerta de varias piezas de la que es parte) y, si por su nombre lleva
     # herrajes, queda dicho que no.
-    NAMED=/(?<![\p{L}])(?:puertas?|ptas?|frentes?|ftes?|caj(?:[oó]n(?:es)?)?)(?![\p{L}])/i.freeze
     def removal(target)
       boxes_around(target);parts=[target['pieceId']]
       parts=door_parts(target) if drawn(parts).empty?
       items=drawn(parts);roles=HardwareModel.roles(@model)
-      named=@boxes_names.values_at(*parts).any? { |name| HardwarePlan.plain(name).match?(NAMED) }
+      named=@boxes_names.values_at(*parts).any? { |name| HardwarePlan.plain(name).match?(HardwarePlan::NAMED) }
       change=parts.map { |id| [id,named ? 'none' : nil] }.to_h.reject { |id,role| roles[id]==role }
       return {neutral:NOTHING,parts:parts} if items.empty? && change.empty?
       {parts:parts,roles:change,text:items.empty? ? 'Marcarla sin herrajes' : "Quitar #{drawn_text(items)}",items:items}
@@ -166,7 +165,7 @@ module PlanosSanto
     def door_parts(target)
       boxes=boxes_around(target);own=boxes.find { |box| box[:id]==target['pieceId'] }
       axes=HardwarePlan.axes_for(HardwarePlan.facing_of(own))
-      HardwarePlan.parts_of(own[:id],boxes.to_h { |box| [box[:id],HardwarePlan.range(box,axes)] })
+      HardwarePlan.parts_of(own[:id],boxes.to_h { |box| [box[:id],HardwarePlan.range(box,axes)] },boxes.to_h { |box| [box[:id],HardwarePlan.plain(box[:name])] })
     rescue ExportError
       [target['pieceId']]
     end
@@ -189,7 +188,8 @@ module PlanosSanto
       unless @boxes && @boxes[0]==key
         paths=@occurrences.all_paths(@generation)
         paths=single ? (paths.length>LOOSE_LIMIT ? paths.select { |path| path.length==1 } : paths) : paths.select { |path| path.first.equal?(root) }
-        @measured=nil unless @measured_at==@generation;@measured_at=@generation
+        # Las medidas por definición también: abrir un grupo cambia en qué coordenadas informa SketchUp sus vértices.
+        @measured=nil unless @measured_at==key[0,2];@measured_at=key[0,2]
         @boxes=[key,paths.filter_map { |path| box_of(path) }]
         @boxes_names=@boxes[1].to_h { |box| [box[:id],box[:name]] }
       end
@@ -326,10 +326,9 @@ module PlanosSanto
       invalidate(view)
     end
     def put_on(plan)
-      others=plan[:parts]-[plan[:lead]];names=others.select { |id| HardwarePlan.plain(@boxes_names[id]).match?(NAMED) }
-      # La puerta se cuenta una vez, por su pieza más alta: las otras que se llaman «Puerta» no suman.
+      # La puerta se cuenta una vez, por su pieza más alta; las otras quedan como parte de ella y la ventana la mide entera.
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
-                          roles:names.to_h { |id| [id,'none'] }.merge(plan[:lead]=>@kind))
+                          roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind))
       "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}. Tocá otra; Ctrl+Z deshace."
     end
     def take_off(plan)

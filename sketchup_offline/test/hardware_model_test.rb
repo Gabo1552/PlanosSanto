@@ -413,4 +413,12 @@ class HardwareModelTest < Minitest::Test
     assert_equal before, @model.operations.length
     assert_empty hardware_groups
   end
+
+  def test_rails_go_away_when_the_leaf_is_no_longer_sliding
+    place = -> { H.place(@model, @document, [{ 'id' => '101', 'placements' => [hinge_at('101/3', 'left', 90.0)] }])['status'].sum { |row| row['rails'].to_i } }
+    H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top')], parts: ['101/1'], roles: { '101/1' => 'sliding' })
+    assert_equal 1, place.call
+    H.set_roles(@model, @document, ['101/1'], 'door')
+    assert_equal 0, place.call
+  end
 end

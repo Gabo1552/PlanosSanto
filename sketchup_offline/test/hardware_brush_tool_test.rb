@@ -201,4 +201,49 @@ class HardwareBrushToolTest < Minitest::Test
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
   end
+
+  # Revisión 0.8.63: los costados de la caja no son los laterales del mueble, aunque no se llamen «cajón».
+  def test_a_drawer_built_in_its_own_group_uses_the_cabinet_sides
+    box=group(@furniture.entities,'Cajon 1');face=piece(box.entities,'Frente',[596,18,200],[2,-18,4])
+    piece(box.entities,'Costado',[15,450,150],[44,0,30]);piece(box.entities,'Costado',[15,450,150],[541,0,30])
+    @tool.activate;bar('Cajón');click(@furniture,box,face)
+    assert_equal [24.3,575.8],drawn.map { |item| (item.transformation.to_a[12]*25.4+0.001).round(1) }.sort
+    assert_equal [id(@furniture)],PlanosSanto::HardwareModel.status(@model).map { |row| row['furnitureId'] }
+    # Un módulo dentro de un mueble más grande, pegado a sus vecinos, conserva sus propios laterales.
+    @model.undo!;kitchen=group(@model.entities,'Cocina',[5000,0,0])
+    faces=[0,600,1200].map do |x|
+      unit=group(kitchen.entities,'Bajo',[x,0,0]);[0,582].each { |at| piece(unit.entities,'Lateral',[18,560,720],[at,0,0]) }
+      [kitchen,unit,piece(unit.entities,'Frente',[596,18,330],[2,-18,4])]
+    end
+    click(*faces[1]);assert_equal [5624.3,6175.8],drawn.map { |item| (item.transformation.to_a[12]*25.4+0.001).round(1) }.sort
+  end
+  def test_two_low_fronts_that_touch_are_two_drawers
+    %w[Frente Tablero].each do |name|
+      fronts=group(@furniture.entities,'Frentes');low,high=[4,164].map { |z| piece(fronts.entities,name,[596,18,160],[2,-18,z]) }
+      @tool.activate;bar('Cajón');before=drawn.length
+      click(@furniture,fronts,low);click(@furniture,fronts,high)
+      assert_equal before+4,drawn.length,name
+      assert_equal %w[drawer drawer],roles.values_at(id(@furniture,fronts,low),id(@furniture,fronts,high)),name
+    end
+  end
+  def test_a_framed_door_keeps_which_pieces_form_it
+    leaf=group(@furniture.entities,'P marco')
+    parts=[['Larguero',[60,18,700],[2,-18,4]],['Larguero',[60,18,700],[538,-18,4]],['Travesaño',[476,18,60],[62,-18,4]],['Travesaño',[476,18,60],[62,-18,644]],['Panel',[476,6,580],[62,-12,64]]]
+          .map { |row| piece(leaf.entities,*row) }
+    ids=parts.map { |part| id(@furniture,leaf,part) }
+    @tool.activate;bar('Derecha');click(@furniture,leaf,parts[4])
+    lead=ids.find { |part| roles[part]=='door' };assert_includes ids[0,2],lead
+    assert_equal ["part:#{lead}"]*4,roles.values_at(*(ids-[lead]))
+    # Quitarla olvida también las partes.
+    bar('Quitar');click(@furniture,leaf,parts[2])
+    assert_empty drawn;assert_empty roles
+  end
+  # Al abrir un grupo SketchUp informa sus vértices en otras coordenadas: lo medido antes ya no vale.
+  def test_opening_a_group_measures_again
+    @tool.activate;hover(*door)
+    seen=@tool.instance_variable_get(:@measured);refute_empty seen
+    @tool.define_singleton_method(:open_key) { [:abierto] }
+    hover(*front);hover(*door)
+    refute_same seen,@tool.instance_variable_get(:@measured)
+  end
 end

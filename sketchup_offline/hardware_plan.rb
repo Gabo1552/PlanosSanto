@@ -13,6 +13,8 @@ module PlanosSanto
     RUNNER_BODY_MARGIN=14
     BOX_SIDE_MAX=40
     BOX_GAP=60
+    # Entre un lateral de la caja del cajón y el del cuerpo: el lugar de la corredera. Dos muebles pegados no dejan tanto.
+    BOX_AIR=(4..50).freeze
     END_MARGIN=110
     END_MARGIN_MIN=65
     HINGE_END=30
@@ -29,6 +31,9 @@ module PlanosSanto
     BODY_REACH=650
     DRAWER_BOX=/caj(?:[oó]n(?:es)?)?(?![\p{L}\p{N}])/i.freeze
     SLIDING=/(?<![\p{L}\p{N}])(?:corrediz[oa]s?|correderas?|deslizantes?)(?![\p{L}\p{N}])/i.freeze
+    # Nombres que llevan herrajes, y los que además dicen qué parte de la hoja son («Puerta larguero»).
+    NAMED=/(?<![\p{L}])(?:puertas?|ptas?|frentes?|ftes?|caj(?:[oó]n(?:es)?)?)(?![\p{L}])/i.freeze
+    PART=/(?<![\p{L}])(?:largueros?|travesa[ñn]os?|peinazos?|parantes?|montantes?|(?:contra)?marcos?|bastidor(?:es)?|list[oó]n(?:es)?|molduras?|junquillos?|refuerzos?|tapajuntas?|panel(?:es)?|vidrios?|espejos?|tableros?|placas?|entrepa[ñn]os?|cuarter[oó]n(?:es)?)(?![\p{L}])/i.freeze
     NOT_FLAT='No parece una puerta ni un frente: tocá la hoja o el frente.'
     LYING='Está acostada: tocá una puerta o un frente parado.'
     NO_SIDES='No hay laterales a los costados: tocá el frente del cajón.'
@@ -87,7 +92,8 @@ module PlanosSanto
 
     # Las piezas que forman la puerta o el frente tocado (largueros, travesaños, panel, dos placas pegadas): las de su mismo
     # grupo que se tocan, si ese grupo es una hoja. Dos hojas enteras una al lado de la otra son dos.
-    def parts_of(id,ranges)
+    # `names`: dos piezas que se llaman puerta o frente son dos hojas aunque se toquen, salvo que estén una sobre otra.
+    def parts_of(id,ranges,names={},kind=nil)
       container=id.rpartition('/').first
       return [id] if container.empty?
       near=ranges.select { |other,_| other.start_with?("#{container}/") }
@@ -95,16 +101,21 @@ module PlanosSanto
       found=[id];queue=[id]
       while (current=queue.shift)
         near.each do |other,_|
-          next if found.include?(other) || !joined?(ranges[current],ranges[other])
+          next if found.include?(other) || !joined?(ranges[current],ranges[other],apart?(names[current],names[other],ranges[current],ranges[other],kind))
           found << other;queue << other
         end
       end
       found
     end
-    def joined?(a,b)
+    def apart?(one,other,a,b,kind)
+      return true if [one,other].all? { |name| name.to_s.match?(NAMED) && !name.to_s.match?(PART) }
+      # Frentes de cajón sin nombre, uno arriba del otro y del mismo ancho.
+      kind=='drawer' && (0..1).all? { |i| (a[:ancho][i]-b[:ancho][i]).abs<=1 } && overlap(a[:alto],b[:alto])<=1
+    end
+    def joined?(a,b,whole=false)
       spans=AXES.map { |axis| overlap(a[axis],b[axis]) }
       return false if spans.min< -0.5
-      return true unless [a,b].all? { |r| [size(r[:alto]),size(r[:ancho])].min>=200 }
+      return true unless whole || [a,b].all? { |r| [size(r[:alto]),size(r[:ancho])].min>=200 }
       spans[0]*spans[1]>=[a,b].map { |r| size(r[:alto])*size(r[:ancho]) }.min*0.5
     end
 
@@ -136,7 +147,8 @@ module PlanosSanto
         raise ExportError,'Su nombre dice que es corrediza: elegí Corrediza.'
       end
       out=facing_of(own);axes=axes_for(out);ranges=boxes.to_h { |box| [box[:id],range(box,axes)] }
-      parts=parts_of(id,ranges);front=union(ranges.values_at(*parts))
+      names=boxes.to_h { |box| [box[:id],plain(box[:name])] }
+      parts=parts_of(id,ranges,names,kind);front=union(ranges.values_at(*parts))
       others=ranges.reject { |other,_| parts.include?(other) }.values
       sign=body_side(front,others) || (id.include?('/') && rest_side(front,others)) || (facing && dot(out,facing)<0 ? -1 : 1)
       if sign<0
@@ -144,10 +156,13 @@ module PlanosSanto
       end
       raise ExportError,NOT_FLAT if size(front[:profundidad])>FRONT_DEPTH_MAX || size(front[:ancho])<80 || size(front[:alto])<(kind=='drawer' ? 60 : 100)
       lead=parts.max_by { |part| [size(ranges[part][:alto]).round,-parts.index(part)] }
-      names=boxes.to_h { |box| [box[:id],plain(box[:name])] }
-      result=nil
-      scopes(id,furniture).each do |scope|
-        members=scope ? ranges.select { |other,_| other.start_with?("#{scope}/") } : around(front,ranges)
+      result=nil;list=scopes(id,furniture);inside=lambda { |scope| scope ? ranges.select { |other,_| other.start_with?("#{scope}/") } : around(front,ranges) }
+      # Un cajón armado en su propio grupo: los costados de la caja no son los laterales, están en el grupo de afuera.
+      if kind=='drawer' && (wide=list.find { |scope| scope && runner_faces(behind(front,panels(inside.call(scope),parts,names)),front,lead)[1] })
+        list=[wide]
+      end
+      list.each do |scope|
+        members=inside.call(scope)
         found=case kind
               when 'door' then door(lead,parts,front,members,axes,names,side,(saved || {}).values_at(lead,*parts).compact.first)
               when 'drawer' then drawer(lead,parts,front,members,axes,names,scope)
@@ -213,14 +228,9 @@ module PlanosSanto
     end
 
     def drawer(lead,parts,front,members,axes,names,scope)
-      all=panels(members,parts,names);inner=front[:profundidad][0];center=middle(front[:ancho])
-      bottom=[front[:alto][0],[front[:alto][0]+RUNNER_ABOVE,front[:alto][1]-RUNNER_HEIGHT].min].max
-      behind=all.select { |_,p| p[:profundidad][1]<=inner+2 && p[:profundidad][1]>=inner-100 && p[:alto][0]<=bottom && p[:alto][1]>=bottom+RUNNER_HEIGHT }
-      # Un cajón armado en su propio grupo: lo que hay en ese grupo es la caja, no el cuerpo, se llame como se llame.
-      group="#{lead.rpartition('/').first}/";nested=scope && group!="#{scope}/"
-      faces=[nested ? behind.reject { |id,_| id.start_with?(group) } : behind,behind].map do |list|
-        [list.values.map { |p| p[:ancho][1] }.select { |face| face<=center }.max,list.values.map { |p| p[:ancho][0] }.select { |face| face>=center }.min]
-      end.find(&:all?)
+      inner=front[:profundidad][0];bottom=runner_bottom(front)
+      nested=scope && lead.rpartition('/').first!=scope
+      faces=runner_faces(behind(front,panels(members,parts,names)),front,lead)[0]
       return nil unless faces
       depth=size(union(members.values)[:profundidad]);box=box_length(lead,front,members,names,nested);room=body_room(parts,front,members,names)
       by_box=box ? box+RUNNER_MARGIN : Float::INFINITY;by_room=room ? room-RUNNER_BODY_MARGIN+RUNNER_MARGIN : Float::INFINITY
@@ -232,6 +242,26 @@ module PlanosSanto
       x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=RUNNER_THICKNESS/2
       {held:true,length:length,count:1,text:"Par de correderas de #{length} mm",
        placements:[['left',faces[0]+half],['right',faces[1]-half]].map { |side,face| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,bottom,face,inner))) }}
+    end
+    def runner_bottom(front);[front[:alto][0],[front[:alto][0]+RUNNER_ABOVE,front[:alto][1]-RUNNER_HEIGHT].min].max;end
+    # Los tableros detrás del frente que cubren la altura de la corredera.
+    def behind(front,list)
+      inner=front[:profundidad][0];bottom=runner_bottom(front)
+      list.select { |_,p| p[:profundidad][1]<=inner+2 && p[:profundidad][1]>=inner-100 && p[:alto][0]<=bottom && p[:alto][1]>=bottom+RUNNER_HEIGHT }
+    end
+    # Las caras donde van las correderas y si las del grupo del frente son la caja del cajón: las de afuera quedan a la
+    # distancia de una corredera de cada lado. Igual que runnerFaces de la ventana.
+    def runner_faces(list,front,lead)
+      center=middle(front[:ancho]);group="#{lead.rpartition('/').first}/"
+      pick=lambda do |rows|
+        left=rows.select { |p| p[:ancho][1]<=center }.max_by { |p| p[:ancho][1] };right=rows.select { |p| p[:ancho][0]>=center }.min_by { |p| p[:ancho][0] }
+        left && right ? [left,right] : nil
+      end
+      mine,rest=list.partition { |id,_| id.start_with?(group) }.map { |rows| rows.map(&:last) }
+      own=pick.call(mine);out=pick.call(rest)
+      boxed=!!(own && out) && BOX_AIR.cover?(own[0][:ancho][0]-out[0][:ancho][1]) && BOX_AIR.cover?(out[1][:ancho][0]-own[1][:ancho][1])
+      found=boxed ? out : pick.call(mine+rest)
+      [found && [found[0][:ancho][1],found[1][:ancho][0]],boxed]
     end
     # Largo de la caja, medido en sus dos laterales (drawerBoxLength de la ventana).
     def box_length(id,front,members,names,nested)

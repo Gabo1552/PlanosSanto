@@ -112,6 +112,10 @@ class HardwareControllerTest < Minitest::Test
     assert_equal ['hardware',true],state.values_at('mode','active')
     tool=@model.picked_tool;assert_instance_of PlanosSanto::HardwareBrushTool,tool
     assert @controller.hardware_active?
+    # Una importación abierta después también la frena: el clic no escribe.
+    @controller.instance_variable_set(:@photo_preview_active,true)
+    assert_match(/vista previa/,assert_raises(PlanosSanto::ExportError) { tool.send(:verify_guard!) }.message)
+    @controller.instance_variable_set(:@photo_preview_active,false)
     tool.choose_kind('sliding')
     assert_equal true,@controller.hardware_in_view['toggleOff'];assert_nil @model.picked_tool
     refute @controller.hardware_active?

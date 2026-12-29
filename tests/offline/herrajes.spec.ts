@@ -363,6 +363,12 @@ test('Herrajes: el lado de las bisagras elegido sigue al ir a Piezas y volver',a
  await page.locator('section.hardware').getByRole('button',{name:'Colocar en el modelo',exact:true}).click();
  await expect.poll(()=>sent.length).toBe(1);
  expect(sent[0].placements.map(p=>p.side)).toEqual(['right','right']);
+ // 0.8.63: si mientras tanto la herramienta Herrajes puso esa puerta del otro lado, vale lo último: lo dibujado.
+ const id=(sent[0].placements[0] as unknown as {pieceId:string}).pieceId;
+ fake.hardware_status=()=>({status:[{furnitureId:id.split('/')[0],furnitureName:'Otro mueble',hinges:2,runners:0,sides:{[id]:'left'}}],roles:{}});
+ await rail(page,'Piezas').click();await expect(page.locator('section.hardware')).toHaveCount(0);await rail(page,'Herrajes').click();
+ await expect(door().getByRole('radio',{name:/Izquierda/})).toBeChecked();
+ await expect(page.getByText('Cambiaste el lado de alguna puerta')).toHaveCount(0);
 });
 
 test('Herrajes: al quitar uno agregado a mano el foco va a la fila siguiente y el aviso ofrece Deshacer',async({page},info)=>{

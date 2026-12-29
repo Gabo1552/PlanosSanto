@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require 'json'
+require_relative 'hardware_plan'
 module PlanosSanto
   # Herrajes en 3D (0.8.37): bisagras codo 0 y correderas dibujadas en el modelo donde las calculó Piezas
   # (sketchup_offline/ui/hardwarePlacement.ts). Cada mueble tiene su grupo propio en la raíz del modelo, con la
@@ -27,6 +28,9 @@ module PlanosSanto
     # 0.8.63: también puerta corrediza ('sliding'), que se elige con la herramienta Herrajes.
     ROLES_KEY = 'roles_v1'
     ROLES = %w[door drawer sliding none].freeze
+    # 0.8.63: 'part:<id>' es una pieza de esa puerta o ese frente (un larguero, el panel): no lleva herrajes propios.
+    # Una versión anterior no la reconoce y la deja como está.
+    PART_OF = 'part:'
     MAX_ROLES = 5000
     DAMAGED_ROLES = 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
 
@@ -115,6 +119,7 @@ module PlanosSanto
     def place(model, document, request)
       plan = validate(document, request)
       count = 0
+      chosen = stored_roles(model)
       operation(model, 'Colocar herrajes') do
         layer = tag(model)
         plan.each do |entry|
@@ -122,9 +127,9 @@ module PlanosSanto
           # herramienta haya puesto en las mismas piezas bajo otro grupo contenedor.
           before = groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }
           others = groups(model) - before
-          erase_items(of_pieces(entry[:pieces], others).reject { |item| rail?(item) }, others) unless entry[:only]
+          erase_items(of_pieces(entry[:pieces], others).reject { |item| keep_rail?(item, chosen, entry[:sliding]) }, others) unless entry[:only]
           replaced = entry[:only] ? of_pieces(entry[:only], before) : []
-          before.each { |group| clear(group, keep: items(group).select { |item| rail?(item) }) } unless entry[:only]
+          before.each { |group| clear(group, keep: items(group).select { |item| keep_rail?(item, chosen, entry[:sliding]) }) } unless entry[:only]
           next if entry[:placements].empty?
           group = (entry[:only] && before.find { |found| in_place?(model, found) }) || add_group(model, layer, entry)
           entry[:placements].each { |placement| add_item(model, group, layer, placement) }
@@ -142,7 +147,7 @@ module PlanosSanto
     def brush(model, id:, name:, placements:, parts:, roles:)
       raise ExportError, 'Esa pieza no lleva herrajes.' if placements.empty?
       placements.each { |placement| check_placement!(placement, parts) }
-      updated = roles_with(model, roles)
+      updated = roles_with(model, roles, released: parts)
       operation(model, 'Herrajes de una pieza') do
         layer = tag(model)
         found = groups(model)
@@ -159,7 +164,7 @@ module PlanosSanto
     def unbrush(model, parts:, roles:)
       owners = groups(model)
       found = of_pieces(parts, owners)
-      updated = roles_with(model, roles)
+      updated = roles_with(model, roles, released: parts)
       return 0 if found.empty? && updated.nil?
       operation(model, 'Quitar herrajes de una pieza') do
         erase_items(found, owners)
@@ -169,10 +174,12 @@ module PlanosSanto
     end
 
     # Lo elegido con esos cambios; nil si no cambia nada. Lo que esta versión no entiende queda como estaba (RB-05).
-    def roles_with(model, roles)
+    # `released`: piezas que dejan de ser una puerta de varias (se tocaron de nuevo): se olvidan sus partes. Con nil también.
+    def roles_with(model, roles, released: [])
       current = stored_roles(model)
       raise ExportError, DAMAGED_ROLES unless current
-      updated = current.dup
+      free = released + roles.select { |_, role| role.nil? }.map(&:first)
+      updated = current.reject { |_, role| role.is_a?(String) && role.start_with?(PART_OF) && free.include?(role[PART_OF.length..-1]) }
       roles.each { |id, role| role ? updated[id] = role : updated.delete(id) }
       raise ExportError, 'Demasiadas piezas elegidas.' if updated.length > MAX_ROLES
       updated == current ? nil : updated
@@ -182,8 +189,11 @@ module PlanosSanto
       found.flat_map { |group| items(group) }.select { |item| pieces.include?(item.get_attribute(DICTIONARY, 'pieceId')) }
     end
 
-    def rail?(item)
-      item.get_attribute(DICTIONARY, 'kind') == 'rail'
+    # Un riel se queda mientras su hoja siga siendo corrediza: elegida así o, sin elección, por su nombre.
+    def keep_rail?(item, chosen, sliding)
+      return false unless item.get_attribute(DICTIONARY, 'kind') == 'rail'
+      id = item.get_attribute(DICTIONARY, 'pieceId')
+      chosen.nil? || (chosen[id] ? chosen[id] == 'sliding' : sliding.include?(id))
     end
 
     # Borra esos herrajes y los grupos (`owners`) que queden sin nada.
@@ -234,7 +244,7 @@ module PlanosSanto
     def roles(model)
       stored = stored_roles(model)
       return {} unless stored
-      stored.select { |id, role| id.is_a?(String) && ROLES.include?(role) }
+      stored.select { |id, role| id.is_a?(String) && (ROLES.include?(role) || (role.is_a?(String) && role.start_with?(PART_OF))) }
     end
 
     # RB-05 (0.8.46): el atributo completo, con lo que esta versión no reconoce (roles de una versión más nueva,
@@ -274,8 +284,12 @@ module PlanosSanto
         raise ExportError, 'Lista de herrajes inválida.' unless entry.is_a?(Hash) && entry['id'].is_a?(String) && entry['placements'].is_a?(Array)
         root = roots[entry['id']]
         raise ExportError, 'Ese mueble ya no está en Piezas: volvé a generar.' unless root
-        pieces = []
-        Exporter.each_node([root]) { |node| pieces << node['id'] if node['mesh'] }
+        pieces = []; sliding = []
+        Exporter.each_node([root]) do |node|
+          next unless node['mesh']
+          pieces << node['id']
+          sliding << node['id'] if node['name'].to_s.match?(HardwarePlan::SLIDING)
+        end
         total += entry['placements'].length
         raise ExportError, "Son más de #{MAX_PLACEMENTS} herrajes de una vez: colocalos por mueble." if total > MAX_PLACEMENTS
         entry['placements'].each { |placement| check_placement!(placement, pieces) }
@@ -283,7 +297,7 @@ module PlanosSanto
         unless only.nil? || (only.is_a?(Array) && !only.empty? && (only - pieces).empty? && entry['placements'].all? { |placement| only.include?(placement['pieceId']) })
           raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.'
         end
-        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'], pieces: pieces, only: only }
+        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'], pieces: pieces, only: only, sliding: sliding }
       end
       raise ExportError, 'Hay un mueble repetido en la lista de herrajes.' unless plan.map { |entry| entry[:id] }.uniq.length == plan.length
       plan
