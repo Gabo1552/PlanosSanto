@@ -1,0 +1,26 @@
+# Candidata 0.8.63 — Herrajes como el pincel e interfaces más limpias
+
+Base: 0.8.62. Estado de esta candidata: **pendiente de comprobar en SketchUp**. La 0.8.61 y la 0.8.62 tampoco se comprobaron todavía dentro de SketchUp.
+
+## Herramienta «Herrajes»
+
+Reemplaza a «Colocar tocando». Funciona como la de pintar placas y cantos: primero se elige y después se toca.
+
+1. Se prende con el botón **Herrajes** de la barra de SketchUp o con «Poner tocando» en la ventana. No hace falta generar las guías.
+2. Arriba en la vista se elige **Puerta**, **Cajón**, **Corrediza** o **Quitar**. Tab pasa de una a otra.
+3. Al apoyar el cursor sobre una pieza se ve lo que se va a poner. Un clic lo pone:
+   - **Puerta**: las bisagras, según el alto. El lado sale solo, o se elige Izquierda o Derecha (también con las flechas).
+   - **Cajón**: el par de correderas más largo que entra en el mueble.
+   - **Corrediza**: un riel arriba y otro abajo, del ancho del hueco.
+   - **Quitar**: saca los de esa pieza.
+4. No importa cómo se llame la pieza: vale lo que elegiste. Queda guardado en el modelo y cuenta para la compra.
+5. Volver a tocar la misma pieza reemplaza lo que tenía. Cada clic es un solo Ctrl+Z. Esc termina.
+6. Si no se puede, el cartel dice por qué antes del clic.
+
+<!--INTERFACES-->
+
+## Límites conocidos
+
+- Los **rieles** son una guía visual con medidas genéricas. El sistema corredizo (carros, frenos, perfil) se sigue agregando a mano en la lista de compra.
+- «Volver a colocar en el modelo» no recalcula los rieles: los deja como están. Si cambiaste la medida de la puerta, volvé a tocarla con Corrediza.
+- Con la guía generada se usan sus lados y alturas de bisagra. Sin guía, se calculan automáticamente.
