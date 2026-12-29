@@ -12,6 +12,14 @@ export type CalloutItem={key:string;width:number;
 export type Callout={key:string;pieceId:string;anchor:Point;rect:Rect};
 type Texts={rects:readonly Rect[];marks:readonly DimensionSegment[]};
 type Side=-1|1;
+/**
+ * 0.8.63: dónde termina la línea de un código: en el medio del lado de la etiqueta que mira a la pieza, no en su centro.
+ * Así no pasa por detrás de su propio código ni de los de la misma columna. La usan el visor y el PDF.
+ */
+export function labelEnd(r:{x:number;y:number;w:number},at:Point):Point{
+  if(at.x<r.x||at.x>r.x+r.w)return {x:at.x<r.x?r.x:r.x+r.w,y:r.y+HEIGHT/2};
+  return {x:r.x+r.w/2,y:at.y<r.y?r.y:at.y>r.y+HEIGHT?r.y+HEIGHT:r.y+HEIGHT/2};
+}
 /** Scene units: height of a code, distance between two of them, gap to the drawing, step of the search. */
 const HEIGHT=24,PITCH=28,GAP=16,STEP=4,MARGIN=10,FOOTER=40;
 /** More codes than this in a column and the lines crowd over the drawing. */
@@ -72,7 +80,7 @@ export function placeCallouts(items:readonly CalloutItem[],drawing:Rect,page:{wi
   }
   if(!found)return undefined;
   // Two lines of one column that cross read worse than the same two codes swapped.
-  const out=found.callouts.map(c=>({...c,rect:{...c.rect}})),start=(c:Callout)=>({x:c.rect.x+c.rect.w/2,y:c.rect.y+HEIGHT/2});
+  const out=found.callouts.map(c=>({...c,rect:{...c.rect}})),start=(c:Callout)=>labelEnd(c.rect,c.anchor);
   for(let turn=0,again=true;again&&turn<8;turn++){
     again=false;
     for(let i=0;i<out.length;i++)for(let j=i+1;j<out.length;j++){

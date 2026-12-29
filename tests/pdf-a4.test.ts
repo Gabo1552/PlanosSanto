@@ -64,7 +64,7 @@ describe('Guía offline A4 horizontal sin páginas adicionales',()=>{
   expect(f.pieces).toHaveLength(17);const original=JSON.stringify(project);
   expect(editSchema.safeParse({revision:project.revision,furniture:[{id:f.id,explosion:f.explosion,zoom:f.zoom,pieces:f.pieces.map(p=>({id:p.id,name:p.name})),notes:f.notes,dimensionDisplay:f.dimensionDisplay,presentation:f.presentation}]}).success).toBe(true);
   const {text}=await exportPage(project);
-  expect(text).toContain('DEMOSTRACIÓN SINTÉTICA');expect(text).toContain('17 piezas');expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');expect(text).toContain('P09 ×6');expect(text).toContain('P11 ×3');expect(text.match(/1200/g)!.length).toBeGreaterThanOrEqual(3);expect(text).toContain('520 m');expect(text.match(/Observaciones de armado:/g)).toHaveLength(1);expect(JSON.stringify(project)).toBe(original);
+  expect(text).toContain('DEMOSTRACIÓN SINTÉTICA');expect(text).toContain('17 piezas');expect(text).toContain('VISTA EXTERIOR');expect(text).toContain('VISTA INTERIOR');expect(text).toContain('P09 ×6');expect(text).toContain('P11 ×3');expect(text.match(/1200/g)!.length).toBeGreaterThanOrEqual(3);expect(text).toContain('520 m');expect(text.match(/Verificar fijaciones y orden de armado/g)).toHaveLength(1);expect(JSON.stringify(project)).toBe(original);
  });
  it('no acepta proyectos vacíos ni nombres sin completar',async()=>{
   const project=sample();project.furniture=[];await expect(createOfflinePdf(project,regular,mono)).rejects.toThrow(/ningún mueble seleccionado.*Qué hacer: Marcá al menos un mueble/);

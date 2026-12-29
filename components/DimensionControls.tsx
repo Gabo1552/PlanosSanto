@@ -15,12 +15,12 @@ export default function DimensionControls({furniture:f,disabled=false,onChange}:
   const isDefault=!shown&&totalsShown===totals.length;
   return <details className="dimension-controls">
     <summary>Mostrar u ocultar cotas <span>{totalsShown} de {totals.length} totales · {shown} de {choices.length} por pieza</span></summary>
-    <div className="dimension-controls-body"><p>Por defecto el plano acota el alto, el ancho y la profundidad totales del mueble armado. Las cotas de cada pieza empiezan ocultas: marcá las que quieras ver. Para ocultar una cota también podés hacer clic sobre su medida en el dibujo. La elección se guarda con la guía y se respeta en el PDF; las medidas de la tabla se conservan. Si dos piezas tienen la misma medida en la misma dirección, se acota una sola vez.</p>
+    <div className="dimension-controls-body"><p>Marcá las cotas que querés en el dibujo; para ocultar una, también podés tocarla. El listado conserva todas las medidas.</p>
       <button type="button" disabled={disabled||(shown===choices.length&&totalsShown===totals.length)} onClick={()=>onChange(showAllDimensions(f))}>Mostrar todas las cotas</button>{' '}
       <button type="button" disabled={disabled||isDefault} onClick={()=>onChange(onlyTotalDimensions(f))}>Solo medidas totales</button>
       <div className="dimension-choice-list" role="group" aria-label="Medidas totales del mueble">{totals.map(c=><label key={c.total}>
         <input type="checkbox" aria-label={`Mostrar cota total ${c.total}`} checked={c.visible} disabled={disabled} onChange={e=>onChange(setDimensionVisible(f,{total:c.total},e.target.checked))}/>
-        <span><strong>{TOTAL_LABEL[c.total]}</strong>{c.valueMm!==undefined&&<> · {dimensionText(c.valueMm)}</>}<small>Mueble armado, todas sus piezas</small></span>
+        <span><strong>{TOTAL_LABEL[c.total]}</strong>{c.valueMm!==undefined&&<> · {dimensionText(c.valueMm)}</>}</span>
       </label>)}</div>
       <div className="dimension-choice-list" role="group" aria-label="Cotas de las piezas">{choices.map(c=><label key={JSON.stringify([c.pieceId,c.role])}>
         <input type="checkbox" aria-label={`Mostrar cota ${c.code} ${c.role}`} checked={c.visible} disabled={disabled} onChange={e=>onChange(setDimensionVisible(f,{pieceId:c.pieceId,role:c.role},e.target.checked))}/>

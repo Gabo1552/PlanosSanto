@@ -5,12 +5,13 @@ import { fitsCallouts, makeScene, guideViews, isNoteNotice, type Face, type View
 import type { TextureImages } from '../../lib/textures';
 import { listedMeasures, plainMm, type Furniture, type Piece, type Project } from '../../lib/model';
 import {groupedNameIssues,groupedPieces,printedName,sheetCodeMap,sheetGroups,type PieceRow} from '../../lib/pieceGroups';
-import { sheetCaption, sheetEntries } from '../../lib/sheet';
+import { sheetCaption, sheetLegend, type SheetLegend } from '../../lib/sheet';
 import {piecePlaces,placeReference,rowPlace,type RowPlace} from '../../lib/placement';
 import { DIMENSION_FONT_SIZE,isDimensionNotice } from '../../lib/dimensions';
 import {furnitureHardware,hardwareQuantity,type A4HardwareLine,type A4HardwareSource} from './a4Hardware';
 import {glyphPlace} from './a4Fix';
 import {A4_LAYOUT} from './a4Layout';
+import {labelEnd} from '../../lib/callouts';
 import {drawShelfHoles,shelfHolePages} from './pdfShelfHoles';
 import {drawHingeHoles,hingeHolePages} from './pdfHingeHoles';
 import release from '../version.json';
@@ -290,7 +291,7 @@ function diagram(page:PDFPage,f:Furniture,fonts:Fonts,view:View,scene:ReturnType
     const angle=Math.atan2(end.y-start.y,end.x-start.x);
     for(const a of [-0.43,0.43])segment(end,{x:end.x-9*Math.cos(angle+a),y:end.y-9*Math.sin(angle+a)},1.8);
   }
-  for(const label of scene.labels)segment(label.anchor,{x:label.x+label.w/2,y:label.y+12},1,BLUE,label.hidden?[2.4,1.8]:undefined);
+  for(const label of scene.labels)segment(label.anchor,labelEnd(label,label.anchor),1,BLUE,label.hidden?[2.4,1.8]:undefined);
   // The point of the piece, as on screen: with the code outside the drawing it says where the line ends (0.8.55).
   for(const label of scene.labels)if(!label.hidden)page.drawCircle({x:x(label.anchor.x),y:PAGE_H-y(label.anchor.y),size:2*SCALE,color:BLUE});
   for(const note of scene.notes){
@@ -459,13 +460,16 @@ type DetailItem=DetailRow|{kind:'group';lines:string[];height:number}|{kind:'not
 /** What a hoja 2 holds: the whole list grouped by board (`full`), the last rows of page 1 in its order (`rows`), or only the hardware. */
 type DetailMode='full'|'rows'|'hardware';
 const DETAIL_TITLES:Record<DetailMode|'plain',string>={full:'DESPIECE COMPLETO · AGRUPADO POR PLACA',plain:'DESPIECE COMPLETO',rows:'LISTADO DE PIEZAS · CONTINUACIÓN',hardware:'HERRAJES DEL MUEBLE'};
+/** Fila más baja de la hoja 2. 0.8.63: el dibujito de cantos va centrado en ella; antes pisaba la línea de abajo. */
+const DETAIL_ROW=5.6*MM;
 const piecesText=(n:number)=>`${n} ${n===1?'pieza':'piezas'}`;
 /**
  * Hoja 2 groups: one per board (supplier lot, then board name), then rows still under review and rows left out of Maderera.
  * Without Maderera data (`ordered` false: option off, or not read) nothing says whether a piece has a board.
  */
 function detailGroups(rows:ListRow[],ordered:boolean){
-  if(!ordered)return [{title:`Placa y cantos: no se imprimen · ${piecesText(rows.reduce((n,r)=>n+r.piece.quantity,0))}`,rows}];
+  // 0.8.50: dice por qué no hay placa. 0.8.63: sin la cantidad, que ya está en el encabezado.
+  if(!ordered)return [{title:'Placa y cantos: no se imprimen',rows}];
   const groups=new Map<string,{title:string;rank:[number,number,string];rows:ListRow[]}>();
   for(const row of rows){
     const board=row.reference?row.reference.board||row.reference.text:undefined,key=board!==undefined?`placa:${board}`:row.pending?'pending':'none';
@@ -501,12 +505,12 @@ function detailPages(rows:ListRow[],fonts:Metrics,mode:DetailMode,hardware:A4Har
     const cut=cutText(reference)||'—';
     const cell=(value:string|undefined,key:DetailKey)=>value&&columns.some(c=>c.key===key)?linesFor(value,wide(key),fonts.regular,TABLE_FONT):[];
     const placed={height:cell(at?.height,'height'),left:cell(at?.left??at?.shelfLeft,'left')};
-    const row:DetailRow={kind:'row',piece,reference,pending,lines,extra,cut,code,place:placed,height:Math.max(5.6*MM,Math.max(lines.length*TABLE_LEADING+extra.length*REF_LEADING,placed.height.length*TABLE_LEADING,placed.left.length*TABLE_LEADING)+6)};
+    const row:DetailRow={kind:'row',piece,reference,pending,lines,extra,cut,code,place:placed,height:Math.max(DETAIL_ROW,Math.max(lines.length*TABLE_LEADING+extra.length*REF_LEADING,placed.height.length*TABLE_LEADING,placed.left.length*TABLE_LEADING)+6)};
     place(row,index?`${group.title} (continúa)`:group.title,index===0);
   });
   hardware.forEach((line,index)=>{
     const lines=linesFor(line.name,nameW,fonts.regular,TABLE_FONT),quantity=hardwareQuantity(line);ensureGlyphs(fonts.regular,quantity);
-    place({kind:'hardware',lines,quantity,height:Math.max(5.6*MM,lines.length*TABLE_LEADING+6)},index?'Herrajes (continúa)':'Herrajes',index===0);
+    place({kind:'hardware',lines,quantity,height:Math.max(DETAIL_ROW,lines.length*TABLE_LEADING+6)},index?'Herrajes (continúa)':'Herrajes',index===0);
   });
   if(page.length)pages.push(page);
   return pages;
@@ -542,7 +546,7 @@ function drawDetail(page:PDFPage,items:DetailItem[],fonts:Fonts,columns:DetailCo
     extra.forEach((s,i)=>text(page,s,at('name')!.x+MM,top+3+lines.length*TABLE_LEADING+i*REF_LEADING,REF_FONT,fonts.regular,GRAY));
     rowMeasures(piece,reference).map(plainMm).forEach((s,i)=>value((['largo','ancho','esp'] as const)[i],s));
     value('cant',String(piece.quantity));block('height',place.height);block('left',place.left);value('cut',cut);
-    if(edges&&hasEdgeMap(reference)){edgeGlyph(page,reference,edges.x+MM+GLYPH_W,top+3);text(page,code,edges.x+GLYPH_W+3*MM,top+3,TABLE_FONT,fonts.mono);}
+    if(edges&&hasEdgeMap(reference)){edgeGlyph(page,reference,edges.x+MM+GLYPH_W,top+(DETAIL_ROW-GLYPH_H)/2);text(page,code,edges.x+GLYPH_W+3*MM,top+3,TABLE_FONT,fonts.mono);}
     else if(edges&&pending)text(page,PENDING_TEXT,edges.x+MM,top+3,REF_FONT,fonts.regular,AMBER);
     for(const edge of [...columns.map(c=>c.x),right])line(page,edge,top,edge,top+height,RULE,0.45);
     top+=height;
@@ -564,11 +568,12 @@ function sheetViews(f:Furniture,legendHeight:number):SheetView[]{
   return views.map((view,index)=>({view,width,height,box:{x:MARGIN+index*(boxWidth+gap),top:CONTENT_TOP,width:boxWidth,height:height*unit}}));
 }
 /** Legend of page 1 and the views above it. The PDF and the editor viewer both compose the sheet from here. */
-function sheetFrame(f:Furniture,rows:TableRow[],entries:string[],fonts:Metrics,fail:Fail){
+function sheetFrame(f:Furniture,rows:TableRow[],entries:SheetLegend,fonts:Metrics,fail:Fail){
   const cantos=edgeLegend(rows),waiting=rows.some(r=>r.pending)?PENDING_LEGEND:undefined,order=[cantos,waiting].filter(o=>!!o);
   // 0.8.60: with nothing to say there is no title either, and the drawing takes the room.
   // Automatic notes only: «Notas del armador», under the list, is the blank space to write by hand.
-  const legendFor=(first:string[]=[])=>{const lines=[...first,...entries].flatMap(entry=>linesFor(entry,L.viewsRight*MM-MARGIN,fonts.regular,LEGEND_FONT));return {lines,height:lines.length?LEGEND_TITLE+lines.length*LEGEND_LEADING+2:0};};
+  const split=(texts:string[])=>texts.flatMap(entry=>linesFor(entry,L.viewsRight*MM-MARGIN,fonts.regular,LEGEND_FONT)),own=split(entries.own);
+  const legendFor=(order:string[]=[])=>{const lines=[...own,...split([...order,...entries.auto])];return {lines,height:lines.length?LEGEND_TITLE+lines.length*LEGEND_LEADING+2:0};};
   // The order legends (edges, pending rows) are not editable: their compact forms are tried before blaming the notes, and a failure caused by them says so.
   let legend=legendFor(order.map(o=>o.full));
   if(legend.height>LEGEND_LIMIT&&order.length)legend=legendFor(order.map(o=>o.compact));
@@ -580,9 +585,9 @@ function sheetFrame(f:Furniture,rows:TableRow[],entries:string[],fonts:Metrics,f
     }
     fail('Las notas y observaciones no caben legiblemente debajo de las vistas.','legend',undefined,detail);
   }
-  return {legendLines:legend.lines,legendTop:CONTENT_BOTTOM-legend.height,views:sheetViews(f,legend.height)};
+  return {legendLines:legend.lines,legendOwn:own.length,legendTop:CONTENT_BOTTOM-legend.height,views:sheetViews(f,legend.height)};
 }
-const legendEntries=(f:Furniture,printed:ReturnType<typeof printedGroups>)=>sheetEntries(f,{codes:printed.codes,merged:printed.merged});
+const legendEntries=(f:Furniture,printed:ReturnType<typeof printedGroups>,extra:string[]=[]):SheetLegend=>{const {own,auto}=sheetLegend(f,{codes:printed.codes,merged:printed.merged});return {own,auto:[...extra,...auto]};};
 /** The project is named after the SketchUp file: nothing in the window shortens it. */
 export const PROJECT_NAME_ACTION='Acortá el nombre del archivo de SketchUp.';
 /** Header texts of a page and the width each line may use. */
@@ -697,7 +702,7 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
   const drawn=new Map<string,ReturnType<typeof makeScene>>();
   /** The drawing and its legend; undefined when the codes were to be printed by themselves and do not fit. */
   const drawing=(rows:TableRow[],extra:string[],codes:boolean)=>{
-    const g=codes?{...f,presentation:{...f.presentation,hideIds:false}}:f,frame=sheetFrame(g,rows,[...extra,...legendEntries(g,printed)],fonts,fail),notices:string[]=[];
+    const g=codes?{...f,presentation:{...f.presentation,hideIds:false}}:f,frame=sheetFrame(g,rows,legendEntries(g,printed,extra),fonts,fail),notices:string[]=[];
     const scenes=[];
     for(const {view,box,width,height} of frame.views){
       const key=`${codes}|${view}|${width}|${height}`,scene=drawn.get(key)||makeScene(g,{view,layout:'sheet',width,height,groups:printed.groups,...(codes?view==='back'?{codes:'auto' as const}:{labels:false}:{})}),name=view==='front'?'Vista exterior':'Vista interior',scale=box.width/width;
@@ -711,7 +716,7 @@ export function composeA4(project:Pick<Project,'name'>,source:Furniture,fonts:Me
       if((scene.labels.length&&13*scale<7)||(scene.dimensions.length&&DIMENSION_FONT_SIZE*scale<7))fail(`Las etiquetas o cotas quedarían por debajo de 7 pt${frame.views.length===1?'':' con dos vistas'}.`,'scale',frame.views.length===1?'Reducí el zoom o la cantidad de cotas y etiquetas.':undefined);
       scenes.push({view,scene,box});
     }
-    return {f:g,legendLines:frame.legendLines,legendTop:frame.legendTop,scenes,notices,codes:codes||!f.presentation?.hideIds};
+    return {f:g,legendLines:frame.legendLines,legendOwn:frame.legendOwn,legendTop:frame.legendTop,scenes,notices,codes:codes||!f.presentation?.hideIds};
   };
   // Codes nobody asked for never block a sheet that prints without them: their line in the legend can be the one too many.
   const automatic=(rows:TableRow[],extra:string[])=>{try{return drawing(rows,extra,true);}catch(error){if(error instanceof A4FitError)return undefined;throw error;}};
@@ -847,7 +852,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     right(page,number,(L.footerRule+1.3)*MM,7,GRAY);
     return page;
   };
-  for(const [pageIndex,{f,pageRows:rows,continuation,hardwareBox,legendLines,legendTop,scenes,detailSheets,detailMode,detailColumns:columns,placeGuide,ordered,fit,notices,notice,notesBox,shelfHoles,shelfCode,hingeHoles}] of prepared.entries()){
+  for(const [pageIndex,{f,pageRows:rows,continuation,hardwareBox,legendLines,legendOwn,legendTop,scenes,detailSheets,detailMode,detailColumns:columns,placeGuide,ordered,fit,notices,notice,notesBox,shelfHoles,shelfCode,hingeHoles}] of prepared.entries()){
     const n=pageIndex+1,page=sheet(f,detailSheets||shelfHoles.pages.length||hingeHoles.pages.length?`${n}a`:String(n),fit,notices);
     for(const {view,scene,box} of scenes){
       band(page,box.x,box.width,view==='front'?'VISTA EXTERIOR':'VISTA INTERIOR',fonts);
@@ -855,7 +860,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
       diagram(page,f,fonts,view,scene,box,images);
     }
     const tx=TABLE_X,tw=TABLE_W;
-    band(page,tx,tw,'LISTADO COMPLETO DE PIEZAS',fonts);
+    band(page,tx,tw,'LISTADO DE PIEZAS',fonts);
     if(notice){
       notice.forEach((s,i)=>text(page,s,tx+2*MM,CONTENT_TOP+2*MM+i*DETAIL_NOTICE_LEADING,DETAIL_NOTICE,fonts.regular));
     }else{
@@ -886,7 +891,7 @@ export async function createOfflinePdfPages(project:Project,fontBytes:Uint8Array
     if(hardwareBox)hardwareList(page,hardwareBox,fonts);
     armadorNotes(page,notesBox,fonts);
     if(legendLines.length)text(page,'NOTAS Y OBSERVACIONES DE ARMADO',MARGIN,legendTop,7.5,fonts.regular,BLUE);
-    legendLines.forEach((s,i)=>text(page,s,MARGIN,legendTop+LEGEND_TITLE+i*LEGEND_LEADING,LEGEND_FONT,fonts.regular,GRAY));
+    legendLines.forEach((s,i)=>text(page,s,MARGIN,legendTop+LEGEND_TITLE+i*LEGEND_LEADING,LEGEND_FONT,fonts.regular,i<legendOwn?INK:GRAY));
     detailSheets?.forEach((items,i)=>drawDetail(sheet(f,`${n}${pageLetter(i)}`),items,fonts,columns,detailMode==='full'&&!ordered?'plain':detailMode));
     shelfHoles.pages.forEach((own,i)=>drawShelfHoles(sheet(f,`${n}${pageLetter((detailSheets?.length??0)+i)}`,undefined,i?[]:shelfHoles.notices),own,fonts,shelfCode,f.shelfHoles!.stepMm,f.shelfHoles!.diameterMm));
     // 0.8.61: la de bisagras, última: hoja 1 no la nombra.

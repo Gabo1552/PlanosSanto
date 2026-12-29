@@ -33,5 +33,5 @@
 .a4-preview-blocked{padding:10px 12px;border-left:4px solid #C98A1B;background:#fff3dd;color:#795015}
 .a4-preview-blocked strong{display:block;font-size:14px}.a4-sheet-preview .a4-preview-blocked p{margin:4px 0}
 .a4-fit-reason{color:#4A3410}.a4-fit-action{font-weight:600}.a4-fit-action span{font-weight:400}
-.a4-sheet-preview .a4-fit-detail{font-size:12px;color:#4A3410}.a4-sheet-preview .a4-fit-note{font-size:12px;color:#795015}
+.a4-sheet-preview .a4-fit-note{font-size:12px;color:#795015}
 .a4-fit-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}

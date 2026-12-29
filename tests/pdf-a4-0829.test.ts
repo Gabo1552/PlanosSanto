@@ -86,7 +86,7 @@ describe('0.8.29 · listado A4 siempre agrupado',()=>{
    expect(JSON.stringify(a4ViewScene(f,view,fonts).labels)).toBe(JSON.stringify(scene.labels));
   }
   expect(composed.legendLines.join(' ')).toContain('1 · P01 · Atornillar desde adentro');
-  expect(composed.legendLines.join(' ')).toContain('ID compartido: piezas iguales en nombre, medidas, material y cantos.');
+  expect(composed.legendLines.join(' ')).toContain('Mismo código: piezas iguales. «×2» cuenta las que se ven; el total está en el listado.');
   const text=pdftotext((await createOfflinePdfPages(project,regular,mono)).bytes,['-raw']);expect(text).toContain('P01 ×2');expect(text).not.toMatch(/\bP02\b/);
   // Outside the A4 (web print, editor) the legend keeps the model codes.
   expect(sheetEntries(f).join(' ')).toContain('1 · P02 · Atornillar');
@@ -123,7 +123,7 @@ describe('0.8.29 · «Notas del armador», encabezado bajo y vistas más grandes
   expect(text).not.toContain('NOTAS Y OBSERVACIONES DE ARMADO');
   f.presentation!.guide!.observations='Verificar escuadra antes del ajuste final.';
   const withObservations=pdftotext((await createOfflinePdfPages(project,regular,mono)).bytes,['-raw']).replace(/\s+/g,' ');
-  expect(withObservations.match(/Observaciones de armado: Verificar escuadra/g)).toHaveLength(1);expect(withObservations).toContain('NOTAS Y OBSERVACIONES DE ARMADO');expect(withObservations).toContain(NOTES_TITLE);
+  expect(withObservations.match(/Verificar escuadra/g)).toHaveLength(1);expect(withObservations).not.toContain('Observaciones de armado:');expect(withObservations).toContain('NOTAS Y OBSERVACIONES DE ARMADO');expect(withObservations).toContain(NOTES_TITLE);
  });
  it('el encabezado ocupa una franja de 10 mm (antes 25 mm) y nada impreso baja de 6 pt',async()=>{
   const project=module(),{bytes}=await createOfflinePdfPages(project,regular,mono,logo),page=words(bytes);
