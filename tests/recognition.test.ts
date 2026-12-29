@@ -23,6 +23,21 @@ describe('Reconocimiento contextual en el marco de cada mueble',()=>{
   const raw=unnamed();raw.furniture[0].transform=new Matrix4().makeRotationZ(.94).toArray();const f=importDocument(raw,'demo').furniture[0];
   expect(frontFromPick(f,'m-fondo',[400,0,350],2)).toEqual({frontAxis:1,frontSign:-1});expect(()=>frontFromPick(f,'m-base',[200,100,18],2)).toThrow(/vertical/);
  });
+ it('0.8.61: marcar el fondo deja el frente del lado opuesto, por adentro o por atrás; un canto no vale',()=>{
+  const raw=unnamed();raw.furniture[0].transform=new Matrix4().makeRotationZ(.94).toArray();const f=importDocument(raw,'demo').furniture[0];
+  const piece=f.pieces.find(p=>p.id==='m-fondo')!,ys=piece.mesh.vertices.map(v=>v[1]),front={frontAxis:1,frontSign:-1};
+  for(const y of [Math.min(...ys),Math.max(...ys)])expect(frontFromPick(f,'m-fondo',[400,y,350],2,true)).toEqual(front);
+  const side=f.pieces.find(p=>p.id==='m-lateral-izq')!,depth=Math.max(...side.mesh.vertices.map(v=>v[1]));
+  for(const y of [0,depth])expect(()=>frontFromPick(f,'m-lateral-izq',[9,y,350],2,true)).toThrow(/^Eso es un canto\./);
+  expect(frontFromPick(f,'m-lateral-izq',[9,0,350],2)).toEqual(front);
+  expect(()=>frontFromPick(f,'m-base',[200,100,18],2,true)).toThrow(/vertical/);
+  expect(()=>frontFromPick(f,'m-fondo',[5000,5000,5000],2,true)).toThrow('Tocá una cara del panel del fondo.');
+ });
+ it('0.8.61: una cara en el medio del mueble no dice cuál es el fondo',()=>{
+  const f=importDocument(unnamed(),'demo').furniture[0],depth=Math.max(...f.pieces.find(p=>p.id==='m-lateral-izq')!.mesh.vertices.map(v=>v[1]));
+  const middle={...f,pieces:f.pieces.map(p=>p.id==='m-fondo'?{...p,transform:p.transform.map((v,i)=>i===13?depth/2:v)}:p)};
+  expect(()=>frontFromPick(middle,'m-fondo',[400,0,350],2,true)).toThrow(/en el medio del mueble/);
+ });
  it('conserva referencia y correcciones editables, sin volver a seleccionar piezas revisadas',()=>{
   let f=importDocument(unnamed(),'demo').furniture[0];f=withNaming(f,'VF','M01');f.naming!.reference=orientation;f.naming!.reviews=[{id:'m-lateral-izq',proposed:'Lateral',base:'Lat'}];
   const proposals=nameSuggestions(f,orientation);expect(proposals.some(s=>s.ids.includes('m-lateral-izq'))).toBe(false);expect(proposals.find(s=>s.ids.includes('m-lateral-der'))?.base).toBe('Lat');

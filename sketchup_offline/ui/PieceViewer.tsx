@@ -22,8 +22,8 @@ const plural=(n:number,one:string,many:string)=>`${n} ${n===1?one:many}`;
  * shared scene (lib/scene, same painter's order as the A4), fitted to the bounding sphere so it keeps its size while
  * it turns. While dragging, the ID labels are left out and the scene is rebuilt at most once per frame.
  */
-/** `pickFront` (0.8.43): «Marcar frente» de Muebles. Tocar una cara devuelve la pieza y el punto tocado (en la pieza). */
-export default function PieceViewer({furniture:f,selected,highlight=false,disabled=false,onSelect,pickFront=false,onPickFront}:{furniture:Furniture;selected?:string;highlight?:boolean;disabled?:boolean;onSelect:(id:string)=>void;pickFront?:boolean;onPickFront?:(id:string,anchor:Vec3)=>void}){
+/** `pickFront` (0.8.43): «Marcar frente» de Muebles o, desde 0.8.61, «Marcar fondo». Tocar una cara devuelve la pieza y el punto tocado (en la pieza). */
+export default function PieceViewer({furniture:f,selected,highlight=false,disabled=false,onSelect,pickFront='',onPickFront}:{furniture:Furniture;selected?:string;highlight?:boolean;disabled?:boolean;onSelect:(id:string)=>void;pickFront?:''|'front'|'back';onPickFront?:(id:string,anchor:Vec3)=>void}){
   const home=useMemo(()=>frontCamera(f),[f]);
   // undefined: the camera follows the front (marked or proposed) until the operator turns it.
   const [camera,setCamera]=useState<CameraAngles>(),[zoom,setZoom]=useState(1),[pan,setPan]=useState<[number,number]>([0,0]);
@@ -139,9 +139,9 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     <div className="piece-viewer-frame">
     {changed&&<button type="button" className="piece-viewer-reset" disabled={disabled} onClick={()=>{reset();stage.current?.focus();}}>Restablecer</button>}
     <div ref={stage} className={`piece-viewer-stage${dragging?' is-dragging':''}${tool==='move'?' is-moving':''}${pickFront?' is-picking-front':''}`} tabIndex={0} role="application" aria-roledescription="visor 3D"
-      aria-label={`Visor 3D de ${f.name}. ${pickFront?'Tocá la cara exterior del frente para marcarlo. ':''}Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"
+      aria-label={`Visor 3D de ${f.name}. ${pickFront==='back'?'Tocá el panel del fondo para marcarlo. ':pickFront?'Tocá la cara exterior del frente para marcarlo. ':''}Flechas: ${tool==='move'?'mover la pieza elegida':'girar'}; más y menos: acercar o alejar.`} aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + -"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys} data-yaw={Math.round(angles.yaw)} data-pitch={Math.round(angles.pitch)} data-zoom={zoom.toFixed(2)}>
-      <Diagram paper highlight={highlight||covered} scene={scene} furniture={shown} selected={selected} pickFaces={pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
+      <Diagram paper highlight={highlight||covered} scene={scene} furniture={shown} selected={selected} pickFaces={!!pickFront&&!!onPickFront} caption={false} onPick={disabled?undefined:pickFront&&onPickFront?(id,anchor)=>{frontPick.current={id,anchor};}:id=>onSelect(id)}/>
     </div>
     </div>
     <p className="piece-viewer-status" role="status">{moved?`${plural(moved,'pieza movida','piezas movidas')} solo en esta vista. `:''}{exploded?'Piezas separadas. ':''}{moved||exploded?'El modelo de SketchUp no cambia.':''}</p>

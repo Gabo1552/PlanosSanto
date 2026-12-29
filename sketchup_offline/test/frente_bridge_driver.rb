@@ -13,6 +13,10 @@ module NamesFixture
       Sketchup::ComponentInstance.new(15,'',repisa,t.(0.75,0.5,8)),Sketchup::ComponentInstance.new(16,'',repisa,t.(0.75,0.5,16)),
       Sketchup::ComponentInstance.new(17,'',puerta,t.(0.05,-0.75,0.25)),Sketchup::ComponentInstance.new(18,'',puerta,t.(16.05,-0.75,0.25))
     ]
+    # 0.8.61: mueble abierto con fondo de 18 del lado −Y (el que los ejes proponen como frente): sin puertas que tocar.
+    if ENV['PLANOS_FRENTE_ABIERTO']=='1'
+      pieces=pieces.first(6)+[Sketchup::ComponentInstance.new(19,'',IgualesFixture.board('frente-fondo',32,0.75,24),t.(0,-0.75,0))]
+    end
     root=Sketchup::Group.new(1,'M01 Placard',Sketchup::Definition.new('Placard','frente-root',pieces))
     other=Sketchup::Group.new(2,'Otro mueble',Sketchup::Definition.new('Otro','frente-other',[Sketchup::ComponentInstance.new(21,'Ajena',piso)]))
     NamingModelDouble.new(Sketchup::Model.new([root,other],'frente-synthetic','Placard sintético con puertas',''))

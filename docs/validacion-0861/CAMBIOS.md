@@ -1,4 +1,4 @@
-# Candidata 0.8.61 — Altura de bisagras
+# Candidata 0.8.61 — Altura de bisagras y marcar el fondo
 
 Base: 0.8.60 (`cddf592`), aprobada por el taller. Estado de esta candidata: **pendiente de comprobar en SketchUp**.
 
@@ -9,6 +9,15 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 1. La primera y la última bisagra van **a 110 mm de las puntas** (antes, 100) y el resto parejo. En puertas de menos de 440 de alto se acercan, hasta 65.
 2. Cantidad por puerta: 2 hasta 900 de alto, **3 hasta 1600** (antes, hasta 1500), 4 hasta 2000 y 5 por encima. Solo cambian las puertas de 1501 a 1600: llevan una menos en la compra.
 3. Quedan confirmados los 22 mm del canto de la puerta al centro de la cazoleta y los 37 del frente del lateral al centro de la base.
+
+## Marcar el fondo (muebles abiertos)
+
+Un mueble sin puertas no tiene una pieza al frente para tocar.
+
+1. En Muebles, al lado de «Marcar frente», está **«Marcar fondo»**. Tocás el panel del fondo, por adentro o por atrás, y el frente queda del lado opuesto.
+2. Si los estantes tapan el fondo, «Atrás» lo muestra.
+3. Tocar un canto no marca nada y lo explica: el canto de adelante de un estante daría el frente al revés.
+4. Un mueble sin fondo se marca con «Marcar frente», en el canto de adelante de un lateral.
 
 ## En Herrajes
 

@@ -1,6 +1,6 @@
-# Entrega 0.8.61 — altura de bisagras, PENDIENTE DE VALIDACIÓN REAL
+# Entrega 0.8.61 — altura de bisagras y marcar el fondo, PENDIENTE DE VALIDACIÓN REAL
 
-**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.61-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.60: en Herrajes se escribe la altura de cada bisagra, se dibuja ahí en el modelo y la guía suma una hoja con los agujeros de las puertas y los laterales. Las automáticas van a 110 mm de las puntas y son 3 hasta 1600 de alto. El TXT no cambia. Validar con `docs/validacion-0861/VALIDACION_LOCAL.md`.
+**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.61-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.60: en Herrajes se escribe la altura de cada bisagra, se dibuja ahí en el modelo y la guía suma una hoja con los agujeros de las puertas y los laterales. Las automáticas van a 110 mm de las puntas y son 3 hasta 1600 de alto. En Muebles, «Marcar fondo» sirve para los muebles abiertos. El TXT no cambia. Validar con `docs/validacion-0861/VALIDACION_LOCAL.md`.
 
 ---
 

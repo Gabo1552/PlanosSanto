@@ -5,6 +5,12 @@
 3. **Trabajá sobre una copia del SKP.** Una guía con la hoja de bisagras no abre en versiones anteriores.
 4. Siguen vigentes los pasos de 0.8.37 a 0.8.60.
 
+## Marcar el fondo (2 minutos)
+
+1. Con un mueble abierto, en **Muebles**, tocá «Marcar fondo» y después el panel del fondo. Si los estantes lo tapan, usá «Atrás».
+2. Tiene que decir «Frente marcado». Tocá «Frente» en el visor: se tiene que ver el lado abierto.
+3. En Planos A4, Exterior e Interior tienen que mirar ese mismo lado.
+
 ## Cambiar una altura (5 minutos)
 
 1. Con un mueble con puertas, abrí **Herrajes**. En «Bisagras», cada puerta tiene que mostrar sus alturas: la primera a 110 del canto de abajo y la última a 110 del de arriba.
