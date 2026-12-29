@@ -42,7 +42,8 @@ test('a 1366×768 los avisos de guardar y de bloqueo quedan a la vista aunque se
  await boot(page,info.outputDir,{width:1366,height:768});await generated(page);
  // Simplificación 23: changing furniture no longer blocks export; an empty piece name still does.
  await page.getByLabel('Nombre P01',{exact:true}).fill('');
- await page.locator('.ux-module-heading').click();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(100);
+ // 0.8.63: Muebles es más corta y acá baja 100 px justos; alcanza para sacar de la vista un aviso que no fuera fijo.
+ await page.locator('.ux-module-heading').click();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(80);
  await page.keyboard.press('Control+Shift+E');const alert=page.getByRole('alert');await expect(alert).toContainText('Completá el nombre de cada pieza');
  expect(await inViewport(page,'.ux-notices .ux-notice.error')).toBe(true);
  await alert.getByRole('button',{name:'Cerrar aviso',exact:true}).click();await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral');

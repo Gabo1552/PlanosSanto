@@ -413,10 +413,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
         {canRestore&&!lookVisible&&restoreButton}
         <span className="cutlist-options-anchor"><button ref={optionsTrigger} type="button" className="cutlist-options-trigger" aria-label="Opciones" title="Opciones del listado" aria-expanded={showOptions} aria-controls={`${uid}-options`} onClick={()=>setShowOptions(value=>!value)}><Icon name="options"/></button>
           <div ref={optionsPanel} id={`${uid}-options`} className="cutlist-options" role="group" aria-label="Opciones del listado" tabIndex={-1} hidden={!showOptions}>
-            <fieldset><legend>Columnas Σ del resumen</legend>
+            <fieldset><legend>Columnas del resumen</legend>
               {([['length','Longitud'],['area','Área'],['volume','Volumen']] as const).map(([key,label])=><label key={key}><input type="checkbox" checked={options[key]} onChange={event=>setOptions(old=>({...old,[key]:event.target.checked}))}/>{label}</label>)}</fieldset>
             <fieldset><legend>Piezas</legend><label><input type="checkbox" checked={options.detail} onChange={event=>setOptions(old=>({...old,detail:event.target.checked}))}/>Detalle en la designación</label></fieldset>
-            <p className="cutlist-options-unit"><span>Unidad</span> Milímetro (mm)</p>
             <button type="button" onClick={()=>setOptions({...DEFAULT_OPTIONS})}>Restablecer</button>
           </div></span>
         <HelpPopover title="Listado de piezas"><p>Resumen por material arriba: placas, cantos y lo que no tiene tipo («?»). Clic en una fila lleva a su sección; los avisos en rojo dicen qué le falta a la ficha.</p>
@@ -443,12 +442,11 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
       </div>}
       {untypedEdges.length>0&&<div className="cutlist-warning cutlist-untyped" role="note"><span>{untypedEdges.length===1?<>«{untypedEdges[0]}» está pintado en cantos, pero no es un material de tipo canto.</>:<>{untypedEdges.length} materiales pintados en cantos no son de tipo canto: {untypedEdges.slice(0,3).join(', ')}{untypedEdges.length>3?'…':''}.</>} Creá la ficha como canto en Materiales; no hace falta repintar.</span>
         {onOpenMaterials&&<button type="button" onClick={()=>onOpenMaterials(untypedEdges[0])}>{untypedEdges.length===1?'Abrir Materiales':'Abrir el primero'}</button>}</div>}
-      {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?'Ninguna pieza coincide con el filtro.':'Los muebles generados no tienen piezas.'}</p>}
+      {data&&!summary.length&&<p className="cutlist-none">{data.pieces.length?<>Ninguna pieza coincide con el filtro. <button type="button" onClick={()=>{chooseFurniture('');setQuery('');}}>Mostrar todas las piezas</button></>:'Los muebles generados no tienen piezas.'}</p>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error} Podés exportar igual: los herrajes salen por el nombre de cada pieza, sin lo elegido por pieza.</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
       {summary.length>0&&<div className="cutlist-summary-wrap"><table ref={summaryTable} className="cutlist-summary">
         <caption className="sr-only">Resumen por material</caption>
-        <thead><tr><th scope="col" rowSpan={sigma.length?2:1} className="type">Tipo</th><th scope="col" rowSpan={sigma.length?2:1}>Espesor / Material</th><th scope="col" rowSpan={sigma.length?2:1} className="qty">Cantidad</th>{sigma.length>0&&<th scope="colgroup" colSpan={sigma.length}>Σ</th>}</tr>
-          {sigma.length>0&&<tr>{sigma.map(column=><th key={column} scope="col" className={`num is-${column}`}>{column==='length'?'Longitud':column==='area'?'Área':'Volumen'}</th>)}</tr>}</thead>
+        <thead><tr><th scope="col" className="type">Tipo</th><th scope="col">Material / Espesor</th><th scope="col" className="qty">Cantidad</th>{sigma.map(column=><th key={column} scope="col" className={`num is-${column}`}>{column==='length'?'Longitud':column==='area'?'Área':'Volumen'}</th>)}</tr></thead>
         <tbody>{groups.map(({row},index)=>{const off=hidden.has(row.key),title=row.kind==='edge'?row.name:sectionTitle(row);
           // Toda la fila lleva a la sección; el nombre es el botón (teclado y lectores de pantalla).
           return <tr key={row.key} className={`is-${row.kind}${off?' is-off':''}`} data-key={row.key} title={`Ir a la sección ${title}`} onClick={event=>{if(!onControl(event))goTo(row.key,index);}}>
@@ -496,14 +494,13 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
           <div id={bodyId} className="cutlist-table-wrap" hidden={!open}>
             {sheet&&<table className="cutlist-table">
               <caption className="sr-only">Piezas de {title}</caption>
-              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2} data-title={title}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="colgroup" colSpan={row.kind==='unknown'?3:2}>Finales</th>{grained&&<th scope="col" rowSpan={2} className="grain">Veta</th>}</tr>
-                <tr><th scope="col" className="num"><abbr title="Longitud">L</abbr></th><th scope="col" className="num"><abbr title="Ancho">A</abbr></th>{row.kind==='unknown'&&<th scope="col" className="num is-thickness"><abbr title="Espesor">E</abbr></th>}</tr></thead>
+              <thead><tr><th scope="col" className="no">No.</th><th scope="col" data-title={title}>Designación</th><th scope="col" className="qty">Cant.</th><th scope="col" className="num">Largo <span>· mm</span></th><th scope="col" className="num">Ancho <span>· mm</span></th>{row.kind==='unknown'&&<th scope="col" className="num is-thickness">Espesor <span>· mm</span></th>}{grained&&<th scope="col" className="grain">Veta</th>}</tr></thead>
               <tbody>{sheet.pieces.map((piece,rowIndex)=>{const key=`${row.key}:${piece.id}`,approx=!piece.rectangular;
                 return <tr key={piece.id} className={selected===key?'is-selected':undefined} aria-current={selected===key?'true':undefined} onClick={event=>{if(!onControl(event))activate(piece,key,row.key,piece.name);}} data-piece-id={piece.id}>
                   <td className="no">{rowLetter(rowIndex)}</td>
                   <td className="designation"><button type="button" className="cutlist-row-button" title="Ver en SketchUp" aria-describedby={`${uid}-row-hint`} onClick={()=>activate(piece,key,row.key,piece.name)} onKeyDown={event=>stepKey(event,piece,key,row.key,piece.name)}>{piece.name}</button>
                     {options.detail&&<small className="cutlist-detail"> ({designationDetail(piece)})</small>}
-                    {piece.grain==='width'&&<span className="cutlist-flag">Fibra a lo ancho</span>}{approx&&<span className="cutlist-flag">No rectangular: medidas de la caja</span>}
+                    {piece.grain==='width'&&<span className="cutlist-flag">Veta a lo ancho</span>}{approx&&<span className="cutlist-flag">No rectangular: medidas de la caja</span>}
                     {edgeReviews(piece).map(text=><span key={text} className="cutlist-flag cutlist-edge-review">{text}</span>)}
                     {lookPanel(piece,key,row.key,piece.name)}</td>
                   <td className="num qty">{piece.quantity}</td>
@@ -513,8 +510,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
             </table>}
             {edge&&<table className="cutlist-table">
               <caption className="sr-only">Tiras de {title}</caption>
-              <thead><tr><th scope="col" rowSpan={2} className="no">No.</th><th scope="col" rowSpan={2} data-title={title}>Designación</th><th scope="col" rowSpan={2} className="qty">Cant.</th><th scope="col" className="num finals">Finales</th></tr>
-                <tr><th scope="col" className="num"><abbr title="Longitud">L</abbr></th></tr></thead>
+              <thead><tr><th scope="col" className="no">No.</th><th scope="col" data-title={title}>Designación</th><th scope="col" className="qty">Cant.</th><th scope="col" className="num">Largo <span>· mm</span></th></tr></thead>
               <tbody>{edge.rows.map(({key:rowKey,letter,piece,strip})=>{const key=`${row.key}:${rowKey}`,name=stripDesignation(piece,strip);
                 return <tr key={rowKey} className={selected===key?'is-selected':undefined} aria-current={selected===key?'true':undefined} onClick={event=>{if(!onControl(event))activate(piece,key,row.key,name);}} data-piece-id={piece.id} data-side={strip.side}>
                   <td className="no">{letter}</td>

@@ -136,8 +136,8 @@ export const formatMm=(value:number)=>number.format(value);
 export const formatMetres=(value:number)=>`${two.format(value)} m`;
 export const formatM2=(value:number)=>`${two.format(value)} m²`;
 export const formatM3=(value:number)=>`${three.format(value)} m³`;
-/** Medida final en mm; «~» delante si sale de la caja de una pieza no rectangular. */
-export const finalMm=(value:number,approximate=false)=>`${approximate?'~ ':''}${formatMm(value)} mm`;
+/** Medida final, en mm (0.8.63: la unidad va una vez, en el encabezado); «~» delante si sale de la caja de una pieza no rectangular. */
+export const finalMm=(value:number,approximate=false)=>`${approximate?'~ ':''}${formatMm(value)}`;
 /** 0.8.51: Σ de volumen; «—» sin espesor o si es tan chico que se leería «0,000 m³» (los cantos). */
 export const volumeText=(value:number|null)=>value==null||value<0.0005?'—':formatM3(value);
 
@@ -167,10 +167,10 @@ export const stripDesignation=(piece:CutlistPiece,strip:CutlistStrip)=>`${piece.
 
 /** Título de la sección de placa: «Nombre / 18 mm». */
 export const sectionTitle=(info:{name:string;thicknessMm:number|null})=>info.thicknessMm==null?info.name:`${info.name} / ${formatMm(info.thicknessMm)} mm`;
-/** Nota de fibra de la ficha: solo para placas con veta. */
+/** Nota de veta de la ficha: solo para placas con veta. */
 export function grainNote(info:CutlistSectionInfo,pieces:CutlistPiece[]):string|undefined{
   if(info.grain!==true)return undefined;
-  return pieces.some(piece=>piece.grain==='width')?'La fibra sigue la longitud, salvo donde se indica':'La fibra sigue la longitud';
+  return pieces.some(piece=>piece.grain==='width')?'Veta a lo largo, salvo donde se indica':'Veta a lo largo';
 }
 
 /** Indicador de veta de la fila (columna Veta): ↕ vertical o ↔ horizontal en el mueble, «auto» o «manual». null: la placa no tiene veta. */
