@@ -5,6 +5,7 @@ import {createA4Demo} from '../lib/a4Demo';
 import {createDemo} from '../lib/demo';
 import {makeScene} from '../lib/scene';
 import {segmentHitsRect} from '../lib/dimensions';
+import {labelEnd} from '../lib/callouts';
 import {allDimensions,pieceDimensionsOnly} from './helpers/cotas';
 import {createOfflinePdf} from '../sketchup_offline/ui/pdf';
 
@@ -17,7 +18,7 @@ describe('Texto de cotas protegido de los líderes del plano',()=>{
   const scene=makeScene(f,{view:'front',layout:'sheet'});
   expect(scene.warnings).toEqual([]);
   expect(scene.labels.length).toBeGreaterThan(0);
-  expect(scene.dimensions.some(dimension=>scene.labels.some(label=>segmentHitsRect(label.anchor,{x:label.x+label.w/2,y:label.y+12},dimension.label.rect,0)))).toBe(false);
+  expect(scene.dimensions.some(dimension=>scene.labels.some(label=>segmentHitsRect(label.anchor,labelEnd(label,label.anchor),dimension.label.rect,0)))).toBe(false);
  });
  it.each(['17 piezas','nota con flecha'])('genera un PDF real y protege las cotas en ambas vistas: %s',async scenario=>{
   const project=scenario==='17 piezas'?createA4Demo():createDemo();project.furniture=[project.furniture[0]];const f=project.furniture[0];
@@ -36,7 +37,7 @@ describe('Texto de cotas protegido de los líderes del plano',()=>{
    expect(pdf.getPage(0).getWidth()*25.4/72).toBeCloseTo(297,8);expect(pdf.getPage(0).getHeight()*25.4/72).toBeCloseTo(210,8);
    for(const heading of ['VISTA EXTERIOR','VISTA INTERIOR']){
     const start=events.findIndex(e=>e.value===heading);
-    const end=events.findIndex((e,i)=>i>start&&!!e.value?.startsWith(heading==='VISTA EXTERIOR'?'VISTA INTERIOR':'LISTADO COMPLETO'));
+    const end=events.findIndex((e,i)=>i>start&&!!e.value?.startsWith(heading==='VISTA EXTERIOR'?'VISTA INTERIOR':'LISTADO DE PIEZAS'));
     expect(start).toBeGreaterThan(-1);expect(end).toBeGreaterThan(start);
     const drawing=events.slice(start+1,end),dimensionIndices=drawing.flatMap((e,i)=>e.kind==='text'&&/^\d+(?:[,.]\d+)? mm$/.test(e.value||'')?[i]:[]);
     const idIndices=drawing.flatMap((e,i)=>e.kind==='text'&&/^P\d+(?: ×\d+)?$/.test(e.value||'')?[i]:[]);

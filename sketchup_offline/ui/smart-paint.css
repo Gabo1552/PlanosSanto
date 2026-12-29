@@ -60,7 +60,7 @@ body.standalone-paint-body{margin:0;background:var(--canvas)}
 .immediate-palette .immediate-segmented button[aria-pressed=true]{position:relative;z-index:1}
 .immediate-palette .immediate-recents{display:flex;flex:1 1 190px;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;height:27px;overflow:hidden;font-size:12px;color:var(--sp-muted)}
 .immediate-palette .immediate-recents>span{line-height:27px}
-.immediate-palette .immediate-recents button{display:flex;min-height:27px;max-width:170px;padding:3px 7px;white-space:pre}
+.immediate-palette .immediate-recents button{display:flex;min-height:27px;max-width:170px;max-width:min(170px,calc(100% - 68px));padding:3px 7px;white-space:pre}
 .immediate-palette .immediate-scope-warning{font-size:12px;line-height:1.3;color:var(--warning-ink);background:var(--warning-bg);border:1px solid var(--warning-line);border-radius:5px;padding:3px 7px;min-width:0;overflow-wrap:anywhere}
 .immediate-palette .immediate-missing{font-size:12px;line-height:1.3;color:var(--danger-ink);background:var(--danger-bg);border:1px solid var(--danger-line);border-radius:5px;padding:3px 7px;white-space:nowrap}
 .immediate-palette .immediate-missing.complete{color:var(--success-ink);background:none;border-color:var(--border)}
@@ -125,7 +125,9 @@ body.standalone-paint-body{margin:0;background:var(--canvas)}
 .smart-paint-palette .paint-attention-row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .smart-paint-palette .paint-attention-row p{margin:2px 0 0;font-size:12px;line-height:1.35}
 .smart-paint-palette .paint-attention-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
-.smart-paint-palette .paint-color-field input{width:34px;height:28px;padding:0;border:1px solid var(--border-strong);border-radius:4px;background:none}
+/* 0.8.63: tan específico como la regla general de los campos, que lo dejaba en una raya sin color. */
+.smart-paint-palette .paint-attention .paint-color-field{margin:0}
+.smart-paint-palette .paint-attention .paint-color-field input[type=color]{width:38px;height:30px;min-height:30px;padding:2px;border:1px solid var(--border-strong);border-radius:4px;background:#fff;cursor:pointer}
 .smart-paint-palette .paint-project-invite{margin:4px 0;padding:6px 8px;border:1px dashed var(--border-strong);border-radius:6px;background:var(--surface);font-size:12px;line-height:1.35;color:var(--sp-muted)}
 .smart-paint-palette .paint-others{display:flex;flex-direction:column;gap:4px;margin:4px 0}
 .smart-paint-palette .paint-others-toggle{align-self:flex-start;min-height:28px;padding:4px 8px;font-size:12px;background:transparent;border-color:transparent;color:var(--sp-ink)}

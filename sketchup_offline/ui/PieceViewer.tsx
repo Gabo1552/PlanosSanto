@@ -124,16 +124,16 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
         <button type="button" aria-pressed={tool==='move'} disabled={disabled} aria-label="Mover piezas" title="Arrastrá una pieza para apartarla. Solo cambia esta vista." onClick={()=>setTool('move')}>Mover</button>
       </div>
       <button type="button" aria-pressed={exploded} disabled={disabled} aria-label="Separar piezas" title="Separa todas las piezas para ver el interior. Solo cambia esta vista." onClick={()=>setExploded(value=>!value)}>Separar</button>
+      <div className="piece-viewer-group" role="group" aria-label="Zoom">
+        <button type="button" disabled={disabled||zoom<=ZOOM[0]} onClick={()=>zoomBy(1/1.25)} aria-label="Alejar" title="Alejar">−</button>
+        <button type="button" disabled={disabled||zoom>=ZOOM[1]} onClick={()=>zoomBy(1.25)} aria-label="Acercar" title="Acercar">+</button>
+      </div>
       <div className="piece-viewer-group" role="group" aria-label="Orientación">
         <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw-90)})} aria-label="Girar 90° a la izquierda" title="Girar 90° a la izquierda"><span aria-hidden="true">↺</span></button>
         <button type="button" disabled={disabled} onClick={()=>turn({yaw:wrapYaw(angles.yaw+90)})} aria-label="Girar 90° a la derecha" title="Girar 90° a la derecha"><span aria-hidden="true">↻</span></button>
         <button type="button" disabled={disabled} onClick={()=>setCamera(undefined)}>Frente</button>
         <button type="button" disabled={disabled} onClick={()=>setCamera(back)}>Atrás</button>
         <button type="button" disabled={disabled} onClick={()=>turn({pitch:89})}>Arriba</button>
-      </div>
-      <div className="piece-viewer-group" role="group" aria-label="Zoom">
-        <button type="button" disabled={disabled||zoom<=ZOOM[0]} onClick={()=>zoomBy(1/1.25)} aria-label="Alejar" title="Alejar">−</button>
-        <button type="button" disabled={disabled||zoom>=ZOOM[1]} onClick={()=>zoomBy(1.25)} aria-label="Acercar" title="Acercar">+</button>
       </div>
     </div>
     <div className="piece-viewer-frame">

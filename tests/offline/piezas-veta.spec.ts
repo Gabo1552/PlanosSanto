@@ -53,10 +53,10 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await send('__bind_material',{materialName:'Jade synthetic',catalogId:sheet.id});await send('__bind_material',{materialName:'Canto de prueba',catalogId:edge.id});
  await rail(page,'Piezas').click();
  const view=page.locator('section.cutlist'),table=view.getByRole('table',{name:'Piezas de Roble Jade / 19,05 mm'});
- await expect(table.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','Veta','L','A']);
+ await expect(table.locator('thead th')).toHaveText(['No.','Designación','Cant.','Largo · mm','Ancho · mm','Veta']);
  const lateral=table.locator('tbody tr').filter({hasText:'Lateral - Blanco'});
  // Pieza horizontal (las placas del doble están acostadas): la veta sigue el lado más largo, automática.
- await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
+ await expect(lateral.locator('td.num')).toHaveText(['1','609,6','406,4']);
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toHaveText('↔Veta horizontal (a lo largo, automática)auto');
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toHaveAttribute('title','Veta horizontal (a lo largo, automática)');
  const rotate=lateral.getByRole('button',{name:'Girar veta 90°: Lateral - Blanco',exact:true}),auto=lateral.getByRole('button',{name:'Veta automática: Lateral - Blanco',exact:true});
@@ -70,7 +70,7 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await rotate.click();
  await expect(view.locator('.cutlist-notice')).toHaveText(/^Veta girada 90° en 1 pieza\. Ctrl\+Z en SketchUp lo deshace\. .*Se hizo único el componente de 1 pieza/);
  expect(calls.filter(call=>call.action==='piece_grain').map(call=>call.data)).toEqual([{ids:['1/11'],mode:'rotate'}]);
- await expect(lateral.locator('td.num')).toHaveText(['1','406,4 mm','609,6 mm']);
+ await expect(lateral.locator('td.num')).toHaveText(['1','406,4','609,6']);
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toHaveText('↔Veta horizontal (a lo largo, elegida a mano)manual');
  const operations=(await send('__names_inspect') as {operations:unknown[][]}).operations.slice(before);
  expect(operations.filter(o=>o[0]==='start').map(o=>o[1])).toEqual(['Orientar veta Planos Santo']);
@@ -82,13 +82,13 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  expect([grain['11'].materials[1],grain['21'].materials[1]]).toEqual(['Jade synthetic',null]);
  await expect(view.locator('.cutlist-notice')).toContainText('Se pintó 1 cara con «Jade synthetic»');
  const other=table.locator('tbody tr').filter({hasText:'Base ajena'});
- await expect(other.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
+ await expect(other.locator('td.num')).toHaveText(['1','609,6','406,4']);
  found.push(...await axe(page,'Piezas veta manual'));
 
  // «Veta automática» después de girar: vuelve al lado más largo, en otra operación.
  await expect(auto).toBeVisible();await auto.click();
  await expect(view.locator('.cutlist-notice')).toHaveText(/^Veta automática en 1 pieza\./);
- await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
+ await expect(lateral.locator('td.num')).toHaveText(['1','609,6','406,4']);
  await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');
  grain=await send('__grain_inspect') as Record<string,Grain>;expect(grain['11'].axis).toBe(-1);
 
@@ -109,6 +109,6 @@ test('Piezas: veta automática, girar 90°, Deshacer, volver a automática, bloq
  await send('__names_undo');grain=await send('__grain_inspect') as Record<string,Grain>;
  expect(grain['11'].axis).toBeNull();expect(grain['11'].definition).toBe(grain['21'].definition);expect(grain['11'].positioned).toBe(0);
  await updateFromModel(page);
- await expect(lateral.locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');
+ await expect(lateral.locator('td.num')).toHaveText(['1','609,6','406,4']);await expect(lateral.locator('td.grain .cutlist-grain-cell')).toContainText('auto');
  expect(found).toEqual([]);
 });

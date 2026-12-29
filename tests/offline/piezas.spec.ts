@@ -81,7 +81,7 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect(view.getByRole('button',{name:'Actualizar desde el modelo',exact:true})).toHaveCount(0);
 
  // Resumen: placa del modelo (sin ficha), dos cantos pintados y la mezcla de materiales («?», Σ rayadas).
- await expect(summary.locator('thead th')).toHaveText(['Tipo','Espesor / Material','Cantidad','Σ','Longitud','Área','Volumen']);
+ await expect(summary.locator('thead th')).toHaveText(['Tipo','Material / Espesor','Cantidad','Longitud','Área','Volumen']);
  const rows=summary.locator('tbody tr');await expect(rows).toHaveCount(4);
  await expect(rows.locator('td.type .sr-only')).toHaveText(['Placa','Canto','Canto','Sin tipo definido']);
  await expect(cells(rows.nth(0))).toHaveText(['Placa','Ir a la sección Jade synthetic / 19,05 mmSin ficha en la biblioteca','2','1,22 m','0,50 m²','0,009 m³']);
@@ -105,22 +105,22 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  // 0.8.45 (DIS-18): color por tipo dentro de la paleta de marca (placa = madera, canto = azul pizarra).
  await expect(groups.nth(0)).toHaveCSS('border-left-color','rgb(138, 90, 43)');await expect(groups.nth(1)).toHaveCSS('border-left-color','rgb(59, 74, 122)');
  const board=view.getByRole('table',{name:'Piezas de Jade synthetic / 19,05 mm'});
- await expect(board.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A']);
+ await expect(board.locator('thead th')).toHaveText(['No.','Designación','Cant.','Largo · mm','Ancho · mm']);
  await expect(board.locator('tbody tr')).toHaveCount(2);
  await expect(board.locator('td.no')).toHaveText(['A','B']);// 0.8.45 (DIS-05): la letra de la pieza no es una alarma; va en el color de texto.
  await expect(board.locator('td.no').first()).toHaveCSS('color','rgb(36, 36, 55)');
  // 0.8.42: con los códigos de la guía de la ventana (P01, P02…, los del PDF) el listado va por código.
  await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco (P01 · Bajo Mesada)');
  await expect(cells(board.locator('tbody tr').nth(1)).locator('nth=2')).toHaveText('1');
- await expect(board.locator('tbody tr').nth(1).locator('td.num')).toHaveText(['1','609,6 mm','406,4 mm']);
+ await expect(board.locator('tbody tr').nth(1).locator('td.num')).toHaveText(['1','609,6','406,4']);
  // Cantos: una fila por tira, «Pieza – Largo superior» o «Ancho izquierdo» (los lados de la tabla de Muebles), con su L.
  const tape=view.getByRole('table',{name:'Tiras de Canto de prueba'});
- await expect(tape.locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L']);
+ await expect(tape.locator('thead th')).toHaveText(['No.','Designación','Cant.','Largo · mm']);
  await expect(tape.locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Largo superior','Base – Largo superior','Base ajena – Largo superior']);
- await expect(tape.locator('tbody td.num:last-child')).toHaveText(['609,6 mm','609,6 mm','609,6 mm']);
+ await expect(tape.locator('tbody td.num:last-child')).toHaveText(['609,6','609,6','609,6']);
  await expect(view.getByRole('table',{name:'Tiras de Canto secundario de prueba'}).locator('tbody td.designation button')).toHaveText(['Lateral - Blanco – Ancho izquierdo','Base – Ancho izquierdo','Base ajena – Ancho izquierdo']);
  // Sin tipo: L, A y E.
- await expect(view.getByRole('table',{name:'Piezas de Jade synthetic / Placa sin aplicar / 19,05 mm'}).locator('thead th')).toHaveText(['No.','Designación','Cant.','Finales','L','A','E']);
+ await expect(view.getByRole('table',{name:'Piezas de Jade synthetic / Placa sin aplicar / 19,05 mm'}).locator('thead th')).toHaveText(['No.','Designación','Cant.','Largo · mm','Ancho · mm','Espesor · mm']);
  found.push(...await axe(page,'Piezas'));
  await page.screenshot({path:info.outputPath('piezas-listado-SINTETICO.png'),fullPage:true});
 
@@ -186,11 +186,11 @@ test('Piezas: resumen, secciones de placa y canto, plegar, ocultar, filtrar, res
  await expect.poll(()=>calls.filter(call=>call.action==='piece_highlight').length).toBe(3);
  found.push(...await axe(page,'Piezas con fila resaltada'));
 
- // Opciones: columnas Σ y detalle de la designación (se recuerdan en el navegador).
+ // Opciones: columnas del resumen y detalle de la designación (se recuerdan en el navegador).
  await view.getByRole('button',{name:'Opciones',exact:true}).click();
- const options=view.getByRole('group',{name:'Opciones del listado'});await expect(options).toBeVisible();await expect(options).toContainText('Milímetro (mm)');
+ const options=view.getByRole('group',{name:'Opciones del listado'});await expect(options).toBeVisible();
  await options.getByLabel('Volumen').uncheck();await options.getByLabel('Detalle en la designación').uncheck();
- await expect(summary.locator('thead th')).toHaveText(['Tipo','Espesor / Material','Cantidad','Σ','Longitud','Área']);
+ await expect(summary.locator('thead th')).toHaveText(['Tipo','Material / Espesor','Cantidad','Longitud','Área']);
  await expect(board.locator('td.designation').nth(0)).toHaveText('Lateral - Blanco');
  found.push(...await axe(page,'Opciones'));
  await page.keyboard.press('Escape');await expect(options).toBeHidden();await expect(view.getByRole('button',{name:'Opciones',exact:true})).toBeFocused();
@@ -231,7 +231,7 @@ test('Piezas: fichas vinculadas, «Ancho no definido», espesor fuera de la list
  expect(result.edgeSections[0]).toMatchObject({name:'Canto ABS sin ancho',missing:['ancho'],totals:{strips:3,lengthM:1.829,areaM2:0.035,volumeM3:0.00003}});
  const tapeGroup=groups.filter({has:page.getByRole('heading',{level:3,name:'Canto ABS sin ancho / 0,8 mm x 19,05 mm'})});
  await expect(tapeGroup.locator('.cutlist-group-bar .cutlist-warn')).toHaveText('Ancho no definido');
- await expect(groups.nth(0).locator('.cutlist-grain')).toHaveText('La fibra sigue la longitud');
+ await expect(groups.nth(0).locator('.cutlist-grain')).toHaveText('Veta a lo largo');
  // 19,05 mm no está en la lista de la ficha: se lista igual, marcado suave (no es un aviso rojo), con un clic para agregarlo.
  await expect(groups.nth(0).locator('.cutlist-group-bar .cutlist-flag')).toHaveText('Espesor fuera de la lista de la ficha');
  await expect(groups.nth(0).locator('.cutlist-group-bar .cutlist-warn')).toHaveCount(0);

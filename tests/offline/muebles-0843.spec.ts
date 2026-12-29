@@ -40,7 +40,7 @@ test('elegir muebles: lo seleccionado en SketchUp arriba, el resto plegado; grup
  await boot(page,info.outputDir,['2','1/11']);
  const chooser=page.locator('#furniture-chooser'),top=chooser.getByRole('region',{name:'Seleccionados',exact:true});
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
- await expect(top).toContainText('2 en la selección de SketchUp al analizar');
+ await expect(top).toContainText('2 en la selección de SketchUp');
  const groups=top.getByRole('group',{name:'Grupos seleccionados',exact:true}),loose=top.getByRole('group',{name:'Piezas sueltas seleccionados',exact:true});
  await expect(groups.getByRole('heading',{level:4})).toHaveText('Grupos (1)');await expect(groups.getByRole('checkbox')).toHaveCount(1);
  await expect(groups.getByRole('checkbox',{name:'Otro mueble 1 pieza',exact:true})).toBeChecked();

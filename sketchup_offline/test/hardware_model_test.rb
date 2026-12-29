@@ -387,4 +387,38 @@ class HardwareModelTest < Minitest::Test
     end
     assert_empty @model.operations
   end
+
+  # 0.8.63: lo que pone la herramienta Herrajes convive con «Colocar en el modelo».
+  def rail_at(piece, side); { 'pieceId' => piece, 'kind' => 'rail', 'side' => side, 'lengthMm' => 564, 'matrix' => IDENTITY + [18.0, 0.0, side == 'top' ? 700.0 : 10.0, 1] }; end
+  def test_placing_from_the_window_keeps_rails_and_replaces_what_the_tool_put_under_another_group
+    H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top'), rail_at('101/1', 'bottom')], parts: ['101/1'], roles: { '101/1' => 'sliding' })
+    H.brush(@model, id: '101/3', name: 'Módulo', placements: [hinge_at('101/3', 'left', 90.0)], parts: ['101/3'], roles: { '101/3' => 'door' })
+    assert_equal({ '101/1' => 'sliding', '101/3' => 'door' }, H.roles(@model))
+    result = H.place(@model, @document, [{ 'id' => '101', 'placements' => [runner_at('101/3', 'left', 24.25), runner_at('101/3', 'right', 575.75)] }])
+    assert_equal [['101', 0, 2, 2]], result['status'].map { |row| row.values_at('furnitureId', 'hinges', 'runners', 'rails') }
+    assert_equal 1, @model.definitions.items.count { |item| item.name == 'Planos Santo · Riel 564 mm' }
+    # Quitar del mueble saca también lo de adentro.
+    H.brush(@model, id: '101/3', name: 'Módulo', placements: [hinge_at('101/3', 'left', 90.0)], parts: ['101/3'], roles: {})
+    assert_equal 3, H.remove(@model, ['101'])['removed']
+    assert_empty hardware_groups
+  end
+
+  def test_the_tool_validates_before_writing
+    before = @model.operations.length
+    [rail_at('101/1', 'left'), rail_at('101/9', 'top'), rail_at('101/1', 'top').merge('lengthMm' => H::RAIL_MAX + 1), hinge_at('101/1', 'top', 5.0)].each do |bad|
+      assert_raises(PlanosSanto::ExportError) { H.brush(@model, id: '101', name: 'M01', placements: [bad], parts: ['101/1'], roles: {}) }
+    end
+    @model.set_attribute(H::DICTIONARY, H::ROLES_KEY, '{dañado')
+    assert_match(/No se sobrescribieron/, assert_raises(PlanosSanto::ExportError) { H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top')], parts: ['101/1'], roles: { '101/1' => 'sliding' }) }.message)
+    assert_equal before, @model.operations.length
+    assert_empty hardware_groups
+  end
+
+  def test_rails_go_away_when_the_leaf_is_no_longer_sliding
+    place = -> { H.place(@model, @document, [{ 'id' => '101', 'placements' => [hinge_at('101/3', 'left', 90.0)] }])['status'].sum { |row| row['rails'].to_i } }
+    H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top')], parts: ['101/1'], roles: { '101/1' => 'sliding' })
+    assert_equal 1, place.call
+    H.set_roles(@model, @document, ['101/1'], 'door')
+    assert_equal 0, place.call
+  end
 end

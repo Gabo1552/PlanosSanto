@@ -58,6 +58,9 @@ class QuickToolbarControllerDouble
   def quick_action(key);@actions << key;end
   def create_component;@actions << 'component';end
   def component_block_reason;reasons['component'];end
+  def hardware_in_view;@actions << 'hardware';end
+  def hardware_block_reason;reasons['hardware'];end
+  def hardware_active?;@actions.last=='hardware';end
   def quick_block_reason(key);reasons[key];end
   def quick_validation(key);raise IOError,'validation failure' if failure;flags.fetch(key,MF_UNCHECKED);end
 end
@@ -70,19 +73,19 @@ class QuickToolbarTest < Minitest::Test
   end
   def install;PlanosSanto::QuickToolbar.install(@controller);end
   # Pintura en vista: «Pintar canto» joins «Pintar» on the toolbar.
-  def test_one_toolbar_with_six_primary_actions_and_all_secondary_menu_shortcuts
+  def test_one_toolbar_with_seven_primary_actions_and_all_secondary_menu_shortcuts
     registry=install
     assert_equal ['Planos Santo'],UI.toolbars.map(&:name)
     assert_same registry[:main_toolbar],registry[:tools_toolbar]
-    assert_equal %w[sheet component furniture order guides materials].map { |key| registry[:commands][key] },registry[:main_toolbar].items
-    assert_equal ['Pintar placas y cantos','Dibujar pieza','Muebles','Maderera','Planos','Materiales'],registry[:main_toolbar].items.map(&:name)
+    assert_equal %w[sheet hardware component furniture order guides materials].map { |key| registry[:commands][key] },registry[:main_toolbar].items
+    assert_equal ['Pintar placas y cantos','Herrajes','Dibujar pieza','Muebles','Maderera','Planos','Materiales'],registry[:main_toolbar].items.map(&:name)
     %w[main edge remove_edge sample].each do |key|
       refute_includes registry[:main_toolbar].items,registry[:commands][key]
       assert_includes registry[:menu].items.map(&:first),registry[:commands][key]
     end
-    assert_equal %w[main materials sheet edge remove_edge sample component furniture order guides],registry[:commands].keys
+    assert_equal %w[main materials sheet edge remove_edge sample component hardware furniture order guides],registry[:commands].keys
     assert_equal 'Planos Santo',registry[:menu].name
-    assert_equal 16,registry[:menu].items.length
+    assert_equal 17,registry[:menu].items.length
     registry[:commands].each do |key,command|
       assert_includes registry[:menu].items.map(&:first),command
       refute_empty command.tooltip
@@ -90,9 +93,9 @@ class QuickToolbarTest < Minitest::Test
       command.call
     end
     assert_equal 1,@controller.shown
-    assert_equal %w[materials sheet edge remove_edge sample component furniture order guides],@controller.actions
-    assert_equal 10,registry[:commands].values.map(&:tooltip).uniq.length
-    assert_equal 10,registry[:commands].values.map(&:status_bar_text).uniq.length
+    assert_equal %w[materials sheet edge remove_edge sample component hardware furniture order guides],@controller.actions
+    assert_equal 11,registry[:commands].values.map(&:tooltip).uniq.length
+    assert_equal 11,registry[:commands].values.map(&:status_bar_text).uniq.length
   end
   # Pintura en vista: paint commands go to paint_in_view (no window), with their
   # own validation; the palette stays reachable from the menu.
@@ -112,6 +115,15 @@ class QuickToolbarTest < Minitest::Test
     assert_equal %w[sheet edge remove_edge],checks
     registry[:menu].items.find { |item,_| item=='Paleta de pintura…' }.last.call
     assert_equal [:opened],palette
+  end
+
+  # 0.8.63: «Herrajes» queda marcado con su herramienta puesta y gris, con el motivo, cuando no puede arrancar.
+  def test_hardware_command_starts_the_tool_and_shows_its_state
+    command=install[:commands]['hardware']
+    assert_equal MF_UNCHECKED,command.validation
+    command.call;assert_equal ['hardware'],@controller.actions;assert_equal MF_CHECKED,command.validation
+    @controller.reasons['hardware']='Esperá a que termine la operación actual.'
+    assert_equal MF_GRAYED,command.validation;assert_equal 'Esperá a que termine la operación actual.',command.status_bar_text
   end
 
   # 0.8.26: «Dibujar pieza» is checked while its tool is active, grayed with a reason.
@@ -151,7 +163,7 @@ class QuickToolbarTest < Minitest::Test
     assert_same first,install
     assert_equal 1,UI.toolbars.length
     assert_equal 1,UI.menu('Extensions').submenus.length
-    assert_equal 16,first[:menu].items.length
+    assert_equal 17,first[:menu].items.length
   end
   def test_operator_hidden_toolbar_is_never_forced_visible
     UI.toolbar_states={'Planos Santo'=>TB_VISIBLE,'Planos Santo - Herramientas'=>TB_HIDDEN}
@@ -208,7 +220,7 @@ class QuickToolbarTest < Minitest::Test
         payloads << Digest::SHA256.hexdigest(bytes)
       end
     end
-    assert_equal 20,payloads.uniq.length
+    assert_equal 22,payloads.uniq.length
   end
   # 0.8.18 (calidad visual): Windows takes the vector icon (sharp at 125-200 %);
   # macOS and an installation without the SVG keep the PNGs.

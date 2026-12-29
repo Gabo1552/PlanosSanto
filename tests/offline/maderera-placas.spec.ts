@@ -104,6 +104,9 @@ test('maderera: solo la optimización por placa, corte simple recordado y un TXT
  // UX-09: el aviso dice el nombre del archivo (no la ruta) y ofrece abrir su carpeta.
  await expect(status).toContainText(`TXT guardado: ${fileName} (3 piezas).`);await expect(status).not.toContainText(info.outputDir);
  await expect(region.getByRole('group',{name:`Abrir ${fileName}`}).getByRole('button')).toHaveText(['Abrir carpeta']);
+ // 0.8.63: el aviso y su botón van en la misma franja, verde porque no queda nada por mirar; la leyenda cuenta una sola vez.
+ const strip=region.locator('.workshop-notice');await expect(strip).toHaveClass(/is-ok/);await expect(strip.getByRole('status')).toHaveCount(1);await expect(strip.getByRole('button')).toHaveText(['Abrir carpeta']);
+ await expect(board.locator('.workshop-legend-count').first()).toHaveText(/^\d+ piezas?$/);expect(await axe(page)).toEqual([]);
  await expect(status).toContainText('En el portal elegí Melamina Jade de 19,05 mm, canto 1 CJ-SINT.');
  const single=join(info.outputDir,fileName),bytes=await readFile(single);
  expect([...bytes.subarray(0,3)]).not.toEqual([0xef,0xbb,0xbf]);expect(validate(single)).toEqual(ok);

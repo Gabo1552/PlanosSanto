@@ -28,6 +28,7 @@ require_relative 'model_watch'
 require_relative 'draw_component_tool'
 require_relative 'piece_grain'
 require_relative 'hardware_model'
+require_relative 'hardware_brush_tool'
 require_relative 'texture_images'
 require_relative 'self_test'
 
@@ -267,6 +268,63 @@ module PlanosSanto
       message=error.is_a?(ExportError) ? error.message : "No se pudo activar la pintura (#{error.class})."
       paint_status(message)
       {'error'=>message}
+    end
+
+    # 0.8.63 · Botón «Herrajes» (barra de SketchUp y pantalla Herrajes): enciende la herramienta en la vista, o la apaga
+    # si ya estaba. Como pintar: no abre ninguna ventana ni pide guías generadas o guardadas.
+    def hardware_block_reason(handling_request:false)
+      return 'Esperá a que termine la operación actual.' if @busy && !handling_request
+      return 'Terminá o cancelá la vista previa de importación antes de poner herrajes.' if @skm_preview_active || @photo_preview_active
+      return 'Abrí un modelo de SketchUp antes de poner herrajes.' unless Sketchup.respond_to?(:active_model) && Sketchup.active_model
+      nil
+    end
+    def hardware_active?;smart_state['active']==true && @smart_tool.is_a?(HardwareBrushTool);end
+
+    def hardware_in_view(handling_request:false)
+      reason=hardware_block_reason(handling_request:handling_request)
+      raise ExportError,reason if reason
+      return stop_smart_tool.merge('toggleOff'=>true) if hardware_active?
+      stop_smart_tool(refresh:false)
+      ensure_paint_context!
+      @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
+      generation=@tool_generation || 0
+      @smart_tool=HardwareBrushTool.new(@model,options:@hardware_options || {},guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
+        on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| @hardware_options=options },
+        furniture_for:lambda { |piece_id| hardware_furniture(piece_id) },on_placed:lambda { notify_hardware_changed })
+      @smart_in_view=true
+      begin
+        @model.select_tool(@smart_tool)
+        @smart_state['active']=true
+      rescue StandardError
+        @smart_tool.stop
+        @smart_tool=nil;@smart_in_view=false
+        raise
+      end
+      {'toolState'=>smart_state}
+    rescue StandardError => error
+      raise if handling_request
+      message=error.is_a?(ExportError) ? error.message : "No se pudo activar Herrajes (#{error.class})."
+      paint_status(message)
+      {'error'=>message}
+    end
+
+    # El mueble de esa pieza según lo generado o la guía guardada, con el lado y las alturas de bisagras que guarda.
+    def hardware_furniture(piece_id)
+      raw=@model.get_attribute(GuideStore::DICTIONARY,GuideStore::KEY);document=@session&.document
+      unless @hardware_furniture && @hardware_furniture[0]==[raw,document.object_id]
+        saved=begin
+          GuideStore.new(@model).read['furniture']
+        rescue ExportError
+          [] # una guía dañada no frena los herrajes: se avisa al abrirla
+        end
+        rows=((document && document['furniture']) || []).map { |root| {'id'=>root['id'],'name'=>root['name'].to_s} }
+        saved.each do |f|
+          row=rows.find { |other| other['id']==f['id'] } || {'id'=>f['id']}.tap { |added| rows << added }
+          row['hinges']=(f['hingeHoles'] || []).to_h { |hinge| [hinge['pieceId'],hinge] }
+        end
+        @hardware_furniture=[[raw,document.object_id],rows]
+      end
+      @hardware_furniture[1].select { |row| piece_id.start_with?("#{row['id']}/") }.max_by { |row| row['id'].length }
     end
 
     # The palette stays available from the menu; painting never opens it.
@@ -626,6 +684,7 @@ module PlanosSanto
 
     def quick_paint_start(data,install:true)
       active!;clean_for_paint!
+      stop_smart_tool(refresh:false) if hardware_active? # otra herramienta: el pincel arranca de cero
       options,prepared=smart_quick_options(data,install:install)
       result=if smart_state['active']==true && @smart_tool.respond_to?(:immediate?) && @smart_tool.immediate?
         # Validate the new material BEFORE changing the active Tool. Normal
@@ -1155,8 +1214,7 @@ module PlanosSanto
         # 0.8.17 (cortes): App.tsx reanalyzes by itself 1.2 s after each click of
         # the brush. That scan used to stop the brush: painting «se detenía de vez
         # en cuando». A brush painting this same model keeps working.
-        # 0.8.62: tampoco corta «Colocar tocando» de Herrajes, que no pinta.
-        stop_smart_tool(refresh:false) unless (brush_running? || hardware_picking?) && Sketchup.active_model.equal?(@model)
+        stop_smart_tool(refresh:false) unless brush_running? && Sketchup.active_model.equal?(@model)
         @smart_changed=false
         @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>false,'error'=>nil)
         @model = Sketchup.active_model
@@ -1288,24 +1346,9 @@ module PlanosSanto
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
         result
       when 'hardware_pick_start'
-        # 0.8.62 «Colocar tocando»: cada clic en el modelo dice qué pieza se tocó; la ventana calcula y coloca solo lo suyo.
+        # 0.8.63 «Poner tocando» de la pantalla Herrajes: la misma herramienta que el botón de la barra.
         active!
-        raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
-        raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
-        generated!
-        stopped=stop_smart_tool
-        @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
-        generation=@tool_generation || 0
-        @smart_tool=HardwarePickTool.new(@model,guard:lambda { tool_guard!(generation,true) },on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) })
-        begin
-          @model.select_tool(@smart_tool)
-          @smart_state['active']=true
-        rescue StandardError
-          @smart_tool.stop
-          @smart_tool=nil
-          raise
-        end
-        stopped.merge('toolState'=>smart_state)
+        hardware_in_view(handling_request:true)
       when 'hardware_place','hardware_remove'
         # 0.8.37 «Colocar en el modelo» / «Quitar del modelo» de Piezas: grupos propios en la raíz, una operación (Ctrl+Z).
         # Mismos bloqueos que cambiar la veta; el análisis no se rehace porque los muebles y las piezas no cambian.
@@ -2089,8 +2132,6 @@ module PlanosSanto
     rescue StandardError
       false
     end
-
-    def hardware_picking?;smart_state['active']==true && @smart_tool.is_a?(HardwarePickTool);end
 
     def in_view_brush?
       @smart_in_view==true && brush_running?

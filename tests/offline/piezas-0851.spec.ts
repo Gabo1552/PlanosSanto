@@ -65,11 +65,11 @@ test('Piezas impresa: unas 34 piezas entran en 3 hojas, sin perder filas, con el
   // Cada pieza y cada tira, en un renglón y una sola vez, con su cantidad y sus medidas.
   for(const piece of data.pieces as {name:string;quantity:number;lengthMm:number;widthMm:number;strips:{label:string;lengthMm:number}[]}[]){
    const rows=lines.filter(line=>line.includes(`${piece.name} (`));expect(rows,piece.name).toHaveLength(1);
-   expect(rows[0]).toMatch(new RegExp(`\\s${piece.quantity}\\s+${piece.lengthMm} mm\\s+${piece.widthMm} mm`));
-   for(const strip of piece.strips){const tape=lines.filter(line=>line.includes(`${piece.name} – ${strip.label} (`));expect(tape,`${piece.name} ${strip.label}`).toHaveLength(1);expect(tape[0]).toMatch(new RegExp(`\\s${piece.quantity}\\s+${strip.lengthMm} mm$`));}
+   expect(rows[0]).toMatch(new RegExp(`\\s${piece.quantity}\\s+${piece.lengthMm}\\s+${piece.widthMm}(\\s+↕.*)?$`));
+   for(const strip of piece.strips){const tape=lines.filter(line=>line.includes(`${piece.name} – ${strip.label} (`));expect(tape,`${piece.name} ${strip.label}`).toHaveLength(1);expect(tape[0]).toMatch(new RegExp(`\\s${piece.quantity}\\s+${strip.lengthMm}$`));}
   }
   // La hoja termina siempre en una fila (nunca en un título o un encabezado) y la tabla que sigue repite el suyo.
-  sheets.forEach((sheet,index)=>{expect(sheet.at(-1),`pie de la hoja ${index+1}`).toMatch(/ mm(\s|$)/);if(index)expect(sheet.slice(0,4).join(' '),`arriba de la hoja ${index+1}`).toMatch(/Designación · (Blanco 18|Fondo 3|Roble 18|Canto Blanco 22|Canto Roble 22)/);});
+  sheets.forEach((sheet,index)=>{expect(sheet.at(-1),`pie de la hoja ${index+1}`).toMatch(/\(M\d.*\)\s+\d+(\s+~?\s?[\d.,]+){1,2}(\s+↕.*)?$/);if(index)expect(sheet.slice(0,4).join(' '),`arriba de la hoja ${index+1}`).toMatch(/Designación · (Blanco 18|Fondo 3|Roble 18|Canto Blanco 22|Canto Roble 22)/);});
  }
  await page.evaluate(()=>document.body.classList.remove('cutlist-printing'));
 });

@@ -32,8 +32,6 @@
 .cutlist-options legend{margin-bottom:4px;font-size:12px;font-weight:700;color:var(--cl-muted)}
 .cutlist-options label{display:flex;align-items:center;gap:7px;min-height:var(--control-sm)}
 .cutlist-options input{width:16px;height:16px;margin:0}
-.cutlist-options-unit{margin:0 0 8px}
-.cutlist-options-unit span{font-size:12px;font-weight:700;color:var(--cl-muted);margin-right:4px}
 
 .cutlist-sheet{padding:10px 12px 16px;background:#fff;border:1px solid var(--border)}
 
@@ -50,8 +48,9 @@
 .cutlist-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0;padding:10px 12px;border:1px solid var(--danger-line);border-radius:6px;background:var(--danger-bg);color:var(--danger-ink)}
 .cutlist-notice{margin:6px 0;padding:8px 12px;border-left:4px solid var(--success-solid);background:var(--success-bg);color:var(--success-ink)}
 .cutlist-warning{margin:8px 0;padding:8px 12px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
-.cutlist-checks p{margin:0}
-.cutlist-checks ul{margin:4px 0 8px;padding-left:18px}
+.cutlist-checks{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px}
+.cutlist-checks p{flex:1 1 100%;margin:0}
+.cutlist-checks ul{flex:1 1 220px;margin:0;padding-left:18px}
 .cutlist-checks li{margin:2px 0}
 .cutlist-untyped{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .cutlist-untyped span{flex:1 1 220px;overflow-wrap:anywhere}
@@ -168,6 +167,17 @@
 .cutlist-grain-error{color:var(--danger-ink)}
 .cutlist-grain-status{color:var(--cl-muted)}
 
+.cutlist-table th.num span{white-space:nowrap}
+.cutlist-none button{margin-left:8px}
+/* 0.8.63: «Ver optimización» como enlace, para que todas las filas del resumen midan lo mismo; filtros con el mismo borde. */
+.cutlist-pieces .cutlist-field :is(select,input){border-radius:var(--radius-md);font-size:13px}
+.cutlist-pieces .cutlist-row-tools{align-items:center}
+.cutlist-pieces .cutlist-optimize{min-height:var(--control-sm);padding:0 6px;border-color:transparent;background:transparent;color:var(--color-link)}
+.cutlist-pieces .cutlist-optimize:hover:not(:disabled){border-color:transparent;background:transparent;text-decoration:underline}
+.cutlist-pieces .cutlist-hardware-link{flex-wrap:nowrap;padding:2px 10px}
+.cutlist-pieces .cutlist-hardware-link>span{flex:1 1 auto;min-width:0}
+.cutlist-pieces .cutlist-hardware-link>button{flex:none}
+
 .cutlist-group-notice{padding:2px 8px 6px}
 @media(max-width:760px){.cutlist{padding:12px}.cutlist-field select,.cutlist-field input{min-width:0;width:100%}.cutlist-totals{margin-left:0}.cutlist-table th.num,.cutlist-pieces .cutlist-table th.num{width:auto}}
 /* 0.8.51 · Ventana plegada: cantidades y medidas a la vista; quedan afuera el volumen y el ícono de tipo
@@ -186,6 +196,11 @@
   .cutlist-pieces :is(.cutlist-summary,.cutlist-table) th.qty{width:44px}
   .cutlist-pieces .cutlist-warn{white-space:normal;border-radius:var(--radius-md)}
   .cutlist-pieces .cutlist-summary th{white-space:normal}
+  /* 0.8.63: «Largo · mm» en dos renglones y botones de la veta uno bajo otro: la designación no pierde lugar. */
+  .cutlist-pieces .cutlist-table th.num{width:52px;white-space:normal}
+  .cutlist-pieces .cutlist-table th.grain{width:96px}
+  .cutlist-pieces .cutlist-grain-tools{flex-wrap:wrap}
+  .cutlist-pieces .cutlist-grain-tools button{padding-inline:5px;white-space:normal}
 }
 
 /* Imprimir: solo el listado visible, sin botones ni filtros. 0.8.51: corta por filas, repite el encabezado de la tabla,

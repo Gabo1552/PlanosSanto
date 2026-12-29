@@ -983,7 +983,7 @@ module PlanosSanto
       end
       outline(view,rect,swatch['empty'] ? MUTED_TEXT : [255,255,255],line_px(1))
     end
-    CURSORS={'piece'=>'paint-piece.png','edge'=>'paint-edge.png','remove'=>'paint-remove.png','blocked'=>'paint-blocked.png','sample'=>'paint-sample.png'}.freeze
+    CURSORS={'piece'=>'paint-piece.png','edge'=>'paint-edge.png','remove'=>'paint-remove.png','blocked'=>'paint-blocked.png','sample'=>'paint-sample.png','hardware'=>'paint-hardware.png'}.freeze
     # 0.8.20 (cursor «chico y pixelado»): the hot spot of every cursor, in the
     # 32-unit grid of scripts/generate-paint-cursors.py (the crosshair centre).
     # Windows: the SVG (UI.create_cursor takes SVG there since SketchUp 2016,
@@ -1849,22 +1849,31 @@ module PlanosSanto
     end
     # Line widths in logical pixels too: a 1 px border is 1/2/2 px at 100/150/200 %.
     def line_px(width);[(width*ui_scale).round,1].max;end
+    # 0.8.63: lo que cambia entre las barras de la vista (Pintar y Herrajes): pestañas, título, ayuda y la franja clara
+    # con sus opciones ({label:, items:[[clave, texto]]}, nil sin franja).
+    def ui_tabs;TABS;end
+    def ui_title;'PINTAR';end
+    def ui_keys;'Tab cambia · Esc termina';end
+    def ui_options
+      {label:'Cantos por clic',items:EDGE_COUNTS.map { |count| ["count#{count}",count.to_s] }} if edge_modes?
+    end
     # Bands and hit items for the current viewport, mode and strip page.
     # Item: [kind,key,rect,label]; kind :tab, :count, :none, :cell (key = row
     # index in @strip_rows), :nav (key 'prev'/'next'). Rect = [left,top,right,bottom].
     def ui_layout(view)
       return nil unless ui_on? && view.respond_to?(:draw2d) && view.respond_to?(:vpwidth) && view.respond_to?(:vpheight)
       s=ui_scale;width=view.vpwidth.to_f;height=view.vpheight.to_f;margin=UI_MARGIN*s
-      key=[width,height,s,@options['mode'],edge_count,@strip_rows.map { |row| row['catalogId'] },@strip_page.to_i]
+      key=[width,height,s,@options['mode'],edge_count,@strip_rows.map { |row| row['catalogId'] },@strip_page.to_i,ui_options]
       return @ui_layout[1] if @ui_layout && @ui_layout[0]==key
       top_h=TOP_HEIGHT*s;items=[];bands={top:[0.0,0.0,width,top_h]}
       # Tabs, centred when there is room; the title and the hint only when they fit.
-      widths=TABS.map { |_,label| [TAB_MIN*s,text_width(view,label)+2*TAB_PAD*s].max }
-      title_w=text_width(view,'PINTAR',TEXT_SIZE,true)+2*margin
-      hint='Tab cambia · Esc termina';hint_w=text_width(view,hint)+2*margin
+      tabs=ui_tabs;title=ui_title
+      widths=tabs.map { |_,label| [TAB_MIN*s,text_width(view,label)+2*TAB_PAD*s].max }
+      title_w=text_width(view,title,TEXT_SIZE,true)+2*margin
+      hint=ui_keys;hint_w=text_width(view,hint)+2*margin
       total=widths.sum
       if total>width-2*margin
-        widths=widths.map { (width-2*margin)/TABS.length };total=widths.sum;title_w=0;hint_w=0
+        widths=widths.map { (width-2*margin)/tabs.length };total=widths.sum;title_w=0;hint_w=0
       elsif total>width-title_w-hint_w
         hint_w=0
         title_w=0 if total>width-title_w
@@ -1872,22 +1881,25 @@ module PlanosSanto
       left=[(width-total)/2,title_w].max
       left=[left,width-hint_w-total].min if hint_w>0
       left=[left,margin].max if title_w.zero?
-      TABS.each_with_index do |(mode,label),index|
+      tabs.each_with_index do |(mode,label),index|
         right=left+widths[index]
         items << [:tab,mode,[left,0.0,right,top_h],label];left=right
       end
-      bands[:title]=title_w>0 ? 'PINTAR' : nil;bands[:hint]=hint_w>0 ? hint : nil
+      bands[:title]=title_w>0 ? title : nil;bands[:hint]=hint_w>0 ? hint : nil
       bottom=top_h
-      if edge_modes?
+      if (row=ui_options)
         sub_h=SUB_HEIGHT*s;bands[:sub]=[0.0,top_h,width,top_h+sub_h];bottom=top_h+sub_h
-        label='Cantos por clic';size=COUNT_SIZE*s;gap=COUNT_GAP*s
-        group=text_width(view,label)+gap*2+EDGE_COUNTS.length*size+(EDGE_COUNTS.length-1)*gap
+        label=row[:label];size=COUNT_SIZE*s;gap=COUNT_GAP*s
+        # Un número va en un cuadrado; una palabra, en un botón a su medida.
+        sizes=row[:items].map { |_,text| text.length>1 ? text_width(view,text,TEXT_SIZE,true)+2*gap+gap : size }
+        lead=text_width(view,label)+gap*2;group=lead+sizes.sum+(sizes.length-1)*gap
+        (label=nil;group-=lead;lead=0) if group>width-2*margin
         left=[(width-group)/2,margin].max
-        bands[:sub_label]=[label,left,top_h+sub_h/2]
-        left+=text_width(view,label)+gap*2
-        EDGE_COUNTS.each do |count|
+        bands[:sub_label]=[label,left,top_h+sub_h/2] if label
+        left+=lead
+        row[:items].each_with_index do |(key,text),index|
           y=top_h+(sub_h-size)/2
-          items << [:count,"count#{count}",[left,y,left+size,y+size],count.to_s];left+=size+gap
+          items << [:count,key,[left,y,left+sizes[index],y+size],text];left+=sizes[index]+gap
         end
       end
       bands[:top_bottom]=bottom
@@ -2145,7 +2157,7 @@ module PlanosSanto
       draw_label(view,bands[:hint],bands[:top][2]-UI_MARGIN*s-text_width(view,bands[:hint]),bands[:top][3]/2,MUTED_TEXT,align: :left) if bands[:hint]
       if bands[:sub]
         fill(view,bands[:sub],SUB_BAND,240)
-        label,x,y=bands[:sub_label];draw_label(view,label,x,y,DARK_TEXT,bold:true,align: :left)
+        label,x,y=bands[:sub_label];draw_label(view,label,x,y,DARK_TEXT,bold:true,align: :left) if label
       end
       if bands[:strip]
         fill(view,bands[:strip],BAND,245)
@@ -2168,7 +2180,7 @@ module PlanosSanto
         active=bar_active?(key)
         fill(view,rect,active ? [255,255,255] : hover ? COUNT_HOVER : COUNT_FILL)
         outline(view,rect,active ? ORANGE : COUNT_LINE,line_px(active ? 2 : 1))
-        draw_label(view,label,cx,cy,DARK_TEXT,size:COUNT_TEXT,bold:active)
+        draw_label(view,label,cx,cy,DARK_TEXT,size:label.length>1 ? TEXT_SIZE : COUNT_TEXT,bold:active)
       when :none
         active=material_missing?
         fill(view,rect,[250,250,250])

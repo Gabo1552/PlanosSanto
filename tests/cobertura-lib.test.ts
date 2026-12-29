@@ -55,7 +55,7 @@ describe('Importación: medidas que llegan al plano y al pedido',()=>{
   const thick=node('cubo',[100,100,100],{children:[lateral('hijo')],metadata:meta({effectiveVisible:false,rectangular:false,warnings:['Aviso de Ruby','Aviso de Ruby']})});
   const w=importDocument(doc([thick]),'demo').furniture[0].pieces[0].warnings;
   expect(w).toEqual(['Aviso de Ruby','Pieza oculta o en etiqueta no visible: incluida para revisión.','Forma no rectangular: medidas de caja local; verificar en SketchUp.',
-   'Confirmar orientación: la geometría no parece un tablón fino.','Largo y ancho equivalentes; se informan ejes locales ordenados.','Grupo con geometría propia y subgrupos: revisar clasificación.']);
+   'No tiene forma de placa: revisá largo, ancho y espesor.','Largo y ancho iguales: fijate para dónde va la veta.','Grupo con geometría propia y subgrupos: revisar clasificación.']);
  });
  it('la forma no rectangular se avisa una sola vez, aunque Ruby mande el suyo (0.8.55)',()=>{
   const warnings=['No es un sólido rectangular en sus ejes locales: medidas de caja, verificar orientación.'];
@@ -213,7 +213,7 @@ describe('Leyenda de la hoja',()=>{
  it('guía A4: pie por defecto, piezas ocultas en interior y observaciones recortadas',()=>{
   const f=createDemo().furniture[0];
   f.presentation={guide:{mode:'both',hiddenPieceIds:[f.pieces[0].id],sharedCamera:true,observations:'  Pegar con cola  '}};
-  expect(sheetEntries(f)).toEqual(['Las piezas ocultas en la vista interior permanecen incluidas en el listado.','Observaciones de armado: Pegar con cola','Guía de armado · medidas en mm · no medir a escala.']);
+  expect(sheetEntries(f)).toEqual(['Pegar con cola','Las piezas ocultas en la vista interior permanecen incluidas en el listado.','Guía de armado · medidas en mm · no medir a escala.']);
   f.presentation.guide!.mode='exterior';
   expect(sheetEntries(f)).not.toContain('Las piezas ocultas en la vista interior permanecen incluidas en el listado.');
  });

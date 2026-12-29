@@ -14,7 +14,7 @@ GREEN = '#245a49'
 AMBER = '#b87925'
 PAPER = '#fffdf7'
 WARM = '#efece3'
-KEYS = ('main','component','sheet','edge','remove_edge','sample','furniture','order','guides','materials')
+KEYS = ('main','component','sheet','edge','remove_edge','sample','furniture','order','guides','materials','hardware')
 
 def drawing(key, box, line, poly):
     if key=='main':
@@ -45,6 +45,8 @@ def drawing(key, box, line, poly):
     elif key=='materials':
         box((3,3,11,11),'#c7d8c9');box((13,3,21,11),'#ede0bc');box((3,13,11,21),'#e8c9ab');box((13,13,21,21),WARM)
         line([(5,5),(9,5)],GREEN,1);line([(5,8),(9,8)],GREEN,1);line([(15,15),(19,19)],AMBER,1)
+    elif key=='hardware':
+        box((2,6,10,20));box((14,6,22,20));line([(12,3),(12,21)],AMBER,2.6);line([(6,10),(6,10.1)],GREEN,1.8);line([(6,16),(6,16.1)],GREEN,1.8);line([(18,10),(18,10.1)],GREEN,1.8);line([(18,16),(18,16.1)],GREEN,1.8)
 
 def icon(key, size):
     scale = size * 4 / 24
@@ -91,4 +93,4 @@ if __name__=='__main__':
     for key in KEYS:
         for size in (24,32): icon(key,size).save(DEST/f'{key}-{size}.png')
         (DEST/f'{key}.svg').write_text(svg(key), encoding='utf-8')
-    print('20 original toolbar icons generated (24px / 32px) and 10 vector icons (SVG).')
+    print(f'{2*len(KEYS)} original toolbar icons generated (24px / 32px) and {len(KEYS)} vector icons (SVG).')

@@ -5,20 +5,21 @@ import {useCallback,useEffect,useState,type SetStateAction} from 'react';
 import {request} from './bridge';
 import type {Furniture} from '../../lib/model';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
-import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
-import type {HingeSide} from './hardwarePlacement';
-import type {PlaceRequest} from './hardwarePick';
+import {PART_OF,activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
+import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
 
+/** Un pedido de colocar: todo lo de ese mueble. */
+export type PlaceRequest={id:string;placements:HardwarePlacement[]};
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,HingeSide>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;sides:Record<string,HingeSide>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles};
 
-export const validRoles=(value:unknown):HardwareRoles=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,role])=>role==='door'||role==='drawer'||role==='none')) as HardwareRoles:{};
+export const validRoles=(value:unknown):HardwareRoles=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,role])=>typeof role==='string'&&(['door','drawer','sliding','none'].includes(role)||role.startsWith(PART_OF)))) as HardwareRoles:{};
 export const defaultHardwareStatus=()=>request<{status?:HardwareStatus[];roles?:unknown}>('hardware_status').then(result=>({status:Array.isArray(result?.status)?result.status:[],roles:validRoles(result?.roles)}));
 export const defaultChooseHardware=(pieceIds:string[],role:HardwareChoice|null)=>request<{roles?:unknown}>('hardware_role',{pieceIds,role}).then(result=>({roles:validRoles(result?.roles)}));
 export const defaultPlaceHardware=(furniture:PlaceRequest[])=>request<{placed:number;status:HardwareStatus[]}>('hardware_place',{furniture});
-/** 0.8.62 «Colocar tocando»: prende y apaga la herramienta de SketchUp; cada clic llega con `planos-santo-smart-paint`. */
+/** 0.8.63 «Poner tocando»: prende y apaga la herramienta Herrajes de SketchUp, la misma de la barra. */
 export const defaultStartPick=()=>request<unknown>('hardware_pick_start');
 export const defaultStopPick=()=>request<unknown>('smart_tool_stop');
 export const defaultRemoveHardware=(furnitureIds:string[])=>request<{removed:number;status:HardwareStatus[]}>('hardware_remove',{furnitureIds});
@@ -29,8 +30,17 @@ export const defaultLoadCatalog=async()=>{
   return activeCatalog(Array.isArray(library?.catalog?.items)?library.catalog.items:[],archived);
 };
 
+/** 0.8.63: lo dibujado en ese mueble: lo que colocó la ventana y lo que puso la herramienta Herrajes en un módulo de adentro. */
+export function placedIn(status:readonly HardwareStatus[],furnitureId:string):HardwareStatus|undefined{
+  const rows=status.filter(row=>row.furnitureId===furnitureId||row.furnitureId.startsWith(`${furnitureId}/`));
+  if(rows.length<2&&rows[0]?.furnitureId===furnitureId)return rows[0];
+  if(!rows.length)return undefined;
+  const sum=(key:'hinges'|'runners'|'rails')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails');
+  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),sides:Object.assign({},...rows.map(row=>row.sides)),heights:Object.assign({},...rows.map(row=>row.heights))};
+}
+
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
-export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.some(id=>roles[id]==='door'||roles[id]==='drawer'||(!roles[id]&&!!hardwareRole(piece.name)));
+export const pieceHasRole=(piece:CutlistPiece,roles:HardwareRoles)=>piece.ids.some(id=>['door','drawer','sliding'].includes(roles[id])||(!roles[id]&&!!hardwareRole(piece.name)));
 
 /** 0.8.58: hay herrajes para calcular: una puerta, un frente de cajón o un estante marcado como regulable en Planos A4. */
 export const hasHardware=(pieces:readonly CutlistPiece[],roles:HardwareRoles,furniture:readonly Pick<Furniture,'shelfHoles'>[]=[])=>{
@@ -41,6 +51,11 @@ export const hasHardware=(pieces:readonly CutlistPiece[],roles:HardwareRoles,fur
 /** FUN-06: el lado de las bisagras elegido en esta sesión vive fuera del panel, para que no se pierda al ir a otro
  * módulo y volver (el modelo solo guarda el lado de lo ya colocado). Por pieza física; dura lo que dura el diálogo. */
 let sessionSides:Record<string,HingeSide>={},sessionModel:string|undefined;
+/** 0.8.63: el lado dibujado de cada puerta la última vez que se leyó; sin leer todavía, undefined. */
+let sessionDrawn:Record<string,HingeSide>|undefined;
+const drawnSides=(status:readonly HardwareStatus[]):Record<string,HingeSide>=>Object.assign({},...status.map(row=>row.sides));
+/** Las puertas que se dibujaron o cambiaron de lado en SketchUp desde esa lectura: eso es lo último que se eligió. */
+const redrawn=(now:Record<string,HingeSide>)=>sessionDrawn?Object.fromEntries(Object.entries(now).filter(([id,side])=>sessionDrawn![id]!==side)):{};
 /** 0.8.50: el herraje a medio escribir de cada mueble tampoco se pierde al ir a otro módulo y volver. */
 export type HardwareDraft={choice:string;name:string;quantity:string};
 const sessionDrafts=new Map<string,HardwareDraft>();
@@ -52,9 +67,9 @@ let sessionView:HardwareView='furniture';
 export const hardwareView=()=>sessionView;
 export const keepHardwareView=(view:HardwareView)=>{sessionView=view;};
 /** Solo para pruebas: olvida los lados elegidos en la sesión. */
-export const resetSessionSides=()=>{sessionSides={};sessionDrafts.clear();sessionModel=undefined;sessionView='furniture';};
+export const resetSessionSides=()=>{sessionSides={};sessionDrawn=undefined;sessionDrafts.clear();sessionModel=undefined;sessionView='furniture';};
 /** Los ids de pieza son del modelo analizado: al analizar otro modelo (otro GUID) se olvidan los lados elegidos. */
-export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined){sessionSides={};sessionDrafts.clear();}sessionModel=modelGuid;};
+export const scopeSessionSides=(modelGuid:string|undefined)=>{if(!modelGuid||modelGuid===sessionModel)return;if(sessionModel!==undefined){sessionSides={};sessionDrawn=undefined;sessionDrafts.clear();}sessionModel=modelGuid;};
 /** Solo para pruebas: los lados elegidos en la sesión. */
 export const sessionSidesSnapshot=()=>({...sessionSides});
 /** Solo para pruebas: elige un lado como lo haría el panel. */
@@ -69,7 +84,8 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
   // Fichas de la biblioteca: sin ellas los herrajes salen igual, con el nombre genérico y el aviso «Sin ficha».
   const [catalog,setCatalog]=useState<HardwareCatalogItem[]>([]);
   // Lo dibujado en el modelo, el lado de las bisagras elegido por puerta y lo elegido por pieza.
-  const [placed,setPlaced]=useState<HardwareStatus[]>([]),[sides,setSidesState]=useState<Record<string,HingeSide>>(()=>sessionSides),[roles,setRoles]=useState<HardwareRoles>({});
+  const [placed,setPlacedState]=useState<HardwareStatus[]>([]),[sides,setSidesState]=useState<Record<string,HingeSide>>(()=>sessionSides),[roles,setRoles]=useState<HardwareRoles>({});
+  const setPlaced=useCallback((status:HardwareStatus[])=>{sessionDrawn=drawnSides(status);setPlacedState(status);},[]);
   const setSides=useCallback((update:SetStateAction<Record<string,HingeSide>>)=>setSidesState(old=>{const next=typeof update==='function'?update(old):update;sessionSides=next;return next;}),[]);
   // Lo elegido se lee con cada listado: hasta tenerlo, lo que depende de los herrajes (CSV, paquete, colocar) espera.
   const [rolesState,setRolesState]=useState<{ready:boolean;error:string}>({ready:false,error:''});
@@ -87,16 +103,20 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
     if(!data)return;
     let live=true;
     setRolesState({ready:false,error:''});
-    hardwareStatus().then(({status,roles:chosen})=>{if(!live)return;setPlaced(status);setRoles(chosen);setRolesState({ready:true,error:''});setSides(old=>({...Object.assign({},...status.map(row=>row.sides)),...old}));},
+    hardwareStatus().then(({status,roles:chosen})=>{if(!live)return;const now=drawnSides(status),moved=redrawn(now);setPlaced(status);setRoles(chosen);setRolesState({ready:true,error:''});setSides(old=>({...now,...old,...moved}));},
       // Sin poder leer lo elegido, los herrajes salen por el nombre: no se usa lo leído antes (podía estar viejo).
       value=>{if(live){setRoles({});setRolesState({ready:false,error:`No se pudo leer lo elegido para los herrajes: ${value instanceof Error?value.message:String(value)}`});}});
     return()=>{live=false;};
-  },[data,hardwareStatus,setSides]);
+  },[data,hardwareStatus,setPlaced,setSides]);
   // Deshacer o Rehacer en SketchUp: Ruby avisa el estado nuevo.
   useEffect(()=>{
-    const changed=(event:Event)=>{const detail=(event as CustomEvent<{status?:HardwareStatus[];roles?:unknown}>).detail;if(Array.isArray(detail?.status))setPlaced(detail.status);if(detail?.roles)setRoles(validRoles(detail.roles));};
+    const changed=(event:Event)=>{const detail=(event as CustomEvent<{status?:HardwareStatus[];roles?:unknown}>).detail;if(Array.isArray(detail?.status)){
+      // 0.8.63: el lado de una puerta que se acaba de tocar en SketchUp vale como elegirlo acá; el de las demás no cambia.
+      const moved=redrawn(drawnSides(detail.status));
+      if(Object.keys(moved).length)setSides(old=>({...old,...moved}));
+      setPlaced(detail.status);}if(detail?.roles)setRoles(validRoles(detail.roles));};
     window.addEventListener('planos-santo-hardware-changed',changed);return()=>window.removeEventListener('planos-santo-hardware-changed',changed);
-  },[]);
+  },[setPlaced,setSides]);
   return {catalog,placed,setPlaced,sides,setSides,roles,setRoles,rolesState,needsHardware,hasRole:(piece:CutlistPiece)=>pieceHasRole(piece,roles)};
 }
 

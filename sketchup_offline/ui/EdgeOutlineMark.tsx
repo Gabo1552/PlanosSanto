@@ -12,7 +12,8 @@ export default function EdgeOutlineMark({dimensions,piece,code,disabled,onEdit}:
       <rect className="piece-edges-board" x={PAD} y={PAD} width={w} height={h}/>
       {OUTLINE_SIDES.filter(side=>outline.sides[side]!=='none').map(side=>{const [x1,y1,x2,y2]=ends[side];return <line key={side} data-side={side} data-state={outline.sides[side]} className={`piece-edges-${outline.sides[side]}`} x1={x1} y1={y1} x2={x2} y2={y2}/>;})}
     </svg>
-    <span className="piece-edge-names">{outline.lines.map(line=><span key={line.text} data-line={line.state}>{line.text}</span>)}{onEdit&&<span className="piece-edges-change">Cambiar<span className="sr-only"> cantos de {code}</span></span>}</span></>;
+    <span className="piece-edge-names">{outline.lines.map(line=><span key={line.text} data-line={line.state}>{line.text}</span>)}</span>
+    {onEdit&&<span className="piece-edges-change">Cambiar<span className="sr-only"> cantos de {code}</span></span>}</>;
   const shared={className:'piece-edges',title:outline.label,'data-edges':OUTLINE_SIDES.filter(side=>outline.sides[side]==='edge').join(' ')||'none','data-review':review||undefined};
   return onEdit?<button type="button" {...shared} aria-haspopup="dialog" disabled={disabled} onClick={event=>{event.stopPropagation();onEdit(event.currentTarget);}}>{drawing}</button>:<div {...shared}>{drawing}</div>;
 }

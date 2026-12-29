@@ -1,6 +1,6 @@
 /* Módulo «Herrajes» (0.8.41): usa la base de Piezas (.cutlist) y suma tarjetas por mueble, la marca de origen
-   (calculado / a mano) y la fila para agregar. Contraste AA sobre blanco; sin :has ni gap en flex anidado crítico. */
-.hardware{--hw-calc:var(--text-muted);--hw-calc-bg:var(--surface-2);--hw-manual:var(--info-ink);--hw-manual-bg:var(--info-bg)}
+   (las piezas / «A mano») y la fila para agregar. Contraste AA sobre blanco; sin :has ni gap en flex anidado crítico. */
+.hardware{--hw-manual:var(--info-ink);--hw-manual-bg:var(--info-bg)}
 .hardware .cutlist-menu-text{gap:4px}
 .hardware-sheet{display:flex;flex-direction:column;gap:12px}
 .hardware-sheet>p,.hardware-sheet>div[role=alert]{margin:0}
@@ -14,15 +14,21 @@
 .hardware-card>.cutlist-table-wrap,.hardware-card>.hardware-add,.hardware-card>.hardware-add-toggle,.hardware-card>.hardware-block,.hardware-card>.cutlist-hinge-sides,.hardware-card>.cutlist-hardware-notes{margin:8px 10px}
 .hardware-empty{color:var(--cl-muted);font-size:12px}
 .hardware-table td{vertical-align:middle}
+/* 0.8.63: las mismas columnas en todas las tarjetas, la cantidad bajo su título y sin manito: las filas no se tocan. */
+.hardware-card .hardware-table{table-layout:fixed}
+.hardware-card .hardware-table th:first-child{width:32%}
+.hardware-card .hardware-table th.qty{width:132px}
+.hardware .hardware-table td.qty{text-align:right}
+.hardware .hardware-table tbody tr{cursor:default}
 .hardware-table .hardware-name{font-weight:600}
-.hardware-table .cutlist-warn{margin-left:6px}
-.hardware-table tr.is-manual td{background:var(--surface-zebra)}
+.hardware-table .cutlist-warn{margin-left:6px;vertical-align:middle}
+.hardware .hardware-table tr.is-manual{background:var(--surface-zebra)}
 .hardware-tools-col,.hardware-tools{width:40px;text-align:center}
 .hardware-tag{display:inline-flex;align-items:center;margin-right:8px}
-.hardware-tag.is-calculated{background:var(--hw-calc-bg);color:var(--hw-calc)}
 .hardware-tag.is-manual{background:var(--hw-manual-bg);color:var(--hw-manual)}
-.hardware-sources{font-size:12px;color:var(--cl-muted)}
-.hardware .hardware-without{min-width:24px;min-height:24px;margin:-4px 0 -4px 2px;vertical-align:middle}
+.hardware-sources{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 14px;font-size:12px;color:var(--cl-muted)}
+.hardware-source{display:inline-flex;align-items:center;min-height:24px}
+.hardware .hardware-without{min-width:24px;min-height:24px;margin:0 0 0 2px}
 .hardware .hardware-without svg{width:11px;height:11px}
 .hardware .hardware-qty{width:76px;min-width:0;min-height:var(--control-sm);border:1px solid var(--border-input);border-radius:4px;padding:2px 6px;text-align:right;font-variant-numeric:tabular-nums}
 .hardware .hardware-qty[aria-invalid=true]{border-color:var(--cl-red)}
@@ -41,11 +47,7 @@
 .hardware .hardware-notice>.cutlist-link-button{margin-left:0}
 .hardware .hardware-notice-row .cutlist-notice{font-weight:400}
 .hardware-unsaved{padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
-.hardware-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;border:1px solid var(--cl-line);border-radius:6px;background:var(--surface-zebra)}
-.hardware-pick p{margin:0}
-.hardware-pick .hardware-pick-error{color:var(--cl-red)}
-.hardware-pick-ask{display:inline-flex;flex-wrap:wrap;gap:6px}
-.hardware .hardware-pick>.cutlist-link-button{margin-left:auto}
+.hardware-pick{margin:0;padding:8px 12px;border:1px solid var(--cl-line);border-radius:6px;background:var(--surface-zebra)}
 .hardware-busy{color:var(--cl-muted)}
 .hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}
 .hardware-block h4{margin:0 0 4px;font-size:13px}
@@ -64,15 +66,18 @@
 .hardware-card.is-empty>.hardware-notice{order:1}
 /* Sin ficha: la explicación va una vez arriba; en el renglón, la marca. */
 .hardware-no-ficha{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:2px;color:var(--cl-warn-ink);vertical-align:middle}
-.hardware-no-ficha-note{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
-.hardware .hardware-no-ficha-note>.cutlist-link-button{min-height:24px;margin-left:0;padding-top:0;padding-bottom:0}
-/* Lado de las bisagras: sin recuadro propio y con las opciones al lado del nombre. */
+.hardware-no-ficha-note{display:flex;flex-wrap:wrap;align-items:flex-start;gap:2px 8px;line-height:18px}
+.hardware-no-ficha-note>.cutlist-icon{flex:none;margin-top:1px;color:var(--cl-warn-ink)}
+.hardware-no-ficha-note>span{max-width:calc(100% - 24px)}
+.hardware .hardware-no-ficha-note>.cutlist-link-button{min-height:24px;margin:-3px 0;padding:0;font-size:12px}
+/* Lado de las bisagras: sin recuadro propio y con las opciones al lado del nombre. 0.8.63: las alturas, en el mismo renglón si entran. */
 .hardware-card>.cutlist-hinge-sides{padding:8px 0 0;border:0;border-top:1px solid var(--cl-line);border-radius:0}
 .hardware-card>.cutlist-hinge-sides>legend{float:left;width:100%;margin-bottom:2px;padding:0;font-size:13px}
 .hardware-card>.cutlist-hinge-sides>.cutlist-hinge-side{clear:both}
-.hardware-card .cutlist-hinge-side>span{flex:0 1 260px}
+.hardware-card .cutlist-hinge-side{flex:0 1 500px;min-height:32px;padding:0}
+.hardware-card .cutlist-hinge-side>span{flex:0 1 240px}
 .hardware-card .cutlist-hinge-side>label{display:inline-flex;align-items:center;gap:5px;min-height:24px}
-.hardware-card .cutlist-hinge-side input{margin:0}
+.hardware-card :is(.cutlist-hinge-side,.hinge-sheet) input{margin:0}
 /* 0.8.50: en la ventana plegada (440 px) el origen va debajo del nombre, sin correr la tabla de costado. */
 .hardware .cutlist-table-wrap{position:relative}
 /* 0.8.55: «Por mueble» o «Lista de compra». */
@@ -83,7 +88,7 @@
 .hardware .hardware-views button:focus-visible{outline-offset:-3px}
 .hardware-shopping .cutlist-link-button{margin-left:0;padding-left:0;white-space:nowrap}
 .hardware-shopping-detail ul{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;list-style:none;font-size:12px}
-.hardware-shopping-detail li{white-space:nowrap}
+.hardware-shopping-detail li{font-weight:400;white-space:nowrap}
 .hardware-orphans{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-orphans p{flex:1 1 280px;margin:0}
 .hardware-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
@@ -95,18 +100,19 @@
   .hardware .hardware-shopping .hardware-shopping-detail td{grid-column:1/-1}
   .hardware-table,.hardware-table tbody{display:block}
   .hardware-table thead{display:none}
-  .hardware .hardware-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;align-items:center;border-bottom:1px solid var(--cl-line-soft)}
+  .hardware .hardware-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;border-bottom:1px solid var(--cl-line-soft)}
   .hardware .hardware-table td{height:auto;border:0;width:auto}
   .hardware .hardware-table td:empty{padding:0}
+  .hardware .hardware-table .hardware-tools:not(:empty){min-width:40px}
   .hardware-table .hardware-notice-row td{grid-column:1/-1}
   .hardware-table td:nth-child(3){grid-row:2;grid-column:1/-1;padding-top:0}
   .hardware-joined{margin:4px 0 0;display:flex}
 }
 /* 0.8.61: altura de cada bisagra, bajo el lado de su puerta. */
-.hardware-card .hinge-door{clear:both;padding:2px 0 6px}
+.hardware-card .hinge-door{clear:both;display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 16px;padding:3px 0}
 .hardware-card .hinge-door+.hinge-door{border-top:1px solid var(--cl-line-soft)}
-.hardware-card .hinge-heights{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12px}
-.hardware-card .hinge-heights .cutlist-link-button{margin-left:0;padding-left:0}
+.hardware-card .hinge-heights{flex:1 1 300px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12px}
+.hardware-card .hinge-heights .cutlist-link-button{min-height:32px;margin-left:0;padding-left:0}
 .hardware-card .hinge-heights-edit{flex:1 1 100%;order:3;display:grid;gap:6px}
 .hardware-card .hinge-height-fields,.hardware-card .hinge-heights-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .hardware-card .hinge-height{width:72px;min-height:32px;box-sizing:border-box;padding:4px 8px;border:1px solid var(--border-input);border-radius:6px;font:inherit;font-size:13px}
@@ -116,4 +122,4 @@
 .hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}
 /* 0.8.62: «Colocar tocando» prendido, como la vista elegida. */
-.hardware .cutlist-actions button[aria-pressed=true]{background:var(--info-bg);color:var(--info-ink);font-weight:600}
+.hardware .cutlist-actions button[aria-pressed=true],.hardware .cutlist-actions .cutlist-generate[aria-pressed=true]:hover:not(:disabled){background:var(--info-bg);color:var(--info-ink);font-weight:600}

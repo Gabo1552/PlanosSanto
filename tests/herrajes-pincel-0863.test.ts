@@ -1,0 +1,88 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {describe,expect,it,vi} from 'vitest';
+import {bounds,type Furniture} from '../lib/model';
+import {computeHardware,type HardwareRoles} from '../sketchup_offline/ui/hardwareModel';
+import {planFurniture} from '../sketchup_offline/ui/hardwarePlacement';
+import type {HardwareStatus} from '../sketchup_offline/ui/hardwareState';
+import {cutPiece,project} from './fixtures/hardwareFixture';
+import {alacena,bajo,board,furnitureOf,place,placard} from './fixtures/armadoFixture';
+
+// bridge.ts se registra en window al importarse: acá alcanza con un objeto vacío.
+vi.hoisted(()=>{(globalThis as {window?:unknown}).window??={};});
+const {hasHardware,pieceHasRole,placedIn,validRoles}=await import('../sketchup_offline/ui/hardwareState');
+
+// 0.8.63 · La herramienta Herrajes calcula en Ruby (hardware_plan.rb) lo mismo que la ventana (hardwarePlacement.ts).
+// Los muebles SINTÉTICOS y lo que da la ventana quedan en un JSON; sketchup_offline/test/hardware_plan_test.rb los lee y
+// compara. Si cambia una regla: FIXTURE=1 npx vitest run tests/herrajes-pincel-0863.test.ts lo escribe de nuevo.
+const FILE='tests/fixtures/herrajes-pincel-0863.json';
+const reference={upAxis:2 as const,frontAxis:1 as const,frontSign:-1 as const,confirmed:true};
+const confirmed=(f:Furniture):Furniture=>({...f,naming:{moduleCode:'',bases:[],reference}});
+const rowsOf=(f:Furniture)=>f.pieces.map(p=>cutPiece([p.id],{name:p.name,furnitureId:f.id,furnitureName:f.name}));
+const cajonera=(transform=place.recto)=>furnitureOf('CA','Cajonera',[
+  board('CA/li','Lateral',[18,500,700],[0,0,0]),board('CA/ld','Lateral',[18,500,700],[582,0,0]),board('CA/fondo','Fondo',[600,3,700],[0,500,0]),
+  ...[0,1].flatMap(i=>[board(`CA/f${i}`,'Frente cajón',[596,18,340],[2,-18,5+i*345]),
+    ...[0,1].map(side=>board(`CA/c${i}${side}`,'Lateral cajón',[15,i?450:380,200],[side?554.5:30.5,0,40+i*345]))]),
+],transform);
+const cases:[string,Furniture][]=[
+  ...project().map((f):[string,Furniture]=>[`base ${f.id}`,f]),
+  ...(['recto','girado','espejado','espejadoGirado'] as const).flatMap((where):[string,Furniture][]=>[
+    [`bajo ${where}`,confirmed(bajo(place[where]))],[`placard ${where}`,confirmed(placard(place[where]))],[`alacena ${where}`,confirmed(alacena(place[where]))],[`cajonera ${where}`,confirmed(cajonera(place[where]))]]),
+];
+const fixture=()=>cases.map(([name,f])=>{
+  const plan=planFurniture(f,rowsOf(f)),round=(n:number)=>Math.round(n*1e6)/1e6+0;
+  return {name,furniture:f.id,boxes:f.pieces.map(p=>{const box=bounds(p.mesh);return {id:p.id,name:p.name,min:box.min.toArray().map(round),max:box.max.toArray().map(round),matrix:p.transform.map(round)};}),
+    placements:plan.placements};
+});
+
+describe('Herramienta Herrajes: el mismo cálculo que la ventana',()=>{
+  it('el JSON que comparan las pruebas de Ruby está al día',()=>{
+    const value=fixture();
+    if(process.env.FIXTURE)writeFileSync(FILE,`[\n${value.map(row=>JSON.stringify(row)).join(',\n')}\n]\n`);
+    expect(value.every(row=>row.placements.length)).toBe(true);
+    expect(JSON.parse(readFileSync(FILE,'utf8'))).toEqual(JSON.parse(JSON.stringify(value)));
+  });
+});
+
+describe('Puerta corrediza elegida con la herramienta',()=>{
+  const f=confirmed(bajo()),rows=rowsOf(f),roles:HardwareRoles={'BM/p1':'sliding'};
+  it('lleva tirador, no bisagras, y avisa que falta el sistema',()=>{
+    const result=computeHardware({pieces:rows},[f],[],roles),of=(kind:string)=>result.lines.filter(line=>line.kind===kind).flatMap(line=>line.sources.flatMap(source=>source.ids));
+    expect(of('hinge')).toEqual(['BM/p2']);expect(of('handle')).toEqual(['BM/p1','BM/p2']);
+    expect(result.notes.join()).toContain('las puertas corredizas van sin bisagras');
+    expect(planFurniture(f,rows,{},roles).placements.map(item=>item.pieceId)).toEqual(['BM/p2','BM/p2']);
+  });
+  it('vale también en una pieza sin nombre de puerta y se lee del modelo',()=>{
+    const unnamed=rows.map(row=>({...row,name:'Tablero'}));
+    expect(hasHardware(unnamed,{})).toBe(false);expect(hasHardware(unnamed,roles)).toBe(true);
+    expect(computeHardware({pieces:unnamed},[f],[],roles).lines.map(line=>line.kind)).toEqual(['handle']);
+    expect(validRoles({a:'sliding',b:'door',c:'otra'})).toEqual({a:'sliding',b:'door'});
+  });
+});
+
+describe('Lo dibujado en un mueble',()=>{
+  const row=(furnitureId:string,extra:Partial<HardwareStatus>):HardwareStatus=>({furnitureId,furnitureName:furnitureId,hinges:0,runners:0,sides:{},...extra});
+  it('suma lo que la herramienta puso en un módulo de adentro, y no lo de otro mueble',()=>{
+    const status=[row('1',{hinges:2,sides:{'1/2':'left'}}),row('1/7',{runners:2}),row('1/8',{rails:2}),row('12',{hinges:9})];
+    expect(placedIn(status,'1')).toMatchObject({furnitureId:'1',hinges:2,runners:2,rails:2,sides:{'1/2':'left'}});
+    expect(placedIn(status,'12')).toBe(status[3]);expect(placedIn(status,'3')).toBeUndefined();
+  });
+});
+
+describe('Lo que la herramienta puso y la ventana vuelve a calcular',()=>{
+  const body=[board('M/li','Lateral',[18,560,720],[0,0,0]),board('M/ld','Lateral',[18,560,720],[582,0,0]),board('M/fondo','Fondo',[600,3,720],[0,560,0])];
+  it('una puerta de marco se mide entera por las partes guardadas, sin nombres de puerta',()=>{
+    const f=confirmed(furnitureOf('M','M',[...body,board('M/p/l','Larguero',[60,18,700],[2,-18,4]),board('M/p/r','Larguero',[60,18,700],[538,-18,4]),
+      board('M/p/a','Travesaño',[476,18,60],[62,-18,4]),board('M/p/b','Travesaño',[476,18,60],[62,-18,644]),board('M/p/pn','Panel',[476,6,580],[62,-12,64])],place.recto)),rows=rowsOf(f);
+    const roles=validRoles({'M/p/l':'door','M/p/r':'part:M/p/l','M/p/a':'part:M/p/l','M/p/b':'part:M/p/l','M/p/pn':'part:M/p/l'});
+    const plan=planFurniture(f,rows,{'M/p/l':'right'},roles);
+    expect(plan.placements.map(p=>[p.pieceId,p.side,p.matrix[12]])).toEqual([['M/p/l','right',598],['M/p/l','right',598]]);
+    expect(plan.doors.map(d=>[d.widthMm,d.parts?.length])).toEqual([[596,5]]);
+    expect(rows.filter(row=>pieceHasRole(row,roles)).map(row=>row.id)).toEqual([rows[3].id]);
+    // Marcada sin herrajes, sus partes tampoco llevan.
+    expect(computeHardware({pieces:rows},[f],[],{...roles,'M/p/l':'none'}).lines).toEqual([]);
+  });
+  it('las correderas van contra los laterales, no adentro de una caja armada en su grupo',()=>{
+    const f=confirmed(furnitureOf('M','M',[...body,board('M/c/f','Frente',[596,18,200],[2,-18,4]),board('M/c/a','Costado',[15,450,150],[44,0,30]),board('M/c/b','Costado',[15,450,150],[541,0,30])],place.recto));
+    expect(planFurniture(f,rowsOf(f),{},{'M/c/f':'drawer'}).placements.map(p=>p.matrix[12])).toEqual([24.25,575.75]);
+  });
+});

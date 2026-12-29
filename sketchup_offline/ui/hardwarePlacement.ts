@@ -160,10 +160,17 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     const bottom=Math.max(r.alto[0],Math.min(r.alto[0]+PLACEMENT_RULES.runnerAboveFrontBottomMm,r.alto[1]-PLACEMENT_RULES.runnerHeightMm));
     // Paneles detrás del frente que cubren la altura de la corredera.
     const behind=panels.filter(({id:other,r:p})=>other!==id&&p.profundidad[1]<=inner+2&&p.profundidad[1]>=inner-100&&p.alto[0]<=bottom&&p.alto[1]>=bottom+PLACEMENT_RULES.runnerHeightMm);
-    const leftFaces=behind.filter(({r:p})=>p.ancho[1]<=center).map(({r:p})=>p.ancho[1]),rightFaces=behind.filter(({r:p})=>p.ancho[0]>=center).map(({r:p})=>p.ancho[0]);
-    if(!leftFaces.length||!rightFaces.length){plan.notes.push(`${row.name} (${plan.furnitureName}): no encontré los laterales a los costados del cajón; sus correderas no se colocan.`);continue;}
+    // 0.8.63: los costados de una caja armada en el mismo grupo que su frente, aunque no se llamen «caj», no son los
+    // laterales: esos quedan afuera, a la distancia de una corredera (runner_faces en hardware_plan.rb).
+    const group=id.slice(0,id.lastIndexOf('/')+1),pick=(list:typeof behind):[Ranges,Ranges]|null=>{
+      const lefts=list.filter(({r:p})=>p.ancho[1]<=center).sort((a,b)=>b.r.ancho[1]-a.r.ancho[1]),rights=list.filter(({r:p})=>p.ancho[0]>=center).sort((a,b)=>a.r.ancho[0]-b.r.ancho[0]);
+      return lefts[0]&&rights[0]?[lefts[0].r,rights[0].r]:null;
+    };
+    const own=pick(behind.filter(p=>p.id.startsWith(group))),out=pick(behind.filter(p=>!p.id.startsWith(group))),air=(gap:number)=>gap>=4&&gap<=50;
+    const faces=own&&out&&air(own[0].ancho[0]-out[0].ancho[1])&&air(out[1].ancho[0]-own[1].ancho[1])?out:pick(behind);
+    if(!faces){plan.notes.push(`${row.name} (${plan.furnitureName}): no encontré los laterales a los costados del cajón; sus correderas no se colocan.`);continue;}
     const half=PLACEMENT_RULES.runnerThicknessMm/2,x=axes.profundidad.clone().negate(),y=axes.ancho.clone().negate(),z=axes.alto.clone();
-    for(const [side,face] of [['left',Math.max(...leftFaces)+half],['right',Math.min(...rightFaces)-half]] as const)
+    for(const [side,face] of [['left',faces[0].ancho[1]+half],['right',faces[1].ancho[0]-half]] as const)
       plan.placements.push({pieceId:id,kind:'runner',side,lengthMm:length,matrix:matrix(x,y,z,point(envelope,bottom,face,inner))});
   }
   plan.notes=[...new Set(plan.notes)];
