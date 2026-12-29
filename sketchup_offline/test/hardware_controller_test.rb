@@ -102,26 +102,42 @@ class HardwareControllerTest < Minitest::Test
     assert_equal roots,dispatch('scan')['tree']['roots'].map { |root| root['id'] }
   end
 
-  # 0.8.62 «Colocar tocando»: arranca con las guías generadas, avisa a la ventana cada pieza y no la cortan ni el análisis ni colocar.
-  def test_the_pick_tool_reports_to_the_window_and_survives_a_scan_and_placing
+  # 0.8.63: la herramienta Herrajes arranca sin guías, avisa a la ventana lo que puso y un segundo toque del botón la apaga.
+  def test_the_hardware_tool_starts_without_guides_reports_and_toggles_off
     @model.define_singleton_method(:select_tool) { |tool| @picked_tool=tool;tool.activate if tool }
     @model.define_singleton_method(:picked_tool) { @picked_tool }
-    dispatch('scan')
-    assert_match(/generá las guías/,assert_raises(PlanosSanto::ExportError) { dispatch('hardware_pick_start') }.message)
-    dispatch('generate','ids'=>%w[1 2])
-    scripts=[];dialog=Object.new;dialog.define_singleton_method(:execute_script) { |script| scripts << script }
-    @controller.instance_variable_set(:@dialog,dialog)
     before=@model.operations.length
-    state=dispatch('hardware_pick_start')['toolState']
+    assert_nil @controller.hardware_block_reason
+    state=@controller.hardware_in_view['toolState']
     assert_equal ['hardware',true],state.values_at('mode','active')
-    assert_instance_of PlanosSanto::HardwarePickTool,@model.picked_tool
-    assert_equal 1,scripts.grep(/planos-santo-smart-paint/).length
+    tool=@model.picked_tool;assert_instance_of PlanosSanto::HardwareBrushTool,tool
+    assert @controller.hardware_active?
+    tool.choose_kind('sliding')
+    assert_equal true,@controller.hardware_in_view['toggleOff'];assert_nil @model.picked_tool
+    refute @controller.hardware_active?
+    # Desde la ventana, con lo último elegido, y analizar no la corta.
     dispatch('scan')
-    dispatch('generate','ids'=>%w[1 2])
-    assert_raises(PlanosSanto::ExportError) { dispatch('hardware_place','furniture'=>[]) }
+    assert_equal true,dispatch('hardware_pick_start')['toolState']['active']
+    assert_equal 'sliding',@model.picked_tool.kind
+    dispatch('scan');dispatch('generate','ids'=>%w[1 2])
     assert_equal true,dispatch('smart_tool_status')['toolState']['active']
     assert_equal false,dispatch('smart_tool_stop')['toolState']['active']
-    assert_nil @model.picked_tool
     assert_equal before,@model.operations.length
+  end
+
+  def test_the_furniture_of_a_piece_comes_from_the_document_and_the_saved_guide
+    dispatch('scan');assert_nil @controller.hardware_furniture('1/11')
+    dispatch('generate','ids'=>%w[1 2])
+    assert_equal '1',@controller.hardware_furniture('1/11')['id']
+    assert_nil @controller.hardware_furniture('1')
+    assert_nil @controller.hardware_furniture('99/1')
+  end
+
+  def test_the_button_says_why_it_cannot_start
+    @controller.instance_variable_set(:@photo_preview_active,true)
+    assert_match(/vista previa/,@controller.hardware_block_reason)
+    assert_match(/vista previa/,@controller.hardware_in_view['error'])
+    @controller.instance_variable_set(:@photo_preview_active,false);@controller.instance_variable_set(:@busy,true)
+    assert_match(/operación actual/,@controller.hardware_block_reason)
   end
 end

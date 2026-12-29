@@ -41,11 +41,7 @@
 .hardware .hardware-notice>.cutlist-link-button{margin-left:0}
 .hardware .hardware-notice-row .cutlist-notice{font-weight:400}
 .hardware-unsaved{padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
-.hardware-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;border:1px solid var(--cl-line);border-radius:6px;background:var(--surface-zebra)}
-.hardware-pick p{margin:0}
-.hardware-pick .hardware-pick-error{color:var(--cl-red)}
-.hardware-pick-ask{display:inline-flex;flex-wrap:wrap;gap:6px}
-.hardware .hardware-pick>.cutlist-link-button{margin-left:auto}
+.hardware-pick{margin:0;padding:8px 12px;border:1px solid var(--cl-line);border-radius:6px;background:var(--surface-zebra)}
 .hardware-busy{color:var(--cl-muted)}
 .hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}
 .hardware-block h4{margin:0 0 4px;font-size:13px}

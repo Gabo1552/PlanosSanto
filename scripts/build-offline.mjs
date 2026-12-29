@@ -31,6 +31,9 @@ const copies={
   'planos_santo/cutlist.rb':'sketchup_offline/cutlist.rb',
   'planos_santo/obra_package.rb':'sketchup_offline/obra_package.rb',
   'planos_santo/hardware_model.rb':'sketchup_offline/hardware_model.rb',
+  // 0.8.63: la herramienta Herrajes (qué lleva la pieza tocada y dónde va; la barra y el clic).
+  'planos_santo/hardware_plan.rb':'sketchup_offline/hardware_plan.rb',
+  'planos_santo/hardware_brush_tool.rb':'sketchup_offline/hardware_brush_tool.rb',
   'planos_santo/texture_images.rb':'sketchup_offline/texture_images.rb',
   // 0.8.26: veta por pieza (criterio y acción de Piezas) y la herramienta de dibujo que offline.rb ya requiere.
   'planos_santo/grain.rb':'sketchup_offline/grain.rb',
@@ -73,14 +76,14 @@ const copies={
   'planos_santo/icon-24.png':'sketchup/planos_santo/icon-24.png',
   'planos_santo/icon-32.png':'sketchup/planos_santo/icon-32.png',
 };
-for(const action of ['component','sheet','edge','remove_edge','sample','furniture','order','guides','materials','main']){
+for(const action of ['component','sheet','edge','remove_edge','sample','hardware','furniture','order','guides','materials','main']){
   for(const size of [24,32])copies[`planos_santo/icons/${action}-${size}.png`]=`sketchup_offline/icons/${action}-${size}.png`;
   // 0.8.18: vector icon, sharp at any Windows scaling; the PNGs stay as fallback.
   copies[`planos_santo/icons/${action}.svg`]=`sketchup_offline/icons/${action}.svg`;
 }
 // Own paint cursors (Hito 2, PINTURA-12); the Tool degrades to the native cursor if one is missing.
 // 0.8.20: SVG (Windows, sharp at any scaling) and 64 px PNG (>= 150 % without the SVG) next to the 32 px PNG.
-for(const key of ['piece','edge','remove','blocked','sample'])for(const name of [`paint-${key}.png`,`paint-${key}-64.png`,`paint-${key}.svg`])copies[`planos_santo/cursors/${name}`]=`sketchup_offline/cursors/${name}`;
+for(const key of ['piece','edge','remove','blocked','sample','hardware'])for(const name of [`paint-${key}.png`,`paint-${key}-64.png`,`paint-${key}.svg`])copies[`planos_santo/cursors/${name}`]=`sketchup_offline/cursors/${name}`;
 await mkdir(resolve(out,'planos_santo/icons'),{recursive:true});
 await mkdir(resolve(out,'planos_santo/cursors'),{recursive:true});
 for(const [target,source] of Object.entries(copies)){

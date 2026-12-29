@@ -13,17 +13,22 @@ module PlanosSanto
     VERSION = 1
     MM = 1 / 25.4
     MAX_PLACEMENTS = 400
-    KINDS = %w[hinge runner].freeze
-    SIDES = %w[left right].freeze
+    KINDS = %w[hinge runner rail].freeze
+    # 0.8.63: un riel de puerta corrediza va arriba o abajo de la hoja; lo demás, a la izquierda o a la derecha.
+    SIDES = { 'hinge' => %w[left right], 'runner' => %w[left right], 'rail' => %w[top bottom] }.freeze
     # Medidas de las formas, en mm, en los ejes locales que manda la UI (ver hardwarePlacement.ts).
     HINGE_CUP = { center: [22.0, 0.0, 0.0], radius: 17.5, depth: 12.0 }.freeze
     HINGE_ARM = [[21.0, 0.0, -8.0], [40.0, 45.0, 8.0]].freeze
     HINGE_PLATE = [[18.0, 20.0, -20.0], [21.0, 60.0, 20.0]].freeze
     RUNNER = { half: 6.25, height: 35.0 }.freeze
+    RAIL = { half: 12.0, height: 10.0 }.freeze
+    RAIL_MAX = 6000
     # 0.8.39: lo elegido en Piezas por pieza física (puerta, frente de cajón o ninguno), en un atributo del modelo.
+    # 0.8.63: también puerta corrediza ('sliding'), que se elige con la herramienta Herrajes.
     ROLES_KEY = 'roles_v1'
-    ROLES = %w[door drawer none].freeze
+    ROLES = %w[door drawer sliding none].freeze
     MAX_ROLES = 5000
+    DAMAGED_ROLES = 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
 
     module_function
 
@@ -65,6 +70,7 @@ module PlanosSanto
           kind = item.get_attribute(DICTIONARY, 'kind')
           row['hinges'] += 1 if kind == 'hinge'
           row['runners'] += 1 if kind == 'runner'
+          row['rails'] = row['rails'].to_i + 1 if kind == 'rail'
           next unless kind == 'hinge'
           row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side')
           # 0.8.61: a qué altura de la puerta se dibujó, para avisar si después se cambia. Las anteriores no lo dicen.
@@ -88,8 +94,9 @@ module PlanosSanto
 
     # RB-17: quita lo que dibujó la extensión. Si el operador agregó algo propio al grupo, el grupo queda con eso
     # (solo se borran los herrajes marcados); si no, se borra el grupo entero, como antes. Devuelve cuántos quitó.
-    def clear(group)
-      generated = items(group)
+    # 0.8.63 `keep`: los que se dejan (los rieles, que la ventana no calcula).
+    def clear(group, keep: [])
+      generated = items(group) - keep
       if group.entities.select { |entity| !generated.include?(entity) && live?(entity) }.empty?
         group.erase!
       else
@@ -111,25 +118,90 @@ module PlanosSanto
       operation(model, 'Colocar herrajes') do
         layer = tag(model)
         plan.each do |entry|
+          # 0.8.63: colocar todo deja los rieles (los pone la herramienta Herrajes, no la ventana) y saca lo que esa
+          # herramienta haya puesto en las mismas piezas bajo otro grupo contenedor.
           before = groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }
-          replaced = entry[:only] ? before.flat_map { |group| items(group) }.select { |item| entry[:only].include?(item.get_attribute(DICTIONARY, 'pieceId')) } : []
-          before.each { |group| clear(group) } unless entry[:only]
+          others = groups(model) - before
+          erase_items(of_pieces(entry[:pieces], others).reject { |item| rail?(item) }, others) unless entry[:only]
+          replaced = entry[:only] ? of_pieces(entry[:only], before) : []
+          before.each { |group| clear(group, keep: items(group).select { |item| rail?(item) }) } unless entry[:only]
           next if entry[:placements].empty?
           group = (entry[:only] && before.find { |found| in_place?(model, found) }) || add_group(model, layer, entry)
-          entry[:placements].each do |placement|
-            instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm']), transformation(placement['matrix']))
-            raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
-            instance.layer = layer
-            { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
-              'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
-            count += 1
-          end
+          entry[:placements].each { |placement| add_item(model, group, layer, placement) }
+          count += entry[:placements].length
           # Después de agregar: un grupo que se queda sin nada desaparece solo en SketchUp.
-          replaced.each { |item| item.erase! if live?(item) }
-          (entry[:only] ? before - [group] : []).each { |found| found.erase! if live?(found) && found.entities.select { |entity| live?(entity) }.empty? }
+          erase_items(replaced, entry[:only] ? before - [group] : [])
         end
       end
       { 'placed' => count, 'status' => status(model) }
+    end
+
+    # 0.8.63 · Herramienta Herrajes: los herrajes de UNA puerta o frente (`parts`, las piezas que la forman), tocada en el
+    # modelo, y qué es (`roles`), en una sola operación. Lo de las demás piezas no se toca y no hace falta haber generado
+    # las guías: las piezas las midió la herramienta en este mismo clic.
+    def brush(model, id:, name:, placements:, parts:, roles:)
+      raise ExportError, 'Esa pieza no lleva herrajes.' if placements.empty?
+      placements.each { |placement| check_placement!(placement, parts) }
+      updated = roles_with(model, roles)
+      operation(model, 'Herrajes de una pieza') do
+        layer = tag(model)
+        found = groups(model)
+        replaced = of_pieces(parts, found)
+        group = found.find { |item| item.get_attribute(DICTIONARY, 'furnitureId') == id && in_place?(model, item) } || add_group(model, layer, id: id, name: name.to_s[0, 80])
+        placements.each { |placement| add_item(model, group, layer, placement) }
+        erase_items(replaced, found - [group])
+        model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) if updated
+      end
+      placements.length
+    end
+
+    # Saca los herrajes dibujados de esas piezas y deja dicho qué son ahora (`roles`; nil: decide el nombre).
+    def unbrush(model, parts:, roles:)
+      owners = groups(model)
+      found = of_pieces(parts, owners)
+      updated = roles_with(model, roles)
+      return 0 if found.empty? && updated.nil?
+      operation(model, 'Quitar herrajes de una pieza') do
+        erase_items(found, owners)
+        model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) if updated
+      end
+      found.length
+    end
+
+    # Lo elegido con esos cambios; nil si no cambia nada. Lo que esta versión no entiende queda como estaba (RB-05).
+    def roles_with(model, roles)
+      current = stored_roles(model)
+      raise ExportError, DAMAGED_ROLES unless current
+      updated = current.dup
+      roles.each { |id, role| role ? updated[id] = role : updated.delete(id) }
+      raise ExportError, 'Demasiadas piezas elegidas.' if updated.length > MAX_ROLES
+      updated == current ? nil : updated
+    end
+
+    def of_pieces(pieces, found)
+      found.flat_map { |group| items(group) }.select { |item| pieces.include?(item.get_attribute(DICTIONARY, 'pieceId')) }
+    end
+
+    def rail?(item)
+      item.get_attribute(DICTIONARY, 'kind') == 'rail'
+    end
+
+    # Borra esos herrajes y los grupos (`owners`) que queden sin nada.
+    def erase_items(list, owners)
+      list.each { |item| item.erase! if live?(item) }
+      owners.each { |group| erase_empty(group) }
+    end
+
+    def erase_empty(group)
+      group.erase! if live?(group) && group.entities.select { |entity| live?(entity) }.empty?
+    end
+
+    def add_item(model, group, layer, placement)
+      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm']), transformation(placement['matrix']))
+      raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
+      instance.layer = layer
+      { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
+        'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
     end
 
     def add_group(model, layer, entry)
@@ -150,13 +222,15 @@ module PlanosSanto
     # Quita los herrajes de esos muebles (todos si `ids` es nil). Sin nada que quitar no abre operación.
     def remove(model, ids = nil)
       raise ExportError, 'Elegí qué muebles.' unless ids.nil? || (ids.is_a?(Array) && ids.all? { |id| id.is_a?(String) })
-      found = groups(model).select { |group| (ids.nil? || ids.include?(group.get_attribute(DICTIONARY, 'furnitureId'))) && !only_own?(group) }
+      # 0.8.63: también los que la herramienta Herrajes puso en un módulo de adentro de ese mueble.
+      mine = ->(id) { ids.nil? || ids.any? { |own| id == own || id.to_s.start_with?("#{own}/") } }
+      found = groups(model).select { |group| mine.call(group.get_attribute(DICTIONARY, 'furnitureId')) && !only_own?(group) }
       removed = found.sum { |group| items(group).length }
       operation(model, 'Quitar herrajes') { found.each { |group| clear(group) } } unless found.empty?
       { 'removed' => removed, 'status' => status(model) }
     end
 
-    # Lo elegido en Piezas: {id de pieza => 'door' | 'drawer' | 'none'}. Un valor dañado se ignora (no se adivina).
+    # Lo elegido por pieza: {id de pieza => 'door' | 'drawer' | 'sliding' | 'none'}. Un valor dañado se ignora (no se adivina).
     def roles(model)
       stored = stored_roles(model)
       return {} unless stored
@@ -186,12 +260,8 @@ module PlanosSanto
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless (ids - pieces).empty?
       # RB-05: se reescribe el atributo completo cambiando solo las piezas elegidas; lo que esta versión no entiende
       # queda como estaba. Un atributo dañado no se pisa (como la guía): se avisa y no se escribe nada.
-      current = stored_roles(model)
-      raise ExportError, 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.' unless current
-      updated = current.dup
-      ids.each { |id| role ? updated[id] = role : updated.delete(id) }
-      raise ExportError, 'Demasiadas piezas elegidas.' if updated.length > MAX_ROLES
-      operation(model, 'Herrajes de una pieza') { model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) } unless updated == current
+      updated = roles_with(model, ids.map { |id| [id, role] }.to_h)
+      operation(model, 'Herrajes de una pieza') { model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) } if updated
       { 'roles' => roles(model) }
     end
 
@@ -213,18 +283,20 @@ module PlanosSanto
         unless only.nil? || (only.is_a?(Array) && !only.empty? && (only - pieces).empty? && entry['placements'].all? { |placement| only.include?(placement['pieceId']) })
           raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.'
         end
-        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'], only: only }
+        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'], pieces: pieces, only: only }
       end
       raise ExportError, 'Hay un mueble repetido en la lista de herrajes.' unless plan.map { |entry| entry[:id] }.uniq.length == plan.length
       plan
     end
 
     def check_placement!(placement, pieces)
-      raise ExportError, 'Lista de herrajes inválida.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES.include?(placement['side'])
+      raise ExportError, 'Lista de herrajes inválida.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES[placement['kind']].include?(placement['side'])
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless pieces.include?(placement['pieceId'])
       length = placement['lengthMm']
       if placement['kind'] == 'runner'
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
+      elsif placement['kind'] == 'rail'
+        raise ExportError, 'Largo de riel inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, RAIL_MAX)
       else
         raise ExportError, 'Lista de herrajes inválida.' unless length.nil?
         height = placement['heightMm']
@@ -255,10 +327,10 @@ module PlanosSanto
 
     # Una definición por forma y largo, reutilizada entre muebles y colocaciones.
     def definition(model, kind, length)
-      key = kind == 'hinge' ? 'hinge-codo0' : "runner-#{length.round}"
+      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{length.round}"
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
-      created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · Corredera #{length.round} mm")
+      created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · #{kind == 'rail' ? 'Riel' : 'Corredera'} #{length.round} mm")
       created.set_attribute(DICTIONARY, 'definition', key)
       created.set_attribute(DICTIONARY, 'version', VERSION)
       if kind == 'hinge'
@@ -266,7 +338,8 @@ module PlanosSanto
         box(created.entities, *HINGE_ARM)
         box(created.entities, *HINGE_PLATE)
       else
-        box(created.entities, [0.0, -RUNNER[:half], 0.0], [length.to_f, RUNNER[:half], RUNNER[:height]])
+        shape = kind == 'rail' ? RAIL : RUNNER
+        box(created.entities, [0.0, -shape[:half], 0.0], [length.to_f, shape[:half], shape[:height]])
       end
       created
     end

@@ -34,8 +34,8 @@ export type HardwareFicha={id:string;name:string;sku:string|null};
  * `parts` (0.8.53): si la puerta está hecha de varias piezas, todas las que la forman, por la pieza de `ids` que la representa. */
 export type HardwareSource={piece:CutlistPiece;ids:string[];perPiece:number;quantity:number;parts?:Record<string,string[]>};
 /** 0.8.39: lo elegido en Piezas para cada pieza física (guardado en el modelo): puerta, frente de cajón o ninguno.
- * Manda sobre el nombre. */
-export type HardwareChoice=HardwareRole|'none';
+ * 0.8.63: o puerta corrediza (con la herramienta Herrajes): lleva tirador y rieles, no bisagras. Manda sobre el nombre. */
+export type HardwareChoice=HardwareRole|'sliding'|'none';
 export type HardwareRoles=Record<string,HardwareChoice>;
 export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par';lengthMm:number|null;quantity:number;
   ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[]};
@@ -350,10 +350,10 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
   const names=new Map(data.pieces.flatMap(piece=>piece.ids.map(id=>[id,piece.name] as const)));
   // 0.8.53: una puerta de varias piezas se cuenta una vez, por su pieza más alta; las que se sacaron («no lleva
   // herrajes») igual miden la puerta, que deja de contarse cuando se sacan todas.
-  const roleOf=(id:string,name:string)=>roles[id]==='none'?null:roles[id]||hardwareRole(name);
+  const roleOf=(id:string,name:string):HardwareRole|null=>{const chosen=roles[id];return chosen==='none'?null:chosen==='sliding'?'door':chosen||hardwareRole(name);};
   const sets=new Map<string,{ids:string[];lead:string|undefined;range:Ranges|null}>();
   for(const f of furniture){
-    const doors=f.pieces.filter(p=>names.has(p.id)&&(roles[p.id]==='door'||(roles[p.id]!=='drawer'&&hardwareRole(names.get(p.id)!)==='door'))).map(p=>p.id);
+    const doors=f.pieces.filter(p=>names.has(p.id)&&(roles[p.id]==='door'||roles[p.id]==='sliding'||(roles[p.id]!=='drawer'&&hardwareRole(names.get(p.id)!)==='door'))).map(p=>p.id);
     for(const ids of doorSets(f,doors,id=>names.get(id)!)){
       const range=(id:string)=>pieceRanges(f,id),height=(id:string)=>{const r=range(id)!;return Math.round(r.alto[1]-r.alto[0]);};
       const lead=ids.filter(id=>roleOf(id,names.get(id)!)==='door').sort((a,b)=>height(b)-height(a))[0];
@@ -393,7 +393,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       if(role==='door'&&(!set||set.lead===id))doors.push(id);else if(role==='drawer')drawers.push(id);
     }
     const f=byId.get(piece.furnitureId);
-    const sliding=doors.filter(id=>(sets.get(id)?.ids||[id]).some(part=>slidingDoor(names.get(part)!))||(hardwareRole(piece.name)!=='door'&&slidingShape(f,id))),hinged=doors.filter(id=>!sliding.includes(id));
+    const sliding=doors.filter(id=>(sets.get(id)?.ids||[id]).some(part=>roles[part]==='sliding'||slidingDoor(names.get(part)!))||(hardwareRole(piece.name)!=='door'&&slidingShape(f,id))),hinged=doors.filter(id=>!sliding.includes(id));
     if(sliding.length)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
     if(hinged.length){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.

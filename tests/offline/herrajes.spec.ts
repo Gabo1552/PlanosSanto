@@ -132,8 +132,8 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
  expect(sent).toHaveLength(1);
  expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
- await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · en el modelo: 2 bisagras y 0 correderas');
- await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 0 correderas');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · en el modelo: 2 bisagras');
+ await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeEnabled();
  expect(await axe(page,'herrajes 3D')).toEqual([]);
  // Cambiar el lado después de colocar avisa que hay que volver a colocar.
@@ -171,9 +171,9 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  await boot(page,info.outputDir,'materials-cutlist');
  fake.hardware_status=()=>({status:[{furnitureId:'1',furnitureName:'Bajo Mesada',hinges:4,runners:0,sides:{}}]});
  const {view,card}=await openHardware(page);
- await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras y 0 correderas');
+ await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras');
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
- await expect(view.locator('.cutlist-totals')).toContainText('en el modelo: 4 bisagras y 0 correderas');
+ await expect(view.locator('.cutlist-totals')).toContainText('en el modelo: 4 bisagras');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeDisabled();
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();

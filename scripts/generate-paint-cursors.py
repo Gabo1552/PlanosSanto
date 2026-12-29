@@ -27,7 +27,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 DEST = Path(__file__).resolve().parents[1] / 'sketchup_offline' / 'cursors'
-KEYS = ('piece', 'edge', 'remove', 'blocked', 'sample')
+KEYS = ('piece', 'edge', 'remove', 'blocked', 'sample', 'hardware')
 HOTSPOT = (7, 7)
 GRID = 32
 SS = 8  # supersampling of the raster versions
@@ -80,6 +80,11 @@ def shapes(key):
         sym.append(('circle', 26.3, 18.2, 2.8, ORANGE, None, 0))
         sym.append(('line', [(22.7, 17.6), (26.6, 21.5)], WHITE, 1.7))
         sym.append(('circle', 16.7, 28.9, 1.5, ORANGE, None, 0))
+    elif key == 'hardware':
+        # Hinge (0.8.63): two leaves on an orange pin.
+        sym.append(('rect', 16.6, 18.2, 20.8, 26.3, None, WHITE, 1.4, 0))
+        sym.append(('rect', 23.7, 18.2, 27.9, 26.3, None, WHITE, 1.4, 0))
+        sym.append(('line', [(22.25, 16.6), (22.25, 27.9)], ORANGE, 2.6))
     # The symbols are drawn around (22.25, 22.25) and placed 12 % larger on the
     # badge centre (21.25, 21.25); the badge edge stays inside the 32 grid.
     out.extend(_place(shape, 22.25, 21.25, 1.12) for shape in sym)

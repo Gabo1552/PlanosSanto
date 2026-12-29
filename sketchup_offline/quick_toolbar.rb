@@ -12,12 +12,13 @@ module PlanosSanto
       ['remove_edge', 'Quitar canto', 'Restaurar la placa de una cara estrecha con alcance controlado.'],
       ['sample', 'Tomar material (cuentagotas)', 'Consultar el material de una cara sin modificar el modelo.'],
       ['component', 'Dibujar pieza', 'Dibujar una pieza nueva: primera esquina, rectángulo y espesor. Medidas exactas en la casilla Medidas; flechas fijan el plano.'],
+      ['hardware', 'Herrajes', 'Poner herrajes tocando: elegí Puerta, Cajón o Corrediza arriba en la vista y hacé clic en cada pieza.'],
       ['furniture', 'Muebles', 'Revisar muebles, piezas y nombres antes de confirmar cambios.'],
       ['order', 'Maderera', 'Placas del proyecto y TXT para la maderera; no exporta ni guarda automáticamente.'],
       ['guides', 'Planos', 'Configurar vistas, cotas y notas; exportar PDF requiere una acción adicional.']
     ].map(&:freeze).freeze unless const_defined?(:ACTIONS, false)
 
-    PRIMARY_ACTIONS = %w[sheet component furniture order guides materials].freeze unless const_defined?(:PRIMARY_ACTIONS, false)
+    PRIMARY_ACTIONS = %w[sheet hardware component furniture order guides materials].freeze unless const_defined?(:PRIMARY_ACTIONS, false)
     # Pintura en vista: these start the brush in the 3D view and never open a window.
     PAINT_ACTIONS = %w[sheet edge remove_edge].freeze unless const_defined?(:PAINT_ACTIONS, false)
 
@@ -44,7 +45,7 @@ module PlanosSanto
         menu.add_item(main)
         main_toolbar = UI::Toolbar.new('Planos Santo')
         ACTIONS.each do |key, label, description|
-          command = UI::Command.new(label) { key=='component' ? @controller.create_component : in_view?(key) ? @controller.paint_in_view(key) : @controller.quick_action(key) }
+          command = UI::Command.new(label) { key=='component' ? @controller.create_component : key=='hardware' ? @controller.hardware_in_view : in_view?(key) ? @controller.paint_in_view(key) : @controller.quick_action(key) }
           command.tooltip = label
           command.status_bar_text = description
           command.small_icon = icon(key, 24)
@@ -55,6 +56,12 @@ module PlanosSanto
               command.status_bar_text=reason || description
               next Object.const_defined?(:MF_GRAYED) ? Object.const_get(:MF_GRAYED) : 1 if reason
               next @controller.respond_to?(:component_active?) && @controller.component_active? ? (Object.const_defined?(:MF_CHECKED) ? Object.const_get(:MF_CHECKED) : 8) : unchecked
+            end
+            if key=='hardware'
+              reason=@controller.hardware_block_reason
+              command.status_bar_text=reason || description
+              next Object.const_defined?(:MF_GRAYED) ? Object.const_get(:MF_GRAYED) : 1 if reason
+              next @controller.hardware_active? ? (Object.const_defined?(:MF_CHECKED) ? Object.const_get(:MF_CHECKED) : 8) : unchecked
             end
             if in_view?(key)
               reason = @controller.paint_block_reason(key)
