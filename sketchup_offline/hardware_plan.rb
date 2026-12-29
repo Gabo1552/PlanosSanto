@@ -206,7 +206,7 @@ module PlanosSanto
         result=found.merge(furniture:scope || id)
         break if found[:held]
       end
-      raise ExportError,kind=='piston' ? NO_PISTON : NO_SIDES unless result
+      raise ExportError,kind=='piston' ? no_piston(setup['pistons']) : NO_SIDES unless result
       {setup:setup}.merge(result).merge(parts:parts,lead:lead,kind:kind,axes:axes)
     end
     # Lo que queda guardado de esa pieza: lo elegido ahora y, de antes, las medidas que siguen sirviendo.
@@ -282,27 +282,29 @@ module PlanosSanto
       top=front[:alto][1];inner=front[:profundidad][0];tall=size(front[:alto]);wide=size(front[:ancho])
       at=piston_at(tall,setup['pistonAt']) or raise ExportError,"La puerta mide #{text(tall)} mm de alto: no entra un pistón."
       custom=piston_at?(setup['pistonAt'],tall);setup=setup.reject { |key,_| key=='pistonAt' && !custom }
-      faces=lift_faces(front,panels(members,parts,names).values,top-at[0]) or return nil
+      sides=setup['pistons']=='both' ? %w[left right] : [setup['pistons']]
+      faces=lift_faces(front,panels(members,parts,names).values,top-at[0]);return nil unless sides.all? { |side| faces[side] }
       count=hinge_count(wide);x=scale(axes[:alto],-1);y=scale(axes[:profundidad],-1)
       hinges=hinge_heights(wide,count).map { |w| placement(lead,'hinge','top',nil,matrix(x,y,axes[:ancho],point(axes,top,front[:ancho][0]+w,inner))) }
       roof=members.any? { |id,r| !parts.include?(id) && size(r[:alto])<=SIDE_PANEL_MAX && (r[:alto][1]-top).abs<=HINGE_REACH+SIDE_PANEL_MAX && r[:profundidad][1]>=inner-HINGE_SETBACK && overlap(r[:ancho],front[:ancho])>=wide/2 }
       rise=at[0]-at[1];out=PISTON[:side_back]-PISTON[:door_back];length=Math.sqrt(rise**2+out**2)
       dir=(0..2).map { |i| (axes[:alto][i]*rise+axes[:profundidad][i]*out)/length }
-      sides=setup['pistons']=='both' ? %w[left right] : [setup['pistons']]
       struts=sides.map do |side|
-        across=side=='left' ? faces[0]+PISTON[:inset] : faces[1]-PISTON[:inset]
+        across=side=='left' ? faces['left']+PISTON[:inset] : faces['right']-PISTON[:inset]
         placement(lead,'piston',side,round(length,0),matrix(dir,axes[:ancho],cross(dir,axes[:ancho]),point(axes,top-at[0],across,inner-PISTON[:side_back])),spec:spec(setup['pistons'],*at))
       end
       {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,note:roof ? nil : NO_TOP,
        text:"#{struts.length==1 ? "1 pistón a la #{SIDE_NAMES[sides[0]]}" : '2 pistones'} y #{count} bisagras arriba",detail:"Pistón: a #{text(at[0])} de arriba en el lateral y a #{text(at[1])} en la puerta",placements:hinges+struts}
     end
-    # Las caras de adentro de los laterales que están en los bordes de la puerta, a la altura del pistón.
+    def no_piston(pistons);pistons=='both' ? NO_PISTON : "No hay un lateral a la #{SIDE_NAMES[pistons]} donde atornillar el pistón.";end
+    # Las caras de adentro de los laterales que están en los bordes de la puerta, a la altura del pistón; nil donde no hay.
+    # Con un solo pistón alcanza con la de su lado.
     def lift_faces(front,list,height)
       inner=front[:profundidad][0];center=middle(front[:ancho])
       near=list.select { |p| p[:alto][0]<=height && p[:alto][1]>=height && p[:profundidad][1]>=inner-HINGE_SETBACK && p[:profundidad][0]<inner-PISTON[:side_back] }
       left=near.map { |p| p[:ancho][1] }.select { |face| face<=center && (face-front[:ancho][0]).abs<=BOX_GAP }.max
       right=near.map { |p| p[:ancho][0] }.select { |face| face>=center && (face-front[:ancho][1]).abs<=BOX_GAP }.min
-      left && right ? [left,right] : nil
+      {'left'=>left,'right'=>right}
     end
 
     def drawer(lead,parts,front,members,axes,names,scope,setup={})

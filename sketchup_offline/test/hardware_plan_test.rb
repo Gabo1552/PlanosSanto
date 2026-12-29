@@ -115,6 +115,10 @@ class HardwarePlanTest < Minitest::Test
     assert_equal [[110.0+2,0.0,358.0],[486.0+2,0.0,358.0]],plan[:placements].first(2).map { |p| p['matrix'][12,3] }
     assert_equal P::NO_TOP,P.build('piston','9/4',cabinet.first(2)+[leaf])[:note]
     assert_equal P::NO_PISTON,refused('piston',leaf,cabinet.first(1))
+    # Con un solo pistón alcanza con el lateral de su lado.
+    open=[cabinet[0],cabinet[2],leaf];one=P.build('piston','9/4',open,choice:{'pistons'=>'left'})
+    assert_equal [%w[hinge top],%w[hinge top],%w[piston left]],one[:placements].map { |p| p.values_at('kind','side') }
+    assert_match(/un lateral a la derecha/,assert_raises(PlanosSanto::ExportError) { P.build('piston','9/4',open,choice:{'pistons'=>'right'}) }.message)
     assert_match(/no entra un pistón/,refused('piston',box('9/4','Puerta',[596,18,110],[2,-18,2]),cabinet))
   end
   def refused(kind,piece,others=body);assert_raises(PlanosSanto::ExportError) { P.build(kind,piece[:id],others+[piece]) }.message;end

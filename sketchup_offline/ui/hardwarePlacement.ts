@@ -140,11 +140,13 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     if(!at){plan.notes.push(`${name} (${plan.furnitureName}): mide ${plainMm(round(doorMm,1))} mm de alto y no entra un pistón.`);return;}
     const height=top-at[0],near=panels.filter(({id:other,r:p})=>!(parts||[id]).includes(other)&&p.alto[0]<=height&&p.alto[1]>=height&&p.profundidad[1]>=inner-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<inner-PISTON.sideBack).map(p=>p.r);
     const lefts=near.map(p=>p.ancho[1]).filter(face=>face<=center&&Math.abs(face-r.ancho[0])<=HARDWARE_RULES.boxGapMm),rights=near.map(p=>p.ancho[0]).filter(face=>face>=center&&Math.abs(face-r.ancho[1])<=HARDWARE_RULES.boxGapMm);
-    if(!lefts.length||!rights.length){plan.notes.push(`${name} (${plan.furnitureName}): no hay laterales a los dos costados donde atornillar los pistones; no se colocan.`);return;}
+    // Con un solo pistón alcanza con el lateral de su lado.
+    const sides=pistons==='both'?['left','right'] as const:[pistons];
+    if(sides.some(side=>!(side==='left'?lefts:rights).length)){plan.notes.push(`${name} (${plan.furnitureName}): ${pistons==='both'?'no hay laterales a los dos costados donde atornillar los pistones; no se colocan':`no hay un lateral a la ${pistons==='left'?'izquierda':'derecha'} donde atornillar el pistón; no se coloca`}.`);return;}
     const x=axes.alto.clone().negate(),y=axes.profundidad.clone().negate();
     for(const w of hingeHeights(0,wide,count))plan.placements.push({pieceId:id,kind:'hinge',side:'top',lengthMm:null,matrix:matrix(x,y,axes.ancho,point(envelope!,top,r.ancho[0]+w,inner))});
     const rise=at[0]-at[1],out=PISTON.sideBack-PISTON.doorBack,length=Math.hypot(rise,out),dir=axes.alto.clone().multiplyScalar(rise).addScaledVector(axes.profundidad,out).divideScalar(length);
-    for(const side of pistons==='both'?['left','right'] as const:[pistons])
+    for(const side of sides)
       plan.placements.push({pieceId:id,kind:'piston',side,lengthMm:Math.round(length),matrix:matrix(dir,axes.ancho,dir.clone().cross(axes.ancho),point(envelope!,height,side==='left'?Math.max(...lefts)+PISTON.inset:Math.min(...rights)-PISTON.inset,inner-PISTON.sideBack)),spec:spec(pistons,...at)});
   }
   for(const [id,{row,parts}] of doors){

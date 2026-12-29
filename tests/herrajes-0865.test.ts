@@ -73,6 +73,10 @@ describe('dónde van',()=>{
     expect([pistonAt(400),pistonAt(200),pistonAt(170)]).toEqual([[250,90],[160,40],null]);
     const f=alzada(),open={...f,pieces:f.pieces.filter(p=>p.id!=='R/ld')};
     expect(plan(open,{'R/p':{lift:true}}).notes.join()).toContain('no hay laterales a los dos costados');
+    // Con un solo pistón alcanza con el lateral de su lado.
+    expect(plan(open,{'R/p':{lift:true,pistons:'left'}}).placements.map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left']]);
+    const none=plan(open,{'R/p':{lift:true,pistons:'right'}});
+    expect([none.placements,none.notes.join()]).toEqual([[],expect.stringContaining('no hay un lateral a la derecha')]);
   });
   it('avisa volver a colocar solo si cambió algo de lo dibujado',()=>{
     const f=cajon(),was=(specs:Record<string,string>,sides={})=>({specs,sides});

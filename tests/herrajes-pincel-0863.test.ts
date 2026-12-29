@@ -23,6 +23,7 @@ const cajonera=(transform=place.recto)=>furnitureOf('CA','Cajonera',[
   ...[0,1].flatMap(i=>[board(`CA/f${i}`,'Frente cajón',[596,18,340],[2,-18,5+i*345]),
     ...[0,1].map(side=>board(`CA/c${i}${side}`,'Lateral cajón',[15,i?450:380,200],[side?554.5:30.5,0,40+i*345]))]),
 ],transform);
+const sinLateral=(f:Furniture):Furniture=>({...f,pieces:f.pieces.filter(p=>p.id!=='RB/ld')});
 // 0.8.65: rebatible de alacena: 900 × 400, con techo.
 const rebatible=(transform=place.recto)=>furnitureOf('RB','Rebatible',[
   board('RB/li','Lateral',[18,300,400],[0,0,0]),board('RB/ld','Lateral',[18,300,400],[882,0,0]),board('RB/t','Techo',[864,300,18],[18,0,382]),board('RB/f','Fondo',[900,3,400],[0,300,0]),
@@ -35,6 +36,7 @@ const cases:[string,Furniture,HardwareSetups?][]=[
     [`telescópicas a otra altura ${where}`,confirmed(cajonera(place[where])),{'CA/f0':{height:120},'CA/f1':{height:9999}}],
     [`bisagras a mano ${where}`,confirmed(bajo(place[where])),{'BM/p1':{heights:[90,500.5],close:'soft'},'BM/p2':{heights:[1,2]}}],
     [`rebatible ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'both'}}],
+    [`rebatible sin un lateral ${where}`,confirmed(sinLateral(rebatible(place[where]))),{'RB/p':{lift:true,pistons:where.startsWith('espejado')?'right':'left'}}],
     [`rebatible un pistón ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'left',pistonAt:[300,120]}}]]),
 ];
 const fixture=()=>cases.map(([name,f,setups])=>{
