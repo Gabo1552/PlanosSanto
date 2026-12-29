@@ -12,7 +12,8 @@ import type {CutlistData,CutlistPiece} from './cutlistModel';
  * Correderas: el largo comercial más grande que entra en la profundidad del mueble menos `runnerMarginMm`
  * (frente y fondo) y que no supera el largo de la caja del cajón, si se puede medir (0.8.50). */
 export const HARDWARE_RULES={
-  hinges:[{upTo:900,count:2},{upTo:1500,count:3},{upTo:2000,count:4},{upTo:Infinity,count:5}],
+  // 0.8.61: criterio del taller: 3 hasta 1600. En las de más de 2000, 5, como indica el fabricante.
+  hinges:[{upTo:900,count:2},{upTo:1600,count:3},{upTo:2000,count:4},{upTo:Infinity,count:5}],
   runnerLengthsMm:[300,350,400,450,500],
   runnerMarginMm:50,
   /** 0.8.55: lo que tiene que sobrar entre la cara interior del frente y el fondo (o el final de los laterales). Es lo que

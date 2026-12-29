@@ -12,17 +12,18 @@ const axes=(m:number[])=>[m.slice(0,3),m.slice(4,7),m.slice(8,11)].map(v=>v.map(
 const world=(m:number[],local:number[])=>new Vector3(...local).applyMatrix4(new Matrix4().fromArray(m)).toArray().map(n=>Math.round(n*100)/100+0);
 
 describe('Herrajes en 3D: bisagras codo 0',()=>{
-  it('reparte las bisagras a 100 mm de las puntas y parejo en el medio',()=>{
-    expect(hingeHeights(0,2100,5)).toEqual([100,575,1050,1525,2000]);
+  it('reparte las bisagras a 110 mm de las puntas y parejo en el medio',()=>{
+    expect(hingeHeights(0,2100,5)).toEqual([110,580,1050,1520,1990]);
     expect(hingeHeights(2150,2550,2)).toEqual([2250,2450]);
-    // Puerta baja: el margen se achica a un cuarto del alto.
-    expect(hingeHeights(0,200,2)).toEqual([50,150]);
+    // Puerta chica: un cuarto del alto, nunca menos de 65, y si es muy baja quedan 60 entre las dos.
+    expect(hingeHeights(0,300,2)).toEqual([75,225]);expect(hingeHeights(0,200,2)).toEqual([65,135]);expect(hingeHeights(0,146,2)).toEqual([43,103]);
+    expect(hingeHeights(0,40,2)).toEqual([10,30]);
   });
   it('sugiere el lado del costado más cercano y ubica cada bisagra en el canto, en la cara interior de la puerta',()=>{
     const plan=planFurniture(furniture('202'),rows('202'));
     expect(plan.doors.map(d=>[d.pieceId,d.suggested,d.side,d.hinges])).toEqual([['202/2','left','left',5],['202/3','right','right',2]]);
     const tall=plan.placements.filter(p=>p.pieceId==='202/2');
-    expect(tall.map(p=>[p.kind,p.side,origin(p.matrix)])).toEqual([100,575,1050,1525,2000].map(z=>['hinge','left',[3018,0,z]]));
+    expect(tall.map(p=>[p.kind,p.side,origin(p.matrix)])).toEqual([110,580,1050,1520,1990].map(z=>['hinge','left',[3018,0,z]]));
     // Izquierda: x hacia adentro de la puerta (+X), y hacia el interior del mueble (+Y), z arriba.
     expect(axes(tall[0].matrix)).toEqual([[1,0,0],[0,1,0],[0,0,1]]);
     const flap=plan.placements.filter(p=>p.pieceId==='202/3');
@@ -30,13 +31,13 @@ describe('Herrajes en 3D: bisagras codo 0',()=>{
     // Derecha: x hacia adentro de la puerta (-X), mismo interior; z abajo para que los ejes sigan siendo derechos.
     expect(axes(flap[0].matrix)).toEqual([[-1,0,0],[0,1,0],[0,0,-1]]);
     // La cazoleta (22 mm del canto) cae sobre la puerta, del lado de adentro.
-    expect(world(tall[0].matrix,[22,-6,0])).toEqual([3040,-6,100]);
+    expect(world(tall[0].matrix,[22,-6,0])).toEqual([3040,-6,110]);
     expect(world(flap[0].matrix,[22,-6,0])).toEqual([3896,-6,2250]);
   });
   it('respeta el lado elegido para cada puerta',()=>{
     const plan=planFurniture(furniture('202'),rows('202'),{'202/2':'right'});
     expect(plan.doors[0]).toMatchObject({pieceId:'202/2',suggested:'left',side:'right'});
-    expect(origin(plan.placements[0].matrix)).toEqual([3518,0,100]);
+    expect(origin(plan.placements[0].matrix)).toEqual([3518,0,110]);
   });
 });
 

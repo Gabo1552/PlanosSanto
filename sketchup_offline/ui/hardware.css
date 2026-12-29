@@ -97,3 +97,16 @@
   .hardware-table td:nth-child(3){grid-row:2;grid-column:1/-1;padding-top:0}
   .hardware-joined{margin:4px 0 0;display:flex}
 }
+/* 0.8.61: altura de cada bisagra, bajo el lado de su puerta. */
+.hardware-card .hinge-door{clear:both;padding:2px 0 6px}
+.hardware-card .hinge-door+.hinge-door{border-top:1px solid var(--cl-line-soft)}
+.hardware-card .hinge-heights{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12px}
+.hardware-card .hinge-heights .cutlist-link-button{margin-left:0;padding-left:0}
+.hardware-card .hinge-heights-edit{flex:1 1 100%;order:3;display:grid;gap:6px}
+.hardware-card .hinge-height-fields,.hardware-card .hinge-heights-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.hardware-card .hinge-height{width:72px;min-height:32px;box-sizing:border-box;padding:4px 8px;border:1px solid var(--border-input);border-radius:6px;font:inherit;font-size:13px}
+.hardware-card .hinge-height[aria-invalid=true]{border-color:#a0322a;background:#fff0eb}
+.hardware-card .hinge-heights-edit p{margin:0}
+.hardware-card .hinge-heights-actions button{min-height:32px;padding:4px 12px;font-size:12px}
+.hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}

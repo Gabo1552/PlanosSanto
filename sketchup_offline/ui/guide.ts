@@ -2,7 +2,7 @@ import {Vector3} from 'three';
 import {withNaming,moduleFromName,autoModules} from '../../lib/naming';
 import type {PieceNaming} from '../../lib/naming';
 import type {Presentation} from '../../lib/presentation';
-import { bounds, importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type ShelfHoles, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
+import { bounds, importDocument, normalizeDimensionDisplay, type DimensionDisplay, type Furniture, type ManualHardware, type Note, type HingeHoles,type ShelfHoles, type Project, type HiddenDimension, type RawDocument } from '../../lib/model';
 
 export type GuideFurniture = {
   groupIdentical?:boolean;groupName?:string;id:string; explosion:number; zoom:number; hiddenDimensions?:HiddenDimension[];
@@ -19,6 +19,8 @@ export type GuideFurniture = {
   withoutHandle?:string[];
   // 0.8.57: estantes regulables. Igual que withoutHandle: sin ninguno marcado, guide_store.rb no guarda nada.
   shelfHoles?:ShelfHoles;
+  // 0.8.61: agujeros de bisagras, con la misma regla.
+  hingeHoles?:HingeHoles[];
   // 0.8.53: el código más alto que ya usó una pieza borrada, para no dárselo a otra. Lo lleva guide_store.rb; nunca se envía.
   lastCode?:string;
 };
@@ -76,6 +78,7 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
     if(Array.isArray(previous.hardware))furniture.hardware=structuredClone(previous.hardware);
     if(Array.isArray(previous.withoutHandle))furniture.withoutHandle=previous.withoutHandle.filter(id=>furniture.pieces.some(p=>p.id===id));
     if(Array.isArray(previous.shelfHoles?.shelves))furniture.shelfHoles={...structuredClone(previous.shelfHoles),shelves:previous.shelfHoles.shelves.filter(s=>furniture.pieces.some(p=>p.id===s.pieceId)).map(s=>({...s}))};
+    if(Array.isArray(previous.hingeHoles))furniture.hingeHoles=structuredClone(previous.hingeHoles.filter(h=>furniture.pieces.some(p=>p.id===h.pieceId)));
     const codes=new Set(previous.pieces.map(p=>p.code));
     let next=Math.max(0,Number(previous.lastCode?.slice(1))||0,...previous.pieces.map(p=>Number(p.code.slice(1))||0))+1;
     unsaved[furniture.id]=[];
@@ -116,7 +119,8 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
 export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbered?:ReadonlySet<string>):GuideFurniture[]{
   return project.furniture.map(f=>({...(renumbered?.has(f.id)?{renumber:true as const}:{}),id:f.id,groupName:f.groupName,groupIdentical:f.groupIdentical||false,explosion:f.explosion,zoom:f.zoom,presentation:withoutLocalOptions(f.presentation||{}),naming:f.naming,hiddenDimensions:f.hiddenDimensions||[],...(f.dimensionDisplay?{dimensionDisplay:normalizeDimensionDisplay(f.dimensionDisplay)}:{}),
     pieces:f.pieces.map(p=>({id:p.id,name:p.name,code:p.code})),notes:[...f.notes,...(orphans[f.id]||[])],...(f.hardware?{hardware:f.hardware.map(h=>({id:h.id,name:h.name,quantity:h.quantity,...(h.catalogId?{catalogId:h.catalogId}:{})}))}:{}),...(f.withoutHandle?{withoutHandle:[...f.withoutHandle]}:{}),
-    ...(f.shelfHoles?{shelfHoles:{stepMm:f.shelfHoles.stepMm,edgeMm:f.shelfHoles.edgeMm,diameterMm:f.shelfHoles.diameterMm,depthMm:f.shelfHoles.depthMm,shelves:f.shelfHoles.shelves.map(s=>({pieceId:s.pieceId,up:s.up,down:s.down}))}}:{})}));
+    ...(f.shelfHoles?{shelfHoles:{stepMm:f.shelfHoles.stepMm,edgeMm:f.shelfHoles.edgeMm,diameterMm:f.shelfHoles.diameterMm,depthMm:f.shelfHoles.depthMm,shelves:f.shelfHoles.shelves.map(s=>({pieceId:s.pieceId,up:s.up,down:s.down}))}}:{}),
+    ...(f.hingeHoles?{hingeHoles:f.hingeHoles.map(h=>({pieceId:h.pieceId,side:h.side,...(h.heights?{heights:[...h.heights]}:{})}))}:{})}));
 }
 
 /** 0.8.46 (UX-04) «Actualizar y conservar cambios»: the guides of `chosen`, generated again from the live model

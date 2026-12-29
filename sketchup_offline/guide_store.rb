@@ -29,7 +29,7 @@ module PlanosSanto
       raise ExportError, 'La selección guardada es incompatible.' unless guide['selection'].all? { |id| id.is_a?(String) && id.length.between?(1,1000) }
       validate_work_code!(guide['workCode']) if guide.key?('workCode')
       guide['furniture'].each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware withoutHandle shelfHoles lastCode], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupIdentical hardware withoutHandle shelfHoles hingeHoles lastCode], context: 'mueble de la guía')
         raise ExportError, 'Código guardado incompatible.' if f.key?('lastCode') && !piece_code?(f['lastCode'])
         text!(f['id'], 1000); finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
         raise ExportError, 'Listado guardado incompatible.' unless f['pieces'].is_a?(Array) && f['pieces'].length <= 500 && f['notes'].is_a?(Array) && f['notes'].length <= 40
@@ -44,6 +44,7 @@ module PlanosSanto
         validate_hardware!(f['hardware']) if f.key?('hardware')
         validate_without_handle!(f['withoutHandle'], f['pieces'].map { |p| p['id'] }) if f.key?('withoutHandle')
         validate_shelf_holes!(f['shelfHoles'], f['pieces'].map { |p| p['id'] }) if f.key?('shelfHoles')
+        validate_hinge_holes!(f['hingeHoles'], f['pieces'].map { |p| p['id'] }) if f.key?('hingeHoles')
         f['notes'].each { |n| validate_note_format!(n) }
         raise ExportError, 'Notas guardadas repetidas.' unless f['notes'].map { |n| n['id'] }.uniq.length == f['notes'].length
       end
@@ -183,6 +184,23 @@ module PlanosSanto
       raise ExportError, 'Listado de estantes regulables inválido.' unless shelves.map { |row| row['pieceId'] }.uniq.length == shelves.length
     end
 
+    # 0.8.61: agujeros de bisagras: el lado de cada puerta y, si se cambiaron, las alturas (mm) desde su canto de abajo.
+    MAX_HINGES_PER_DOOR = 20
+    MAX_HINGE_HEIGHT = 10_000
+    def validate_hinge_holes!(list, piece_ids)
+      raise ExportError, 'Listado de bisagras inválido.' unless list.is_a?(Array) && list.length <= 500
+      list.each do |row|
+        keys!(row, %w[pieceId side], %w[heights], context: 'bisagras de una puerta')
+        raise ExportError, 'Listado de bisagras inválido.' unless piece_ids.include?(row['pieceId']) && %w[left right].include?(row['side'])
+        next unless row.key?('heights')
+        heights = row['heights']
+        valid = heights.is_a?(Array) && heights.length.between?(1, MAX_HINGES_PER_DOOR) &&
+                heights.all? { |n| n.is_a?(Numeric) && !n.is_a?(Complex) && n.finite? && n.between?(0, MAX_HINGE_HEIGHT) }
+        raise ExportError, 'Altura de bisagra inválida.' unless valid
+      end
+      raise ExportError, 'Listado de bisagras inválido.' unless list.map { |row| row['pieceId'] }.uniq.length == list.length
+    end
+
     def validate_work_code!(value)
       raise ExportError, 'La obra necesita dos letras mayúsculas (por ejemplo VF).' unless value.is_a?(String) && (value.empty? || value.match?(/\A[A-Z]{2}\z/))
     end
@@ -283,7 +301,7 @@ module PlanosSanto
       hidden_by_furniture = {}
       display_by_furniture = {}
       edits.each do |f|
-        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware withoutHandle shelfHoles], context: 'mueble de la guía')
+        keys!(f, %w[id explosion zoom pieces notes], %w[hiddenDimensions dimensionDisplay presentation naming groupName groupIdentical renumber hardware withoutHandle shelfHoles hingeHoles], context: 'mueble de la guía')
         text!(f['groupName'],80) if f.key?('groupName')
         raise ExportError, 'Renumeración inválida.' if f.key?('renumber') && f['renumber'] != true
         finite!(f['explosion'], 0, 1); finite!(f['zoom'], 0.35, 1.4)
@@ -309,6 +327,7 @@ module PlanosSanto
         validate_hardware!(f['hardware']) if f.key?('hardware')
         validate_without_handle!(f['withoutHandle'], pieces.keys) if f.key?('withoutHandle')
         validate_shelf_holes!(f['shelfHoles'], pieces.keys) if f.key?('shelfHoles')
+        validate_hinge_holes!(f['hingeHoles'], pieces.keys) if f.key?('hingeHoles')
         previous_pieces = (previous || {}).fetch('pieces', []).to_h { |p| [p['id'], p] }
         previous_notes = (previous || {}).fetch('notes', []).to_h { |n| [n['id'], n] }
         raise ExportError, 'Listado de piezas inconsistente.' unless f['pieces'].is_a?(Array) && f['pieces'].map { |p| p.is_a?(Hash) && p['id'] }.sort == pieces.keys.sort
@@ -384,6 +403,11 @@ module PlanosSanto
           f['shelfHoles']['shelves'].select! { |row| f['pieces'].any? { |p| p['id']==row['pieceId'] } }
         end
         f.delete('shelfHoles') if f['shelfHoles'] && f['shelfHoles']['shelves'].empty?
+        # 0.8.61: agujeros de bisagras, con la misma regla.
+        if !f.key?('hingeHoles') && prior && prior.key?('hingeHoles')
+          f['hingeHoles'] = JSON.parse(JSON.generate(prior['hingeHoles'])).select { |row| f['pieces'].any? { |p| p['id']==row['pieceId'] } }
+        end
+        f.delete('hingeHoles') if f['hingeHoles'] && f['hingeHoles'].empty?
         %w[presentation naming groupIdentical].each { |key| f[key]=JSON.parse(JSON.generate(prior[key])) if !f.key?(key) && prior && prior.key?(key) }
         # Inherited settings can refer to pieces deleted since the last analysis.
         # Fresh edits were validated above and must never silently accept foreign paths.

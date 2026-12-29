@@ -186,10 +186,10 @@ describe('0.8.53 · puerta hecha de varias piezas',()=>{
   expect(lines[0].sources.map(sourceText)).toEqual(['Puerta de 5 piezas: 2 c/u']);expect(sourceIds(lines[0].sources[0])).toHaveLength(5);
   const plan=planFurniture(f,pieces);
   expect(plan.doors).toMatchObject([{name:'Puerta de 5 piezas',hinges:2}]);
-  expect(plan.placements.map(q=>q.matrix.slice(12,15))).toEqual([[2,0,102],[2,0,618]]);
+  expect(plan.placements.map(q=>q.matrix.slice(12,15))).toEqual([[2,0,112],[2,0,608]]);
  });
  it('el alto es el de la puerta entera, también si travesaños y largueros van al revés',()=>{
-  expect(totals(count(framed(2,1600),{},450,1604).lines)).toEqual([4,1]);
+  expect(totals(count(framed(2,1700),{},450,1704).lines)).toEqual([4,1]);
   const rails:Board[]=[p('Puerta travesaño sup',[446,18,60],[2,-18,860]),p('Puerta travesaño inf',[446,18,60],[2,-18,2]),p('Puerta larguero izq',[60,18,798],[2,-18,62]),p('Puerta larguero der',[60,18,798],[388,-18,62]),p('Puerta vidrio',[326,4,798],[62,-10,62])];
   expect(totals(count(rails,{},450,922).lines)).toEqual([3,1]);
  });
@@ -229,6 +229,6 @@ describe('0.8.53 · puerta hecha de varias piezas',()=>{
  it('sacar la puerta saca todas sus piezas; con una sola que quede sigue contando entera',()=>{
   const {lines}=count(framed(2),{},450),ids=sourceIds(lines[0].sources[0]);
   expect(count(framed(2),Object.fromEntries(ids.map(id=>[id,'none'])),450).lines).toEqual([]);
-  expect(totals(count(framed(2,1600),Object.fromEntries(ids.slice(0,4).map(id=>[id,'none'])),450,1604).lines)).toEqual([4,1]);
+  expect(totals(count(framed(2,1700),Object.fromEntries(ids.slice(0,4).map(id=>[id,'none'])),450,1704).lines)).toEqual([4,1]);
  });
 });

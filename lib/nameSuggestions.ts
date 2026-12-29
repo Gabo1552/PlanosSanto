@@ -14,14 +14,26 @@ const DRAWER={sideMax:40,sideMin:40,boxGap:60,runnerGap:80,doorHeight:400,tallFr
 /** Hoja que corre por delante o por detrás de otra: entre sus planos hay luz, y se pisan hasta la mitad. */
 const SLIDING={planeGap:120,tall:1500} as const;
 export function namingFrame(f:Furniture){return new Matrix4().fromArray(f.referenceTransform||new Matrix4().toArray()).invert();}
-export function frontFromPick(f:Furniture,id:string,anchor:Vec3,upAxis:number){
+/**
+ * El frente, según la cara tocada en el visor. 0.8.61: con `back` se tocó el fondo (mueble abierto, sin puertas): el
+ * frente es el lado opuesto al que está esa cara en el mueble, se la toque por adentro o por atrás. Un canto no vale: el
+ * de adelante de un estante, tocado por error, daría el frente al revés.
+ */
+export function frontFromPick(f:Furniture,id:string,anchor:Vec3,upAxis:number,back=false){
  const p=f.pieces.find(piece=>piece.id===id);if(!p)throw Error('Pieza desconocida.');
  const point=new Vector3(...anchor),triangle=p.mesh.triangles.map(indices=>new Triangle(...indices.map(i=>new Vector3(...p.mesh.vertices[i])) as [Vector3,Vector3,Vector3])).sort((a,b)=>a.closestPointToPoint(point,new Vector3()).distanceToSquared(point)-b.closestPointToPoint(point,new Vector3()).distanceToSquared(point))[0];
- if(!triangle||triangle.closestPointToPoint(point,new Vector3()).distanceTo(point)>.1)throw Error('Tocá una cara vertical del frente.');
- const normal=triangle.getNormal(new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(namingFrame(f).multiply(new Matrix4().fromArray(p.transform)))).normalize();
+ if(!triangle||triangle.closestPointToPoint(point,new Vector3()).distanceTo(point)>.1)throw Error(back?'Tocá una cara del panel del fondo.':'Tocá una cara vertical del frente.');
+ const frame=namingFrame(f),local=frame.clone().multiply(new Matrix4().fromArray(p.transform));
+ const normal=triangle.getNormal(new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(local)).normalize();
  const axis=normal.toArray().map(Math.abs).indexOf(Math.max(...normal.toArray().map(Math.abs)));
  if(axis===upAxis||Math.abs(normal.getComponent(axis))<.95)throw Error('Elegí una cara vertical alineada con los ejes del grupo.');
- return {frontAxis:axis,frontSign:normal.getComponent(axis)>0?1:-1};
+ if(!back)return {frontAxis:axis,frontSign:normal.getComponent(axis)>0?1:-1};
+ const size=bounds(p.mesh).applyMatrix4(local).getSize(new Vector3()).toArray();
+ if(size[axis]>Math.min(...size)*1.01)throw Error('Eso es un canto. Tocá una cara grande del fondo. Si el mueble no tiene fondo, usá «Marcar frente» y tocá el canto de adelante de un lateral.');
+ const box=f.pieces.reduce((all,piece)=>all.union(bounds(piece.mesh).applyMatrix4(frame.clone().multiply(new Matrix4().fromArray(piece.transform)))),new Box3());
+ const from=box.min.getComponent(axis),depth=box.max.getComponent(axis)-from,at=depth>0?(point.applyMatrix4(local).getComponent(axis)-from)/depth:.5;
+ if(at>.35&&at<.65)throw Error('Esa cara queda en el medio del mueble. Tocá el panel del fondo o usá «Marcar frente».');
+ return {frontAxis:axis,frontSign:at<.5?1:-1};
 }
 // Every piece in the furniture's own axes (the group's frame), with its thin-axis normal.
 function pieceContexts(f:Furniture){

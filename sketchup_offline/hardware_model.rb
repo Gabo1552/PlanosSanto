@@ -65,7 +65,11 @@ module PlanosSanto
           kind = item.get_attribute(DICTIONARY, 'kind')
           row['hinges'] += 1 if kind == 'hinge'
           row['runners'] += 1 if kind == 'runner'
-          row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side') if kind == 'hinge'
+          next unless kind == 'hinge'
+          row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side')
+          # 0.8.61: a qué altura de la puerta se dibujó, para avisar si después se cambia. Las anteriores no lo dicen.
+          height = item.get_attribute(DICTIONARY, 'heightMm')
+          ((row['heights'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] ||= []) << height if height
         end
       end
       rows.each { |id, row| row['orphan'] = true if id.is_a?(String) && !furniture?(model, id) }
@@ -117,7 +121,7 @@ module PlanosSanto
             raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
             instance.layer = layer
             { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
-              'lengthMm' => placement['lengthMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
+              'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
             count += 1
           end
         end
@@ -201,6 +205,8 @@ module PlanosSanto
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
       else
         raise ExportError, 'Lista de herrajes inválida.' unless length.nil?
+        height = placement['heightMm']
+        raise ExportError, 'Altura de bisagra inválida.' unless height.nil? || (height.is_a?(Numeric) && !height.is_a?(Complex) && height.finite? && height.between?(0, 10_000))
       end
       raise ExportError, 'Ubicación de herraje inválida.' unless matrix?(placement['matrix'])
     end
