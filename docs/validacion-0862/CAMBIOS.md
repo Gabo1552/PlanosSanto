@@ -38,5 +38,5 @@ Base: 0.8.61. Estado de esta candidata: **pendiente de comprobar en SketchUp**. 
 
 ## Pruebas
 
-- Resultado local: batería en curso.
+- Resultado local: 1082 pruebas unitarias, 441 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Se probó con dobles de SketchUp y muebles sintéticos, no dentro de SketchUp. Los clics de «Colocar tocando» también son simulados.
