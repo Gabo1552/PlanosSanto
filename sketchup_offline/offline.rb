@@ -1155,7 +1155,8 @@ module PlanosSanto
         # 0.8.17 (cortes): App.tsx reanalyzes by itself 1.2 s after each click of
         # the brush. That scan used to stop the brush: painting «se detenía de vez
         # en cuando». A brush painting this same model keeps working.
-        stop_smart_tool(refresh:false) unless brush_running? && Sketchup.active_model.equal?(@model)
+        # 0.8.62: tampoco corta «Colocar tocando» de Herrajes, que no pinta.
+        stop_smart_tool(refresh:false) unless (brush_running? || hardware_picking?) && Sketchup.active_model.equal?(@model)
         @smart_changed=false
         @smart_state=(@smart_state || {}).merge('contextChanged'=>false,'guideReturned'=>false,'contextRestored'=>false,'error'=>nil)
         @model = Sketchup.active_model
@@ -1286,6 +1287,25 @@ module PlanosSanto
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
         result
+      when 'hardware_pick_start'
+        # 0.8.62 «Colocar tocando»: cada clic en el modelo dice qué pieza se tocó; la ventana calcula y coloca solo lo suyo.
+        active!
+        raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
+        raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
+        generated!
+        stopped=stop_smart_tool
+        @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
+        generation=@tool_generation || 0
+        @smart_tool=HardwarePickTool.new(@model,guard:lambda { tool_guard!(generation,true) },on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) })
+        begin
+          @model.select_tool(@smart_tool)
+          @smart_state['active']=true
+        rescue StandardError
+          @smart_tool.stop
+          @smart_tool=nil
+          raise
+        end
+        stopped.merge('toolState'=>smart_state)
       when 'hardware_place','hardware_remove'
         # 0.8.37 «Colocar en el modelo» / «Quitar del modelo» de Piezas: grupos propios en la raíz, una operación (Ctrl+Z).
         # Mismos bloqueos que cambiar la veta; el análisis no se rehace porque los muebles y las piezas no cambian.
@@ -2070,6 +2090,8 @@ module PlanosSanto
       false
     end
 
+    def hardware_picking?;smart_state['active']==true && @smart_tool.is_a?(HardwarePickTool);end
+
     def in_view_brush?
       @smart_in_view==true && brush_running?
     end
@@ -2081,7 +2103,7 @@ module PlanosSanto
       save names_apply catalog_save catalog_add catalog_import catalog_import_model catalog_bind catalog_install order_save
       order_export paint_preview paint_apply].freeze
     def stop_brush_for!(action)
-      return nil unless @smart_state && @smart_state['active'] && @smart_state['mode']!='highlight'
+      return nil unless @smart_state && @smart_state['active'] && !%w[highlight hardware].include?(@smart_state['mode'])
       result=stop_smart_tool
       paint_status('Pintura detenida para continuar con lo que pediste. Volvé a tocar Pintar cuando quieras.')
       warn("Planos Santo: pincel detenido automáticamente para #{action}.") if $VERBOSE

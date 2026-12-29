@@ -104,18 +104,18 @@ module PlanosSanto
     end
 
     # `request`: [{'id'=>mueble, 'placements'=>[{pieceId, kind, side, lengthMm, matrix}]}] contra los muebles generados.
+    # 0.8.62: con 'pieceIds' se reemplazan solo los herrajes de esas piezas; los demás del mueble quedan como estaban.
     def place(model, document, request)
       plan = validate(document, request)
       count = 0
       operation(model, 'Colocar herrajes') do
         layer = tag(model)
         plan.each do |entry|
-          groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }.each { |group| clear(group) }
+          before = groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }
+          replaced = entry[:only] ? before.flat_map { |group| items(group) }.select { |item| entry[:only].include?(item.get_attribute(DICTIONARY, 'pieceId')) } : []
+          before.each { |group| clear(group) } unless entry[:only]
           next if entry[:placements].empty?
-          group = model.entities.add_group
-          group.name = "Herrajes · #{entry[:name]}"
-          group.layer = layer
-          { 'role' => 'group', 'version' => VERSION, 'furnitureId' => entry[:id], 'furnitureName' => entry[:name] }.each { |key, value| group.set_attribute(DICTIONARY, key, value) }
+          group = (entry[:only] && before.find { |found| in_place?(model, found) }) || add_group(model, layer, entry)
           entry[:placements].each do |placement|
             instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm']), transformation(placement['matrix']))
             raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
@@ -124,9 +124,27 @@ module PlanosSanto
               'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
             count += 1
           end
+          # Después de agregar: un grupo que se queda sin nada desaparece solo en SketchUp.
+          replaced.each { |item| item.erase! if live?(item) }
+          (entry[:only] ? before - [group] : []).each { |found| found.erase! if live?(found) && found.entities.select { |entity| live?(entity) }.empty? }
         end
       end
       { 'placed' => count, 'status' => status(model) }
+    end
+
+    def add_group(model, layer, entry)
+      group = model.entities.add_group
+      group.name = "Herrajes · #{entry[:name]}"
+      group.layer = layer
+      { 'role' => 'group', 'version' => VERSION, 'furnitureId' => entry[:id], 'furnitureName' => entry[:name] }.each { |key, value| group.set_attribute(DICTIONARY, key, value) }
+      group
+    end
+
+    # Un grupo de la raíz que nadie movió: adentro valen las mismas coordenadas del modelo.
+    def in_place?(model, group)
+      return false if model.entities.select { |entity| entity.equal?(group) }.empty?
+      identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+      group.transformation.to_a.zip(identity).all? { |a, b| (a.to_f - b).abs < 1e-6 }
     end
 
     # Quita los herrajes de esos muebles (todos si `ids` es nil). Sin nada que quitar no abre operación.
@@ -191,7 +209,11 @@ module PlanosSanto
         total += entry['placements'].length
         raise ExportError, "Son más de #{MAX_PLACEMENTS} herrajes de una vez: colocalos por mueble." if total > MAX_PLACEMENTS
         entry['placements'].each { |placement| check_placement!(placement, pieces) }
-        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'] }
+        only = entry['pieceIds']
+        unless only.nil? || (only.is_a?(Array) && !only.empty? && (only - pieces).empty? && entry['placements'].all? { |placement| only.include?(placement['pieceId']) })
+          raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.'
+        end
+        { id: entry['id'], name: root['name'].to_s[0, 80], placements: entry['placements'], only: only }
       end
       raise ExportError, 'Hay un mueble repetido en la lista de herrajes.' unless plan.map { |entry| entry[:id] }.uniq.length == plan.length
       plan

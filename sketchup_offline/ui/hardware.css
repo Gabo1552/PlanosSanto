@@ -41,6 +41,11 @@
 .hardware .hardware-notice>.cutlist-link-button{margin-left:0}
 .hardware .hardware-notice-row .cutlist-notice{font-weight:400}
 .hardware-unsaved{padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.hardware-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;border:1px solid var(--cl-line);border-radius:6px;background:var(--surface-zebra)}
+.hardware-pick p{margin:0}
+.hardware-pick .hardware-pick-error{color:var(--cl-red)}
+.hardware-pick-ask{display:inline-flex;flex-wrap:wrap;gap:6px}
+.hardware .hardware-pick>.cutlist-link-button{margin-left:auto}
 .hardware-busy{color:var(--cl-muted)}
 .hardware-block{padding-top:8px;border-top:1px solid var(--cl-line)}
 .hardware-block h4{margin:0 0 4px;font-size:13px}
@@ -110,3 +115,5 @@
 .hardware-card .hinge-heights-actions button{min-height:32px;padding:4px 12px;font-size:12px}
 .hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}
+/* 0.8.62: «Colocar tocando» prendido, como la vista elegida. */
+.hardware .cutlist-actions button[aria-pressed=true]{background:var(--info-bg);color:var(--info-ink);font-weight:600}

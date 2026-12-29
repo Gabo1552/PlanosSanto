@@ -5,6 +5,7 @@ require_relative 'names_double'
 require_relative 'ocl_read_double'
 require_relative '../../sketchup/planos_santo/exporter'
 require_relative '../material_sample_tool'
+require_relative '../hardware_model'
 
 class SampleMaterialDouble < Sketchup::Material
   attr_reader :attributes
@@ -227,5 +228,55 @@ class MaterialSampleToolTest < Minitest::Test
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
     assert_equal before,snapshot
+  end
+end
+
+# 0.8.62 «Colocar tocando»: la herramienta solo dice qué pieza se tocó.
+class HardwarePickToolTest < MaterialSampleToolTest
+  MaterialSampleToolTest.instance_methods(false).grep(/\Atest_/).each { |name| undef_method(name) }
+  def setup
+    super
+    @tool = PlanosSanto::HardwarePickTool.new(@model, on_event: lambda { |event| @events << event }, guard: lambda { @allowed })
+  end
+
+  def test_each_click_reports_the_piece_and_never_writes
+    before = snapshot
+    @tool.activate
+    assert_equal ['hardware', true, nil, 0], @events.last.values_at('mode', 'active', 'pick', 'pickSequence')
+    hover
+    assert_nil @events.last['pick']
+    click
+    assert_equal '1/11', @events.last['pick']['pieceId']
+    assert_equal 1, @events.last['pickSequence']
+    click
+    assert_equal 2, @events.last['pickSequence'], 'Volver a tocar la misma pieza también cuenta'
+    @tool.draw(@view)
+    assert_nil @tool.cursor_name
+    assert_equal before, snapshot
+    assert_empty @model.operations
+    assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
+    assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
+  end
+
+  def test_placed_hardware_a_blocked_guard_and_empty_space_pick_nothing
+    @tool.activate
+    @root.set_attribute(PlanosSanto::HardwareModel::DICTIONARY, 'role', 'group')
+    click
+    assert_nil @events.last['pick']
+    assert_match(/herraje ya colocado/, @events.last['error'])
+    @root.set_attribute(PlanosSanto::HardwareModel::DICTIONARY, 'role', nil)
+    @allowed = false
+    click
+    assert_nil @events.last['pick']
+    @allowed = true
+    @picker.path = nil
+    click
+    assert_equal [nil, 0], @events.last.values_at('pick', 'pickSequence')
+  end
+
+  def test_escape_ends_it
+    @tool.activate
+    @tool.onKeyDown(27, 0, 0, @view)
+    refute @events.last['active']
   end
 end

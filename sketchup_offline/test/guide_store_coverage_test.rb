@@ -120,7 +120,8 @@ class GuideStoreCoverageTest < Minitest::Test
     @store.save(@document,[edit],0,work_code:'VF')
     assert_equal 'VF',@store.save(@document,[edit],1)['workCode'],'Sin obra explícita se hereda'
     assert_equal '',@store.save(@document,[edit],2,work_code:'')['workCode']
-    assert_raises(PlanosSanto::ExportError){@store.save(@document,[edit],3,work_code:'V1')}
+    assert_raises(PlanosSanto::ExportError){@store.save(@document,[edit],3,work_code:'M01')}
+    assert_raises(PlanosSanto::ExportError){@store.save(@document,[edit],3,work_code:'1VF')}
   end
 
   # --- Presentación / guía A4 con piezas ocultas ------------------------------
