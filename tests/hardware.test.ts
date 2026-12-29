@@ -39,11 +39,11 @@ describe('Herrajes: cálculo sobre el listado',()=>{
     const result=computeHardware({pieces:data().pieces.filter(p=>p.furnitureId==='202')},project());
     expect(result.lines.map(l=>[l.name,l.quantity,l.unit])).toEqual([['Bisagra cazoleta 35 mm',7,'u'],['Tirador',2,'u']]);
     expect(result.lines[0].sources.map(sourceText)).toEqual(['Puerta: 5 c/u','Puerta: 2 c/u']);
-    expect(result.notes).toEqual(['Puerta (Placard) es más ancha que alta: si es rebatible, las bisagras van arriba; revisá la cantidad.']);
+    expect(result.notes).toEqual(['Puerta (Placard) es más ancha que alta: si es rebatible, elegí «Arriba» en Bisagras.']);
   });
   it('cajones: un par de correderas por frente según la profundidad y la «Del Caj» no se cuenta si hay «Fte»',()=>{
     const result=computeHardware({pieces:data().pieces.filter(p=>p.furnitureId==='101')},project());
-    expect(result.lines.map(l=>[l.name,l.quantity,l.unit,l.lengthMm])).toEqual([['Par de correderas 500 mm',2,'par',500],['Tirador',2,'u',null]]);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.unit,l.lengthMm])).toEqual([['Par de correderas telescópicas 500 mm',2,'par',500],['Tirador',2,'u',null]]);
     expect(result.lines[0].sources.map(sourceText)).toEqual(['AB M01 Fte ×2']);
     expect(result.notes).toEqual([]);
   });
@@ -57,22 +57,22 @@ describe('Herrajes: cálculo sobre el listado',()=>{
   });
   it('0.8.49: «Frentes de cajones» cuenta como «Fte»: la «Del Caj» del mueble no suma aparte',()=>{
     const pieces=data().pieces.filter(p=>p.furnitureId==='101').map(p=>p.id==='101/3'?{...p,name:'Frentes de cajones'}:p);
-    expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',2],['Tirador',2]]);
+    expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas 500 mm',2],['Tirador',2]]);
   });
   it('sin «Fte», la «Del Caj» es el frente del cajón',()=>{
     const pieces=data().pieces.filter(p=>p.id==='101/5');
-    expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',1],['Tirador',1]]);
+    expect(computeHardware({pieces},project()).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas 500 mm',1],['Tirador',1]]);
   });
   it('FUN-03: un frente elegido como cajón (por la forma o en Piezas) también deja sin contar la «Del Caj» del mueble',()=>{
     // «Frente» no dice cajón por el nombre: elegido como frente de cajón, el cajón es uno (1 par y 1 tirador, no 2).
     const pieces=[{...data().pieces.find(p=>p.id==='101/3')!,id:'101/3',ids:['101/3'],name:'Frente',quantity:1},data().pieces.find(p=>p.id==='101/5')!];
     const result=computeHardware({pieces},project(),[],{'101/3':'drawer'});
-    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',1],['Tirador',1]]);
+    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas 500 mm',1],['Tirador',1]]);
     expect(result.lines[0].sources.map(sourceText)).toEqual(['Frente']);
     // La «Del Caj» elegida a mano como cajón sí suma (lo elegido manda), y en otro mueble no influye.
-    expect(computeHardware({pieces},project(),[],{'101/3':'drawer','101/5':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',2],['Tirador',2]]);
+    expect(computeHardware({pieces},project(),[],{'101/3':'drawer','101/5':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas 500 mm',2],['Tirador',2]]);
     const other=[{...pieces[0],furnitureId:'202',furnitureName:'Placard'},pieces[1]];
-    expect(computeHardware({pieces:other},[],[],{'101/3':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas (largo a definir)',2],['Tirador',2]]);
+    expect(computeHardware({pieces:other},[],[],{'101/3':'drawer'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas (largo a definir)',2],['Tirador',2]]);
   });
   it('FUN-03: una «Del Caj» elegida como cajón no deja sin contar a la otra «Del Caj» del mueble',()=>{
     // Revisión del PR 41: dos «Del Caj» sin frente aparte; elegir una no es un frente externo.
@@ -84,13 +84,13 @@ describe('Herrajes: cálculo sobre el listado',()=>{
   });
   it('sin los muebles generados: bisagras por el lado más largo y corredera sin largo, con aviso',()=>{
     const result=computeHardware({pieces:data().pieces.filter(p=>['202/3','101/3'].includes(p.id))});
-    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Bisagra cazoleta 35 mm',2,'Sin ficha en la biblioteca'],['Par de correderas (largo a definir)',2,'Sin largo de corredera'],['Tirador',3,'Sin ficha en la biblioteca']]);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Bisagra cazoleta 35 mm',2,'Sin ficha en la biblioteca'],['Par de correderas telescópicas (largo a definir)',2,'Sin largo de corredera'],['Tirador',3,'Sin ficha en la biblioteca']]);
     expect(result.notes).toHaveLength(2);
   });
   it('en un mueble sin profundidad para la corredera más corta el par se cuenta igual, sin largo y con el motivo (0.8.53)',()=>{
     const shallow=project().map(f=>f.id!=='101'?f:{...f,pieces:f.pieces.filter(p=>p.id==='101/3')});
     const result=computeHardware({pieces:data().pieces.filter(p=>p.id==='101/3')},shallow);
-    expect(result.lines.map(l=>[l.name,l.quantity,l.lengthMm,l.warning])).toEqual([['Par de correderas (largo a definir: no entra la de 300 mm)',2,null,'Sin largo de corredera'],['Tirador',2,null,'Sin ficha en la biblioteca']]);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.lengthMm,l.warning])).toEqual([['Par de correderas telescópicas (largo a definir: no entra la de 300 mm)',2,null,'Sin largo de corredera'],['Tirador',2,null,'Sin ficha en la biblioteca']]);
     expect(result.notes).toEqual(['M01 Bajo mesada: 18 mm de profundidad no alcanzan para una corredera de 300 mm.']);
   });
 });
@@ -125,7 +125,7 @@ describe('Herrajes: fichas de la biblioteca',()=>{
       'Herraje;Manija aluminio;;C;Manija aluminio – Puerta;Placard;;1;;;;No;;202;T2;u;;;;;']);
     // Sin ficha: el nombre genérico en las dos columnas, sin SKU y con el aviso.
     const generic=cutlistCsv([],[],computeHardware(data(),project(),[]).lines).trim().split('\r\n').slice(1).map(line=>line.split(';'));
-    expect(generic.find(row=>row[4].startsWith('Par de correderas'))?.slice(0,16)).toEqual(['Herraje','Par de correderas 500 mm','','A','Par de correderas 500 mm – AB M01 Fte','M01 Bajo mesada','M01·C, D','2','500','','','No','Sin ficha en la biblioteca','101','','par']);
+    expect(generic.find(row=>row[4].startsWith('Par de correderas'))?.slice(0,16)).toEqual(['Herraje','Par de correderas telescópicas 500 mm','','A','Par de correderas telescópicas 500 mm – AB M01 Fte','M01 Bajo mesada','M01·C, D','2','500','','','No','Sin ficha en la biblioteca','101','','par']);
   });
   it('el paquete de obra lleva los herrajes de cada mueble con las piezas que los llevan',()=>{
     const obra=buildObra({version:'0.8.36',exportedAt:'2026-11-25T12:00:00.000Z',data:data(),furniture:project(),catalog});

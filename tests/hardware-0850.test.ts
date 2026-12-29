@@ -17,7 +17,7 @@ const runner:ManualHardware={id:'m1',name:'Corredera telescópica 500 mm',quanti
 
 describe('0.8.50 · correderas por par y en un renglón',()=>{
   it('reconoce una corredera por el nombre, no lo que solo la menciona',()=>{
-    for(const name of ['Corredera telescópica 450 mm','CORREDERAS 500','Par de correderas 400 mm','Juego correderas','Blum corredera 450','Corredera oculta con freno','Guía corredera 450','Riel corredera 450'])expect([name,runnerName(name)]).toEqual([name,true]);
+    for(const name of ['Corredera telescópica 450 mm','CORREDERAS 500','Par de correderas telescópicas 400 mm','Juego correderas','Blum corredera 450','Corredera oculta con freno','Guía corredera 450','Riel corredera 450'])expect([name,runnerName(name)]).toEqual([name,true]);
     for(const name of ['Tornillo para corredera','Tornillo corredera','Soporte de corredera','Tope p/ corredera','Puerta corredera','Corredera para puerta placard','Bisagra','Tirador'])expect([name,runnerName(name)]).toEqual([name,false]);
   });
   it('la ficha de un accesorio de corredera no nombra la corredera calculada',()=>{
@@ -102,7 +102,7 @@ describe('0.8.50 · el largo de la corredera no supera la caja del cajón',()=>{
   });
   it('si en la caja no entra ni la más corta, el par sigue contado, sin largo y con un aviso',()=>{
     const model=cabinet([{z:20,side:250,grouped:true}]),result=computeHardware({pieces:model.pieces},model.furniture);
-    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Par de correderas (largo a definir: no entra la de 300 mm)',1,'Sin largo de corredera'],['Tirador',1,'Sin ficha en la biblioteca']]);
+    expect(result.lines.map(l=>[l.name,l.quantity,l.warning])).toEqual([['Par de correderas telescópicas (largo a definir: no entra la de 300 mm)',1,'Sin largo de corredera'],['Tirador',1,'Sin ficha en la biblioteca']]);
     expect(result.notes).toEqual(['Frente de cajón (Cajonera): la caja mide 250 mm de largo y no entra una corredera de 300 mm.']);
   });
 });

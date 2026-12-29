@@ -14,7 +14,7 @@ function lengthIn(name:string):number|null{
   const found=[...new Set((name.match(/(?<![\d.,])\d{3,4}(?![\d.,]*\d)/g)||[]).map(Number))];
   return found.length===1?found[0]:null;
 }
-const ORDER:HardwareKind[]=['hinge','runner','handle','support'];
+const ORDER:HardwareKind[]=['hinge','runner','piston','handle','support'];
 
 export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[]):ShoppingItem[]{
   const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind}>();

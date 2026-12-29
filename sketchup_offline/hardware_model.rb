@@ -14,14 +14,20 @@ module PlanosSanto
     VERSION = 1
     MM = 1 / 25.4
     MAX_PLACEMENTS = 400
-    KINDS = %w[hinge runner rail].freeze
+    KINDS = %w[hinge runner rail piston].freeze
     # 0.8.63: un riel de puerta corrediza va arriba o abajo de la hoja; lo demás, a la izquierda o a la derecha.
-    SIDES = { 'hinge' => %w[left right], 'runner' => %w[left right], 'rail' => %w[top bottom] }.freeze
+    # 0.8.65: las bisagras de una rebatible van arriba.
+    SIDES = { 'hinge' => %w[left right top], 'runner' => %w[left right], 'rail' => %w[top bottom], 'piston' => %w[left right] }.freeze
     # Medidas de las formas, en mm, en los ejes locales que manda la UI (ver hardwarePlacement.ts).
     HINGE_CUP = { center: [22.0, 0.0, 0.0], radius: 17.5, depth: 12.0 }.freeze
     HINGE_ARM = [[21.0, 0.0, -8.0], [40.0, 45.0, 8.0]].freeze
     HINGE_PLATE = [[18.0, 20.0, -20.0], [21.0, 60.0, 20.0]].freeze
     RUNNER = { half: 6.25, height: 35.0 }.freeze
+    # 0.8.65: la corredera oculta va debajo de la caja: más ancha y más baja. Medidas genéricas, no las de una marca.
+    HIDDEN_RUNNER = { half: 22.5, height: 30.0 }.freeze
+    # 0.8.65: pistón a gas: cuerpo y vástago, centrados en la línea que une sus dos puntas.
+    PISTON = { body: 7.5, rod: 4.0, part: 0.6 }.freeze
+    PISTON_LENGTHS = (100..700).freeze
     # 0.8.64: del espesor de una hoja: los rieles de dos corredizas vecinas no se pisan.
     RAIL = { half: 9.0, height: 10.0 }.freeze
     RAIL_MIN = 100
@@ -34,6 +40,19 @@ module PlanosSanto
     # Una versión anterior no la reconoce y la deja como está.
     PART_OF = 'part:'
     MAX_ROLES = 5000
+    # 0.8.65: cómo es el herraje de cada puerta o cajón: {id => {'close','runner','height','heights','lift','pistons','pistonAt'}}.
+    # Va aparte de los roles para que una versión anterior abra el modelo igual y no lo toque.
+    SETUPS_KEY = 'setups_v1'
+    SETUP_FIELDS = {
+      'close' => ->(value) { %w[common soft].include?(value) },
+      'runner' => ->(value) { %w[telescopic hidden].include?(value) },
+      'height' => ->(value) { height?(value) },
+      'heights' => ->(value) { value.is_a?(Array) && value.length <= 10 && value.all? { |height| height?(height) } },
+      'lift' => ->(value) { value == true },
+      'pistons' => ->(value) { HardwarePlan::PISTONS.include?(value) },
+      'pistonAt' => ->(value) { value.is_a?(Array) && value.length == 2 && value.all? { |height| height?(height) } }
+    }.freeze
+    DAMAGED_SETUPS = 'Los tipos y alturas de herrajes guardados en este SKP están dañados o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
     DAMAGED_ROLES = 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
 
     module_function
@@ -77,7 +96,10 @@ module PlanosSanto
           row['hinges'] += 1 if kind == 'hinge'
           row['runners'] += 1 if kind == 'runner'
           row['rails'] = row['rails'].to_i + 1 if kind == 'rail'
-          next unless kind == 'hinge'
+          row['pistons'] = row['pistons'].to_i + 1 if kind == 'piston'
+          # 0.8.65: con qué tipo y a qué altura se dibujó, para avisar si después cambia. '' en lo dibujado antes.
+          (row['specs'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'spec').to_s if %w[runner piston].include?(kind)
+          next unless kind == 'hinge' && item.get_attribute(DICTIONARY, 'side') != 'top'
           row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side')
           # 0.8.61: a qué altura de la puerta se dibujó, para avisar si después se cambia. Las anteriores no lo dicen.
           height = item.get_attribute(DICTIONARY, 'heightMm')
@@ -146,10 +168,11 @@ module PlanosSanto
     # 0.8.63 · Herramienta Herrajes: los herrajes de UNA puerta o frente (`parts`, las piezas que la forman), tocada en el
     # modelo, y qué es (`roles`), en una sola operación. Lo de las demás piezas no se toca y no hace falta haber generado
     # las guías: las piezas las midió la herramienta en este mismo clic.
-    def brush(model, id:, name:, placements:, parts:, roles:)
+    def brush(model, id:, name:, placements:, parts:, roles:, setups: nil)
       raise ExportError, 'Esa pieza no lleva herrajes.' if placements.empty?
       placements.each { |placement| check_placement!(placement, parts) }
       updated = roles_with(model, roles, released: parts)
+      kept = setups_with(model, parts.map { |part| [part, nil] }.to_h.merge(setups)) if setups
       operation(model, 'Herrajes de una pieza') do
         layer = tag(model)
         found = groups(model)
@@ -158,6 +181,7 @@ module PlanosSanto
         placements.each { |placement| add_item(model, group, layer, placement) }
         erase_items(replaced, found - [group])
         model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) if updated
+        model.set_attribute(DICTIONARY, SETUPS_KEY, JSON.generate(kept)) if kept
       end
       placements.length
     end
@@ -167,10 +191,13 @@ module PlanosSanto
       owners = groups(model)
       found = of_pieces(parts, owners)
       updated = roles_with(model, roles, released: parts)
+      # Lo dañado o de otra versión no frena sacar un herraje: queda como estaba.
+      kept = setups_with(model, parts.map { |part| [part, nil] }.to_h) if stored_setups(model)
       return 0 if found.empty? && updated.nil?
       operation(model, 'Quitar herrajes de una pieza') do
         erase_items(found, owners)
         model.set_attribute(DICTIONARY, ROLES_KEY, JSON.generate(updated)) if updated
+        model.set_attribute(DICTIONARY, SETUPS_KEY, JSON.generate(kept)) if kept
       end
       found.length
     end
@@ -209,11 +236,12 @@ module PlanosSanto
     end
 
     def add_item(model, group, layer, placement)
-      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm']), transformation(placement['matrix']))
+      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm'], placement['type']), transformation(placement['matrix']))
       raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
       instance.layer = layer
       { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
-        'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
+        'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'],
+        'type' => placement['type'], 'spec' => placement['spec'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
     end
 
     def add_group(model, layer, entry)
@@ -252,13 +280,63 @@ module PlanosSanto
     # RB-05 (0.8.46): el atributo completo, con lo que esta versión no reconoce (roles de una versión más nueva,
     # piezas de otro análisis). {} si no hay nada guardado; nil si está dañado o no es un objeto JSON.
     def stored_roles(model)
-      raw = model.get_attribute(DICTIONARY, ROLES_KEY)
+      stored_object(model, ROLES_KEY)
+    end
+
+    def stored_object(model, key)
+      raw = model.get_attribute(DICTIONARY, key)
       return {} if raw.nil?
       return nil unless raw.is_a?(String) && raw.bytesize <= 1_000_000
       value = JSON.parse(raw)
       value.is_a?(Hash) ? value : nil
     rescue JSON::ParserError
       nil
+    end
+
+    def height?(value)
+      value.is_a?(Numeric) && !value.is_a?(Complex) && value.finite? && value.between?(0, 10_000)
+    end
+
+    def stored_setups(model)
+      stored_object(model, SETUPS_KEY)
+    end
+
+    # 0.8.65: lo guardado que esta versión entiende, por pieza.
+    def setups(model)
+      (stored_setups(model) || {}).each_with_object({}) do |(id, value), found|
+        next unless value.is_a?(Hash)
+        known = value.select { |field, content| SETUP_FIELDS.key?(field) && SETUP_FIELDS[field].call(content) }
+        found[id] = known unless known.empty?
+      end
+    end
+
+    # Lo guardado con esos cambios ({id => campos completos, o nil para olvidar}); nil si no cambia nada. Los campos que esta
+    # versión no conoce quedan como estaban.
+    def setups_with(model, changes)
+      current = stored_setups(model)
+      raise ExportError, DAMAGED_SETUPS unless current
+      updated = current.dup
+      changes.each do |id, fields|
+        own = updated[id].is_a?(Hash) ? updated[id].reject { |field, _| SETUP_FIELDS.key?(field) } : {}
+        own = own.merge(fields || {})
+        own.empty? ? updated.delete(id) : updated[id] = own
+      end
+      raise ExportError, 'Demasiadas piezas elegidas.' if updated.length > MAX_ROLES
+      updated == current ? nil : updated
+    end
+
+    # 0.8.65 Ventana Herrajes: cierre, tipo y alturas de esas piezas. `changes`: {id => {campo => valor, o nil para sacarlo}}.
+    def set_setups(model, document, changes)
+      raise ExportError, 'Primero generá las guías en Muebles.' unless document.is_a?(Hash) && document['furniture'].is_a?(Array)
+      raise ExportError, 'Elección de herrajes inválida.' unless changes.is_a?(Hash) && !changes.empty? && changes.length <= MAX_ROLES &&
+        changes.values.all? { |fields| fields.is_a?(Hash) && fields.all? { |field, value| SETUP_FIELDS.key?(field) && (value.nil? || SETUP_FIELDS[field].call(value)) } }
+      pieces = []
+      Exporter.each_node(document['furniture']) { |node| pieces << node['id'] if node['mesh'] }
+      raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless (changes.keys - pieces).empty?
+      now = setups(model)
+      updated = setups_with(model, changes.map { |id, fields| [id, (now[id] || {}).merge(fields).compact] }.to_h)
+      operation(model, 'Tipo y altura de herrajes') { model.set_attribute(DICTIONARY, SETUPS_KEY, JSON.generate(updated)) } if updated
+      { 'setups' => setups(model) }
     end
 
     # Elige (o con `role` nil, quita la elección) para esas piezas de los muebles generados. Una operación de Deshacer;
@@ -309,14 +387,18 @@ module PlanosSanto
       raise ExportError, 'Lista de herrajes inválida.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES[placement['kind']].include?(placement['side'])
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless pieces.include?(placement['pieceId'])
       length = placement['lengthMm']
+      raise ExportError, 'Lista de herrajes inválida.' unless placement['type'].nil? || (placement['kind'] == 'runner' && placement['type'] == 'hidden')
+      raise ExportError, 'Lista de herrajes inválida.' unless placement['spec'].nil? || (placement['spec'].is_a?(String) && placement['spec'].length <= 60)
       if placement['kind'] == 'runner'
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
       elsif placement['kind'] == 'rail'
         raise ExportError, 'Largo de riel inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(RAIL_MIN, RAIL_MAX)
+      elsif placement['kind'] == 'piston'
+        raise ExportError, 'Largo de pistón inválido.' unless length.is_a?(Numeric) && length.finite? && PISTON_LENGTHS.cover?(length)
       else
         raise ExportError, 'Lista de herrajes inválida.' unless length.nil?
         height = placement['heightMm']
-        raise ExportError, 'Altura de bisagra inválida.' unless height.nil? || (height.is_a?(Numeric) && !height.is_a?(Complex) && height.finite? && height.between?(0, 10_000))
+        raise ExportError, 'Altura de bisagra inválida.' unless height.nil? || height?(height)
       end
       raise ExportError, 'Ubicación de herraje inválida.' unless matrix?(placement['matrix'])
     end
@@ -342,12 +424,13 @@ module PlanosSanto
     end
 
     # Una definición por forma y largo, reutilizada entre muebles y colocaciones.
-    def definition(model, kind, length)
+    def definition(model, kind, length, type = nil)
       # Los rieles de la 0.8.63 eran más anchos: llevan otra clave para no reutilizar su forma.
-      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{length.round}#{'-18' if kind == 'rail'}"
+      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{"#{type}-" if type}#{length.round}#{'-18' if kind == 'rail'}"
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
-      created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · #{kind == 'rail' ? 'Riel' : 'Corredera'} #{length.round} mm")
+      name = { 'rail' => 'Riel', 'piston' => 'Pistón' }.fetch(kind, type == 'hidden' ? 'Corredera oculta' : 'Corredera')
+      created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · #{name} #{length.round} mm")
       created.set_attribute(DICTIONARY, 'definition', key)
       created.set_attribute(DICTIONARY, 'version', VERSION)
       if kind == 'hinge'
@@ -355,10 +438,19 @@ module PlanosSanto
         box(created.entities, *HINGE_ARM)
         box(created.entities, *HINGE_PLATE)
       else
-        shape = kind == 'rail' ? RAIL : RUNNER
-        box(created.entities, [0.0, -shape[:half], 0.0], [length.to_f, shape[:half], shape[:height]])
+        solids(kind, length, type).each { |low, high| box(created.entities, low, high) }
       end
       created
+    end
+
+    # Las cajas de una corredera, un riel o un pistón, en sus ejes. La vista previa de la herramienta dibuja las mismas.
+    def solids(kind, length, type = nil)
+      if kind == 'piston'
+        joint = length * PISTON[:part]
+        return [[PISTON[:body], 0.0, joint], [PISTON[:rod], joint, length.to_f]].map { |half, from, to| [[from, -half, -half], [to, half, half]] }
+      end
+      shape = kind == 'rail' ? RAIL : type == 'hidden' ? HIDDEN_RUNNER : RUNNER
+      [[[0.0, -shape[:half], 0.0], [length.to_f, shape[:half], shape[:height]]]]
     end
 
     def point(values)

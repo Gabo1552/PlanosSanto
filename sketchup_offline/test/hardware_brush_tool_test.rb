@@ -113,7 +113,7 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;click(*door);bar('Derecha');click(*door)
     assert_equal({'hinge'=>2},kinds)
     assert_equal ['right'],drawn.map { |item| item.get_attribute(D,'side') }.uniq
-    assert_equal({'kind'=>'door','side'=>'right'},@saved.last)
+    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto'},@saved.last)
     # Tocar la bisagra dibujada vale por su puerta.
     hinge=drawn.first;box=@model.entities.grep(Sketchup::Group).last
     @tool.onKeyDown(39,0,0,@view)
@@ -183,7 +183,7 @@ class HardwareBrushToolTest < Minitest::Test
     assert_equal 'door',@tool.kind
     @tool.onKeyDown(9,0,0,@view);assert_equal 'drawer',@tool.kind
     refute @tool.onKeyDown(37,0,0,@view),'El lado es solo de las puertas'
-    2.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
+    3.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
     @tool.onKeyDown(9,0,0,@view);assert_equal 'door',@tool.kind
     @tool.onKeyDown(37,0,0,@view);assert_equal 'left',@tool.hinge_side
     @tool.onKeyDown(37,0,0,@view);assert_equal 'auto',@tool.hinge_side
@@ -195,12 +195,92 @@ class HardwareBrushToolTest < Minitest::Test
 
   def test_the_bar_fits_and_never_paints
     @tool.activate;@tool.draw(@view)
-    assert_equal %w[Puerta Cajón Corrediza Quitar Automático Izquierda Derecha],@tool.ui_layout(@view)[:items].map { |item| item[3] }
+    assert_equal [*%w[Puerta Cajón Corrediza Pistón Quitar Automático Izquierda Derecha Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].map { |item| item[3] }
     narrow=HerrajesView.new(@picker);narrow.define_singleton_method(:vpwidth) { 380 }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
-    bar('Cajón');assert_equal 4,@tool.ui_layout(@view)[:items].length,'Sin franja de lados'
+    # Los títulos de los grupos no son botones, y sin lugar se van.
+    assert_equal %w[Cierre Altura],@tool.ui_layout(@view)[:bands][:groups].map(&:first)
+    rects=@tool.ui_layout(@view)[:items].last(7).map { |item| item[2] };rects.each_cons(2) { |a,b| assert a[2]<=b[0] }
+    assert_nil @tool.ui_layout(narrow)[:bands][:groups]
+    bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(5).map { |item| item[3] }
+    @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
+    bar('Corrediza');assert_equal 5,@tool.ui_layout(@view)[:items].length,'Sin franja'
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
+  end
+
+  # ---- 0.8.65: tipo, cierre, alturas y pistones.
+  def setups;PlanosSanto::HardwareModel.setups(@model);end
+  # Contesta el cuadro de SketchUp con esos valores y devuelve lo que preguntó.
+  def answering(values)
+    asked=[];ui=Module.new;ui.define_singleton_method(:inputbox) { |labels,defaults,title| asked << [labels,defaults,title];values }
+    old=Object.const_defined?(:UI) ? Object.const_get(:UI) : nil
+    Object.send(:remove_const,:UI) if old
+    Object.const_set(:UI,ui)
+    yield;asked
+  ensure
+    Object.send(:remove_const,:UI) if Object.const_defined?(:UI)
+    Object.const_set(:UI,old) if old
+  end
+  def bottoms(kind='runner');drawn.select { |item| item.get_attribute(D,'kind')==kind }.map { |item| (item.transformation.to_a[14]*25.4).round(1) }.uniq.sort;end
+  def test_a_hidden_runner_is_another_shape_at_another_height
+    @tool.activate;bar('Cajón');click(*front)
+    assert_equal [34.0],bottoms;assert_equal({id(*front)=>{'close'=>'common','runner'=>'telescopic'}},setups)
+    assert_equal ['Planos Santo · Corredera 500 mm'],drawn.map { |item| item.definition.name }.uniq
+    bar('Oculta');bar('Suave');hover(*front)
+    assert_match(/Par de correderas ocultas de 500 mm, cierre suave/,@events.last['message'])
+    click(*front)
+    assert_equal({'runner'=>2},kinds);assert_equal [14.0],bottoms
+    assert_equal ['Planos Santo · Corredera oculta 500 mm'],drawn.map { |item| item.definition.name }.uniq
+    assert_equal({id(*front)=>{'close'=>'soft','runner'=>'hidden'}},setups)
+    assert_equal({id(*front)=>'hidden 10'},PlanosSanto::HardwareModel.status(@model)[0]['specs'])
+    @model.undo!
+    assert_equal 'telescopic',setups[id(*front)]['runner'];assert_equal [34.0],bottoms
+  end
+  def test_heights_by_hand_ask_and_are_kept
+    @tool.activate;bar('Cajón');bar('A mano')
+    asked=answering(['100,5']) { click(*front) }
+    assert_equal [['30']],asked.map { |row| row[1] };assert_equal [104.5],bottoms
+    # Con la altura automática, la escrita se conserva; vacío, vuelve la de siempre.
+    bar('Automática');click(*front);assert_equal [104.5],bottoms
+    bar('A mano');answering(['']) { click(*front) };assert_equal [34.0],bottoms;refute setups[id(*front)].key?('height')
+    count=starts;answering(false) { click(*front) };assert_equal count,starts;assert_match(/No se cambió nada/,@events.last['message'])
+    [['9999'],['abc'],['-5']].each { |bad| answering(bad) { click(*front) };assert @events.last['error'],bad.inspect }
+    assert_equal count,starts
+    bar('Puerta');answering(%w[300 80]) { click(*door) }
+    assert_equal [80.0,300.0],drawn.map { |item| item.get_attribute(D,'heightMm') }.compact.sort
+    answering(%w[80 100]) { click(*door) };assert_match(/menos de 60 mm/,@events.last['error'])
+  end
+  def test_heights_by_hand_win_over_the_guide_until_they_are_emptied
+    @known={'id'=>id(@furniture),'name'=>'M01','hinges'=>{id(*door)=>{'side'=>'left','heights'=>[90,250]}}}
+    @tool.activate;bar('A mano')
+    asked=answering(%w[70 310]) { click(*door) };assert_equal %w[90 250],asked[0][1]
+    assert_equal [70.0,310.0],setups[id(*door)]['heights']
+    answering(['','']) { click(*door) }
+    assert_equal [[],[95.0,285.0]],[setups[id(*door)]['heights'],drawn.map { |item| item.get_attribute(D,'heightMm') }.sort]
+  end
+  def test_pistons_go_on_a_lift_up_door_with_the_hinges_on_top
+    @tool.activate;bar('Pistón');hover(*door)
+    assert_match(/2 pistones y 2 bisagras arriba/,@events.last['message']);@tool.draw(@view)
+    click(*door)
+    assert_equal({'hinge'=>2,'piston'=>2},kinds);assert_equal({id(*door)=>'door'},roles)
+    assert_equal ['top'],drawn.select { |item| item.get_attribute(D,'kind')=='hinge' }.map { |item| item.get_attribute(D,'side') }.uniq
+    assert_equal({'lift'=>true,'pistons'=>'both'},setups[id(*door)])
+    row=PlanosSanto::HardwareModel.status(@model)[0];assert_equal [2,2,{}],row.values_at('hinges','pistons','sides')
+    bar('Izquierda');answering(%w[300 120]) { bar('A mano');click(*door) }
+    assert_equal({'hinge'=>2,'piston'=>1},kinds);assert_equal [300.0,120.0],setups[id(*door)]['pistonAt']
+    answering(%w[100 90]) { click(*door) };assert_match(/no entra así/,@events.last['error'])
+    # Como puerta común pierde los pistones; Quitar olvida todo.
+    bar('Puerta');bar('Automática');click(*door)
+    assert_equal({'hinge'=>2},kinds);assert_equal({'close'=>'common'},setups[id(*door)])
+    bar('Quitar');click(*door);assert_empty setups
+  end
+  def test_what_another_version_saved_stays
+    @model.set_attribute(D,'setups_v1',JSON.generate(id(*front)=>{'marca'=>'X','runner'=>'futura'},'77'=>{'close'=>'soft','otro'=>1}))
+    @tool.activate;bar('Cajón');click(*front)
+    assert_equal({id(*front)=>{'marca'=>'X','close'=>'common','runner'=>'telescopic'},'77'=>{'close'=>'soft','otro'=>1}},JSON.parse(@model.get_attribute(D,'setups_v1')))
+    @model.set_attribute(D,'setups_v1','{roto');before=@model.state
+    click(*front);assert_match(/No se sobrescribieron/,@events.last['error']);assert_equal before,@model.state
   end
 
   # Revisión 0.8.63: los costados de la caja no son los laterales del mueble, aunque no se llamen «cajón».

@@ -1850,7 +1850,8 @@ module PlanosSanto
     # Line widths in logical pixels too: a 1 px border is 1/2/2 px at 100/150/200 %.
     def line_px(width);[(width*ui_scale).round,1].max;end
     # 0.8.63: lo que cambia entre las barras de la vista (Pintar y Herrajes): pestañas, título, ayuda y la franja clara
-    # con sus opciones ({label:, items:[[clave, texto]]}, nil sin franja).
+    # con sus opciones ({label:, items:[[clave, texto]]}, nil sin franja). 0.8.65: un [nil, texto] entre las opciones es el
+    # título del grupo que sigue.
     def ui_tabs;TABS;end
     def ui_title;'PINTAR';end
     def ui_keys;'Tab cambia · Esc termina';end
@@ -1891,15 +1892,25 @@ module PlanosSanto
         sub_h=SUB_HEIGHT*s;bands[:sub]=[0.0,top_h,width,top_h+sub_h];bottom=top_h+sub_h
         label=row[:label];size=COUNT_SIZE*s;gap=COUNT_GAP*s
         # Un número va en un cuadrado; una palabra, en un botón a su medida.
-        sizes=row[:items].map { |_,text| text.length>1 ? text_width(view,text,TEXT_SIZE,true)+2*gap+gap : size }
+        list=row[:items]
+        measure=lambda { |rows| rows.map { |key,text| key.nil? ? text_width(view,text,TEXT_SIZE,true)+3*gap : text.length>1 ? text_width(view,text,TEXT_SIZE,true)+2*gap+gap : size } }
+        sizes=measure.call(list)
         lead=text_width(view,label)+gap*2;group=lead+sizes.sum+(sizes.length-1)*gap
-        (label=nil;group-=lead;lead=0) if group>width-2*margin
+        if group>width-2*margin
+          # Sin lugar: primero se van los títulos; si igual no entra, los botones se achican parejo.
+          list=list.select(&:first);sizes=measure.call(list)
+          label=nil;lead=0;group=sizes.sum+(sizes.length-1)*gap;room=width-2*margin-(sizes.length-1)*gap
+          (sizes=sizes.map { |own| own*room/sizes.sum };group=width-2*margin) if sizes.sum>room
+        end
         left=[(width-group)/2,margin].max
         bands[:sub_label]=[label,left,top_h+sub_h/2] if label
         left+=lead
-        row[:items].each_with_index do |(key,text),index|
+        list.each_with_index do |(key,text),index|
           y=top_h+(sub_h-size)/2
-          items << [:count,key,[left,y,left+sizes[index],y+size],text];left+=sizes[index]+gap
+          if key.nil? then (bands[:groups] ||= []) << [text,left+gap,top_h+sub_h/2]
+          else items << [:count,key,[left,y,left+sizes[index],y+size],text]
+          end
+          left+=sizes[index]+gap
         end
       end
       bands[:top_bottom]=bottom
@@ -1943,6 +1954,7 @@ module PlanosSanto
         case name
         when :top,:sub,:strip then [name,value.map(&:round)]
         when :sub_label then [name,[value[0],value[1].round,value[2].round]]
+        when :groups then [name,value.map { |text,x,y| [text,x.round,y.round] }]
         when :empty then [name,[value[0].round,value[1].round,value[2]]]
         when :top_bottom then [name,value.round]
         else [name,value]
@@ -2158,6 +2170,7 @@ module PlanosSanto
       if bands[:sub]
         fill(view,bands[:sub],SUB_BAND,240)
         label,x,y=bands[:sub_label];draw_label(view,label,x,y,DARK_TEXT,bold:true,align: :left) if label
+        (bands[:groups] || []).each { |text,at,middle| draw_label(view,text,at,middle,DARK_TEXT,bold:true,align: :left) }
       end
       if bands[:strip]
         fill(view,bands[:strip],BAND,245)
@@ -2180,7 +2193,7 @@ module PlanosSanto
         active=bar_active?(key)
         fill(view,rect,active ? [255,255,255] : hover ? COUNT_HOVER : COUNT_FILL)
         outline(view,rect,active ? ORANGE : COUNT_LINE,line_px(active ? 2 : 1))
-        draw_label(view,label,cx,cy,DARK_TEXT,size:label.length>1 ? TEXT_SIZE : COUNT_TEXT,bold:active)
+        draw_label(view,label.length>1 ? fit_text(view,label,width-2*s) : label,cx,cy,DARK_TEXT,size:label.length>1 ? TEXT_SIZE : COUNT_TEXT,bold:active)
       when :none
         active=material_missing?
         fill(view,rect,[250,250,250])

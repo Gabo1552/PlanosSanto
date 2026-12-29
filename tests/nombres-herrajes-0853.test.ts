@@ -161,7 +161,7 @@ describe('0.8.53 · fichas de herraje',()=>{
 
 describe('0.8.53 · mueble poco profundo',()=>{
  it('el par va en Herrajes, CSV, paquete de obra y hoja A4, sin SKU ni largo y con el motivo',()=>{
-  const {f,real}=build('Mesa de luz',MESA,true),pieces=rows(f,id=>real.get(id)!),catalog=[ficha('c','Corredera telescópica 300 mm'),ficha('t','Tirador')],name='Par de correderas (largo a definir: no entra la de 300 mm)';
+  const {f,real}=build('Mesa de luz',MESA,true),pieces=rows(f,id=>real.get(id)!),catalog=[ficha('c','Corredera telescópica 300 mm'),ficha('t','Tirador')],name='Par de correderas telescópicas (largo a definir: no entra la de 300 mm)';
   const {lines,notes}=computeHardware({pieces},[f],catalog),line=lines.find(l=>l.kind==='runner')!;
   expect(line).toMatchObject({name,quantity:3,unit:'par',lengthMm:null,ficha:null,warning:'Sin largo de corredera'});
   expect(notes).toEqual(['Mesa de luz: 321 mm de profundidad no alcanzan para una corredera de 300 mm.']);

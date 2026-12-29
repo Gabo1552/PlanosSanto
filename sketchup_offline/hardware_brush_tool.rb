@@ -10,12 +10,23 @@ module PlanosSanto
   # es UNA operación (Ctrl+Z); volver a tocar la pieza la rehace y «Quitar» los saca. Dónde va cada herraje lo calcula
   # HardwarePlan y lo dibuja HardwareModel. Probado con dobles de la API: se valida en SketchUp real.
   class HardwareBrushTool < SmartPaintTool
-    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['remove','Quitar']].freeze
+    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['piston','Pistón'],['remove','Quitar']].freeze
     KIND_NAMES=KIND_TABS.to_h.freeze
     SIDE_OPTIONS=[['auto','Automático'],['left','Izquierda'],['right','Derecha']].freeze
+    # 0.8.65: lo que se elige en la franja de abajo. Las claves llevan delante de qué opción son.
+    CLOSE_OPTIONS=[['close:common','Común'],['close:soft','Suave']].freeze
+    RUNNER_OPTIONS=[['runner:telescopic','Telescópica'],['runner:hidden','Oculta']].freeze
+    PISTON_OPTIONS=[['pistons:both','Dos'],['pistons:left','Izquierda'],['pistons:right','Derecha']].freeze
+    HEIGHT_OPTIONS=[['heights:auto','Automática'],['heights:hand','A mano']].freeze
+    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand]}.freeze
+    HINTS={'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
+           'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja. Confirmá las medidas con su ficha.',
+           'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
+           'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.'}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',
            'drawer'=>'Tocá el frente de un cajón: le pone el par de correderas que entra.',
            'sliding'=>'Tocá una puerta corrediza: le pone el riel de arriba y el de abajo.',
+           'piston'=>'Tocá una puerta que abre hacia arriba: le pone los pistones y las bisagras arriba.',
            'remove'=>'Tocá una puerta o un frente para sacarle los herrajes.'}.freeze
     NOTHING='No tiene herrajes.'
     GONE='La pieza ya no existe; apuntala de nuevo.'
@@ -33,6 +44,7 @@ module PlanosSanto
     def initialize(model,on_event:,guard:,options:{},furniture_for:nil,on_placed:nil,remember:nil)
       @kind=KIND_NAMES.key?(options['kind']) ? options['kind'] : 'door'
       @hinge_side=SIDE_OPTIONS.to_h.key?(options['side']) ? options['side'] : 'auto'
+      @choice=CHOICES.to_h { |name,values| [name,values.include?(options[name]) ? options[name] : values.first] }
       @furniture_for=furniture_for;@on_placed=on_placed;@ghost=[]
       super(model,service:MaterialSampleTool::ReadOnlyContext.new,options:{'mode'=>'hardware','side'=>'front','immediate'=>true},on_event:on_event,guard:guard,remember:remember,swatches:lambda { |_mode| [] })
     end
@@ -53,21 +65,28 @@ module PlanosSanto
     def ui_on?;in_view? && immediate?;end
     def ui_tabs;KIND_TABS;end
     def ui_title;'HERRAJES';end
-    def ui_options;{label:'Bisagras del lado',items:SIDE_OPTIONS} if @kind=='door';end
+    def ui_options
+      case @kind
+      when 'door' then {label:'Lado',items:SIDE_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
+      when 'drawer' then {label:'Tipo',items:RUNNER_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
+      when 'piston' then {label:'Pistones',items:PISTON_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
+      end
+    end
     def ui_layout(view)
       @ui_layout=nil unless @ui_kind==@kind;@ui_kind=@kind
       super
     end
-    def bar_active?(key);[@kind,@hinge_side].include?(key);end
+    def bar_active?(key);[@kind,@hinge_side].include?(key) || @choice.any? { |name,value| key=="#{name}:#{value}" };end
     def bar_hint(key)
-      TOUCH[key] || {'auto'=>'Automático: del lado donde está el lateral.','left'=>'Bisagras a la izquierda, mirando el mueble de frente (tecla ←).',
+      TOUCH[key] || HINTS[key] || {'auto'=>'Automático: del lado donde está el lateral.','left'=>'Bisagras a la izquierda, mirando el mueble de frente (tecla ←).',
                      'right'=>'Bisagras a la derecha, mirando el mueble de frente (tecla →).'}.fetch(key,'')
     end
     def ui_hint(item);item[0]==:band ? TOUCH[@kind] : bar_hint(item[1]);end
     def ui_click(item)
       return if item[0]==:band
       verify_guard!
-      KIND_NAMES.key?(item[1]) ? choose_kind(item[1]) : choose_side(item[1])
+      return choose_kind(item[1]) if KIND_NAMES.key?(item[1])
+      item[1].include?(':') ? choose(*item[1].split(':')) : choose_side(item[1])
     end
     def choose_kind(kind)
       clear;@last_error=nil;@kind=kind
@@ -77,7 +96,11 @@ module PlanosSanto
       clear;@last_error=nil;@hinge_side=side
       remember!;emit("Bisagras del lado: #{SIDE_OPTIONS.to_h[side].downcase}. #{TOUCH['door']}")
     end
-    def remember!;@remember.call('kind'=>@kind,'side'=>@hinge_side) if @remember;end
+    def choose(name,value)
+      clear;@last_error=nil;@choice=@choice.merge(name=>value)
+      remember!;emit("#{HINTS["#{name}:#{value}"]} #{TOUCH[@kind]}")
+    end
+    def remember!;@remember.call({'kind'=>@kind,'side'=>@hinge_side}.merge(@choice)) if @remember;end
 
     def onKeyDown(key,repeat,flags,view)
       modifier_key!(key,true);flags=key_flags(key,flags)
@@ -123,7 +146,7 @@ module PlanosSanto
 
     # ---- La cuenta para la pieza apuntada, una vez por pieza mientras no cambie nada.
     def plan_for(target,view=nil)
-      key=[target['pieceId'],@kind,@hinge_side,@generation,open_key]
+      key=[target['pieceId'],@kind,@hinge_side,@choice,@typed,@generation,open_key]
       return @plan[1] if @plan && @plan[0]==key
       result=begin
         raise ExportError,GONE unless target['_instances'].all? { |entity| HardwareModel.live?(entity) }
@@ -137,7 +160,8 @@ module PlanosSanto
     def placement(target,view)
       known=furniture_of(target['pieceId'])
       plan=HardwarePlan.build(@kind,target['pieceId'],boxes_around(target),furniture:known && known['id'],side:@hinge_side=='auto' ? nil : @hinge_side,
-                              saved:known && known['hinges'],facing:facing(view))
+                              saved:known && known['hinges'],facing:facing(view),
+                              setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons']}.merge(@typed || {}))
       name=(known && known['name']) || name_of(target['_instances'],plan[:furniture])
       plan.merge(name:name,placed:drawn(plan[:parts]).length)
     end
@@ -175,9 +199,9 @@ module PlanosSanto
     end
     def drawn_text(items)
       count=items.group_by { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind') }.transform_values(&:length)
-      [['hinge','bisagra'],['runner','corredera'],['rail','riel']].filter_map do |kind,word|
+      [['hinge','bisagra'],['runner','corredera'],['rail','riel'],['piston','pistón']].filter_map do |kind,word|
         n=count[kind];next unless n
-        "#{n} #{n==1 ? word : kind=='rail' ? 'rieles' : "#{word}s"}"
+        "#{n} #{n==1 ? word : {'rail'=>'rieles','piston'=>'pistones'}[kind] || "#{word}s"}"
       end.join(' y ')
     end
 
@@ -240,8 +264,7 @@ module PlanosSanto
     # Las aristas de las formas que va a dibujar HardwareModel, en su lugar del modelo.
     def ghost_lines(placement)
       m=placement['matrix'];m=m[0,12]+m[12,3].map { |n| n/MM }+[1.0]
-      shape={'runner'=>HardwareModel::RUNNER,'rail'=>HardwareModel::RAIL}[placement['kind']]
-      boxes=shape ? [[[0.0,-shape[:half],0.0],[placement['lengthMm'].to_f,shape[:half],shape[:height]]]] : SHAPES['hinge']
+      boxes=SHAPES[placement['kind']] || HardwareModel.solids(placement['kind'],placement['lengthMm'],placement['type'])
       boxes.flat_map do |low,high|
         corners=[0,1].product([0,1],[0,1]).map { |x,y,z| world_point([[low,high][x][0],[low,high][y][1],[low,high][z][2]].map { |n| n/MM },m) }
         BOX_EDGES.flat_map { |a,b| [corners[a],corners[b]] }
@@ -289,6 +312,7 @@ module PlanosSanto
       return lines << [plan[:error],colors[:bad],{role: :bad}] if plan[:error]
       return lines << [plan[:neutral],colors[:plain],{role: :plain}] if plan[:neutral]
       lines << tip_row([["→ #{plan[:text]}",:good]],colors)
+      lines << [plan[:detail],colors[:muted],{role: :muted}] if plan[:detail]
       lines << tip_row([[plan[:note],:note]],colors,:note) if plan[:note]
       lines << tip_row([['Ya tiene: el clic los rehace',:muted]],colors,:muted) if plan[:placed].to_i>0
       lines
@@ -313,13 +337,53 @@ module PlanosSanto
       plan=plan_for(target,view)
       raise ExportError,plan[:error] if plan[:error]
       return say(plan[:neutral],view) if plan[:neutral]
-      text=@kind=='remove' ? take_off(plan) : put_on(plan)
-      @generation+=1;@last_error=nil
-      @on_placed.call if @on_placed
-      say(text,view)
+      return place_by_hand(target,plan,view) if @kind!='remove' && by_hand?
+      finish(@kind=='remove' ? take_off(plan) : put_on(plan),view)
     rescue StandardError=>error
       reason=error.is_a?(ExportError) ? error.message : "SketchUp no pudo hacerlo (#{error.class})."
       emit(@kind=='remove' ? 'No se quitó nada.' : 'No se puso ningún herraje.',error:reason);invalidate(view)
+    end
+    def finish(text,view)
+      @generation+=1;@last_error=nil
+      @on_placed.call if @on_placed
+      say(text,view)
+    end
+    def by_hand?;@choice['heights']=='hand' && %w[door drawer piston].include?(@kind);end
+    # 0.8.65: la altura escrita. El cuadro es modal: al volver se verifica y se mide todo otra vez.
+    def place_by_hand(target,plan,view)
+      typed=ask_heights(plan) or return say('No se cambió nada.',view)
+      verify_guard!
+      @pick_cache=nil;@plan=nil;@typed=typed
+      again=plan_for(target,view)
+      raise ExportError,again[:error] if again[:error]
+      finish(put_on(again),view)
+    ensure
+      @typed=nil;@plan=nil
+    end
+    # Lo elegido para esa pieza, o nil si se cancela. Todo vacío: vuelve a la altura automática.
+    def ask_heights(plan)
+      raise ExportError,'Esta versión de SketchUp no permite preguntar la altura. Cambiala en Herrajes.' unless defined?(UI) && UI.respond_to?(:inputbox)
+      now,labels=case @kind
+                 when 'door' then [plan[:heights],plan[:heights].each_index.map { |i| "Bisagra #{i+1}, desde abajo (mm)" }]
+                 when 'drawer' then [[plan[:height]],['Desde abajo del frente (mm)']]
+                 else [plan[:pistonAt],['En el lateral, desde arriba (mm)','En la puerta, desde arriba (mm)']]
+                 end
+      title={'door'=>'Altura de las bisagras','drawer'=>'Altura de las correderas','piston'=>'Altura de los pistones'}[@kind]
+      answer=UI.inputbox(labels,now.map { |n| HardwarePlan.text(n) },"#{title} (vacío: automática)")
+      return nil unless answer.is_a?(Array)
+      answer=answer.map { |text| text.to_s.strip }
+      return {'door'=>{'heights'=>[]},'drawer'=>{'height'=>nil},'piston'=>{'pistonAt'=>nil}}[@kind] if answer.all?(&:empty?)
+      values=answer.map { |text| text.match?(/\A\d{1,4}(?:[.,]\d+)?\z/) ? text.tr(',','.').to_f.round(1) : raise(ExportError,"«#{text}» no es una medida en mm.") }
+      if @kind=='piston'
+        raise ExportError,"El pistón no entra así: en el lateral va más abajo que en la puerta, por lo menos #{HardwarePlan::PISTON[:apart]} mm, y los dos dentro de los #{HardwarePlan.text(plan[:tall])} mm de la puerta." unless HardwarePlan.piston_at?(values,plan[:tall])
+        return {'pistonAt'=>values}
+      end
+      low,high=plan[:limits];bad=values.find { |value| value<low || value>high }
+      raise ExportError,"#{HardwarePlan.text(bad)} mm no sirve: va entre #{HardwarePlan.text(low)} y #{HardwarePlan.text(high)}." if bad
+      return {'height'=>values[0]} if @kind=='drawer'
+      near=HardwarePlan::HINGE_APART;values=values.sort
+      raise ExportError,"Dos bisagras quedan a menos de #{near} mm una de otra." if values.each_cons(2).any? { |a,b| b-a<near }
+      {'heights'=>values}
     end
     def say(text,view)
       clear;flash_status!(text);emit(text)
@@ -328,7 +392,8 @@ module PlanosSanto
     def put_on(plan)
       # La puerta se cuenta una vez, por su pieza más alta; las otras quedan como parte de ella y la ventana la mide entera.
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
-                          roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind))
+                          roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind=='piston' ? 'door' : @kind),
+                          setups:{plan[:lead]=>plan[:setup].empty? ? nil : plan[:setup]})
       "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}. Tocá otra; Ctrl+Z deshace."
     end
     def take_off(plan)
@@ -341,6 +406,15 @@ module PlanosSanto
       onMouseMove(nil,x,y,view) if view && x && y && @mouse!=[x,y]
       target=@target
       if target
+        if %w[door drawer piston].include?(@kind) && !by_hand?
+          menu.add_item('Poner a otra altura…') do
+            menu_action(view) do
+              plan=plan_for(target,view)
+              raise ExportError,plan[:error] if plan[:error]
+              place_by_hand(target,plan,view)
+            end
+          end
+        end
         menu.add_item('Ocultar esta pieza') { menu_action(view) { hide_piece!(target) } }
       end
       menu.add_item('Mostrar las piezas ocultadas') { menu_action(view) { show_hidden! } } unless hidden_by_tool.empty?

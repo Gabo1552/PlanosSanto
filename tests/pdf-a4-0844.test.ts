@@ -46,7 +46,7 @@ describe('FUN-07 · herrajes en la hoja A4 de cada mueble',()=>{
    expect(furnitureHardware(f2,{catalog}).map(l=>[l.name,l.quantity,l.unit])).toEqual([...fromList,...manual]);
   }
   expect(furnitureHardware(placard()).map(l=>[l.name,hardwareQuantity(l)])).toEqual([['Bisagra cazoleta 35 mm','7 u'],['Tirador','2 u']]);
-  expect(furnitureHardware(bajo()).map(l=>[l.name,hardwareQuantity(l)])).toEqual([['Par de correderas 500 mm','2 pares'],['Tirador','2 u']]);
+  expect(furnitureHardware(bajo()).map(l=>[l.name,hardwareQuantity(l)])).toEqual([['Par de correderas telescópicas 500 mm','2 pares'],['Tirador','2 u']]);
   expect(hardwareQuantity({quantity:1,unit:'par'})).toBe('1 par');
  });
  it('lo elegido por pieza manda sobre el nombre; sin leerlo, salen por el nombre como el CSV',async()=>{
@@ -57,7 +57,7 @@ describe('FUN-07 · herrajes en la hoja A4 de cada mueble',()=>{
   (globalThis as {window?:unknown}).window??={}; // bridge.ts se registra en window al importarse
   const {loadA4Hardware}=await import('../sketchup_offline/ui/hardwareState');
   const failing=await loadA4Hardware(()=>Promise.reject(new Error('falla sintética')),()=>Promise.reject(new Error('sin biblioteca')));
-  expect(failing).toEqual({roles:{},catalog:[]});
+  expect(failing).toEqual({roles:{},catalog:[],setups:{}});
   expect(furnitureHardware(placard(),failing)).toEqual(furnitureHardware(placard()));
   const read=await loadA4Hardware(async()=>({status:[],roles:{'202/3':'none'}}),async()=>[item('h1','Bisagra cazoleta codo 0')]);
   expect(furnitureHardware(placard(),read).map(l=>[l.name,l.quantity])).toEqual([['Bisagra cazoleta codo 0',5],['Tirador',1]]);
@@ -111,7 +111,7 @@ describe('SAL-08 · el listado se compacta antes de pasar a la hoja 2 y solo pas
   expect(composed.pageRows).toHaveLength(composed.rows.length);expect(composed.hardwareBox).toBeDefined();
   const {bytes,pages}=await createOfflinePdfPages(single(f),regular,mono);
   expect(pages.map(p=>p.label)).toEqual(['1']);
-  const text=pdftotext(bytes);expect(text).toContain(NOTES_TITLE);expect(text).toContain('Par de correderas 500 mm 2 pares');
+  const text=pdftotext(bytes);expect(text).toContain(NOTES_TITLE);expect(text).toContain('Par de correderas telescópicas 500 mm 2 pares');
  },60000);
  it('si aun así no entra, pasan solo las últimas filas y la hoja 1 dice cuáles siguen',async()=>{
   const {f,composed}=first(bajo(),c=>c.detailMode==='rows');

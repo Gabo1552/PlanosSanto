@@ -13,17 +13,18 @@ class HardwarePlanTest < Minitest::Test
   def box(id,name,size,at);{id:id,name:name,min:[0,0,0],max:size,matrix:I+at.map(&:to_f)+[1.0]};end
   def boxes(row);row['boxes'].map { |b| {id:b['id'],name:b['name'],min:b['min'],max:b['max'],matrix:b['matrix']} };end
   def assert_same(expected,actual,label)
-    key=->(p) { [p['kind'],p['kind']=='runner' ? p['side'] : p['heightMm']] }
+    key=->(p) { [p['kind'],%w[runner piston].include?(p['kind']) ? p['side'] : p['heightMm'] || p['matrix'][12,3].map { |n| n.round(1) }].flatten }
     a=expected.sort_by(&key);b=actual.sort_by(&key)
-    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm') },label
+    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','type','spec') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','type','spec') },label
     a.zip(b).each { |x,y| x['matrix'].zip(y['matrix']).each { |m,n| assert_in_delta m,n,0.02,label } }
   end
   def test_every_door_and_drawer_gets_what_the_window_would_place
     CASES.each do |row|
       row['placements'].group_by { |p| p['pieceId'] }.each do |id,expected|
-        kind=expected[0]['kind']=='hinge' ? 'door' : 'drawer'
+        setups=row['setups'] || {}
+        kind=expected[0]['kind']=='runner' ? 'drawer' : (setups[id] || {})['lift'] ? 'piston' : 'door'
         # Con el mueble de la guía y sin conocerlo: el frente y el lado salen solos.
-        [row['furniture'],nil].each { |f| assert_same expected,P.build(kind,id,boxes(row),furniture:f)[:placements],"#{row['name']} #{id} #{f.inspect}" }
+        [row['furniture'],nil].each { |f| assert_same expected,P.build(kind,id,boxes(row),furniture:f,setups:setups)[:placements],"#{row['name']} #{id} #{f.inspect}" }
       end
     end
   end
@@ -100,6 +101,21 @@ class HardwarePlanTest < Minitest::Test
     thick=[box('9/8/1','Placa',[400,18,680],[18,20,20]),box('9/8/2','Placa',[400,18,680],[18,38,20])]
     assert_equal [2,400],P.build('sliding','9/8/1',body+thick).then { |r| [r[:parts].length,r[:length]] }
     assert_match(/no sirve para un riel/,refused('sliding',box('9/4','Hoja',[90,18,680],[18,20,20])))
+  end
+  # 0.8.65: una rebatible de alacena: 600 de ancho y 360 de alto, entre dos laterales.
+  def test_pistons_join_the_side_panel_and_the_door
+    cabinet=[box('9/1','Lateral',[18,300,360],[0,0,0]),box('9/2','Lateral',[18,300,360],[582,0,0]),box('9/3','Techo',[564,300,18],[18,0,342])];leaf=box('9/4','Puerta',[596,18,356],[2,-18,2])
+    plan=P.build('piston','9/4',cabinet+[leaf],choice:{'pistons'=>'both'})
+    assert_equal ['2 pistones y 2 bisagras arriba',nil,[250.0,90.0]],plan.values_at(:text,:note,:pistonAt)
+    # Puntas: en el lateral a 250 de arriba y 45 adentro; en la puerta a 90 y 10. Arranca a 12 del lateral.
+    plan[:placements].last(2).zip([30.0,570.0]).each do |p,x|
+      m=p['matrix'];tip=(0..2).map { |i| m[12+i]+m[i]*p['lengthMm'] }
+      [[m[12,3],[x,45.0,108.0]],[tip,[x,10.0,268.0]]].each { |got,want| got.zip(want).each { |a,b| assert_in_delta b,a,0.5 } }
+    end
+    assert_equal [[110.0+2,0.0,358.0],[486.0+2,0.0,358.0]],plan[:placements].first(2).map { |p| p['matrix'][12,3] }
+    assert_equal P::NO_TOP,P.build('piston','9/4',cabinet.first(2)+[leaf])[:note]
+    assert_equal P::NO_PISTON,refused('piston',leaf,cabinet.first(1))
+    assert_match(/no entra un pistón/,refused('piston',box('9/4','Puerta',[596,18,110],[2,-18,2]),cabinet))
   end
   def refused(kind,piece,others=body);assert_raises(PlanosSanto::ExportError) { P.build(kind,piece[:id],others+[piece]) }.message;end
   def test_what_cannot_have_hardware_says_why

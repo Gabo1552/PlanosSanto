@@ -739,6 +739,11 @@ module PlanosSanto
       {'pieceId'=>@ids['left'],'kind'=>'hinge','side'=>'left','lengthMm'=>nil,'matrix'=>[0.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,*origin,1.0]}
     end
 
+    # 0.8.65: una corredera oculta y un pistón, con la misma ubicación: acá importa que SketchUp dibuje las formas nuevas.
+    def new_shapes
+      [{'kind'=>'runner','lengthMm'=>450,'type'=>'hidden','spec'=>'hidden 10'},{'kind'=>'piston','lengthMm'=>164,'spec'=>'both 250 90'}].map { |shape| hinge.merge(shape) }
+    end
+
     def hardware_steps
       place=lambda { HardwareModel.place(@model,@session.document,[{'id'=>root_id,'placements'=>[hinge]}])['placed'] }
       hinges=lambda { HardwareModel.status(@model).sum { |row| row['hinges'] } }
@@ -751,6 +756,11 @@ module PlanosSanto
         lambda do
           place.call;removed=HardwareModel.remove(@model)['removed']
           verify(removed==1 && hinges.call==0,'Quitar herrajes no los sacó.');nil
+        end,
+        lambda do
+          HardwareModel.place(@model,@session.document,[{'id'=>root_id,'placements'=>new_shapes}]);row=HardwareModel.status(@model).first || {}
+          verify(row.values_at('runners','pistons')==[1,1],'La corredera oculta o el pistón no quedaron colocados.')
+          verify(HardwareModel.remove(@model)['removed']==2,'Quitar herrajes no sacó la corredera oculta y el pistón.');nil
         end
       ]
     end
