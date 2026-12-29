@@ -2,7 +2,13 @@
 
 Base: 0.8.60 (`cddf592`), aprobada por el taller. Estado de esta candidata: **pendiente de comprobar en SketchUp**.
 
-Antes la altura de las bisagras era fija: la primera y la última a 100 mm de las puntas y el resto parejo. No se podía cambiar ni salía impresa. El TXT, las medidas y las cantidades no cambian.
+Antes la altura de las bisagras era fija: la primera y la última a 100 mm de las puntas y el resto parejo. No se podía cambiar ni salía impresa. El TXT y las medidas no cambian.
+
+## Reglas del taller
+
+1. La primera y la última bisagra van **a 110 mm de las puntas** (antes, 100) y el resto parejo. En puertas de menos de 440 de alto se acercan, hasta 65.
+2. Cantidad por puerta: 2 hasta 900 de alto, **3 hasta 1600** (antes, hasta 1500), 4 hasta 2000 y 5 por encima. Solo cambian las puertas de 1501 a 1600: llevan una menos en la compra.
+3. Quedan confirmados los 22 mm del canto de la puerta al centro de la cazoleta y los 37 del frente del lateral al centro de la base.
 
 ## En Herrajes
 
@@ -15,7 +21,7 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 ## En el modelo
 
 1. «Colocar en el modelo» dibuja cada bisagra a la altura escrita.
-2. Si después cambiás una altura, avisa que hay que volver a colocar.
+2. Si después cambiás una altura, avisa que hay que volver a colocar. También lo avisa en los muebles con bisagras dibujadas por versiones anteriores, que estaban a 100.
 
 ## La hoja de agujeros
 
@@ -23,12 +29,14 @@ Antes la altura de las bisagras era fija: la primera y la última a 100 mm de la
 2. Trae todas las puertas con bisagras del mueble, vistas por la cara de adentro, con la altura de cada cazoleta.
 3. Trae cada lateral o divisor por la cara que se agujerea, con la altura del centro de cada base **medida desde el canto de abajo de esa pieza**.
 4. Si varias puertas llevan el mismo código y distintos agujeros, dice dónde va cada una: «a 452 de la izquierda».
-5. La hoja 1 no cambia.
+5. Un lateral con más de 16 bisagras va en varios dibujos: «parte 1 de 2».
+6. La hoja 1 no cambia, salvo la cantidad de bisagras en las puertas de 1501 a 1600.
 
 ## Límites conocidos
 
-- **Las distancias al canto son fijas:** 22 mm del canto de la puerta al centro de la cazoleta y 37 mm del frente del lateral al centro de la base. Si la puerta entra entre los laterales, a los 37 se les suma lo que entra. Confirmarlas con la bisagra que se usa antes de agujerear.
-- La cantidad de bisagras sigue saliendo del alto de la puerta. No se puede cambiar.
+- **Las distancias al canto son fijas:** 22 mm del canto de la puerta al centro de la cazoleta y 37 mm del frente del lateral al centro de la base. Si la puerta entra entre los laterales, a los 37 se les suma lo que entra.
+- La cantidad de bisagras sale del alto de la puerta. No se puede cambiar a mano.
+- Se dibuja siempre codo 0 (puerta que tapa el lateral entero). Para media solapa (codo 9) y puerta inserta (codo 18) la lista de compra todavía no dice qué codo lleva.
 - Si la puerta cambia y las alturas escritas ya no sirven (otra cantidad de bisagras, o alguna queda fuera de la puerta), vuelven las automáticas y lo avisa.
 - Las puertas rebatibles llevan las bisagras arriba y la extensión las calcula de costado. La hoja lo avisa si la puerta es más ancha que alta.
 - Una guía con esta hoja no abre en versiones anteriores a la 0.8.61. Si no se usa, la guía sigue abriendo.

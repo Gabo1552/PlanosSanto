@@ -57,14 +57,14 @@ test('cambiar una altura: se dibuja ahí, avisa si después cambia y la hoja de 
  await bar.locator('.name-proposals-axes summary').click();const front=bar.getByLabel('Frente local',{exact:true});await front.selectOption('0,1');await front.selectOption('1,-1');await bar.getByRole('button',{name:'Descartar',exact:true}).click();
  expect(await exported(page,info.outputDir)).not.toContain('AGUJEROS PARA BISAGRAS');
  await rail(page,'Herrajes').click();const view=page.locator('section.hardware'),doors=view.locator('.hinge-door'),first=doors.nth(0),second=doors.nth(1),sheet=view.getByRole('checkbox',{name:/Sumar a la guía la hoja de agujeros/});
- await expect(doors).toHaveCount(2);await expect(first).toContainText('Alturas: 100 · 616 mm (automáticas)');await expect(sheet).not.toBeChecked();
+ await expect(doors).toHaveCount(2);await expect(first).toContainText('Alturas: 110 · 606 mm (automáticas)');await expect(sheet).not.toBeChecked();
  const place=view.getByRole('button',{name:/olocar en el modelo/}),moved=view.getByText('Cambió la altura de alguna bisagra: volvé a colocar.');
  await place.click();await expect(view.getByText('4 herrajes colocados',{exact:false})).toBeVisible();await expect(moved).toHaveCount(0);
  await first.getByRole('button',{name:/^Cambiar las alturas de Puerta/}).click();
  const low=first.getByRole('textbox',{name:/^Bisagra 1 de/}),high=first.getByRole('textbox',{name:/^Bisagra 2 de/});
  await low.fill('150');await expect(moved).toBeVisible();await expect(sheet).toBeChecked();await expect(sheet).toBeDisabled();
  // Lo que no entra en la puerta se marca, no se usa y al salir vuelve lo anterior.
- await high.fill('700');await expect(high).toHaveAttribute('aria-invalid','true');await high.blur();await expect(high).toHaveValue('616');
+ await high.fill('700');await expect(high).toHaveAttribute('aria-invalid','true');await high.blur();await expect(high).toHaveValue('606');
  // El estante de 440 choca con una bisagra a 345.
  await high.fill('345');await expect(first.getByRole('list')).toContainText('La bisagra a 345 mm choca con');
  // Escrita más abajo que la primera, al salir quedan en orden.
@@ -75,12 +75,12 @@ test('cambiar una altura: se dibuja ahí, avisa si después cambia y la hoja de 
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(violations.map(v=>`${v.id}: ${v.nodes.map(n=>n.target.join(' ')).join(' ; ')}`)).toEqual([]);
  await place.click();await expect(moved).toHaveCount(0);
  const drawn=(id:string)=>sent.filter(p=>p.pieceId===id).map(p=>[p.heightMm,p.matrix[14]]);
- expect(drawn('BM/p1')).toEqual([[150,252],[500,602]]);expect(drawn('BM/p2')).toEqual([[100,202],[616,718]]);
+ expect(drawn('BM/p1')).toEqual([[150,252],[500,602]]);expect(drawn('BM/p2')).toEqual([[110,212],[606,708]]);
  const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA BISAGRAS','150','500','152','502'])expect(text).toContain(value);
  // Las mismas en la otra puerta y volver a las automáticas; la hoja se puede sacar.
  await rail(page,'Herrajes').click();await first.getByRole('button',{name:/^Cambiar las alturas/}).click();await first.getByRole('button',{name:'Usar en la otra puerta igual de alta',exact:true}).click();
  await expect(second).toContainText('Alturas: 150 · 500 mm');await expect(second).not.toContainText('automáticas');
- await first.getByRole('button',{name:'Automáticas',exact:true}).click();await expect(low).toHaveValue('100');await first.getByRole('button',{name:'Usar en la otra puerta igual de alta',exact:true}).click();
- await expect(second).toContainText('Alturas: 100 · 616 mm (automáticas)');await expect(sheet).toBeEnabled();await sheet.uncheck();
+ await first.getByRole('button',{name:'Automáticas',exact:true}).click();await expect(low).toHaveValue('110');await first.getByRole('button',{name:'Usar en la otra puerta igual de alta',exact:true}).click();
+ await expect(second).toContainText('Alturas: 110 · 606 mm (automáticas)');await expect(sheet).toBeEnabled();await sheet.uncheck();
  expect(await exported(page,info.outputDir)).not.toContain('AGUJEROS PARA BISAGRAS');
 });

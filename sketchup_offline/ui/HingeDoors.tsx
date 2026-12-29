@@ -9,10 +9,10 @@ import type {HardwareStatus} from './hardwareState';
 const written=(value:number)=>String(value).replace('.',',');
 /** Lo que se guarda del mueble: todas sus puertas, con las alturas solo donde se cambiaron. */
 export const hingeRows=(doors:readonly DoorHinges[]):HingeHoles[]=>doors.map(d=>({pieceId:d.pieceId,side:d.side,...(d.custom?{heights:[...d.heights]}:{})}));
-/** Las bisagras dibujadas de esa puerta quedaron a otra altura. Lo dibujado antes de 0.8.61 no dice la suya: vale si las de hoy son las automáticas. */
-export function hingesMoved(row:Pick<HardwareStatus,'sides'|'heights'>,door:Pick<DoorHinges,'pieceId'|'heights'|'custom'>):boolean{
+/** Las bisagras dibujadas de esa puerta quedaron a otra altura. Lo dibujado antes de 0.8.61 no dice la suya y usaba otra regla (a 100 mm de las puntas): hay que volver a colocar. */
+export function hingesMoved(row:Pick<HardwareStatus,'sides'|'heights'>,door:Pick<DoorHinges,'pieceId'|'heights'>):boolean{
   if(!row.sides[door.pieceId])return false;
-  const drawn=row.heights?.[door.pieceId];if(!drawn)return door.custom;
+  const drawn=row.heights?.[door.pieceId];if(!drawn)return true;
   // Sin repetidas: un grupo de herrajes copiado en SketchUp trae cada altura dos veces.
   const now=sortedHeights([...new Set(door.heights)]),before=sortedHeights([...new Set(drawn)]);
   return now.length!==before.length||now.some((h,i)=>Math.abs(h-before[i])>.05);

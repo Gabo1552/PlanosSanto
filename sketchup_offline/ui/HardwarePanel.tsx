@@ -9,7 +9,7 @@ import {HARDWARE_RULES,NO_FICHA,addManual,computeHardware,hardwareFichas,hardwar
 import {shoppingCsv,shoppingList} from './hardwareShopping';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
-import {planFurniture,type HardwarePlacement} from './hardwarePlacement';
+import {PLACEMENT_RULES,planFurniture,type HardwarePlacement} from './hardwarePlacement';
 import HingeDoors,{hingesMoved} from './HingeDoors';
 import {defaultChooseHardware,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,hardwareDraft,hardwareView,keepHardwareDraft,keepHardwareView,useHardwareState,
   type HardwareStatus,type HardwareStatusReply} from './hardwareState';
@@ -254,7 +254,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           <p>Lista de compra: un renglón por artículo con el total de toda la obra. La × junto a una pieza en «Tirador» le saca solo el tirador.</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
           <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p>
-          <p>Alturas de las bisagras: del canto de abajo de la puerta al centro de cada una. «Cambiar» las deja escribir; «Automáticas» vuelve atrás. La hoja de agujeros sale al final de cada mueble en la guía, con las cazoletas en las puertas y las bases en los laterales.</p></HelpPopover>
+          <p>Alturas de las bisagras: del canto de abajo de la puerta al centro de cada una. Automáticas: la primera y la última a {PLACEMENT_RULES.endMarginMm} mm de las puntas (menos en puertas chicas) y el resto parejo. «Cambiar» las deja escribir; «Automáticas» vuelve atrás. La hoja de agujeros sale al final de cada mueble en la guía, con las cazoletas en las puertas y las bases en los laterales.</p></HelpPopover>
       </div>
     </header>
     <div className="cutlist-sheet hardware-sheet">

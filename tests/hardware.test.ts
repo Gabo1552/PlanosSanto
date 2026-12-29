@@ -27,7 +27,7 @@ describe('Herrajes: reglas',()=>{
     for(const name of ['Puerta','Puerta izq','Puerta corrida'])expect([name,slidingDoor(name)]).toEqual([name,false]);
   });
   it('cuenta bisagras por el alto de la puerta según la tabla del taller',()=>{
-    expect([400,900,900.4,901,1500,1501,2000,2001,2600].map(hingeCount)).toEqual([2,2,2,3,3,4,4,5,5]);
+    expect([400,900,900.4,901,1500,1600,1601,2000,2001,2600].map(hingeCount)).toEqual([2,2,2,3,3,3,4,4,5,5]);
   });
   it('elige el largo de corredera más grande que entra en la profundidad menos 50 mm',()=>{
     expect([563,550,549,500,449,400,350,349].map(runnerLength)).toEqual([500,500,450,450,350,350,300,null]);

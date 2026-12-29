@@ -9,9 +9,9 @@ import type {CutlistPiece} from './cutlistModel';
 import {DRAWER_BOX,computeHardware,doorOf,hingeCount,unionRanges,type HardwareRoles} from './hardwareModel';
 
 /** Bisagra codo 0 (puerta que tapa el lateral entero): cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
- * y la última a `endMarginMm` de las puntas. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
-export const PLACEMENT_RULES={cupCenterFromEdgeMm:22,endMarginMm:100,runnerAboveFrontBottomMm:30,runnerHeightMm:35,runnerThicknessMm:12.5,sidePanelMaxMm:40,hingeReachMm:10,hingeSetbackMm:30,
-  /** 0.8.61: diámetro de la cazoleta y distancia del frente del lateral al centro de la base (la habitual de cazoleta 35). */
+ * y la última a `endMarginMm` de las puntas (criterio del taller, 0.8.61); en puertas chicas se acercan hasta `endMarginMinMm`. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
+export const PLACEMENT_RULES={cupCenterFromEdgeMm:22,endMarginMm:110,endMarginMinMm:65,runnerAboveFrontBottomMm:30,runnerHeightMm:35,runnerThicknessMm:12.5,sidePanelMaxMm:40,hingeReachMm:10,hingeSetbackMm:30,
+  /** 0.8.61: diámetro de la cazoleta y distancia del frente del lateral al centro de la base (las del taller). */
   cupDiameterMm:35,baseFromFrontMm:37,
   /** Lo más cerca de una punta de la puerta y de otra bisagra que se puede poner una. */
   hingeEndMm:30,hingeApartMm:60} as const;
@@ -60,7 +60,9 @@ function matrix(x:Vector3,y:Vector3,z:Vector3,origin:Vector3):number[]{
 }
 /** Alturas de las bisagras: la primera y la última a 100 mm de las puntas (menos en puertas muy bajas), el resto parejo. */
 export function hingeHeights(bottom:number,top:number,count:number):number[]{
-  const margin=Math.min(PLACEMENT_RULES.endMarginMm,(top-bottom)/4),span=top-bottom-2*margin;
+  // En una puerta muy baja, menos todavía: que entre las dos queden `hingeApartMm`.
+  const door=top-bottom,{endMarginMm:most,endMarginMinMm:least,hingeApartMm:apart}=PLACEMENT_RULES;
+  const margin=Math.min(most,Math.max(door/4,Math.min(least,(door-apart)/2))),span=door-2*margin;
   return Array.from({length:count},(_,i)=>bottom+margin+(count>1?span*i/(count-1):span/2));
 }
 

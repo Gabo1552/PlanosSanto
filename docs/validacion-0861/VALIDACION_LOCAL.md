@@ -7,7 +7,8 @@
 
 ## Cambiar una altura (5 minutos)
 
-1. Con un mueble con puertas, abrí **Herrajes**. En «Bisagras», cada puerta tiene que mostrar sus alturas.
+1. Con un mueble con puertas, abrí **Herrajes**. En «Bisagras», cada puerta tiene que mostrar sus alturas: la primera a 110 del canto de abajo y la última a 110 del de arriba.
+   Si ya tenía bisagras dibujadas, tiene que avisar que vuelvas a colocar.
 2. Tocá «Cambiar» en una puerta y escribí otra altura.
 3. Tocá «Colocar en el modelo». En SketchUp, medí del canto de abajo de la puerta al centro de la cazoleta: tiene que dar lo que escribiste.
 4. Cambiá la altura otra vez: tiene que avisar que vuelvas a colocar.
@@ -18,7 +19,7 @@
 1. Exportá el PDF. La hoja «AGUJEROS PARA BISAGRAS» tiene que ser la última del mueble.
 2. En SketchUp, medí del canto de abajo del **lateral** al centro de una base y compará con la hoja.
 3. Fijate que «BISAGRAS» esté en el canto correcto de la puerta, mirándola por adentro, y «FRENTE» en el del lateral.
-4. **Compará los 22 y los 37 mm con la bisagra que usás.** Si la tuya lleva otra distancia, avisá cuál es.
+4. Las distancias al canto tienen que ser 22 en la puerta y 37 en el lateral.
 
 ## Lo que no tiene que cambiar
 
