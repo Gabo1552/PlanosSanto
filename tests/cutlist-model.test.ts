@@ -107,7 +107,7 @@ describe('listado de piezas: textos de celda',()=>{
     for(const query of ['700','melamina','bajo mesada'])expect(ids(query)).toEqual([]);
   });
   it('medidas finales en mm con «~» si son aproximadas, y unidades del resumen',()=>{
-    expect(finalMm(609.6)).toBe('609,6 mm');expect(finalMm(1150,true)).toBe('~ 1150 mm');
+    expect(finalMm(609.6)).toBe('609,6');expect(finalMm(1150,true)).toBe('~ 1150');
     expect(formatMetres(3.028)).toBe('3,03 m');expect(formatM2(0.24)).toBe('0,24 m²');expect(formatM3(0.0043)).toBe('0,004 m³');
     expect(sectionTitle({name:'Melamina',thicknessMm:18})).toBe('Melamina / 18 mm');expect(sectionTitle({name:'Canto',thicknessMm:null})).toBe('Canto');
   });
@@ -116,10 +116,10 @@ describe('listado de piezas: textos de celda',()=>{
     expect(codeText(data.pieces[2])).toBe('');
     expect(codeText(piece('x',{codes:['P1','P2','P3','P4','P5']}))).toBe('P1, P2, P3 +2');
   });
-  it('nota de fibra solo para placas con veta',()=>{
+  it('nota de veta solo para placas con veta',()=>{
     const [white,thin]=buildSections(data);
-    expect(grainNote(white.info,white.pieces)).toBe('La fibra sigue la longitud, salvo donde se indica');
-    expect(grainNote(white.info,[data.pieces[0]])).toBe('La fibra sigue la longitud');
+    expect(grainNote(white.info,white.pieces)).toBe('Veta a lo largo, salvo donde se indica');
+    expect(grainNote(white.info,[data.pieces[0]])).toBe('Veta a lo largo');
     expect(grainNote(thin.info,thin.pieces)).toBeUndefined();
   });
 });

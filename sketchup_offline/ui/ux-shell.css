@@ -92,7 +92,7 @@
 .ux-home-lead{font-size:14px;margin:0}
 .ux-current-job{margin:20px 0}
 .ux-next-steps{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
-.ux-shell .ux-next-steps>button{min-height:0;display:grid;grid-template-columns:28px minmax(0,1fr);gap:3px 12px;align-items:center;padding:14px 16px}
+.ux-shell .ux-next-steps>button{min-height:0;display:grid;grid-template-columns:28px minmax(0,1fr);gap:3px 12px;align-items:center;align-content:center;padding:14px 16px}
 .ux-next-steps>button svg{grid-row:span 2;width:24px;height:24px}
 .ux-next-steps>button span{grid-column:2;line-height:1.4}
 /* Muebles: abreviatura en una fila; estado del frente como etiqueta. */
