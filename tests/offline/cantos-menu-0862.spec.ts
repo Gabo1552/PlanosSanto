@@ -37,7 +37,7 @@ async function generate(page:Page){await rail(page,'Muebles').click();await page
 const row=(page:Page,code:string)=>page.locator('tr[data-piece-row]').filter({has:page.getByLabel(`Nombre ${code}`,{exact:true})});
 const lines=(page:Page,code:string)=>row(page,code).locator('.piece-edge-names [data-line]');
 const menu=(page:Page)=>page.getByRole('dialog',{name:/^Cantos de /});
-const open=async(page:Page,code:string)=>{await row(page,code).getByRole('button',{name:new RegExp(`^Cambiar cantos de ${code}\\.`)}).click();await expect(menu(page).getByRole('combobox',{name:'Canto'})).toBeFocused();};
+const open=async(page:Page,code:string)=>{await row(page,code).getByRole('button',{name:new RegExp(`Cambiar cantos de ${code}$`)}).click();await expect(menu(page).getByRole('combobox',{name:'Canto'})).toBeFocused();};
 const furniture=async(page:Page,name:string)=>{await page.getByRole('button',{name:new RegExp(`^${name} \\d+ piezas$`)}).click();await idle(page);};
 const codeOf=async(page:Page,name:string)=>{const inputs=page.locator('input[data-piece-name]');for(const input of await inputs.all())if((await input.inputValue()).includes(name))return ((await input.getAttribute('aria-label'))||'').replace('Nombre ','');throw Error(`No está ${name}`);};
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});

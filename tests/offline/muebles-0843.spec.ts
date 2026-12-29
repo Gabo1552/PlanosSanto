@@ -70,7 +70,7 @@ test('cantos en «Grupos y piezas»: rectángulo con los lados con canto y el no
  await boot(page,info.outputDir);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
  const table=page.getByRole('table',{name:'Piezas del mueble'}),row=table.locator('tr').filter({has:page.getByLabel('Nombre P01',{exact:true})});
- const mark=row.getByRole('button',{name:'Cambiar cantos de P01. Largo superior: Canto de prueba. Ancho izquierdo: Canto secundario de prueba',exact:true});
+ const mark=row.getByRole('button',{name:'Largo superior: Canto de prueba Ancho izquierdo: Canto secundario de prueba Cambiar cantos de P01',exact:true});
  await expect(mark).toBeVisible();
  await expect(row.locator('.piece-edges line[data-state=edge]')).toHaveCount(2);
  expect(await row.locator('.piece-edges line[data-state=edge]').evaluateAll(lines=>lines.map(line=>line.getAttribute('data-side')))).toEqual(['top','left']);
