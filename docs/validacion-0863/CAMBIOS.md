@@ -17,10 +17,22 @@ Reemplaza a «Colocar tocando». Funciona como la de pintar placas y cantos: pri
 5. Volver a tocar la misma pieza reemplaza lo que tenía. Cada clic es un solo Ctrl+Z. Esc termina.
 6. Si no se puede, el cartel dice por qué antes del clic.
 
-<!--INTERFACES-->
+## Pantallas más limpias
+
+Se revisaron todas las secciones. Las medidas, el CSV y el TXT de la maderera no cambian.
+
+- **Herrajes**: «Poner tocando» es el botón principal. Todas las tablas tienen las mismas columnas, cada bisagra va en un renglón y solo se marca lo agregado a mano.
+- **Pintar**: después de terminar el cuentagotas ya no sigue pidiendo un clic. En «Necesitan atención» vuelve a verse el color a elegir.
+- **Materiales**: Duplicar, Exportar y Archivar están en «Más». «Dirección de fibra» ahora es «Veta».
+- **Maderera**: el aviso del TXT guardado trae sus botones y cada medida muestra una sola cantidad.
+- **Inicio**: el título es la obra, no el mueble abierto.
+- **Muebles**: las medidas de cada pieza van en un renglón y entran más piezas a la vista.
+- **Piezas**: encabezado de un renglón («Largo · mm», «Ancho · mm»). Si el filtro no encuentra nada, hay un botón para mostrar todas.
+- **Planos A4**: «Aplicar» y «Cancelar» arriba de la lista de piezas ocultas; las alturas de estante iguales van juntas.
+- **Hojas**: la línea de cada código termina en el borde de su etiqueta. Lo que escribe el taller va primero y en oscuro. El dibujito de cantos ya no pisa la línea de abajo. Los avisos de forma y de veta están en palabras del taller.
 
 ## Límites conocidos
 
 - Los **rieles** son una guía visual con medidas genéricas. El sistema corredizo (carros, frenos, perfil) se sigue agregando a mano en la lista de compra.
-- «Volver a colocar en el modelo» no recalcula los rieles: los deja como están. Si cambiaste la medida de la puerta, volvé a tocarla con Corrediza.
+- «Volver a colocar» no recalcula los rieles: los deja como están. Si cambiaste la medida de la puerta, volvé a tocarla con Corrediza.
 - Con la guía generada se usan sus lados y alturas de bisagra. Sin guía, se calculan automáticamente.

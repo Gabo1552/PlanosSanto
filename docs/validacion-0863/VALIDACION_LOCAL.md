@@ -16,7 +16,11 @@
 7. Ctrl+Z tiene que deshacer un clic por vez. Esc tiene que apagar la herramienta.
 8. Probalo con el mueble **abierto para editar** y en una puerta **espejada**.
 
-<!--INTERFACES-->
+## Pantallas y hojas (5 minutos)
+
+1. Recorré las siete secciones de la ventana: no tiene que faltar ningún botón que uses. En la ficha de un material, Duplicar, Exportar y Archivar están en **Más**.
+2. En **Pintar**, tomá un material con el cuentagotas y tocá Terminar: tiene que volver a como estaba.
+3. Exportá el PDF de un mueble con notas y cantos: lo que escribiste tiene que salir primero y en oscuro, y ninguna línea de código tiene que pasar por detrás de otro código.
 
 ## Lo que no tiene que cambiar
 

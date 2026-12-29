@@ -122,4 +122,4 @@
 .hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}
 /* 0.8.62: «Colocar tocando» prendido, como la vista elegida. */
-.hardware .cutlist-actions button[aria-pressed=true]{background:var(--info-bg);color:var(--info-ink);font-weight:600}
+.hardware .cutlist-actions button[aria-pressed=true],.hardware .cutlist-actions .cutlist-generate[aria-pressed=true]:hover:not(:disabled){background:var(--info-bg);color:var(--info-ink);font-weight:600}

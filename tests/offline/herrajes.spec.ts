@@ -76,7 +76,7 @@ test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({p
  expect(calls.filter(call=>call.action==='generate')).toHaveLength(1);
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeVisible();
  // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
- await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
+ await expect(view.getByRole('button',{name:'Poner tocando',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
  await expect(view.getByRole('button',{name:'Ayuda: Herrajes',exact:true})).toBeVisible();
  // 0.8.63: «Más» (Quitar del modelo) aparece cuando hay algo dibujado.
  await expect(view.getByRole('button',{name:'Más',exact:true})).toHaveCount(0);
@@ -136,7 +136,7 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
  await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
  await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras');
- await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeEnabled();
+ await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeEnabled();
  expect(await axe(page,'herrajes 3D')).toEqual([]);
  // Cambiar el lado después de colocar avisa que hay que volver a colocar.
  await door.getByRole('radio',{name:/Izquierda/}).check();
@@ -175,7 +175,7 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  const {view,card}=await openHardware(page);
  await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras');
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
- await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeDisabled();
+ await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeDisabled();
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();
  await page.keyboard.press('Escape');
@@ -546,7 +546,7 @@ test('Herrajes 0.8.51: una franja, «Sin ficha» una vez con el camino, y un ren
  // Al agregar, el formulario sigue abierto para sumar otro.
  await addFree(bajo,'Pata regulable','4');await expect(bajo.getByRole('form')).toBeVisible();await expect(view.locator('.cutlist-totals')).toContainText('4 agregados a mano');
  // Un solo botón principal en la sección, también con el formulario abierto.
- await expect(view.locator('.cutlist-generate')).toHaveCount(1);
+ await expect(view.locator('.cutlist-generate')).toHaveText('Poner tocando');
  await note.getByRole('button',{name:'Cargar en Materiales',exact:true}).click();
  await expect(rail(page,'Materiales')).toHaveAttribute('aria-current','page');await expect(page.getByRole('alert')).toHaveCount(0);
  // Con la ficha cargada, deja de nombrarse y su renglón queda sin marca.
