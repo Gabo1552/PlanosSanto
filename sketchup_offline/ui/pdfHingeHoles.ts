@@ -35,10 +35,11 @@ function split(group:HingeGroup):HingeGroup[]{
 }
 const sideText=(side:HingeSide)=>side==='left'?'a la izquierda':'a la derecha';
 /** Hojas de bisagras de un mueble, sin dibujarlas; ninguna si no se pidió ni se cambió nada. `code`: el que se imprime. */
-export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={}}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[]}{
-  if(!f.hingeHoles?.length)return {pages:[],notices:[]};
+export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={},setups={}}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[]}{
+  // 0.8.65: también si las alturas se escribieron con la herramienta Herrajes.
+  if(!f.hingeHoles?.length&&!f.pieces.some(p=>setups[p.id]?.heights?.length&&!setups[p.id].lift))return {pages:[],notices:[]};
   let plan:ReturnType<typeof planFurniture>;
-  try{plan=planFurniture(f,pieceRows(f),{},roles,code);}
+  try{plan=planFurniture(f,pieceRows(f),{},roles,code,setups);}
   catch{return {pages:[],notices:['No se pudo calcular la hoja de agujeros de las bisagras. Revisá las puertas en Herrajes.']};}
   const {doors}=plan,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   // Dos puertas con el mismo código se distinguen por dónde están.
@@ -48,8 +49,9 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   const wide=doors.filter(d=>d.widthMm>d.heightMm+.5),wideCodes=[...new Set(wide.map(d=>code(d.pieceId)))].join(', ');
   if(wide.length)notices.push(wide.length===1?`${wideCodes}: es más ancha que alta. Si es rebatible, no uses esta hoja para esa puerta.`:`${wideCodes}: son más anchas que altas. Si son rebatibles, no uses esta hoja para esas puertas.`);
   // Alturas escritas en una pieza que hoy no lleva bisagras: sin decirlo, la puerta faltaría en la hoja.
-  const lost=f.hingeHoles.filter(h=>h.heights&&f.pieces.some(p=>p.id===h.pieceId)&&!doors.some(d=>d.pieceId===h.pieceId));
+  const lost=(f.hingeHoles||[]).filter(h=>h.heights&&!plan.lifts.some(d=>(d.parts||[d.pieceId]).includes(h.pieceId))&&f.pieces.some(p=>p.id===h.pieceId)&&!doors.some(d=>d.pieceId===h.pieceId));
   if(lost.length)notices.push(`${[...new Set(lost.map(h=>code(h.pieceId)))].join(', ')}: tiene alturas de bisagras escritas y hoy no lleva bisagras. Revisala en Herrajes.`);
+  if(plan.lifts.length)notices.push(`${[...new Set(plan.lifts.map(d=>code(d.pieceId)))].join(', ')}: abre hacia arriba, con las bisagras arriba. No está en esta hoja.`);
   if(!doors.length)return {pages:[],notices:notices.length?notices:['Se pidió la hoja de agujeros de bisagras y el mueble no tiene puertas con bisagras.']};
   const cups=doors.map((d):Board=>({kind:'door',id:d.pieceId,side:d.side,width:d.widthMm,height:d.heightMm,edge:'BISAGRAS',
     // Vista por adentro: las bisagras de la izquierda quedan a la derecha del dibujo.

@@ -145,7 +145,7 @@ class HardwareModelTest < Minitest::Test
     runners = groups[1].entities.items
     assert_equal [500, 500], runners.map { |item| item.get_attribute(H::DICTIONARY, 'lengthMm') }
     assert_equal [{ 'furnitureId' => '202', 'furnitureName' => 'Placard', 'hinges' => 2, 'runners' => 0, 'sides' => { '202/2' => 'left' } },
-                  { 'furnitureId' => '101', 'furnitureName' => 'M01 Bajo mesada', 'hinges' => 0, 'runners' => 2, 'sides' => {} }], result['status']
+                  { 'furnitureId' => '101', 'furnitureName' => 'M01 Bajo mesada', 'hinges' => 0, 'runners' => 2, 'sides' => {}, 'specs' => { '101/3' => '' } }], result['status']
   end
 
   def test_one_definition_per_shape_and_length_with_its_own_solids
@@ -405,13 +405,28 @@ class HardwareModelTest < Minitest::Test
 
   def test_the_tool_validates_before_writing
     before = @model.operations.length
-    [rail_at('101/1', 'left'), rail_at('101/9', 'top'), rail_at('101/1', 'top').merge('lengthMm' => H::RAIL_MAX + 1), hinge_at('101/1', 'top', 5.0)].each do |bad|
+    [rail_at('101/1', 'left'), rail_at('101/9', 'top'), rail_at('101/1', 'top').merge('lengthMm' => H::RAIL_MAX + 1), hinge_at('101/1', 'bottom', 5.0),
+     rail_at('101/1', 'top').merge('type' => 'hidden'), rail_at('101/1', 'left').merge('kind' => 'piston', 'lengthMm' => 50)].each do |bad|
       assert_raises(PlanosSanto::ExportError) { H.brush(@model, id: '101', name: 'M01', placements: [bad], parts: ['101/1'], roles: {}) }
     end
     @model.set_attribute(H::DICTIONARY, H::ROLES_KEY, '{dañado')
     assert_match(/No se sobrescribieron/, assert_raises(PlanosSanto::ExportError) { H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top')], parts: ['101/1'], roles: { '101/1' => 'sliding' }) }.message)
     assert_equal before, @model.operations.length
     assert_empty hardware_groups
+  end
+
+  # 0.8.65: cierre, tipo y alturas elegidos en la ventana.
+  def test_setups_are_merged_validated_and_written_once
+    result = H.set_setups(@model, @document, { '101/3' => { 'close' => 'soft', 'runner' => 'hidden' } })
+    assert_equal({ '101/3' => { 'close' => 'soft', 'runner' => 'hidden' } }, result['setups'])
+    before = @model.operations.length
+    H.set_setups(@model, @document, { '101/3' => { 'close' => 'soft' } })
+    assert_equal before, @model.operations.length, 'Sin cambios no abre operación'
+    [{}, nil, { '101/3' => 1 }, { '101/3' => { 'close' => 'x' } }, { '101/3' => { 'height' => -1 } }, { '101/3' => { 'otro' => 1 } }, { '101/3' => { 'pistonAt' => [1] } }, { 'no' => { 'close' => 'soft' } }].each do |bad|
+      assert_raises(PlanosSanto::ExportError, bad.inspect) { H.set_setups(@model, @document, bad) }
+    end
+    assert_equal before, @model.operations.length
+    assert_equal({}, H.set_setups(@model, @document, { '101/3' => { 'close' => nil, 'runner' => nil } })['setups'])
   end
 
   def test_rails_go_away_when_the_leaf_is_no_longer_sliding

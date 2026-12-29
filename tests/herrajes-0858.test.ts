@@ -102,10 +102,10 @@ describe('0.8.58 · correderas de frentes que miran para otro lado',()=>{
   });
   it('si comparte el lugar con otro frente no inventa el largo: «largo a definir» en Herrajes y en la compra',()=>{
     const fronts=[drawer(2,896,2,356,500)[0],...behind([drawer(2,896,2,356,500)[0]],900,900)],f=build([...shell(false),...fronts]),result=compute(f);
-    expect(result.lines.filter(l=>l.kind==='runner').map(l=>[l.name,l.lengthMm,l.quantity])).toEqual([['Par de correderas (largo a definir)',null,1],['Par de correderas 500 mm',500,1]]);
+    expect(result.lines.filter(l=>l.kind==='runner').map(l=>[l.name,l.lengthMm,l.quantity])).toEqual([['Par de correderas telescópicas (largo a definir)',null,1],['Par de correderas telescópicas 500 mm',500,1]]);
     expect(result.notes).toEqual(['Frente cajón (Mueble): no mira al frente del mueble y no se puede medir cuánto lugar tiene detrás. Definí a mano el largo de la corredera.']);
     const item=shoppingList([{id:'1',name:'Mueble',lines:result.lines,manual:[]}]).find(row=>row.unit==='par'&&row.lengthMm==null)!;
-    expect([item.name,item.quantity,item.pending[0]]).toEqual(['Par de correderas (largo a definir)',1,'Definir largo']);
+    expect([item.name,item.quantity,item.pending[0]]).toEqual(['Par de correderas telescópicas (largo a definir)',1,'Definir largo']);
   });
   it('costado de una península: por la caja, a la derecha o a la izquierda; sin poder medir, a definir',()=>{
     const base=[p('Lateral',[18,560,720],[0,0,0]),p('Fondo',[1200,18,720],[0,560,0]),p('Piso',[1182,560,18],[18,0,0]),p('Tapa',[1182,560,18],[18,0,702])];

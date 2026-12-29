@@ -24,7 +24,7 @@ describe('Herrajes elegidos por pieza',()=>{
   it('se elige por pieza física: en una fila de dos frentes, uno puede no llevar herrajes; «Del Caj» elegida cuenta aunque haya «Fte»',()=>{
     const pieces=data().pieces.filter(p=>p.furnitureId==='101');
     const result=computeHardware({pieces},project(),[],{'101/4':'none','101/5':'drawer'});
-    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas 500 mm',2],['Tirador',2]]);
+    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Par de correderas telescópicas 500 mm',2],['Tirador',2]]);
     expect(result.lines[0].sources.map(s=>s.ids)).toEqual([['101/3'],['101/5']]);
   });
   it('los herrajes en 3D y el paquete de obra siguen lo elegido',()=>{

@@ -145,17 +145,18 @@ module PlanosSanto
 
     # 0.8.37: Deshacer o Rehacer en SketchUp cambia los herrajes dibujados sin pasar por Piezas: se avisa el estado nuevo.
     # 0.8.39: también lo elegido por pieza (roles), que Deshacer puede cambiar.
-    def hardware_seen!(status,roles=PlanosSanto::HardwareModel.roles(@model))
-      @hardware_seen=[JSON.generate([status,roles])]
+    # 0.8.65: y el tipo, el cierre y las alturas (setups).
+    def hardware_seen!(status,roles=PlanosSanto::HardwareModel.roles(@model),setups=PlanosSanto::HardwareModel.setups(@model))
+      @hardware_seen=[JSON.generate([status,roles,setups])]
       status
     end
 
     def notify_hardware_changed
       return unless @hardware_seen && @dialog
-      status=PlanosSanto::HardwareModel.status(@model);roles=PlanosSanto::HardwareModel.roles(@model)
-      return if @hardware_seen==[JSON.generate([status,roles])]
-      hardware_seen!(status,roles)
-      emit_to(@dialog,'planos-santo-hardware-changed',{'status'=>status,'roles'=>roles})
+      status=PlanosSanto::HardwareModel.status(@model);roles=PlanosSanto::HardwareModel.roles(@model);setups=PlanosSanto::HardwareModel.setups(@model)
+      return if @hardware_seen==[JSON.generate([status,roles,setups])]
+      hardware_seen!(status,roles,setups)
+      emit_to(@dialog,'planos-santo-hardware-changed',{'status'=>status,'roles'=>roles,'setups'=>setups})
     rescue StandardError => error
       warn("Planos Santo: no se pudo avisar el cambio de herrajes: #{error.class}")
     end
@@ -1328,12 +1329,23 @@ module PlanosSanto
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
         active!
         status=PlanosSanto::HardwareModel.status(@model);roles=PlanosSanto::HardwareModel.roles(@model)
-        hardware_seen!(status,roles)
-        {'status'=>status,'roles'=>roles}
+        setups=PlanosSanto::HardwareModel.setups(@model);hardware_seen!(status,roles,setups)
+        {'status'=>status,'roles'=>roles,'setups'=>setups}
       when 'material_textures'
         # 0.8.40 El plano con la textura real: la imagen de cada material texturado de las guías (solo lectura).
         active!
         PlanosSanto::TextureImages.collect(@model,data.is_a?(Hash) ? data['ids'] : nil)
+      when 'hardware_setup'
+        # 0.8.65 Cierre, telescópica u oculta, alturas y pistones: guardado en el modelo por pieza (una operación). Los mismos
+        # bloqueos que elegir herrajes; lo ya dibujado no cambia hasta volver a colocar.
+        active!
+        raise ExportError,'Terminá o cancelá la vista previa de importación antes de elegir herrajes.' if @skm_preview_active || @photo_preview_active
+        raise ExportError,'Guardá los cambios de la biblioteca antes de elegir herrajes.' if @workshop_dirty
+        generated!
+        raise ExportError,'Elección de herrajes inválida.' unless data.is_a?(Hash)
+        result=PlanosSanto::HardwareModel.set_setups(@model,@session.document,data['changes'])
+        hardware_seen!(PlanosSanto::HardwareModel.status(@model),PlanosSanto::HardwareModel.roles(@model),result['setups'])
+        result
       when 'hardware_role'
         # 0.8.39 «Sumar como puerta / frente de cajón / No lleva herrajes» de Piezas: lo elegido por pieza, guardado en el
         # modelo (atributo, una operación). No toca geometría ni nombres; el análisis no cambia.

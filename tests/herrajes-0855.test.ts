@@ -47,7 +47,7 @@ describe('0.8.55 · largo de corredera según el cuerpo',()=>{
   it('un fondo corrido hacia adentro acorta; donde no entra ninguna, el par sigue con el largo a definir y lo dice',()=>{
     expect(runners([...body(600,560,720,0,430),...drawers])).toEqual([[400,2]]);
     const f=build('1','Bajo',[...body(600,560,720,0,297),front(2,596,2,236)]),result=compute(f);
-    expect(result.lines.filter(l=>l.kind==='runner').map(l=>[l.name,l.lengthMm,l.quantity])).toEqual([['Par de correderas (largo a definir: no entra la de 300 mm)',null,1]]);
+    expect(result.lines.filter(l=>l.kind==='runner').map(l=>[l.name,l.lengthMm,l.quantity])).toEqual([['Par de correderas telescópicas (largo a definir: no entra la de 300 mm)',null,1]]);
     expect(result.notes).toEqual(['Frente cajón (Bajo): detrás del frente quedan 297 mm y hacen falta 314 para una corredera de 300 mm.']);
   });
   it('sin los dos laterales a la vista decide la profundidad total, como antes',()=>{
@@ -142,9 +142,9 @@ describe('0.8.55 · lista de compra de toda la obra',()=>{
     expect(list(catalog).map(i=>[i.name,i.quantity,i.unit,i.lengthMm,i.sku,i.supplier,i.pending,i.furniture.map(f=>[f.name,f.quantity])])).toEqual([
       ['Bisagra codo 0',6,'u',null,'BIS','Herrajes Sur',[],[['Cajonera',2],['Alacena',4]]],
       ['Corredera telescópica 450 mm',4,'par',450,'C450',null,[],[['Bajo',4]]],
-      ['Par de correderas 500 mm',2,'par',500,null,null,['Sin ficha'],[['Cajonera',2]]],
+      ['Par de correderas telescópicas 500 mm',2,'par',500,null,null,['Sin ficha'],[['Cajonera',2]]],
       ['Corredera oculta',1,'par',null,'COL',null,['Definir largo'],[['Cajonera',1]]],
-      ['Par de correderas (largo a definir: no entra la de 300 mm)',1,'par',null,null,null,['Definir largo'],[['Mesa',1]]],
+      ['Par de correderas telescópicas (largo a definir: no entra la de 300 mm)',1,'par',null,null,null,['Definir largo'],[['Mesa',1]]],
       ['Tirador',9,'u',null,null,null,['Sin ficha'],[['Bajo',3],['Cajonera',2],['Alacena',3],['Mesa',1]]],
       ['Soporte de estante',12,'u',null,'SOP',null,[],[['Bajo',4],['Alacena',8]]],
       ['Tornillo 3,5 × 16',6,'u',null,null,null,['Sin ficha'],[['Cajonera',6]]],

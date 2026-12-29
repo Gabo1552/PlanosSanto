@@ -74,8 +74,9 @@
 .hardware-card>.cutlist-hinge-sides{padding:8px 0 0;border:0;border-top:1px solid var(--cl-line);border-radius:0}
 .hardware-card>.cutlist-hinge-sides>legend{float:left;width:100%;margin-bottom:2px;padding:0;font-size:13px}
 .hardware-card>.cutlist-hinge-sides>.cutlist-hinge-side{clear:both}
-.hardware-card .cutlist-hinge-side{flex:0 1 500px;min-height:32px;padding:0}
-.hardware-card .cutlist-hinge-side>span{flex:0 1 240px}
+.hardware-card .cutlist-hinge-side{flex:0 1 550px;min-height:32px;padding:0}
+.hardware-card .cutlist-hinge-side>span{flex:0 1 210px}
+.hardware-card .hinge-door[data-drawer]>.cutlist-hinge-side{flex-basis:210px}
 .hardware-card .cutlist-hinge-side>label{display:inline-flex;align-items:center;gap:5px;min-height:24px}
 .hardware-card :is(.cutlist-hinge-side,.hinge-sheet) input{margin:0}
 /* 0.8.50: en la ventana plegada (440 px) el origen va debajo del nombre, sin correr la tabla de costado. */
@@ -121,5 +122,10 @@
 .hardware-card .hinge-heights-actions button{min-height:32px;padding:4px 12px;font-size:12px}
 .hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}
+/* 0.8.65: cierre, tipo de corredera y pistones. */
+.hardware-card .hardware-option{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:12px}
+.hardware-card .hardware-option select{min-height:28px;max-width:180px;padding:2px 6px;border:1px solid var(--border-input);border-radius:6px;background:#fff;font:inherit}
+.hardware-close-all>span{flex:0 1 210px}
+.hardware-close-all{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:8px 10px 0;padding-top:8px;border-top:1px solid var(--cl-line);font-size:12px}
 /* 0.8.62: «Colocar tocando» prendido, como la vista elegida. */
 .hardware .cutlist-actions button[aria-pressed=true],.hardware .cutlist-actions .cutlist-generate[aria-pressed=true]:hover:not(:disabled){background:var(--info-bg);color:var(--info-ink);font-weight:600}

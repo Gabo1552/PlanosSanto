@@ -22,10 +22,24 @@ export const HARDWARE_RULES={
   runnerBodyMarginMm:14,
   /** Laterales de la caja del cajón: tableros finos en el ancho que arrancan detrás del frente. */
   boxSideMaxMm:40,boxGapMm:60,
+  /** 0.8.65: una corredera oculta es más larga que su caja (en las guías comunes de ese tipo, 10 mm). */
+  hiddenOverBoxMm:10,
 } as const;
 
 /** `support` (0.8.57): los soportes de los estantes marcados como regulables en Planos A4 (Furniture.shelfHoles). */
-export type HardwareKind='hinge'|'runner'|'handle'|'support';
+/** `piston` (0.8.65): los pistones a gas de una puerta rebatible. */
+export type HardwareKind='hinge'|'runner'|'piston'|'handle'|'support';
+export type HardwareClose='common'|'soft';
+export type RunnerType='telescopic'|'hidden';
+export type PistonSides='both'|'left'|'right';
+/** 0.8.65: cómo es el herraje de una puerta o de un cajón, por pieza. Se guarda en el modelo (HardwareModel.setups), lo elija la
+ * herramienta o esta ventana. `height`: de la corredera, desde el canto de abajo del frente. `heights`: de las bisagras; vacío,
+ * las automáticas aunque la guía tenga otras. `lift`: abre hacia arriba, con las bisagras arriba y pistones; `pistonAt`: sus
+ * puntas en el lateral y en la puerta, desde el canto de arriba de la puerta. */
+export type HardwareSetup={close?:HardwareClose;runner?:RunnerType;height?:number;heights?:number[];lift?:true;pistons?:PistonSides;pistonAt?:[number,number]};
+export type HardwareSetups=Record<string,HardwareSetup>;
+/** Lo elegido para una puerta: por la pieza que la representa o, si no, por otra de las que la forman. */
+export const setupOf=(setups:HardwareSetups,id:string,parts?:readonly string[]):HardwareSetup=>setups[id]||(parts||[]).map(part=>setups[part]).find(Boolean)||{};
 export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
 export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean};
@@ -281,15 +295,21 @@ function turnedFront(f:Furniture,id:string,nameOf:(id:string)=>string,rangesOf:R
 const covers=(front:Ranges,piece:Ranges)=>piece.profundidad[1]<=front.profundidad[0]+1&&(['alto','ancho'] as const).every(axis=>Math.min(front[axis][1],piece[axis][1])-Math.max(front[axis][0],piece[axis][0])>(piece[axis][1]-piece[axis][0])*.25);
 
 const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
-const NAMES:Record<HardwareKind,(length:number|null)=>string>={
-  hinge:()=>'Bisagra cazoleta 35 mm',
-  runner:length=>length?`Par de correderas ${length} mm`:'Par de correderas (largo a definir)',
+/** 0.8.65: lo que cambia la compra de un mismo herraje: el cierre (sin elegir no se dice) y telescópica u oculta. */
+export type HardwareVariant={close?:HardwareClose;runner?:RunnerType};
+const closeText=(close?:HardwareClose)=>close?`, cierre ${close==='soft'?'suave':'común'}`:'';
+const pair=(variant:HardwareVariant)=>`Par de correderas ${variant.runner==='hidden'?'ocultas':'telescópicas'}`;
+const NAMES:Record<HardwareKind,(length:number|null,variant?:HardwareVariant)=>string>={
+  hinge:(_length,variant={})=>`Bisagra cazoleta 35 mm${closeText(variant.close)}`,
+  runner:(length,variant={})=>`${pair(variant)} ${length?`${length} mm`:'(largo a definir)'}${closeText(variant.close)}`,
+  piston:()=>'Pistón a gas para rebatible',
   handle:()=>'Tirador',
   support:()=>'Soporte para estante',
 };
 /** Un cajón donde no entra ni la corredera más corta (0.8.53): el par se cuenta igual y el nombre dice por qué no tiene
  * largo, porque ni el paquete de obra ni la hoja A4 llevan avisos. */
-export const SHORT_RUNNER=`Par de correderas (largo a definir: no entra la de ${HARDWARE_RULES.runnerLengthsMm[0]} mm)`;
+const shortRunner=(variant:HardwareVariant)=>`${pair(variant)} (largo a definir: no entra la de ${HARDWARE_RULES.runnerLengthsMm[0]} mm)${closeText(variant.close)}`;
+export const SHORT_RUNNER=shortRunner({});
 /** Fichas que pueden nombrar herrajes: las de la biblioteca menos las archivadas (que `catalog_load` también trae). */
 export const activeCatalog=(items:HardwareCatalogItem[],archivedIds:readonly string[]=[])=>{const archived=new Set(archivedIds);return items.filter(item=>!archived.has(item.id));};
 // Lo que va con un herraje y no es el herraje: «Tornillo para bisagra», «Base bisagra», «Soporte de corredera» (0.8.53:
@@ -302,7 +322,7 @@ const hingeName=(name:string)=>names(fold(name),/bisagra/),handleName=(name:stri
 // puerta»). 0.8.53: también «Guía telescópica», «Riel telescópico» o «Guía para cajón»; «guía» sola puede ser otra cosa
 // («Guía de corte», «Guía inferior de placard»).
 const RUNNER=/(?<![a-z0-9])correderas?(?![a-z0-9])/,RUNNER_OTHER=/(?<![a-z0-9])puertas?(?![a-z0-9])/;
-const GUIDE=/(?<![a-z0-9])(?:guias?|riel(?:es)?)(?:(?:\s+(?!para(?![a-z0-9])|p\/|de(?![a-z0-9]))[^\s]+){0,2}\s+telescopic[oa]s?|\s+(?:(?:de|para|p\/)\s*)?caj(?:on(?:es)?)?)(?![a-z0-9])/,GUIDE_OTHER=/(?<![a-z0-9])(?:puertas?|placard(?:es)?|corrediz[oa]s?|cortinas?|barral(?:es)?|mesas?|corte|perforacion)(?![a-z0-9])/;
+const GUIDE=/(?<![a-z0-9])(?:guias?|riel(?:es)?)(?:(?:\s+(?!para(?![a-z0-9])|p\/|de(?![a-z0-9]))[^\s]+){0,2}\s+(?:telescopic|ocult)[oa]s?|\s+(?:(?:de|para|p\/)\s*)?caj(?:on(?:es)?)?)(?![a-z0-9])/,GUIDE_OTHER=/(?<![a-z0-9])(?:puertas?|placard(?:es)?|corrediz[oa]s?|cortinas?|barral(?:es)?|mesas?|corte|perforacion)(?![a-z0-9])/;
 export function runnerName(name:string):boolean{
   const text=fold(name);
   return (names(text,RUNNER)&&!RUNNER_OTHER.test(text))||(names(text,GUIDE)&&!GUIDE_OTHER.test(text));
@@ -315,16 +335,26 @@ function saysDiameter(name:string,diameterMm:number):boolean|undefined{
   const said=[/(?:ø|⌀|diam[a-z.]*)\s*(\d+(?:\.\d+)?)/g,/(\d+(?:\.\d+)?)\s*mm(?![a-z])/g].map(all).find(list=>list.length);
   return said&&said.includes(diameterMm);
 }
+// 0.8.65: lo que el nombre de una ficha dice del cierre y del tipo de corredera, y los pistones.
+const SOFT=/(?<![a-z0-9])(?:suaves?|soft|amortiguad[oa]s?|freno|push[\s-]*soft)(?![a-z0-9])/,HIDDEN=/(?<![a-z0-9])(?:ocult[oa]s?|undermount|bajo\s+(?:caja|cajon))(?![a-z0-9])/;
+/** «Sin freno», «sin cierre suave» o «no amortiguada» dicen lo contrario. */
+const NOT_SOFT=/(?<![a-z0-9])(?:sin|no)\s+(?:(?:cierre|sistema|tipo|con|de)\s+)*(?:suaves?|soft|amortiguad[oa]s?|amortiguacion|freno|push[\s-]*soft)(?![a-z0-9])/g;
+const softName=(name:string)=>SOFT.test(fold(name).replace(NOT_SOFT,' '));
+const pistonName=(name:string)=>names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
-export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null,diameterMm:number|null=null):{ficha:HardwareFicha|null;warning:string|null}{
-  const named={hinge:hingeName,runner:runnerName,handle:handleName,support:supportName}[kind];
+export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null,diameterMm:number|null=null,variant:HardwareVariant={}):{ficha:HardwareFicha|null;warning:string|null}{
+  const named={hinge:hingeName,runner:runnerName,piston:pistonName,handle:handleName,support:supportName}[kind];
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
     if(lengthMm==null)return {ficha:null,warning:'Sin largo de corredera'};
     found=found.filter(item=>item.lengthMm===lengthMm||new RegExp(`(?<!\\d)${lengthMm}(?!\\d)`).test(item.name));
+    // 0.8.65: una oculta no reemplaza a una telescópica: cambian la caja y el largo.
+    found=found.filter(item=>HIDDEN.test(fold(item.name))===(variant.runner==='hidden'));
   }
+  // Con el cierre elegido, la ficha tiene que ser de ese cierre. Sin elegir, sirve cualquiera, como antes.
+  if((kind==='hinge'||kind==='runner')&&variant.close)found=found.filter(item=>softName(item.name)===(variant.close==='soft'));
   // Un soporte de otro diámetro no entra en el agujero: la ficha tiene que decir el suyo.
   if(kind==='support'&&diameterMm!=null&&found.length){
     const same=found.filter(item=>saysDiameter(item.name,diameterMm)),silent=found.find(item=>saysDiameter(item.name,diameterMm)===undefined);
@@ -342,7 +372,7 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
  * de cada puerta y la profundidad de cada mueble; sin ellos se usa el lado más largo de la puerta y la corredera
  * queda sin largo.
  */
-export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={}):HardwareResult{
+export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={},setups:HardwareSetups={}):HardwareResult{
   const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[],bare:HardwareSource[]=[];
   const measurers=new Map<string,RangesOf>(),rangesOf=(f:Furniture)=>{if(!measurers.has(f.id))measurers.set(f.id,measurer(f));return measurers.get(f.id)!;};
   // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza que no es una «Del Caj»
@@ -377,10 +407,10 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(!leaves.has(f.id))leaves.set(f.id,new Set(nameSuggestions(f,orientation,true).filter(s=>slidingDoor(s.proposed||s.base)).flatMap(s=>s.ids)));
     return leaves.get(f.id)!.has(id);
   };
-  const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false)=>{
-    const key=`${kind}:${short?'corta':lengthMm??''}`;
+  const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false,variant:HardwareVariant={})=>{
+    const key=`${kind}:${short?'corta':lengthMm??''}${variant.runner==='hidden'?':oculta':''}${variant.close?`:${variant.close==='soft'?'suave':'comun'}`:''}`;
     let line=lines.get(key);
-    if(!line){const match=matchFicha(catalog,kind,lengthMm);line={key,kind,name:short?SHORT_RUNNER:NAMES[kind](lengthMm),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
+    if(!line){const match=matchFicha(catalog,kind,lengthMm,null,variant);line={key,kind,name:short?shortRunner(variant):NAMES[kind](lengthMm,variant),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
     line.quantity+=perPiece*ids.length;
     const same=line.sources.find(source=>source.piece===piece&&source.perPiece===perPiece);
     if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);if(same.parts||partsOf(ids).parts)same.parts={...same.parts,...partsOf(ids).parts};}
@@ -406,37 +436,42 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(sliding.length)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
     if(hinged.length){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.
-      const counts=new Map<number,string[]>();
+      const counts=new Map<string,{count:number;close?:HardwareClose;ids:string[]}>(),lifts=new Map<number,string[]>();
       for(const id of hinged){
-        const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,height=extent?extent.alto:piece.lengthMm,count=hingeCount(height);
-        counts.set(count,[...(counts.get(count)||[]),id]);
-        if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, las bisagras van arriba; revisá la cantidad.`);
+        const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,own=setupOf(setups,id,set?.ids);
+        // 0.8.65: una rebatible lleva las bisagras arriba (según su ancho) y sus pistones.
+        const height=extent?own.lift?extent.ancho:extent.alto:piece.lengthMm,count=hingeCount(height),close=own.lift?undefined:own.close,key=`${count}:${close||''}`;
+        counts.set(key,{count,close,ids:[...(counts.get(key)?.ids||[]),id]});
+        if(own.lift){const pistons=own.pistons==='left'||own.pistons==='right'?1:2;lifts.set(pistons,[...(lifts.get(pistons)||[]),id]);}
+        else if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, elegí «Arriba» en Bisagras.`);
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
-      for(const [count,ids] of counts)add('hinge',null,piece,count,ids);
+      for(const {count,close,ids} of counts.values())add('hinge',null,piece,count,ids,false,{close});
+      for(const [count,ids] of lifts)add('piston',null,piece,count,ids);
     }
     if(doors.length)addHandles(piece,doors);
     if(drawers.length){
       const depth=f?furnitureEnvelope(f)?.size.profundidad:undefined,length=depth==null?null:runnerLength(depth);
       // 0.8.50: cada cajón mide su caja (piezas iguales de una fila pueden ser de cajones distintos). El par se cuenta igual.
-      const lengths=new Map<number|null,string[]>(),unknown:string[]=[];let marked=false;
+      const lengths=new Map<string,{own:number|null;ids:string[];variant:HardwareVariant}>(),unknown:string[]=[];let marked=false;
+      const variantOf=(id:string):HardwareVariant=>({close:setups[id]?.close,runner:setups[id]?.runner});
       for(const id of drawers){
         const nameOf=(other:string)=>names.get(other)??f?.pieces.find(p=>p.id===other)?.name??'';
         const turned=f&&depth!=null?turnedFront(f,id,nameOf,rangesOf(f),other=>!!roleOf(other,nameOf(other))):undefined;
         if(turned===null){unknown.push(id);continue;}
         if(!turned)marked=true;
         const box=turned?turned.box:f&&length!=null?drawerBoxLength(f,id,nameOf,rangesOf(f)):null,room=turned?turned.room:f&&length!=null?bodyRoom(f,id,nameOf,rangesOf(f)):null;
-        const {runnerMarginMm:margin,runnerBodyMarginMm:spare}=HARDWARE_RULES,byBox=box==null?Infinity:box+margin,byRoom=room==null?Infinity:room-spare+margin;
+        const {runnerMarginMm:margin,runnerBodyMarginMm:spare}=HARDWARE_RULES,byBox=box==null?Infinity:box+margin+(variantOf(id).runner==='hidden'?HARDWARE_RULES.hiddenOverBoxMm:0),byRoom=room==null?Infinity:room-spare+margin;
         const own=turned?runnerLength(Math.min(byBox,byRoom)):length==null?null:runnerLength(Math.min(depth!,byBox,byRoom));
         if(own==null&&byRoom<byBox)notes.push(`${piece.name} (${piece.furnitureName}): detrás del frente quedan ${Math.round(room!)} mm y hacen falta ${HARDWARE_RULES.runnerLengthsMm[0]+spare} para una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
         else if(own==null&&box!=null)notes.push(`${piece.name} (${piece.furnitureName}): la caja mide ${Math.round(box)} mm de largo y no entra una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
-        lengths.set(own,[...(lengths.get(own)||[]),id]);
+        const variant=variantOf(id),key=`${own}:${variant.runner==='hidden'}:${variant.close||''}`;lengths.set(key,{own,variant,ids:[...(lengths.get(key)?.ids||[]),id]});
       }
       if(depth==null)notes.push(`${piece.name} (${piece.furnitureName}): sin la profundidad del mueble no se elige el largo de la corredera.`);
       else if(length==null&&marked)notes.push(`${piece.furnitureName}: ${Math.round(depth)} mm de profundidad no alcanzan para una corredera de ${HARDWARE_RULES.runnerLengthsMm[0]} mm.`);
-      for(const [own,ids] of lengths)add('runner',own,piece,1,ids,own==null&&depth!=null);
+      for(const {own,ids,variant} of lengths.values())add('runner',own,piece,1,ids,own==null&&depth!=null,variant);
       if(unknown.length){
-        add('runner',null,piece,1,unknown);
+        for(const id of unknown)add('runner',null,piece,1,[id],false,variantOf(id));
         notes.push(`${piece.name} (${piece.furnitureName}): no mira al frente del mueble y no se puede medir cuánto lugar tiene detrás. Definí a mano el largo de la corredera.`);
       }
       addHandles(piece,drawers);
@@ -452,17 +487,17 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       line.quantity+=quantity;line.sources.push({piece,ids,perPiece:SUPPORTS_PER_SHELF,quantity});
     }
   }
-  const order:HardwareKind[]=['hinge','runner','handle','support'];
+  const order:HardwareKind[]=['hinge','runner','piston','handle','support'];
   return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{})};
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano
  * suma a su clase si es el mismo herraje que uno calculado o una corredera; lo demás va junto, también por unidades (0.8.51). */
 export function hardwareTotals(lines:Pick<HardwareLine,'kind'|'quantity'|'name'|'ficha'>[],manual:Pick<ManualLine,'name'|'quantity'|'unit'>[]):string[]{
-  const kinds=new Map(lines.map(line=>[sameName(line.ficha?.name||line.name),line.kind])),total={hinge:0,runner:0,handle:0,support:0,other:0};
+  const kinds=new Map(lines.map(line=>[sameName(line.ficha?.name||line.name),line.kind])),total={hinge:0,runner:0,piston:0,handle:0,support:0,other:0};
   for(const line of lines)total[line.kind]+=line.quantity;
   for(const line of manual){const kind=line.unit==='par'?'runner':kinds.get(sameName(line.name));if(kind)total[kind]+=line.quantity;else total.other+=line.quantity;}
-  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.handle,'tirador','tiradores'],[total.support,'soporte de estante','soportes de estante'],[total.other,'agregado a mano','agregados a mano']] as const)
+  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.piston,'pistón','pistones'],[total.handle,'tirador','tiradores'],[total.support,'soporte de estante','soportes de estante'],[total.other,'agregado a mano','agregados a mano']] as const)
     .filter(([count])=>count>0).map(([count,one,many])=>`${count.toLocaleString('es-AR')} ${count===1?one:many}`);
 }
 
