@@ -95,9 +95,9 @@ test('la ficha se abre desde la tarjeta: espesores disponibles con + y −, sin 
  await expect(rows).toHaveCount(6);await expect(rows.nth(4)).toHaveValue('18');
  // Biblioteca v4: todos los espesores valen; no hay uno para elegir.
  await expect(dialog.getByRole('group',{name:'Espesores disponibles',exact:true})).toBeVisible();await expect(dialog.getByRole('radio')).toHaveCount(0);
- await expect(dialog).toContainText('el listado de piezas lo separa por el espesor real de cada pieza');
- await expect(dialog.getByRole('combobox',{name:'Dirección de fibra',exact:true})).toHaveValue('true');
- await expect(dialog.getByRole('textbox',{name:'Largo del panel (mm)',exact:true})).toHaveValue('2750');
+ await expect(dialog).toContainText('cada pieza usa su espesor real');
+ await expect(dialog.getByRole('combobox',{name:'Veta',exact:true})).toHaveValue('true');
+ await expect(dialog.getByRole('textbox',{name:'Largo de la placa (mm)',exact:true})).toHaveValue('2750');
  await page.screenshot({path:info.outputPath('ficha-placa.png')});
  await axe(page,'ficha');
  const apply=dialog.getByRole('button',{name:'Aplicar',exact:true});await expect(apply).toBeDisabled();
@@ -143,7 +143,7 @@ test('canto: espesores 0,45 y 2 mm, anchos estándar 22 y 45 mm; errores accesib
  const widths=dialog.getByRole('group',{name:'Anchos estándar',exact:true}).getByRole('textbox');
  await expect(widths).toHaveCount(2);await expect(widths.nth(0)).toHaveValue('22');await expect(widths.nth(1)).toHaveValue('45');
  await expect(dialog).toContainText('El canto se refila');
- await expect(dialog.getByRole('combobox',{name:'Dirección de fibra'})).toHaveCount(0);
+ await expect(dialog.getByRole('combobox',{name:'Veta'})).toHaveCount(0);
  await page.screenshot({path:info.outputPath('ficha-canto.png')});
  const name=dialog.getByRole('textbox',{name:'Nombre',exact:true});await name.fill('');
  await dialog.getByRole('button',{name:'Aplicar',exact:true}).click();
@@ -205,7 +205,7 @@ test('Precio opcional y exportar la ficha sola; el enlace a Taller abre cantos c
  const saved=(requests('catalog_save')[0].data.items as FichaItem[]).find(row=>row.id===uuid(1))!;
  expect(saved.price).toMatchObject({amount:95000,currency:'ARS',unit:'placa',source:'Carga manual'});
  await card(page,'Caju 18mm').locator('.material-card-select').click();
- await ficha(page).getByRole('button',{name:'Exportar (.zip)…',exact:true}).click();
+ await ficha(page).getByRole('button',{name:'Más',exact:true}).click();await ficha(page).getByRole('button',{name:'Exportar (.zip)…',exact:true}).click();
  await expect(page.getByText('Paquete «ficha.zip» exportado: 1 ficha',{exact:false})).toBeVisible();
  expect(requests('material_package_export')[0].data).toEqual({catalogIds:[uuid(1)],includeArchived:true});
  await ficha(page).getByRole('button',{name:'abrir en Taller',exact:true}).click();await expect(ficha(page)).toHaveCount(0);
@@ -219,11 +219,33 @@ test('Herraje se crea por unidades sin pedir formato de corte y aparece en su gr
  const dialog=page.getByRole('dialog',{name:'Nueva ficha de material',exact:true});
  await dialog.getByRole('combobox',{name:'Tipo',exact:true}).selectOption('hardware');
  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Bisagra 110 grados');
- await expect(dialog.getByRole('textbox',{name:/Espesor|Largo del panel|Ancho del panel/})).toHaveCount(0);
+ await expect(dialog.getByRole('textbox',{name:/Espesor|Largo de la placa|Ancho de la placa/})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Crear ficha',exact:true}).click();await expect(dialog).toHaveCount(0);
  const saved=(requests('catalog_save')[0].data.items as FichaItem[]).find(row=>row.name==='Bisagra 110 grados')!;
  expect(saved).toMatchObject({kind:'hardware',thicknessesMm:[],widthMm:null,lengthMm:null});
  await expect(page.getByRole('region',{name:/^Herrajes/})).toContainText('Bisagra 110 grados');
  await page.screenshot({path:info.outputPath('materiales-herraje-0825.png'),fullPage:true});
+ expect(errors).toEqual([]);
+});
+
+test('0.8.63: la ficha nueva dice por dónde empezar y «Más» junta duplicar, exportar y archivar; un solo botón oscuro',async({page},info)=>{
+ const errors=await harness(page,info.outputDir),dialog=ficha(page),status=dialog.locator('#material-properties-status');
+ await page.getByRole('button',{name:'Crear',exact:true}).click();await page.getByRole('button',{name:'Ficha nueva…',exact:true}).click();
+ // Sin nada marcado no pide revisar «lo marcado»; al intentar crearla sin nombre, sí.
+ await expect(status).toHaveText('Empezá por el nombre.');await expect(status).not.toHaveClass(/complete/);
+ await dialog.getByRole('button',{name:'Crear ficha',exact:true}).click();await expect(status).toHaveText('Revisá los datos marcados.');await expect(status).toHaveClass(/incomplete/);
+ await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await expect(dialog).toHaveCount(0);
+ await card(page,'Caju 18mm').locator('.material-card-select').click();
+ const more=dialog.getByRole('button',{name:'Más',exact:true}),menu=dialog.getByRole('group',{name:'Más acciones de la ficha'});
+ await expect(dialog.getByRole('button',{name:'Archivar ficha'})).toHaveCount(0);await more.click();
+ await expect(menu.getByRole('button')).toHaveText(['Duplicar…','Exportar (.zip)…','Archivar ficha']);await expect(menu.getByRole('button').first()).toBeFocused();await expect(menu.getByRole('button').first()).toBeInViewport({ratio:1});
+ await axe(page,'menú de la ficha');
+ // Escape cierra solo el menú y devuelve el foco; la ficha sigue abierta.
+ await page.keyboard.press('Escape');await expect(menu).toHaveCount(0);await expect(more).toBeFocused();await expect(dialog).toBeVisible();
+ await more.click();await menu.getByRole('button',{name:'Duplicar…'}).click();
+ await expect(dialog.getByRole('textbox',{name:'Nombre de la copia'})).toBeFocused();await expect(dialog.locator('button.primary')).toHaveText(['Crear copia']);await expect(dialog.getByRole('button',{name:'Cancelar',exact:true})).toHaveCount(1);
+ await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await expect(more).toBeFocused();await expect(dialog.locator('button.primary')).toHaveText(['Aplicar']);
+ // Con cambios sin aplicar, el menú espera.
+ await dialog.getByLabel('Nombre',{exact:true}).fill('Caju 18mm claro');await expect(more).toBeDisabled();
  expect(errors).toEqual([]);
 });

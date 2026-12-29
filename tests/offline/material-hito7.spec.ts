@@ -78,11 +78,11 @@ test('archivar oculta la ficha de la biblioteca activa en un clic, sin borrarla,
  const errors=await harness(page,info.outputDir,'library');
  await expect(page.getByRole('button',{name:'Archivados',exact:true})).toContainText('0');
  // Punto 27: sin paso de confirmación; archivar no borra nada y se deshace con «Restaurar ficha».
- await select(page,'Canto blanco QA');await details(page).getByRole('button',{name:'Archivar ficha',exact:true}).click();
+ await select(page,'Canto blanco QA');await details(page).getByRole('button',{name:'Más',exact:true}).click();await details(page).getByRole('button',{name:'Archivar ficha',exact:true}).click();
  await expect(page.getByRole('group',{name:'Confirmar archivado'})).toHaveCount(0);
  expect(requests('material_archive')).toHaveLength(1);expect(requests('material_archive')[0].data).toMatchObject({catalogIds:[uuid(2)],archived:true,revision:3,statesRevision:0});expect(requests('material_archive')[0].data).not.toHaveProperty('dryRun');
  await expect(details(page)).toHaveCount(0);
- await expect(page.getByText('archivada: no se borró la ficha ni sus archivos',{exact:false})).toBeVisible();
+ await expect(page.getByText('archivada. La encontrás en Archivados.',{exact:false})).toBeVisible();
  await expect(page.getByRole('article',{name:'Material Canto blanco QA',exact:true})).toHaveCount(0);expect(items).toHaveLength(3);
  await page.getByRole('button',{name:'Archivados',exact:true}).click();await expect(page.getByRole('article',{name:/^Material /})).toHaveCount(1);await expect(page.getByRole('article',{name:'Material Canto blanco QA',exact:true})).toContainText('Archivada');
  await select(page,'Canto blanco QA');await expect(details(page)).toContainText('Archivada');
@@ -95,7 +95,7 @@ test('archivar oculta la ficha de la biblioteca activa en un clic, sin borrarla,
 
 test('duplicar propone un nombre único y la copia queda abierta sin aprobar',async({page},info)=>{
  const errors=await harness(page,info.outputDir,'library');
- await select(page,'Canto blanco QA');await details(page).getByRole('button',{name:'Duplicar…',exact:true}).click();
+ await select(page,'Canto blanco QA');await details(page).getByRole('button',{name:'Más',exact:true}).click();await details(page).getByRole('button',{name:'Duplicar…',exact:true}).click();
  const name=page.getByRole('textbox',{name:'Nombre de la copia',exact:true});await expect(name).toBeFocused();await expect(name).toHaveValue('Canto blanco QA (copia)');
  await name.fill('');await expect(page.getByRole('button',{name:'Crear copia',exact:true})).toBeDisabled();
  await name.fill('Canto blanco QA 2 mm');await page.getByRole('button',{name:'Crear copia',exact:true}).click();
@@ -189,7 +189,10 @@ test('paleta: una ficha archivada sale de la lista de materiales pero la elegida
 
 test('foto: candado de proporción, errores accesibles y Enter guarda sin pintar',async({page},info)=>{
  const errors=await harness(page,info.outputDir,'photo');
- const dialog=page.getByRole('dialog',{name:'Material desde una foto'});await dialog.getByRole('button',{name:'Elegir foto (JPG/PNG)',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Material desde una foto'});
+ // 0.8.63: un solo botón oscuro: primero «Elegir foto», con la foto puesta «Guardar y pintar».
+ await expect(dialog.locator('button.primary')).toHaveText(['Elegir foto (JPG/PNG)']);await dialog.getByRole('button',{name:'Elegir foto (JPG/PNG)',exact:true}).click();await expect(dialog.locator('button.primary')).toHaveText(['Guardar y pintar']);
+ await page.screenshot({path:info.outputPath('foto-elegida-SINTETICO.png')});
  const name=dialog.getByRole('textbox',{name:'Nombre del material desde foto',exact:true});await expect(name).toHaveValue('Nogal QA');
  await name.fill('');await expect(name).toHaveAttribute('aria-invalid','true');await expect(dialog.getByText('Escribí un nombre para el material.',{exact:true})).toBeVisible();
  // Simplificación punto 28: no «Conozco el tamaño físico…»; writing the measures is enough and they stay optional.
