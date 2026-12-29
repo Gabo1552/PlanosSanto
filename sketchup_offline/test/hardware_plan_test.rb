@@ -60,15 +60,46 @@ class HardwarePlanTest < Minitest::Test
     pair=[box('9/7/1','Puerta',[297,18,716],[2,-18,2]),box('9/7/2','Puerta',[297,18,716],[299,-18,2])]
     assert_equal ['9/7/1'],P.build('door','9/7/1',body+pair)[:parts]
   end
-  def test_sliding_gets_a_rail_above_and_below_across_the_opening
+  def test_sliding_gets_a_rail_above_and_below_as_wide_as_the_leaf
     leaf=box('9/4','Puerta corrediza',[300,18,680],[18,20,20])
     plan=P.build('sliding','9/4',body+[leaf])
-    assert_equal 'Riel arriba y abajo de 564 mm',plan[:text]
-    assert_equal [['top',564,[18.0,29.0,700.0]],['bottom',564,[18.0,29.0,10.0]]],plan[:placements].map { |p| [p['side'],p['lengthMm'],p['matrix'][12,3]] }
-    # Por delante del cuerpo: a todo el ancho del mueble.
+    assert_equal 'Riel arriba y abajo de 300 mm',plan[:text]
+    assert_equal [['top',300,[18.0,29.0,700.0]],['bottom',300,[18.0,29.0,10.0]]],plan[:placements].map { |p| [p['side'],p['lengthMm'],p['matrix'][12,3]] }
+    # Por delante del cuerpo, igual.
     front=P.build('sliding','9/4',body+[box('9/4','Hoja',[320,18,700],[0,-25,10])])
-    assert_equal 600,front[:length]
+    assert_equal [320,0.0],[front[:length],front[:placements][0]['matrix'][12]]
     assert_match(/elegí Corrediza/,assert_raises(PlanosSanto::ExportError) { P.build('door','9/4',body+[leaf]) }.message)
+  end
+  # 0.8.64: dos o tres hojas, cada una con sus rieles de su ancho, sueltas o juntas en un grupo, cerradas o abiertas.
+  def test_two_or_three_sliding_leaves_get_their_own_rails
+    [2,3].each do |count|
+      width=(564+(count-1)*30)/count
+      ['9/','9/8/'].each do |group|
+        ['Puerta corrediza','Hoja'].each do |name|
+          [0,18].each do |gap| # 0: las hojas se tocan
+            leaves=lambda { |step| Array.new(count) { |i| box("#{group}5#{i}",name,[width,18,680],[18+i*step,(i.odd? ? 38+gap : 20),20]) } }
+            closed=leaves.call(width-30);open_=leaves.call(40)
+            [closed,open_].each do |list|
+              rails=list.map { |leaf| P.build('sliding',leaf[:id],body+list) }
+              label="#{count} hojas, #{group}#{name}, luz #{gap}"
+              assert_equal [1]*count,rails.map { |r| r[:parts].length },label
+              assert_equal [width]*count,rails.map { |r| r[:length] },label
+              # Desde y hasta dónde va, sin importar de qué punta se dibuja.
+              spans=rails.map { |r| r[:placements].map { |p| [p['matrix'][12],p['matrix'][12]+p['matrix'][0]*p['lengthMm']].sort }.uniq }
+              assert_equal list.map { |leaf| [[leaf[:matrix][12],leaf[:matrix][12]+width]] },spans,label
+              assert_equal ['9'],rails.map { |r| r[:furniture] }.uniq,label
+              # El riel mide lo que la hoja de espesor: el de una hoja no pisa el de la vecina.
+              depths=rails.map { |r| r[:placements][0]['matrix'][13] }.uniq
+              assert (depths[0]-depths[1]).abs>=2*PlanosSanto::HardwareModel::RAIL[:half]-0.01,label
+            end
+          end
+        end
+      end
+    end
+    # Dos placas pegadas siguen siendo una sola hoja.
+    thick=[box('9/8/1','Placa',[400,18,680],[18,20,20]),box('9/8/2','Placa',[400,18,680],[18,38,20])]
+    assert_equal [2,400],P.build('sliding','9/8/1',body+thick).then { |r| [r[:parts].length,r[:length]] }
+    assert_match(/no sirve para un riel/,refused('sliding',box('9/4','Hoja',[90,18,680],[18,20,20])))
   end
   def refused(kind,piece,others=body);assert_raises(PlanosSanto::ExportError) { P.build(kind,piece[:id],others+[piece]) }.message;end
   def test_what_cannot_have_hardware_says_why

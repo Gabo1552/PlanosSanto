@@ -127,6 +127,7 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;bar('Corrediza');click(*door)
     assert_equal({'rail'=>2},kinds);assert_equal({id(*door)=>'sliding'},roles)
     assert_equal 2,PlanosSanto::HardwareModel.status(@model)[0]['rails']
+    assert_equal ['Planos Santo · Riel 596 mm'],drawn.map { |item| item.definition.name }.uniq,'Del ancho de la hoja'
     bar('Puerta');click(*door)
     assert_equal({'hinge'=>2},kinds);assert_equal({id(*door)=>'door'},roles)
   end
