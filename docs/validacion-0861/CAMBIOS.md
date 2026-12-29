@@ -52,5 +52,5 @@ Un mueble sin puertas no tiene una pieza al frente para tocar.
 
 ## Pruebas
 
-- Resultado local: 1065 pruebas unitarias, 437 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1067 pruebas unitarias, 438 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Las cuentas se compararon con muebles sintéticos hechos a mano, derechos, girados y espejados. Se probó con dobles de SketchUp, no dentro de SketchUp.
