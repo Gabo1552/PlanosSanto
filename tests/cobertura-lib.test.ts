@@ -55,7 +55,7 @@ describe('Importación: medidas que llegan al plano y al pedido',()=>{
   const thick=node('cubo',[100,100,100],{children:[lateral('hijo')],metadata:meta({effectiveVisible:false,rectangular:false,warnings:['Aviso de Ruby','Aviso de Ruby']})});
   const w=importDocument(doc([thick]),'demo').furniture[0].pieces[0].warnings;
   expect(w).toEqual(['Aviso de Ruby','Pieza oculta o en etiqueta no visible: incluida para revisión.','Forma no rectangular: medidas de caja local; verificar en SketchUp.',
-   'Confirmar orientación: la geometría no parece un tablón fino.','Largo y ancho equivalentes; se informan ejes locales ordenados.','Grupo con geometría propia y subgrupos: revisar clasificación.']);
+   'Confirmar orientación: la geometría no parece un tablón fino.','Largo y ancho iguales: fijate para dónde va la veta.','Grupo con geometría propia y subgrupos: revisar clasificación.']);
  });
  it('la forma no rectangular se avisa una sola vez, aunque Ruby mande el suyo (0.8.55)',()=>{
   const warnings=['No es un sólido rectangular en sus ejes locales: medidas de caja, verificar orientación.'];

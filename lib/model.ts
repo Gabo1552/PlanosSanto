@@ -168,7 +168,7 @@ export function importDocument(raw: unknown, source: Project['source']): Project
           if(node.metadata.rectangular===false)warnings.push('Forma no rectangular: medidas de caja local; verificar en SketchUp.');
         }
         if (size[2] / size[1] > 0.2) warnings.push('Confirmar orientación: la geometría no parece un tablón fino.');
-        if (Math.abs(size[0] - size[1]) < 0.1) warnings.push('Largo y ancho equivalentes; se informan ejes locales ordenados.');
+        if (Math.abs(size[0] - size[1]) < 0.1) warnings.push('Largo y ancho iguales: fijate para dónde va la veta.');
         if (node.children.length) warnings.push('Grupo con geometría propia y subgrupos: revisar clasificación.');
         pieces.push({ id: node.id, code: `P${String(pieces.length + 1).padStart(2, '0')}`, name: node.name.trim() || `Pieza ${pieces.length+1}`, definition: node.definition, mesh, transform, dimensions: size, quantity: 1, warnings:[...new Set(warnings)],...(node.metadata?{metadata:node.metadata}:{}) });
       }
