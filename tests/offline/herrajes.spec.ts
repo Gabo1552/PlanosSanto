@@ -77,7 +77,9 @@ test('Herrajes: módulo propio en la barra, sin guías lleva a Muebles',async({p
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeVisible();
  // 0.8.45 (DIS-01): el primario es azul marino en todos los módulos.
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toHaveCSS('background-color','rgb(0, 0, 40)');
- for(const name of ['Más','Ayuda: Herrajes'])await expect(view.getByRole('button',{name,exact:true})).toBeVisible();
+ await expect(view.getByRole('button',{name:'Ayuda: Herrajes',exact:true})).toBeVisible();
+ // 0.8.63: «Más» (Quitar del modelo) aparece cuando hay algo dibujado.
+ await expect(view.getByRole('button',{name:'Más',exact:true})).toHaveCount(0);
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
  await expect(card('Otro mueble').getByRole('table',{name:'Herrajes de Otro mueble'})).toBeVisible();
  expect(await axe(page,'Herrajes')).toEqual([]);
@@ -98,7 +100,7 @@ test('Herrajes: una pieza llamada Puerta suma bisagras y tirador con la ficha de
  await expect(rows.nth(0).locator('.hardware-name')).toHaveText('Bisagra cazoleta codo 0');
  await expect(rows.nth(0).locator('td').nth(1)).toHaveText('2');
  await expect(rows.nth(0)).toContainText('Puerta: 2 c/u');
- await expect(rows.nth(0).locator('.hardware-tag')).toHaveText('Calculado');
+ await expect(rows.nth(0).locator('.hardware-tag')).toHaveCount(0); // 0.8.63: la marca es solo para lo puesto a mano.
  await expect(rows.nth(1)).toContainText('Tirador');
  await expect(rows.nth(1)).toContainText('Sin ficha en la biblioteca');
  await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
@@ -132,7 +134,7 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
  expect(sent).toHaveLength(1);
  expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
- await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador · en el modelo: 2 bisagras');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
  await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeEnabled();
  expect(await axe(page,'herrajes 3D')).toEqual([]);
@@ -144,10 +146,10 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await more(view,'Quitar del modelo');
  await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes quitados del modelo. Ctrl+Z en SketchUp lo deshace.');
  expect(removed).toEqual([sent[0].id]);
- await view.getByRole('button',{name:'Más',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeDisabled();
- await page.keyboard.press('Escape');
+ // 0.8.63: sin nada dibujado el menú se va y el foco sigue en el botón principal.
+ await expect(view.getByRole('button',{name:'Más',exact:true})).toHaveCount(0);
  await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeEnabled();
+ await expect(view.getByRole('button',{name:'Colocar en el modelo',exact:true})).toBeFocused();
 });
 
 test('Herrajes: el lado y la altura de una bisagra se guardan con la guía y vuelven al abrir',async({page},info)=>{
@@ -173,7 +175,6 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  const {view,card}=await openHardware(page);
  await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras');
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
- await expect(view.locator('.cutlist-totals')).toContainText('en el modelo: 4 bisagras');
  await expect(view.getByRole('button',{name:'Volver a colocar en el modelo',exact:true})).toBeDisabled();
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();
@@ -551,4 +552,18 @@ test('Herrajes 0.8.51: una franja, «Sin ficha» una vez con el camino, y un ren
  // Con la ficha cargada, deja de nombrarse y su renglón queda sin marca.
  await addFicha('Tirador barra','TIR');await rail(page,'Herrajes').click();
  await expect(note).toContainText('Sin ficha en la biblioteca: Bisagra cazoleta 35 mm.');await expect(marks).toHaveCount(1);
+});
+
+test('Herrajes 0.8.63: mismas columnas en todas las tarjetas, cantidad bajo su título y cada puerta en un renglón',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {view,card}=await openHardware(page),otro=card('Otro mueble'),bajo=card('Bajo Mesada');await page.setViewportSize({width:1280,height:800});
+ await addFree(bajo,'Pata regulable de nombre bastante más largo','4');
+ const edges=(target:Locator)=>target.locator('th').evaluateAll(list=>list.map(item=>Math.round(item.getBoundingClientRect().left)));
+ expect(await edges(otro)).toEqual(await edges(bajo));
+ for(const cell of await otro.locator('th.qty,td.qty').all())await expect(cell).toHaveCSS('text-align','right');
+ const y=async(target:Locator)=>{const box=(await target.boundingBox())!;return box.y+box.height/2;},door=otro.locator('.hinge-door');
+ expect(Math.abs(await y(door.getByRole('radio',{name:/Derecha/}))-await y(door.getByRole('button',{name:/^Cambiar las alturas/})))).toBeLessThan(4);
+ // «Sin ficha» acompaña en gris, con la misma marca de los renglones; el único bloque amarillo es lo sin guardar.
+ await expect(view.locator('.cutlist-warning')).toHaveCount(0);await expect(view.locator('.hardware-unsaved')).toHaveCount(1);
+ expect(await axe(page,'herrajes 0.8.63')).toEqual([]);
 });
