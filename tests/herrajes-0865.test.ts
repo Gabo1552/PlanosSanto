@@ -41,6 +41,13 @@ describe('compra: el tipo y el cierre son artículos distintos',()=>{
     expect([ficha('runner',450),ficha('runner',450,null,{runner:'hidden'}),ficha('runner',450,null,{runner:'hidden',close:'common'}),ficha('runner',450,null,{close:'soft'})]).toEqual(['t','o',undefined,undefined]);
     expect([ficha('hinge',null,null,{close:'soft'}),ficha('hinge',null,null,{close:'common'}),ficha('hinge',null),ficha('piston',null)]).toEqual(['s','b',undefined,'p']);
   });
+  it('«sin freno» es cierre común',()=>{
+    for(const name of ['Bisagra cazoleta 35 mm sin freno','Bisagra codo 0 sin cierre suave','Bisagra codo 0 no amortiguada','Bisagra sin sistema de freno']){
+      const ficha=(close:'soft'|'common')=>matchFicha([item('n',name)],'hinge',null,null,{close}).ficha?.id;
+      expect([name,ficha('soft'),ficha('common')]).toEqual([name,undefined,'n']);
+    }
+    expect(matchFicha([item('c','Bisagra codo 0 con freno sin tornillos')],'hinge',null,null,{close:'soft'}).ficha?.id).toBe('c');
+  });
   it('una rebatible: bisagras según el ancho y sus pistones, también en la compra y los totales',()=>{
     const f=alzada();
     expect(named(f,{'R/p':{lift:true,pistons:'both'}})).toEqual([['Bisagra cazoleta 35 mm',2],['Pistón a gas para rebatible',2]]);

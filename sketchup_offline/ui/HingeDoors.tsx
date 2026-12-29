@@ -5,7 +5,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
 import type {HardwareClose,HardwareSetups,PistonSides,RunnerType} from './hardwareModel';
-import {PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
+import {PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
 const written=(value:number)=>String(value).replace('.',',');
@@ -58,8 +58,10 @@ export function DrawerRunners({drawers,setups,disabled,onSetup}:{drawers:DrawerR
   return <fieldset className="cutlist-hinge-sides"><legend>Correderas</legend>
     {drawers.map(drawer=>{
       const id=drawer.pieceId,label=labelOf(drawer,drawers),opened=open===id&&!!onSetup,panel=`${uid}-runner-${id}`,close=setups[id]?.close,[low,high]=drawer.limits;
-      const others=drawers.filter(d=>d!==drawer&&(d.type!==drawer.type||setups[d.pieceId]?.close!==close||(drawer.custom?d.height!==drawer.height&&drawer.height<=d.limits[1]:d.custom)));
-      const copy=()=>onSetup?.(Object.fromEntries(others.map(d=>[d.pieceId,{runner:drawer.type,close:close??null,height:drawer.custom&&drawer.height<=d.limits[1]?drawer.height:null}])));
+      // La altura escrita se copia si entra en el otro frente con el tipo que va a llevar, no con el que tiene.
+      const heightFor=(d:DrawerRunner)=>drawer.custom&&drawer.height<=runnerLimits(d.frontMm,drawer.type)[1]?drawer.height:null;
+      const others=drawers.filter(d=>{const height=heightFor(d);return d!==drawer&&(d.type!==drawer.type||setups[d.pieceId]?.close!==close||(height===null?d.custom:d.height!==height));});
+      const copy=()=>onSetup?.(Object.fromEntries(others.map(d=>[d.pieceId,{runner:drawer.type,close:close??null,height:heightFor(d)}])));
       return <div key={id} className="hinge-door" data-drawer={id}>
         <div className="cutlist-hinge-side"><span>{label} <small>· {drawer.lengthMm?`${formatMm(drawer.lengthMm)} mm`:'largo a definir'}</small></span></div>
           <label className="hardware-option">Tipo<select aria-label={`Tipo de corredera de ${label}`} value={drawer.type} disabled={disabled||!onSetup} onChange={event=>onSetup?.({[id]:{runner:event.target.value as RunnerType,height:null}})}><option value="telescopic">Telescópica</option><option value="hidden">Oculta</option></select></label>

@@ -76,6 +76,9 @@ test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',as
  // La altura se guarda al salir; lo que no entra en el frente se marca y vuelve lo anterior.
  await first.getByRole('button',{name:/^Cambiar la altura/}).click();const height=first.getByRole('textbox');
  await height.fill('300');await expect(height).toHaveAttribute('aria-invalid','true');await height.press('Enter');await expect(height).toHaveValue('10');
+ // 208 mm entra con oculta y no con telescópica: se copia igual, porque el otro cajón también pasa a oculta.
+ await height.fill('208');await height.press('Enter');await expect.poll(()=>setups['MU/c0']?.height).toBe(208);
+ await first.getByRole('button',{name:'Dejar igual el otro cajón'}).click();await expect.poll(()=>setups['MU/c1']).toEqual({runner:'hidden',close:'soft',height:208});
  await height.fill('45,5');await height.press('Enter');await expect.poll(()=>setups['MU/c0']).toEqual({runner:'hidden',close:'soft',height:45.5});
  await settled(page,info,'correderas');
  await first.getByRole('button',{name:'Dejar igual el otro cajón'}).click();await expect.poll(()=>setups['MU/c1']).toEqual({runner:'hidden',close:'soft',height:45.5});

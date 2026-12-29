@@ -41,7 +41,7 @@ export type DoorHinges={pieceId:string;name:string;code:string;suggested:HingeSi
   /** 0.8.62: las piezas que forman la puerta, si son varias. */parts?:string[]};
 /** 0.8.65: la corredera de un cajón (`height`, desde el canto de abajo del frente; `limits`, entre cuánto y cuánto puede ir) y una
  * puerta que abre hacia arriba (`at`, las puntas del pistón desde el canto de arriba; null si no entra). */
-export type DrawerRunner={pieceId:string;name:string;code:string;type:RunnerType;lengthMm:number|null;height:number;automatic:number;custom:boolean;limits:[number,number]};
+export type DrawerRunner={pieceId:string;name:string;code:string;type:RunnerType;lengthMm:number|null;height:number;automatic:number;custom:boolean;frontMm:number;limits:[number,number]};
 export type LiftDoor={pieceId:string;name:string;code:string;hinges:number;pistons:PistonSides;at:[number,number]|null;custom:boolean;heightMm:number;parts?:string[]};
 export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];drawers:DrawerRunner[];lifts:LiftDoor[];notes:string[]};
 
@@ -197,7 +197,7 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     // 0.8.65: telescópica al costado de la caja u oculta debajo, y la altura escrita si entra en el frente.
     const setup=setups[id]||{},type=setup.runner||'telescopic',rule=RUNNER_TYPES[type],limits=runnerLimits(r.alto[1]-r.alto[0],type);
     const custom=setup.height!=null&&setup.height>=limits[0]&&setup.height<=limits[1],automatic=Math.min(rule.above,limits[1]),above=custom?setup.height!:automatic;
-    plan.drawers.push({pieceId:id,name:row.name,code:codeOf(row,id),type,lengthMm:length,height:above,automatic,custom,limits});
+    plan.drawers.push({pieceId:id,name:row.name,code:codeOf(row,id),type,lengthMm:length,height:above,automatic,custom,frontMm:r.alto[1]-r.alto[0],limits});
     if(length==null)continue;
     const inner=r.profundidad[0],center=(r.ancho[0]+r.ancho[1])/2;
     const bottom=Math.max(r.alto[0],Math.min(r.alto[0]+PLACEMENT_RULES.runnerAboveFrontBottomMm,r.alto[1]-PLACEMENT_RULES.runnerHeightMm));

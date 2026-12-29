@@ -337,6 +337,9 @@ function saysDiameter(name:string,diameterMm:number):boolean|undefined{
 }
 // 0.8.65: lo que el nombre de una ficha dice del cierre y del tipo de corredera, y los pistones.
 const SOFT=/(?<![a-z0-9])(?:suaves?|soft|amortiguad[oa]s?|freno|push[\s-]*soft)(?![a-z0-9])/,HIDDEN=/(?<![a-z0-9])(?:ocult[oa]s?|undermount|bajo\s+(?:caja|cajon))(?![a-z0-9])/;
+/** «Sin freno», «sin cierre suave» o «no amortiguada» dicen lo contrario. */
+const NOT_SOFT=/(?<![a-z0-9])(?:sin|no)\s+(?:(?:cierre|sistema|tipo|con|de)\s+)*(?:suaves?|soft|amortiguad[oa]s?|amortiguacion|freno|push[\s-]*soft)(?![a-z0-9])/g;
+const softName=(name:string)=>SOFT.test(fold(name).replace(NOT_SOFT,' '));
 const pistonName=(name:string)=>names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
@@ -351,7 +354,7 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
     found=found.filter(item=>HIDDEN.test(fold(item.name))===(variant.runner==='hidden'));
   }
   // Con el cierre elegido, la ficha tiene que ser de ese cierre. Sin elegir, sirve cualquiera, como antes.
-  if((kind==='hinge'||kind==='runner')&&variant.close)found=found.filter(item=>SOFT.test(fold(item.name))===(variant.close==='soft'));
+  if((kind==='hinge'||kind==='runner')&&variant.close)found=found.filter(item=>softName(item.name)===(variant.close==='soft'));
   // Un soporte de otro diámetro no entra en el agujero: la ficha tiene que decir el suyo.
   if(kind==='support'&&diameterMm!=null&&found.length){
     const same=found.filter(item=>saysDiameter(item.name,diameterMm)),silent=found.find(item=>saysDiameter(item.name,diameterMm)===undefined);
