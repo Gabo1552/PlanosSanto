@@ -19,7 +19,9 @@ export type CutlistGrainInfo={grainAxis?:number|null;grainSource?:'auto'|'manual
 /** `thicknessMm`: espesor real de la pieza (eje menor), el que separa las secciones y usa la maderera; `thicknessInList`: si está
  * entre los de la ficha (null sin ficha de placa). */
 /** `idCodes` (0.8.35): código de cada pieza física, alineado con `ids` ('' sin código); falta en respuestas de Ruby anteriores. */
-export type CutlistPiece={id:string;ids:string[];code:string;codes:string[];idCodes?:string[];name:string;furnitureId:string;furnitureName:string;quantity:number;
+/** `edgeSides` (0.8.62): por pieza física, qué lado local (eje y tope) es cada canto, en orden arr, aba, izq, der. */
+export type EdgeSide=[axis:number,bound:'min'|'max'];
+export type CutlistPiece={id:string;ids:string[];edgeSides?:Record<string,EdgeSide[]>;code:string;codes:string[];idCodes?:string[];name:string;furnitureId:string;furnitureName:string;quantity:number;
   lengthMm:number;widthMm:number;thicknessMm:number;thicknessInList?:boolean|null;rectangular:boolean;mirrored:boolean;material:CutlistMaterial|null;sectionKey:string;edges:CutlistEdge[];strips:CutlistStrip[];grain:CutlistGrain;notes:string[]}&CutlistGrainInfo;
 export type SheetTotals={pieces:number;lengthM:number;areaM2:number;volumeM3:number};
 export type EdgeTotals={strips:number;lengthM:number;areaM2:number;volumeM3:number|null};

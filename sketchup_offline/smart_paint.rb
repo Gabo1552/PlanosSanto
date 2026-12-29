@@ -296,12 +296,31 @@ module PlanosSanto
         @applying=false
       end
     end
+    # Paints a validated plan inside an operation that is already open.
+    def paint(current,scope)
+      operations=current[:operations];snapshot=current[:snapshot]
+      if scope=='unique'
+        operations.group_by { |o| o[:node]['_entity'].object_id }.each_value do |group|
+          node=group.first[:node]
+          next unless @native.affected_paths(node,snapshot).length>1
+          original=group.map { |o| o[:face] }.uniq
+          isolated=@native.isolate_faces(node,original)
+          mapping=original.zip(isolated).to_h
+          group.each { |o| o[:face]=mapping.fetch(o[:face]) }
+        end
+      end
+      operations.each do |operation|
+        face=operation[:face];material=operation[:material]
+        operation[:side]=='front' ? face.material=material : face.back_material=material
+        raise ExportError,'SketchUp no aceptó el material de una cara; se revirtió el lote.' unless unchanged?(operation)
+        restore_texture(operation)
+      end
+    end
     # Opens exactly one native operation for a validated plan.
     def commit(current,draft)
       started=false
       begin
         operations=current[:operations]
-        snapshot=current[:snapshot]
         # Every target face already has its material: isolating a shared piece
         # would only add a definition and an empty Undo entry (audit F-PINT-A).
         if operations.all? { |o| unchanged?(o) }
@@ -309,22 +328,7 @@ module PlanosSanto
         end
         raise ExportError,'No se pudo iniciar la operación de pintura inteligente.' unless @model.start_operation('Pintura inteligente Planos Santo',true)
         started=true
-        if draft[:data]['scope']=='unique'
-          operations.group_by { |o| o[:node]['_entity'].object_id }.each_value do |group|
-            node=group.first[:node]
-            next unless @native.affected_paths(node,snapshot).length>1
-            original=group.map { |o| o[:face] }.uniq
-            isolated=@native.isolate_faces(node,original)
-            mapping=original.zip(isolated).to_h
-            group.each { |o| o[:face]=mapping.fetch(o[:face]) }
-          end
-        end
-        operations.each do |operation|
-          face=operation[:face];material=operation[:material]
-          operation[:side]=='front' ? face.material=material : face.back_material=material
-          raise ExportError,'SketchUp no aceptó el material de una cara; se revirtió el lote.' unless unchanged?(operation)
-          restore_texture(operation)
-        end
+        paint(current,draft[:data]['scope'])
         raise ExportError,'No se pudo confirmar el lote de pintura.' unless @model.commit_operation
         started=false
         public_plan(current).merge('changed'=>true,'noChanges'=>false,'unique'=>draft[:data]['scope']=='unique')
@@ -332,6 +336,98 @@ module PlanosSanto
         @model.abort_operation if started
         raise
       end
+    end
+  end
+
+  # 0.8.62 · Cambiar el canto desde la fila de la pieza en Muebles: cada lado con su canto (o sin canto), en una sola
+  # operación que también instala lo que falte. Los lados llegan como los dice Piezas (eje local y tope de cada pieza);
+  # validar, repartir entre las copias y aislar una pieza lo hace SmartPaint, igual que con el pincel.
+  class EdgeBands
+    OPERATION='Cambiar cantos Planos Santo'.freeze
+    NARROW='En esta pieza el canto es más ancho que la cara: cambialo con el pincel (Pintar › Canto).'.freeze
+    NO_EDGE='En un lado elegido no hay un canto para sacar: está sin pintar o con un material que no es de tipo canto. Revisalo con el pincel; no se cambió nada.'.freeze
+    def initialize(model,catalog:,directory: nil)
+      @model=model;@catalog=catalog;@directory=directory || MaterialPolicy.directory(catalog)
+      @smart=SmartPaint.new(model,catalog:catalog);@native=@smart.native
+    end
+
+    # Cuántas piezas comparten componente con esas, y si la primera se puede separar. No escribe.
+    def status(ids)
+      snapshot=NameManager.new(@model).inventory(geometry:false);nodes=nodes_for(ids,snapshot)
+      paths=nodes.flat_map { |node| @native.affected_paths(node,snapshot) }.uniq
+      {'pieceIds'=>nodes.map { |node| node['id'] },'affectedPaths'=>paths,'uniqueAvailable'=>paths.length>1 && @native.unique_available?(nodes.first,snapshot)}
+    end
+
+    # data: targets [{pieceId, sides:[{axis,bound,catalogId|nil}]}], scope 'all' | 'unique' (entonces, una sola pieza).
+    def apply(data)
+      targets,scope=request(data)
+      snapshot=NameManager.new(@model).inventory(geometry:false);nodes=nodes_for(targets.map { |target| target['pieceId'] },snapshot)
+      seen={};jobs=Hash.new { |hash,id| hash[id]=[] }
+      targets.zip(nodes).each do |target,node|
+        # Con todas las copias, alcanza con una por componente: las caras son las mismas.
+        next if scope=='all' && seen[node['_entity'].definition]
+        seen[node['_entity'].definition]=true
+        frame=@native.boundary_frame(node,'axes'=>@native.automatic_axes(node))
+        target['sides'].each do |side|
+          raise ExportError,NARROW unless frame[:axes].include?(side['axis'])
+          faces=frame[:groups][[side['axis'],side['bound']]]
+          raise ExportError,NativePaint::SIDE_GAP if faces.empty?
+          jobs[side['catalogId']] << {'pieceId'=>node['id'],'faceIds'=>faces.map { |face| @native.face_id(face) }}
+        end
+      end
+      alone=scope=='unique' || nodes.all? { |node| @native.affected_paths(node,snapshot).length==1 }
+      base={'immediate'=>true,'side'=>'both','edgeCount'=>1,'scope'=>alone ? 'unique' : 'all','allowShared'=>!alone}
+      merged=nil;ids=jobs.keys.compact
+      write=lambda do |ready|
+        plans=jobs.map do |id,list|
+          material=id && MaterialResolver.read_binding(ready.fetch(id))
+          plan=@smart.plan(base.merge(id ? {'mode'=>'edge','catalogId'=>id,'materialUuid'=>material['uuid']} : {'mode'=>'remove_edge','removeFinish'=>alone}).merge('targets'=>join(list)),light:true)
+          raise ExportError,NO_EDGE if id.nil? && list.any? { |target| target['faceIds'].none? { |face| plan[:operations].any? { |op| op[:node]['id']==target['pieceId'] && @native.face_id(op[:face])==face } } }
+          plan
+        end
+        merged=plans.first.merge(operations:plans.flat_map { |plan| plan[:operations] },proofs:plans.flat_map { |plan| plan[:proofs] },paths:plans.flat_map { |plan| plan[:paths] }.uniq.sort,warnings:[])
+        changing=merged[:operations].reject { |op| @smart.unchanged?(op) }
+        @smart.paint(merged,alone ? 'unique' : 'all') if changing.any?
+        changing.any?
+      end
+      changed=ids.empty? ? single(write) : installing(ids,write)
+      @smart.public_plan(merged).slice('affectedPaths','faceCount').merge('changed'=>changed,'noChanges'=>!changed)
+    end
+
+    private
+
+    def join(list);list.group_by { |row| row['pieceId'] }.map { |id,rows| {'pieceId'=>id,'faceIds'=>rows.flat_map { |row| row['faceIds'] }.uniq} };end
+    def single(write)
+      raise ExportError,'No se pudo iniciar el cambio de cantos.' unless @model.start_operation(OPERATION,true)
+      started=true;changed=write.call({})
+      # Sin cambios no queda un paso de Deshacer vacío.
+      return false unless changed
+      raise ExportError,'No se pudo confirmar el cambio de cantos.' unless @model.commit_operation
+      started=false;true
+    ensure
+      @model.abort_operation if started
+    end
+    def installing(ids,write)
+      changed=false
+      PaintMaterials.new(@model,catalog:@catalog,directory:@directory).within(ids,OPERATION) { |ready| changed=write.call(ready) }
+      changed
+    end
+    def nodes_for(ids,snapshot)
+      raise ExportError,'Elegí una pieza.' unless ids.is_a?(Array) && ids.length.between?(1,500) && ids.uniq==ids && ids.all? { |id| id.is_a?(String) }
+      ids.map do |id|
+        node=snapshot[:index][id]
+        raise ExportError,'La pieza ya no está en el modelo. Esperá a que se actualice y volvé a intentar.' unless node && node['role']=='piece'
+        node
+      end
+    end
+    def request(data)
+      raise ExportError,'Pedido de cantos inválido.' unless data.is_a?(Hash) && %w[all unique].include?(data['scope']) && data['targets'].is_a?(Array) && !data['targets'].empty?
+      targets=data['targets']
+      raise ExportError,'Pedido de cantos inválido.' unless (data['scope']=='all' || targets.length==1) && targets.all? { |target| target.is_a?(Hash) && target['sides'].is_a?(Array) && target['sides'].length.between?(1,4) && target['sides'].all? { |side| side?(side) } && target['sides'].map { |side| side.values_at('axis','bound') }.uniq.length==target['sides'].length }
+      [targets,data['scope']]
+    end
+    def side?(side)
+      side.is_a?(Hash) && [0,1,2].include?(side['axis']) && %w[min max].include?(side['bound']) && side.key?('catalogId') && (side['catalogId'].nil? || (side['catalogId'].is_a?(String) && !side['catalogId'].empty?))
     end
   end
 

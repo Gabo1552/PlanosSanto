@@ -32,8 +32,9 @@ export function withNaming(f:Furniture,workCode:string,moduleCode=f.naming?.modu
     if(workCode&&moduleCode&&!editIds.has(p.id)&&base===original){
       if(p.metadata?.nameBase!==undefined)base=p.metadata.nameBase;
       else{
-        const imported=base.match(/^[A-Z]{2}\s+M\d{1,3}\s+(.+)$/iu);
-        if(imported)base=imported[1];
+        // 0.8.62: con tres caracteres solo se saca el de esta obra: «LAT M01 Izq» puede ser un nombre del taller.
+        const imported=base.match(/^([A-Z][A-Z0-9]{1,2})\s+M\d{1,3}\s+(.+)$/iu);
+        if(imported&&(/^[A-Z]{2}$/iu.test(imported[1])||imported[1]===workCode))base=imported[2];
       }
     }
     return {id:p.id,base};
@@ -48,8 +49,11 @@ export function normalizeNaming(f:Furniture,workCode:string){
   prepared.naming!.bases=prepared.naming!.bases.map(b=>({...b,base:b.base.normalize('NFC').replace(/\s+/g,' ').trim()}));
   return withNaming(prepared,workCode);
 }
-/** Simplificación punto 22: only two letters make an obra; anything else names without obra (never blocks). */
-export const effectiveWorkCode=(workCode:string)=>/^[A-Z]{2}$/.test(workCode)?workCode:'';
+/** Simplificación punto 22: only a complete code makes an obra; anything else names without obra (never blocks).
+ * 0.8.62: dos o tres caracteres, con una letra adelante («VF», «VFU», «VF2»); «M1» y «M01» no, que son módulos. */
+export const effectiveWorkCode=(workCode:string)=>/^(?!M\d+$)[A-Z][A-Z0-9]{1,2}$/.test(workCode)?workCode:'';
+/** 0.8.62: lo que se escribe en el campo de la obra: mayúsculas, sin acentos ni signos, hasta tres. */
+export const typedWorkCode=(value:string)=>value.normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3);
 const MODULE_CODE=/^M\d{1,3}$/;
 /** Punto 22: with an obra, a furniture without a valid module takes the next free M01, M02… in list order. */
 export function autoModules(list:Furniture[],workCode:string):Furniture[]{
@@ -69,7 +73,7 @@ export function namingIssues(f:Furniture){
   if(f.naming?.bases.some(b=>!b.base.trim()))issues.push('Completá el nombre de cada pieza, por ejemplo Lateral.');
   return issues;
 }
-/** Notices that never block: an incomplete obra is left out of the names until it has two letters. */
+/** Notices that never block: an incomplete obra is left out of the names until it is valid. */
 export function namingNotices(workCode:string){
-  return workCode&&!effectiveWorkCode(workCode)?['La obra lleva dos letras (por ejemplo VF); mientras tanto los nombres se guardan sin obra.']:[];
+  return workCode&&!effectiveWorkCode(workCode)?['La obra lleva dos o tres caracteres y empieza con una letra (por ejemplo VF o VFU); no puede ser un módulo, como M01. Mientras tanto los nombres se guardan sin obra.']:[];
 }

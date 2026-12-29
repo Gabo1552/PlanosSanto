@@ -101,4 +101,27 @@ class HardwareControllerTest < Minitest::Test
     @model.entities << hardware_group
     assert_equal roots,dispatch('scan')['tree']['roots'].map { |root| root['id'] }
   end
+
+  # 0.8.62 «Colocar tocando»: arranca con las guías generadas, avisa a la ventana cada pieza y no la cortan ni el análisis ni colocar.
+  def test_the_pick_tool_reports_to_the_window_and_survives_a_scan_and_placing
+    @model.define_singleton_method(:select_tool) { |tool| @picked_tool=tool;tool.activate if tool }
+    @model.define_singleton_method(:picked_tool) { @picked_tool }
+    dispatch('scan')
+    assert_match(/generá las guías/,assert_raises(PlanosSanto::ExportError) { dispatch('hardware_pick_start') }.message)
+    dispatch('generate','ids'=>%w[1 2])
+    scripts=[];dialog=Object.new;dialog.define_singleton_method(:execute_script) { |script| scripts << script }
+    @controller.instance_variable_set(:@dialog,dialog)
+    before=@model.operations.length
+    state=dispatch('hardware_pick_start')['toolState']
+    assert_equal ['hardware',true],state.values_at('mode','active')
+    assert_instance_of PlanosSanto::HardwarePickTool,@model.picked_tool
+    assert_equal 1,scripts.grep(/planos-santo-smart-paint/).length
+    dispatch('scan')
+    dispatch('generate','ids'=>%w[1 2])
+    assert_raises(PlanosSanto::ExportError) { dispatch('hardware_place','furniture'=>[]) }
+    assert_equal true,dispatch('smart_tool_status')['toolState']['active']
+    assert_equal false,dispatch('smart_tool_stop')['toolState']['active']
+    assert_nil @model.picked_tool
+    assert_equal before,@model.operations.length
+  end
 end

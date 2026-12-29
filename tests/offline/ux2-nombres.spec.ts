@@ -82,7 +82,7 @@ test('obra y módulo: los módulos vacíos se asignan M01, M02 por orden al guar
  await page.getByLabel('Módulo de este mueble').fill('');await page.getByRole('button',{name:'Otro mueble 1 pieza',exact:true}).click();await page.getByLabel('Módulo de este mueble').fill('');
  await saveGuide(page);const names=Object.values((await inspect()).names);
  expect(names.filter(name=>/^VF M0[12] /.test(name)).length).toBeGreaterThanOrEqual(3);expect(names.some(name=>name.startsWith('VF M01 '))).toBe(true);expect(names.some(name=>name.startsWith('VF M02 '))).toBe(true);
- await page.getByLabel('Abreviatura de la obra').fill('V');await expect(page.getByText('La obra lleva dos letras (por ejemplo VF); mientras tanto los nombres se guardan sin obra.')).toBeVisible();
+ await page.getByLabel('Abreviatura de la obra').fill('V');await expect(page.getByText('La obra lleva dos o tres caracteres',{exact:false})).toBeVisible();
 });
 
 test('lote bloqueado: el aviso queda en la fila compartida, sin ruta interna',async({page},info)=>{

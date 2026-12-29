@@ -345,4 +345,46 @@ class HardwareModelTest < Minitest::Test
     assert_equal [{ '202/2' => 'right' }], H.status(@model).select { |row| row['furnitureId'] == '202' }.map { |row| row['sides'] }
   end
 
+  # 0.8.62 «Colocar tocando»: solo lo de esa pieza; lo demás del mueble queda como estaba.
+  def ids_of(group); group.entities.items.map { |item| item.get_attribute(H::DICTIONARY, 'pieceId') }; end
+
+  def test_placing_one_piece_keeps_the_rest_of_its_furniture
+    H.place(@model, @document, request)
+    group = hardware_groups[1]
+    result = H.place(@model, @document, [{ 'id' => '101', 'pieceIds' => ['101/1'], 'placements' => [hinge_at('101/1', 'left', 110.0), hinge_at('101/1', 'left', 600.0)] }])
+    assert_equal 2, result['placed']
+    assert_equal 2, hardware_groups.length, 'Va al mismo grupo del mueble'
+    assert_equal ['101/3', '101/3', '101/1', '101/1'], ids_of(group)
+    runners = group.entities.items.first(2)
+    # Otra vez la misma pieza, del otro lado: se reemplaza lo suyo y nada más.
+    H.place(@model, @document, [{ 'id' => '101', 'pieceIds' => ['101/1'], 'placements' => [hinge_at('101/1', 'right', 110.0)] }])
+    assert_equal ['101/3', '101/3', '101/1'], ids_of(group)
+    assert_equal runners, group.entities.items.first(2)
+    row = H.status(@model).find { |entry| entry['furnitureId'] == '101' }
+    assert_equal [1, 2, { '101/1' => 'right' }], row.values_at('hinges', 'runners', 'sides')
+    assert_equal 3, @model.operations.count { |operation| operation[0] == :start }, 'Una operación por pieza'
+  end
+
+  def test_the_first_piece_creates_the_group_and_no_empty_group_is_left
+    H.place(@model, @document, [{ 'id' => '202', 'pieceIds' => ['202/2'], 'placements' => [hinge_at('202/2', 'left', 100.0)] }])
+    assert_equal ['Herrajes · Placard'], hardware_groups.map(&:name)
+    # Metido en otro grupo, sus coordenadas ya no son las del modelo: lo nuevo va a un grupo de la raíz y el viejo, vacío, se va.
+    old = hardware_groups.first
+    @model.entities.items.delete(old)
+    holder = @model.entities.add(Sketchup::Group.new(@model, Sketchup::ComponentDefinition.new(@model, 'Grupo del operador')))
+    holder.entities.add(old)
+    old.definition.group_instances = [old]
+    @model.definitions.items << old.definition
+    H.place(@model, @document, [{ 'id' => '202', 'pieceIds' => ['202/2'], 'placements' => [hinge_at('202/2', 'right', 100.0)] }])
+    refute old.valid?
+    assert_equal [['202/2']], hardware_groups.map { |group| ids_of(group) }
+  end
+
+  def test_one_piece_is_validated_before_writing
+    other = [hinge_at('101/1', 'left', 100.0)]
+    [[], ['202/2'], ['101/3'], '101/1'].each do |only|
+      assert_raises(PlanosSanto::ExportError) { H.place(@model, @document, [{ 'id' => '101', 'pieceIds' => only, 'placements' => other }]) }
+    end
+    assert_empty @model.operations
+  end
 end

@@ -6,7 +6,8 @@ import {request} from './bridge';
 import type {Furniture} from '../../lib/model';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles} from './hardwareModel';
-import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
+import type {HingeSide} from './hardwarePlacement';
+import type {PlaceRequest} from './hardwarePick';
 import type {A4HardwareSource} from './a4Hardware';
 
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
@@ -16,7 +17,10 @@ export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles};
 export const validRoles=(value:unknown):HardwareRoles=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value as Record<string,unknown>).filter(([,role])=>role==='door'||role==='drawer'||role==='none')) as HardwareRoles:{};
 export const defaultHardwareStatus=()=>request<{status?:HardwareStatus[];roles?:unknown}>('hardware_status').then(result=>({status:Array.isArray(result?.status)?result.status:[],roles:validRoles(result?.roles)}));
 export const defaultChooseHardware=(pieceIds:string[],role:HardwareChoice|null)=>request<{roles?:unknown}>('hardware_role',{pieceIds,role}).then(result=>({roles:validRoles(result?.roles)}));
-export const defaultPlaceHardware=(furniture:{id:string;placements:HardwarePlacement[]}[])=>request<{placed:number;status:HardwareStatus[]}>('hardware_place',{furniture});
+export const defaultPlaceHardware=(furniture:PlaceRequest[])=>request<{placed:number;status:HardwareStatus[]}>('hardware_place',{furniture});
+/** 0.8.62 «Colocar tocando»: prende y apaga la herramienta de SketchUp; cada clic llega con `planos-santo-smart-paint`. */
+export const defaultStartPick=()=>request<unknown>('hardware_pick_start');
+export const defaultStopPick=()=>request<unknown>('smart_tool_stop');
 export const defaultRemoveHardware=(furnitureIds:string[])=>request<{removed:number;status:HardwareStatus[]}>('hardware_remove',{furnitureIds});
 // Las fichas archivadas se guardan aparte (`material_extras`) y `catalog_load` las trae: se sacan antes de emparejar.
 export const defaultLoadCatalog=async()=>{

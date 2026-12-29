@@ -84,7 +84,7 @@ test('la abreviatura se escribe letra por letra con un mueble abierto y recalcul
  await boot(page,info.outputDir);await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  await page.getByLabel('Módulo de este mueble').fill('M01');await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral');
  const code=page.getByLabel('Abreviatura de la obra');await expect(code).toBeEditable();
- await code.pressSequentially('v');await expect(code).toHaveValue('V');await expect(page.getByText('La obra lleva dos letras',{exact:false})).toBeVisible();
+ await code.pressSequentially('v');await expect(code).toHaveValue('V');await expect(page.getByText('La obra lleva dos o tres caracteres',{exact:false})).toBeVisible();
  await code.pressSequentially('f');await expect(code).toHaveValue('VF');await expect(page.locator('tbody tr').first()).toContainText('VF M01 Lateral');
  await code.press('Backspace');await expect(code).toHaveValue('V');await expect(page.locator('tbody tr').first()).not.toContainText('VF M01');await code.pressSequentially('f');
  await toPlanos(page);await planosTab(page,'Ajustar vistas');await expect(page.getByLabel('Abreviatura de la obra')).toBeHidden();await expect(page.getByLabel('Nombre P01',{exact:true})).toHaveCount(0);
