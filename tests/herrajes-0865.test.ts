@@ -32,8 +32,8 @@ describe('compra: el tipo y el cierre son artículos distintos',()=>{
   });
   it('las bisagras se parten por cierre; sin elegir, el nombre de siempre',()=>{
     const f=confirmed(bajo());
-    expect(named(f)).toEqual([['Bisagra cazoleta 35 mm',4]]);
-    expect(named(f,{'BM/p1':{close:'soft'},'BM/p2':{close:'common'}})).toEqual([['Bisagra cazoleta 35 mm, cierre suave',2],['Bisagra cazoleta 35 mm, cierre común',2]]);
+    expect(named(f)).toEqual([['Bisagra cazoleta 35 mm codo 0',4]]);
+    expect(named(f,{'BM/p1':{close:'soft'},'BM/p2':{close:'common'}})).toEqual([['Bisagra cazoleta 35 mm codo 0, cierre suave',2],['Bisagra cazoleta 35 mm codo 0, cierre común',2]]);
   });
   it('la ficha tiene que ser del mismo tipo y cierre',()=>{
     const catalog=[item('t','Corredera telescópica 450',450),item('o','Corredera oculta 450 cierre suave',450),item('b','Bisagra codo 0'),item('s','Bisagra codo 0 soft close'),item('p','Pistón a gas 100 N'),item('x','Soporte para pistón')];
@@ -50,10 +50,10 @@ describe('compra: el tipo y el cierre son artículos distintos',()=>{
   });
   it('una rebatible: bisagras según el ancho y sus pistones, también en la compra y los totales',()=>{
     const f=alzada();
-    expect(named(f,{'R/p':{lift:true,pistons:'both'}})).toEqual([['Bisagra cazoleta 35 mm',2],['Pistón a gas para rebatible',2]]);
+    expect(named(f,{'R/p':{lift:true,pistons:'both'}})).toEqual([['Bisagra cazoleta 35 mm codo 0',2],['Pistón a gas para rebatible',2]]);
     const one=lines(f,{'R/p':{lift:true,pistons:'right'}});
     expect(hardwareTotals(one,[])).toEqual(['2 bisagras','1 pistón']);
-    expect(shoppingList([{id:'R',name:'Alacena',lines:one,manual:[]}],[]).map(row=>row.name)).toEqual(['Bisagra cazoleta 35 mm','Pistón a gas para rebatible']);
+    expect(shoppingList([{id:'R',name:'Alacena',lines:one,manual:[]}],[]).map(row=>row.name)).toEqual(['Bisagra cazoleta 35 mm codo 0','Pistón a gas para rebatible']);
     // Ya elegida como rebatible, no hace falta el aviso.
     expect(computeHardware({pieces:rowsOf(f)},[f]).notes.join()).toContain('«Arriba»');
     expect(computeHardware({pieces:rowsOf(f)},[f],[],{},{'R/p':{lift:true}}).notes).toEqual([]);
@@ -69,8 +69,8 @@ describe('dónde van',()=>{
   it('los pistones van a los dos costados y una puerta muy baja lo dice',()=>{
     const {placements,lifts}=plan(alzada(),{'R/p':{lift:true}});
     expect(placements.map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left'],['piston','right']]);
-    expect(lifts[0]).toMatchObject({at:[250,90],pistons:'both',custom:false});
-    expect([pistonAt(400),pistonAt(200),pistonAt(170)]).toEqual([[250,90],[160,40],null]);
+    expect(lifts[0]).toMatchObject({at:[254,80],pistons:'both',custom:false});
+    expect([pistonAt(400),pistonAt(200),pistonAt(170)]).toEqual([[256,80],[160,40],null]);
     const f=alzada(),open={...f,pieces:f.pieces.filter(p=>p.id!=='R/ld')};
     expect(plan(open,{'R/p':{lift:true}}).notes.join()).toContain('no hay laterales a los dos costados');
     // Con un solo pistón alcanza con el lateral de su lado.
@@ -87,8 +87,8 @@ describe('dónde van',()=>{
     expect(drawingChanged(was({}),plan(f,{'C/f0':{height:60}}))).toBe(false);
     const lift={'R/p':{lift:true as const,pistons:'both' as const}};
     expect(drawingChanged(was({},{'R/p':'left'}),plan(alzada(),lift))).toBe(true);
-    expect(drawingChanged(was({'R/p':'both 250 90'}),plan(alzada(),lift))).toBe(false);
-    expect(drawingChanged(was({'R/p':'both 250 90'}),plan(alzada()))).toBe(true);
+    expect(drawingChanged(was({'R/p':'both 254 80 a 25'}),plan(alzada(),lift))).toBe(false);
+    expect(drawingChanged(was({'R/p':'both 254 80 a 25'}),plan(alzada()))).toBe(true);
   });
 });
 

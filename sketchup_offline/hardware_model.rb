@@ -2,7 +2,7 @@
 require 'json'
 require_relative 'hardware_plan'
 module PlanosSanto
-  # Herrajes en 3D (0.8.37): bisagras codo 0 y correderas dibujadas en el modelo donde las calculó Piezas
+  # Herrajes en 3D (0.8.37): bisagras (0.8.66: codo 0, 9 o 18) y correderas dibujadas en el modelo donde las calculó Piezas
   # (sketchup_offline/ui/hardwarePlacement.ts). Cada mueble tiene su grupo propio en la raíz del modelo, con la
   # etiqueta «Planos Santo · Herrajes» y el diccionario PlanosSantoHerrajes: nunca se escribe dentro de un mueble ni
   # se toca una pieza, y el exportador saltea esos grupos (no son muebles ni piezas). Colocar reemplaza los herrajes
@@ -20,11 +20,12 @@ module PlanosSanto
     SIDES = { 'hinge' => %w[left right top], 'runner' => %w[left right], 'rail' => %w[top bottom], 'piston' => %w[left right] }.freeze
     # Medidas de las formas, en mm, en los ejes locales que manda la UI (ver hardwarePlacement.ts).
     HINGE_CUP = { center: [22.0, 0.0, 0.0], radius: 17.5, depth: 12.0 }.freeze
-    HINGE_ARM = [[21.0, 0.0, -8.0], [40.0, 45.0, 8.0]].freeze
-    HINGE_PLATE = [[18.0, 20.0, -20.0], [21.0, 60.0, 20.0]].freeze
+    # 0.8.66: dónde queda la cara de adentro del lateral según el codo: ahí apoya la base.
+    HINGE_FACES = { 0 => 18.0, 9 => 9.0, 18 => 0.0 }.freeze
     RUNNER = { half: 6.25, height: 35.0 }.freeze
-    # 0.8.65: la corredera oculta va debajo de la caja: más ancha y más baja. Medidas genéricas, no las de una marca.
-    HIDDEN_RUNNER = { half: 22.5, height: 30.0 }.freeze
+    # 0.8.65: la corredera oculta va debajo de la caja: más ancha y más baja.
+    # 0.8.66: la forma sigue siendo un esquema; dónde va sale de una ficha (HardwarePlan::HIDDEN).
+    HIDDEN_RUNNER = { half: 22.5, height: 22.0 }.freeze
     # 0.8.65: pistón a gas: cuerpo y vástago, centrados en la línea que une sus dos puntas.
     PISTON = { body: 7.5, rod: 4.0, part: 0.6 }.freeze
     PISTON_LENGTHS = (100..700).freeze
@@ -40,11 +41,12 @@ module PlanosSanto
     # Una versión anterior no la reconoce y la deja como está.
     PART_OF = 'part:'
     MAX_ROLES = 5000
-    # 0.8.65: cómo es el herraje de cada puerta o cajón: {id => {'close','runner','height','heights','lift','pistons','pistonAt'}}.
+    # 0.8.65: cómo es el herraje de cada puerta o cajón: {id => {'close','codo','runner','height','heights','lift','pistons','pistonAt'}}.
     # Va aparte de los roles para que una versión anterior abra el modelo igual y no lo toque.
     SETUPS_KEY = 'setups_v1'
     SETUP_FIELDS = {
       'close' => ->(value) { %w[common soft].include?(value) },
+      'codo' => ->(value) { value.is_a?(Integer) && HardwarePlan::ELBOWS.include?(value) },
       'runner' => ->(value) { %w[telescopic hidden].include?(value) },
       'height' => ->(value) { height?(value) },
       'heights' => ->(value) { value.is_a?(Array) && value.length <= 10 && value.all? { |height| height?(height) } },
@@ -99,6 +101,9 @@ module PlanosSanto
           row['pistons'] = row['pistons'].to_i + 1 if kind == 'piston'
           # 0.8.65: con qué tipo y a qué altura se dibujó, para avisar si después cambia. '' en lo dibujado antes.
           (row['specs'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'spec').to_s if %w[runner piston].include?(kind)
+          # 0.8.66: el codo con que se dibujó, si no es 0.
+          codo = item.get_attribute(DICTIONARY, 'codo') if kind == 'hinge'
+          (row['codos'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = codo if codo
           next unless kind == 'hinge' && item.get_attribute(DICTIONARY, 'side') != 'top'
           row['sides'][item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'side')
           # 0.8.61: a qué altura de la puerta se dibujó, para avisar si después se cambia. Las anteriores no lo dicen.
@@ -236,12 +241,12 @@ module PlanosSanto
     end
 
     def add_item(model, group, layer, placement)
-      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm'], placement['type']), transformation(placement['matrix']))
+      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm'], placement['codo'] || placement['type']), transformation(placement['matrix']))
       raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
       instance.layer = layer
       { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
         'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'],
-        'type' => placement['type'], 'spec' => placement['spec'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
+        'codo' => placement['codo'], 'type' => placement['type'], 'spec' => placement['spec'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
     end
 
     def add_group(model, layer, entry)
@@ -388,6 +393,7 @@ module PlanosSanto
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless pieces.include?(placement['pieceId'])
       length = placement['lengthMm']
       raise ExportError, 'Lista de herrajes inválida.' unless placement['type'].nil? || (placement['kind'] == 'runner' && placement['type'] == 'hidden')
+      raise ExportError, 'Lista de herrajes inválida.' unless placement['codo'].nil? || (placement['kind'] == 'hinge' && [9, 18].include?(placement['codo']))
       raise ExportError, 'Lista de herrajes inválida.' unless placement['spec'].nil? || (placement['spec'].is_a?(String) && placement['spec'].length <= 60)
       if placement['kind'] == 'runner'
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
@@ -423,24 +429,30 @@ module PlanosSanto
       model.layers[TAG] || model.layers.add(TAG)
     end
 
-    # Una definición por forma y largo, reutilizada entre muebles y colocaciones.
+    # Una definición por forma y largo, reutilizada entre muebles y colocaciones. `type`: en una bisagra, su codo.
     def definition(model, kind, length, type = nil)
-      # Los rieles de la 0.8.63 eran más anchos: llevan otra clave para no reutilizar su forma.
-      key = kind == 'hinge' ? 'hinge-codo0' : "#{kind}-#{"#{type}-" if type}#{length.round}#{'-18' if kind == 'rail'}"
+      # Los rieles de la 0.8.63 eran más anchos y las ocultas de la 0.8.65, más altas: llevan otra clave para no reutilizar su forma.
+      codo = type || 0 if kind == 'hinge'
+      key = codo ? "hinge-codo#{codo}" : "#{kind}-#{"#{type}-" if type}#{length.round}#{'-18' if kind == 'rail'}#{'-22' if type == 'hidden'}"
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
       name = { 'rail' => 'Riel', 'piston' => 'Pistón' }.fetch(kind, type == 'hidden' ? 'Corredera oculta' : 'Corredera')
-      created = model.definitions.add(kind == 'hinge' ? 'Planos Santo · Bisagra codo 0' : "Planos Santo · #{name} #{length.round} mm")
+      created = model.definitions.add(codo ? "Planos Santo · Bisagra codo #{codo}" : "Planos Santo · #{name} #{length.round} mm")
       created.set_attribute(DICTIONARY, 'definition', key)
       created.set_attribute(DICTIONARY, 'version', VERSION)
       if kind == 'hinge'
         cylinder(created.entities, HINGE_CUP[:center], HINGE_CUP[:radius], HINGE_CUP[:depth])
-        box(created.entities, *HINGE_ARM)
-        box(created.entities, *HINGE_PLATE)
+        hinge_boxes(codo).each { |low, high| box(created.entities, low, high) }
       else
         solids(kind, length, type).each { |low, high| box(created.entities, low, high) }
       end
       created
+    end
+
+    # El brazo y la base de una bisagra.
+    def hinge_boxes(codo)
+      face = HINGE_FACES.fetch(codo || 0)
+      [[[face + 3, 0.0, -8.0], [40.0, 45.0, 8.0]], [[face, 20.0, -20.0], [face + 3, 60.0, 20.0]]]
     end
 
     # Las cajas de una corredera, un riel o un pistón, en sus ejes. La vista previa de la herramienta dibuja las mismas.

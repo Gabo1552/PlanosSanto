@@ -25,13 +25,26 @@ module PlanosSanto
     RUNNER_ABOVE=30
     RUNNER_HEIGHT=35
     RUNNER_THICKNESS=12.5
-    # 0.8.65: la corredera telescópica va al costado de la caja; la oculta, debajo, y es más larga que la caja. `above`: a
-    # qué altura del canto de abajo del frente va su borde inferior si nadie la cambió.
-    RUNNER_TYPES={'telescopic'=>{above:RUNNER_ABOVE,height:RUNNER_HEIGHT,thickness:RUNNER_THICKNESS,over_box:0,many:'telescópicas'},
-                  'hidden'=>{above:10,height:30,thickness:45.0,over_box:10,many:'ocultas'}}.freeze
-    # 0.8.65: pistones de una puerta rebatible, medidos desde el canto de arriba de la puerta: en el lateral y en la puerta.
-    # `side_back` y `door_back`: cuánto más atrás de la puerta va cada punta. Cerrado mide 164 y abierto a 90°, unos 275.
-    PISTON={side:250,door:90,side_back:45,door_back:10,inset:12,apart:100,longest:600,edge:20}.freeze
+    # 0.8.65: la corredera telescópica va al costado de la caja; la oculta, debajo, y puede ser más larga que la caja. `above`: a
+    # qué altura del canto de abajo del frente va su borde inferior si nadie la cambió y, en la oculta, si no se ve la caja.
+    # `behind`: lo que pide detrás del frente además de su largo (oculta: ficha Häfele, 457 → 479).
+    RUNNER_TYPES={'telescopic'=>{above:RUNNER_ABOVE,height:RUNNER_HEIGHT,thickness:RUNNER_THICKNESS,over_box:0,behind:RUNNER_BODY_MARGIN,many:'telescópicas'},
+                  'hidden'=>{above:10,height:22,thickness:45.0,over_box:10,behind:22,many:'ocultas'}}.freeze
+    # 0.8.66: telescópica: la caja mide el ancho interior menos esto (criterio del taller).
+    TELESCOPIC={less:25.4,tolerance:1.0}.freeze
+    # 0.8.66: oculta de la ficha de Häfele (catálogo US, FC 8.63 y FC 8.66; no se consiguió una de Grupo Euro). El ancho INTERIOR de la caja
+    # es el del mueble menos 42 con laterales de hasta 16, o menos 50 con laterales de hasta 19: son dos modelos. La caja va
+    # `below` por encima de la base de la corredera, que arranca a `setback` del frente del lateral; tornillos a `screw_up`
+    # de su base. Igual que HIDDEN de la ventana.
+    HIDDEN={sides:[[16,42],[19,50]],over:0.5,under:2.0,below:10,setback:4,screw_up:37,screw_back:37}.freeze
+    # 0.8.66: cuánto tapa la puerta del lateral para cada codo: solapada (0), media solapa (9), menos, inserta (18).
+    ELBOW_FULL=12
+    ELBOW_HALF=3
+    ELBOWS=[0,9,18].freeze
+    # 0.8.66: pistón de la ficha de Häfele (373.82.906 a 910, catálogo US FC 9.149; tampoco hay una de Grupo Euro), puerta solapada a 90°: en
+    # el lateral, `below_roof` por debajo del techo y a `side_back` de su frente; en la puerta, a `door` de su canto de arriba.
+    # La ficha da puertas de 305 a 610 de alto. Igual que PISTON de la ventana.
+    PISTON={below_roof:238,roof:18,door:80,side_back:25,door_back:20,inset:12,apart:100,longest:600,edge:20,from:305,to:610}.freeze
     PISTONS=%w[both left right].freeze
     CLOSES=%w[common soft].freeze
     # Lo que puede tener de espesor una puerta o un frente, con molduras y tirador.
@@ -75,11 +88,38 @@ module PlanosSanto
       Array.new(count) { |i| margin+(count>1 ? span*i/(count-1) : span/2.0) }
     end
     # Las dos puntas del pistón para una puerta de ese alto; nil si no entra. `written`: las que escribió el taller.
-    def piston_at(door,written=nil)
+    # `roof`: cuánto tapa la puerta del techo.
+    def piston_at(door,written=nil,roof=nil)
       return written.map(&:to_f) if piston_at?(written,door)
-      side=[PISTON[:side],door-40].min.to_f;own=[side,[side-160,40].max.to_f]
+      side=round([PISTON[:below_roof]+(roof || PISTON[:roof]),door-40].min,1);own=[side,round([[side-155,PISTON[:door]].min,40].max,1)]
       own if side-own[1]>=PISTON[:apart]
     end
+    # Lo que la ficha del pistón no cubre de esa puerta.
+    def piston_issues(door,codo)
+      height=if door<PISTON[:from] then "la ficha del pistón empieza en puertas de #{PISTON[:from]} mm de alto: probá antes de agujerear"
+             elsif door>PISTON[:to] then "la ficha del pistón llega a puertas de #{PISTON[:to]} mm de alto: confirmá la fuerza"
+             end
+      [height,codo.to_i>0 ? 'la ficha del pistón es para puerta solapada: probá antes de agujerear' : nil].compact
+    end
+    # `inset`: la puerta va metida entre los tableros. Una que va por delante y no tapa nada no se sabe cómo es: nil.
+    def elbow_for(cover,inset);cover>=ELBOW_FULL ? 0 : cover>=ELBOW_HALF ? 9 : inset ? 18 : nil;end
+    # Lo que esa caja no cumple para esa corredera (boxIssues de la ventana). `room`: de lateral a lateral del mueble.
+    def box_issues(type,box,room,length)
+      return [] if box.nil? || room[0]>box[:left][:ancho][0]+0.5 || room[1]<box[:right][:ancho][1]-0.5
+      own=box[:right][:ancho][1]-box[:left][:ancho][0];inside=room[1]-room[0]
+      width=lambda do |wanted,under,over|
+        next [] unless own-wanted>over || wanted-own>under
+        ["la caja mide #{text(own)} mm de ancho y para esta corredera va de #{text(wanted)}: le #{own>wanted ? 'sobran' : 'faltan'} #{text((own-wanted).abs)}"]
+      end
+      return width.call(inside-TELESCOPIC[:less],TELESCOPIC[:tolerance],TELESCOPIC[:tolerance]) if type=='telescopic'
+      thick=[box[:left],box[:right]].map { |side| size(side[:ancho]) };most=thick.max;up_to,less=HIDDEN[:sides].find { |limit,_| most<=limit+0.3 }
+      return ["los laterales de la caja son de #{text(most)} mm y la oculta lleva hasta 19"] unless up_to
+      issues=width.call(inside-less+thick.sum,HIDDEN[:under],HIDDEN[:over])
+      issues << "con laterales de #{text(most)} mm hace falta una oculta para caja de 19; la común es hasta 16" if up_to>16
+      issues << "la caja mide #{text(box[:length])} mm de largo y la oculta de #{length} pide una de #{length}" if length && (box[:length]>length+2 || box[:length]<length-12)
+      issues
+    end
+    def sentence(issue);issue && "#{issue[0].upcase}#{issue[1..-1]}.";end
     def piston_at?(value,door)
       value.is_a?(Array) && value.length==2 && value.all? { |n| n.is_a?(Integer) || (n.is_a?(Float) && n.finite?) } && value[1]>=PISTON[:edge] &&
         value[0]<=door-PISTON[:edge] && (value[0]-value[1]).between?(PISTON[:apart],PISTON[:longest])
@@ -212,9 +252,9 @@ module PlanosSanto
     # Lo que queda guardado de esa pieza: lo elegido ahora y, de antes, las medidas que siguen sirviendo.
     def setup_for(kind,own,choice)
       kept=case kind
-           when 'door' then own['lift'] ? {} : own.slice('close','heights')
+           when 'door' then own['lift'] ? {} : own.slice('close','heights','codo')
            when 'drawer' then choice['runner'] && choice['runner']!=(own['runner'] || 'telescopic') ? own.slice('close') : own.slice('close','runner','height')
-           when 'piston' then own['lift'] ? own.slice('pistons','pistonAt') : {}
+           when 'piston' then own['lift'] ? own.slice('pistons','pistonAt','codo') : {}
            else {}
            end
       allowed={'door'=>%w[close heights],'drawer'=>%w[close runner height],'piston'=>%w[pistons pistonAt]}.fetch(kind,[])
@@ -251,15 +291,20 @@ module PlanosSanto
 
     def door(lead,parts,front,members,axes,names,wanted,saved,setup={})
       sides=panels(members,parts,names).values;whole=union(members.values);inner=front[:profundidad][0];height=size(front[:alto])
-      holds=lambda do |edge|
-        sides.any? do |p|
-          p[:ancho][0]<=edge+HINGE_REACH && p[:ancho][1]>=edge-HINGE_REACH && p[:profundidad][1]>=inner-HINGE_SETBACK &&
-            p[:profundidad][0]<inner-HINGE_SETBACK && overlap(p[:alto],front[:alto])>=height/2
+      # 0.8.66: el lateral de ese lado y el codo, según cuánto tapa la puerta hasta su cara de adentro (con lo que tenga pegado); nil si no hay.
+      there=sides.select { |p| p[:profundidad][1]>=inner-HINGE_SETBACK && p[:profundidad][0]<inner-HINGE_SETBACK && overlap(p[:alto],front[:alto])>=height/2 }
+      holds=lambda do |side|
+        edge=front[:ancho][side=='left' ? 0 : 1];over=lambda { |p| side=='left' ? p[:ancho][1]-edge : edge-p[:ancho][0] }
+        near=there.select { |p| p[:ancho][0]<=edge+HINGE_REACH && p[:ancho][1]>=edge-HINGE_REACH };next nil if near.empty?
+        found=near.map(&over).max
+        while (nearer=there.find { |p| (over.call(p)-size(p[:ancho])-found).abs<=1 && over.call(p)>found+1 })
+          found=over.call(nearer)
         end
+        {codo:elbow_for(found,near.any? { |p| p[:profundidad][1]>inner+1 })}
       end
       edges={'left'=>front[:ancho][0],'right'=>front[:ancho][1]}
       nearest=middle(front[:ancho])>middle(whole[:ancho])+1 ? 'right' : 'left';other=nearest=='left' ? 'right' : 'left'
-      held=edges.transform_values(&holds)
+      held={'left'=>holds.call('left'),'right'=>holds.call('right')}
       suggested=!held[nearest] && held[other] ? other : nearest
       saved_side=saved && saved['side'];side=saved_side || wanted || suggested
       count=hinge_count(height);exact=hinge_heights(height,count);low,high=hinge_limits(height)
@@ -272,38 +317,47 @@ module PlanosSanto
       note=if saved_side && wanted && wanted!=saved_side then "En la guía quedó guardada a la #{SIDE_NAMES[saved_side]}: se cambia en Herrajes."
            elsif !held[side] then "A la #{SIDE_NAMES[side]} no hay un lateral donde atornillar."
            end
-      {held:held.values.any?,side:side,count:count,note:note,setup:setup,heights:heights.map { |h| round(h,1) },custom:custom,limits:[low,high],
-       text:"#{count} bisagras #{'de cierre suave ' if setup['close']=='soft'}a la #{SIDE_NAMES[side]}",detail:"A #{heights.map { |h| text(h) }.join(' · ')} mm de abajo",
-       placements:heights.map { |h| placement(lead,'hinge',side,nil,matrix(x,y,z,point(axes,front[:alto][0]+h,edges[side],inner)),custom ? h : round(h,1)) }}
+      codo=setup['codo'] || (held[side] && held[side][:codo])
+      {held:held.values.any?,side:side,count:count,note:note,codo:codo,setup:setup,heights:heights.map { |h| round(h,1) },custom:custom,limits:[low,high],
+       text:"#{count} bisagras #{"codo #{codo} " if codo}#{'de cierre suave ' if setup['close']=='soft'}a la #{SIDE_NAMES[side]}",tip:"#{count} bisagras a la #{SIDE_NAMES[side]}",
+       detail:[codo && "Codo #{codo}",setup['close']=='soft' ? 'cierre suave' : nil,"a #{heights.map { |h| text(h) }.join(' · ')} mm de abajo"].compact.join(' · ').sub(/\A./) { |c| c.upcase },
+       placements:heights.map { |h| placement(lead,'hinge',side,nil,matrix(x,y,z,point(axes,front[:alto][0]+h,edges[side],inner)),custom ? h : round(h,1),codo:turned(codo)) }}
     end
+
+    # El codo 0 no se escribe: es el de siempre.
+    def turned(codo);codo && codo>0 ? codo : nil;end
 
     # 0.8.65: una rebatible: las bisagras en el canto de arriba, según el ancho, y los pistones contra los laterales.
     def lift(lead,parts,front,members,axes,names,setup)
       top=front[:alto][1];inner=front[:profundidad][0];tall=size(front[:alto]);wide=size(front[:ancho])
-      at=piston_at(tall,setup['pistonAt']) or raise ExportError,"La puerta mide #{text(tall)} mm de alto: no entra un pistón."
+      roofs=members.reject { |id,r| parts.include?(id) || size(r[:alto])>SIDE_PANEL_MAX || (r[:alto][1]-top).abs>HINGE_REACH+SIDE_PANEL_MAX || r[:profundidad][1]<inner-HINGE_SETBACK || overlap(r[:ancho],front[:ancho])<wide/2 }.values
+      roof=roofs.empty? ? nil : top-roofs.map { |r| r[:alto][0] }.min;fits=roof && elbow_for(roof,roofs.any? { |r| r[:profundidad][1]>inner+1 });codo=setup['codo'] || fits
+      at=piston_at(tall,setup['pistonAt'],roof) or raise ExportError,"La puerta mide #{text(tall)} mm de alto: no entra un pistón."
       custom=piston_at?(setup['pistonAt'],tall);setup=setup.reject { |key,_| key=='pistonAt' && !custom }
       sides=setup['pistons']=='both' ? %w[left right] : [setup['pistons']]
       faces=lift_faces(front,panels(members,parts,names).values,top-at[0]);return nil unless sides.all? { |side| faces[side] }
       count=hinge_count(wide);x=scale(axes[:alto],-1);y=scale(axes[:profundidad],-1)
-      hinges=hinge_heights(wide,count).map { |w| placement(lead,'hinge','top',nil,matrix(x,y,axes[:ancho],point(axes,top,front[:ancho][0]+w,inner))) }
-      roof=members.any? { |id,r| !parts.include?(id) && size(r[:alto])<=SIDE_PANEL_MAX && (r[:alto][1]-top).abs<=HINGE_REACH+SIDE_PANEL_MAX && r[:profundidad][1]>=inner-HINGE_SETBACK && overlap(r[:ancho],front[:ancho])>=wide/2 }
-      rise=at[0]-at[1];out=PISTON[:side_back]-PISTON[:door_back];length=Math.sqrt(rise**2+out**2)
-      dir=(0..2).map { |i| (axes[:alto][i]*rise+axes[:profundidad][i]*out)/length }
+      hinges=hinge_heights(wide,count).map { |w| placement(lead,'hinge','top',nil,matrix(x,y,axes[:ancho],point(axes,top,front[:ancho][0]+w,inner)),codo:turned(codo)) }
+      rise=at[0]-at[1]
       struts=sides.map do |side|
-        across=side=='left' ? faces['left']+PISTON[:inset] : faces['right']-PISTON[:inset]
-        placement(lead,'piston',side,round(length,0),matrix(dir,axes[:ancho],cross(dir,axes[:ancho]),point(axes,top-at[0],across,inner-PISTON[:side_back])),spec:spec(setup['pistons'],*at))
+        # La base va desde el frente del lateral; en una puerta inserta, desde la cara de adentro de la puerta.
+        panel=faces[side];across=side=='left' ? panel[:ancho][1]+PISTON[:inset] : panel[:ancho][0]-PISTON[:inset]
+        depth=[inner,panel[:profundidad][1]].min-PISTON[:side_back];out=inner-PISTON[:door_back]-depth;length=Math.sqrt(rise**2+out**2)
+        dir=(0..2).map { |i| (axes[:alto][i]*rise+axes[:profundidad][i]*out)/length }
+        placement(lead,'piston',side,round(length,0),matrix(dir,axes[:ancho],cross(dir,axes[:ancho]),point(axes,top-at[0],across,depth)),spec:spec(setup['pistons'],*at,'a',PISTON[:side_back]))
       end
-      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,note:roof ? nil : NO_TOP,
-       text:"#{struts.length==1 ? "1 pistón a la #{SIDE_NAMES[sides[0]]}" : '2 pistones'} y #{count} bisagras arriba",detail:"Pistón: a #{text(at[0])} de arriba en el lateral y a #{text(at[1])} en la puerta",placements:hinges+struts}
+      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,codo:codo,note:roof ? sentence(piston_issues(tall,fits).first) : NO_TOP,
+       text:"#{struts.length==1 ? "1 pistón a la #{SIDE_NAMES[sides[0]]}" : '2 pistones'} y #{count} bisagras #{"codo #{codo} " if codo}arriba",
+       tip:"#{struts.length==1 ? '1 pistón' : '2 pistones'} y #{count} bisagras arriba",drill:codo && "Bisagras codo #{codo}",detail:"Pistón: a #{text(at[0])} de arriba y #{PISTON[:side_back]} del frente en el lateral; a #{text(at[1])} en la puerta",placements:hinges+struts}
     end
     def no_piston(pistons);pistons=='both' ? NO_PISTON : "No hay un lateral a la #{SIDE_NAMES[pistons]} donde atornillar el pistón.";end
-    # Las caras de adentro de los laterales que están en los bordes de la puerta, a la altura del pistón; nil donde no hay.
+    # Los laterales que están en los bordes de la puerta, a la altura del pistón; nil donde no hay.
     # Con un solo pistón alcanza con la de su lado.
     def lift_faces(front,list,height)
       inner=front[:profundidad][0];center=middle(front[:ancho])
       near=list.select { |p| p[:alto][0]<=height && p[:alto][1]>=height && p[:profundidad][1]>=inner-HINGE_SETBACK && p[:profundidad][0]<inner-PISTON[:side_back] }
-      left=near.map { |p| p[:ancho][1] }.select { |face| face<=center && (face-front[:ancho][0]).abs<=BOX_GAP }.max
-      right=near.map { |p| p[:ancho][0] }.select { |face| face>=center && (face-front[:ancho][1]).abs<=BOX_GAP }.min
+      left=near.select { |p| p[:ancho][1]<=center && (p[:ancho][1]-front[:ancho][0]).abs<=BOX_GAP }.max_by { |p| p[:ancho][1] }
+      right=near.select { |p| p[:ancho][0]>=center && (p[:ancho][0]-front[:ancho][1]).abs<=BOX_GAP }.min_by { |p| p[:ancho][0] }
       {'left'=>left,'right'=>right}
     end
 
@@ -311,22 +365,29 @@ module PlanosSanto
       type=RUNNER_TYPES.key?(setup['runner']) ? setup['runner'] : 'telescopic';rule=RUNNER_TYPES[type]
       low,high=runner_limits(size(front[:alto]),type);written=setup['height'];custom=written.is_a?(Numeric) && written.between?(low,high)
       setup=setup.reject { |key,_| key=='height' && !custom }
-      above=custom ? written.to_f : [rule[:above],high].min.to_f
       inner=front[:profundidad][0]
       nested=scope && lead.rpartition('/').first!=scope
+      # 0.8.66: una oculta va debajo de la caja: su altura sale de ahí.
+      found=drawer_box(lead,front,members,names,nested);box=found && found[:length]
+      under=type=='hidden' && found ? round([[found[:left],found[:right]].map { |side| side[:alto][0] }.min-HIDDEN[:below]-front[:alto][0],0].max,1) : rule[:above]
+      above=custom ? written.to_f : [under,high].min.to_f
       faces=runner_faces(behind(front,panels(members,parts,names)),front,lead)[0]
       return nil unless faces
-      depth=size(union(members.values)[:profundidad]);box=box_length(lead,front,members,names,nested);room=body_room(parts,front,members,names)
-      by_box=box ? box+rule[:over_box]+RUNNER_MARGIN : Float::INFINITY;by_room=room ? room-RUNNER_BODY_MARGIN+RUNNER_MARGIN : Float::INFINITY
+      sides=[faces[0][:ancho][1],faces[1][:ancho][0]]
+      depth=size(union(members.values)[:profundidad]);room=body_room(parts,front,members,names)
+      by_box=box ? box+rule[:over_box]+RUNNER_MARGIN : Float::INFINITY;by_room=room ? room-rule[:behind]+RUNNER_MARGIN : Float::INFINITY
       length=runner_length([depth,by_box,by_room].min)
       unless length
         raise ExportError,"La caja mide #{text(box)} mm de largo: no entra una corredera de #{RUNNERS.first}." if box && by_box<=by_room
         raise ExportError,"Detrás del frente quedan #{text(room || depth)} mm: no entra una corredera de #{RUNNERS.first}."
       end
-      x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=rule[:thickness]/2
-      {held:true,length:length,count:1,setup:setup,runner:type,height:round(above,1),custom:custom,limits:[low,high],
-       text:"Par de correderas #{rule[:many]} de #{length} mm#{', cierre suave' if setup['close']=='soft'}",detail:"A #{text(above)} mm del canto de abajo del frente",
-       placements:[['left',faces[0]+half],['right',faces[1]-half]].map { |side,face| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,front[:alto][0]+above,face,inner)),type:type=='hidden' ? type : nil,spec:spec(type,above)) }}
+      x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=rule[:thickness]/2;hidden=type=='hidden'
+      issues=box_issues(type,found,sides,length)
+      # Desde el canto de abajo del lateral, que es de donde se mide para agujerear; si los dos no coinciden, no se dice.
+      level=faces.map { |r| r[:alto][0] };drill="Tornillos en el lateral: a #{text(front[:alto][0]+above+HIDDEN[:screw_up]-level[0])} de abajo, el primero a #{HIDDEN[:screw_back]} del frente" if hidden && (level[0]-level[1]).abs<=0.5
+      {held:true,length:length,note:sentence(issues.first),issues:issues,count:1,setup:setup,runner:type,height:round(above,1),custom:custom,limits:[low,high],
+       text:"Par de correderas #{rule[:many]} de #{length} mm#{', cierre suave' if setup['close']=='soft'}",detail:"A #{text(above)} mm del canto de abajo del frente",drill:drill,
+       placements:[['left',sides[0]+half,faces[0]],['right',sides[1]-half,faces[1]]].map { |side,face,panel| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,front[:alto][0]+above,face,hidden ? [inner,panel[:profundidad][1]].min-HIDDEN[:setback] : inner)),type:hidden ? type : nil,spec:spec(type,above,*(hidden ? ['a',HIDDEN[:setback]] : []))) }}
     end
     # La altura de siempre: dice qué laterales sirven, aunque después la corredera vaya a otra.
     def runner_bottom(front);[front[:alto][0],[front[:alto][0]+RUNNER_ABOVE,front[:alto][1]-RUNNER_HEIGHT].min].max;end
@@ -335,7 +396,7 @@ module PlanosSanto
       inner=front[:profundidad][0];bottom=runner_bottom(front)
       list.select { |_,p| p[:profundidad][1]<=inner+2 && p[:profundidad][1]>=inner-100 && p[:alto][0]<=bottom && p[:alto][1]>=bottom+RUNNER_HEIGHT }
     end
-    # Las caras donde van las correderas y si las del grupo del frente son la caja del cajón: las de afuera quedan a la
+    # Los laterales donde van las correderas y si las del grupo del frente son la caja del cajón: las de afuera quedan a la
     # distancia de una corredera de cada lado. Igual que runnerFaces de la ventana.
     def runner_faces(list,front,lead)
       center=middle(front[:ancho]);group="#{lead.rpartition('/').first}/"
@@ -347,19 +408,23 @@ module PlanosSanto
       own=pick.call(mine);out=pick.call(rest)
       boxed=!!(own && out) && BOX_AIR.cover?(own[0][:ancho][0]-out[0][:ancho][1]) && BOX_AIR.cover?(out[1][:ancho][0]-own[1][:ancho][1])
       found=boxed ? out : pick.call(mine+rest)
-      [found && [found[0][:ancho][1],found[1][:ancho][0]],boxed]
+      [found,boxed]
     end
-    # Largo de la caja, medido en sus dos laterales (drawerBoxLength de la ventana).
-    def box_length(id,front,members,names,nested)
+    # La caja, por sus dos laterales: {length:,left:,right:} (drawerBox de la ventana).
+    def drawer_box(id,front,members,names,nested)
       group="#{id.rpartition('/').first}/"
       sides=members.reject { |other,_| other==id || !other.start_with?(group) }.filter_map do |other,r|
         next if size(r[:ancho])>BOX_SIDE_MAX || size(r[:profundidad])<100 || r[:profundidad][1]>front[:profundidad][1]+1 || r[:profundidad][1]<front[:profundidad][0]-BOX_GAP
         next if overlap(front[:alto],r[:alto])<size(r[:alto])*0.6 || r[:ancho][0]<front[:ancho][0]-BOX_SIDE_MAX || r[:ancho][1]>front[:ancho][1]+BOX_SIDE_MAX
-        {named:names[other].match?(DRAWER_BOX),left:middle(r[:ancho])<middle(front[:ancho]),length:size(r[:profundidad])}
+        {named:names[other].match?(DRAWER_BOX),left:middle(r[:ancho])<middle(front[:ancho]),length:size(r[:profundidad]),range:r}
       end
       measure=lambda do |found|
-        left,right=[true,false].map { |side| found.select { |s| s[:left]==side }.map { |s| s[:length] }.max }
-        left && right ? [left,right].min : nil
+        # De cada lado, el más largo; entre iguales, el de más afuera.
+        left,right=[true,false].map do |side|
+          own=found.select { |s| s[:left]==side };most=own.map { |s| s[:length] }.max
+          own=own.select { |s| most-s[:length]<=0.5 };side ? own.min_by { |s| s[:range][:ancho][0] } : own.max_by { |s| s[:range][:ancho][1] }
+        end
+        left && right ? {length:[left[:length],right[:length]].min,left:left[:range],right:right[:range]} : nil
       end
       measure.call(sides.select { |s| s[:named] }) || (nested ? measure.call(sides) : nil)
     end

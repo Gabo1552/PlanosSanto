@@ -15,7 +15,7 @@ class HardwarePlanTest < Minitest::Test
   def assert_same(expected,actual,label)
     key=->(p) { [p['kind'],%w[runner piston].include?(p['kind']) ? p['side'] : p['heightMm'] || p['matrix'][12,3].map { |n| n.round(1) }].flatten }
     a=expected.sort_by(&key);b=actual.sort_by(&key)
-    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','type','spec') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','type','spec') },label
+    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec') },label
     a.zip(b).each { |x,y| x['matrix'].zip(y['matrix']).each { |m,n| assert_in_delta m,n,0.02,label } }
   end
   def test_every_door_and_drawer_gets_what_the_window_would_place
@@ -34,7 +34,7 @@ class HardwarePlanTest < Minitest::Test
   def test_a_plain_name_is_enough_and_the_side_can_be_chosen
     leaf=box('9/4','Tablero',[596,18,716],[2,-18,2])
     plan=P.build('door','9/4',body+[leaf])
-    assert_equal ['2 bisagras a la izquierda','9',true],plan.values_at(:text,:furniture,:held)
+    assert_equal ['2 bisagras codo 0 a la izquierda','9',true],plan.values_at(:text,:furniture,:held)
     right=P.build('door','9/4',body+[leaf],side:'right')
     assert_equal ['right'],right[:placements].map { |p| p['side'] }.uniq
     assert_equal [598.0],right[:placements].map { |p| p['matrix'][12] }.uniq
@@ -102,15 +102,44 @@ class HardwarePlanTest < Minitest::Test
     assert_equal [2,400],P.build('sliding','9/8/1',body+thick).then { |r| [r[:parts].length,r[:length]] }
     assert_match(/no sirve para un riel/,refused('sliding',box('9/4','Hoja',[90,18,680],[18,20,20])))
   end
+  # 0.8.66: codo según cuánto tapa la puerta del lateral, y según el lado elegido.
+  def test_the_elbow_follows_the_overlay
+    door=lambda { |x,width,y=-18,**rest| P.build('door','9/4',body+[box('9/4','Puerta',[width,18,700],[x,y,2])],**rest) }
+    assert_equal [0,9,18,nil],[door.call(2,596),door.call(12,576),door.call(20,560,2),door.call(20,560)].map { |plan| plan[:codo] }
+    assert_equal ['2 bisagras codo 9 a la izquierda',[9]],door.call(12,576).then { |plan| [plan[:text],plan[:placements].map { |p| p['codo'] }.uniq] }
+    refute door.call(2,596)[:placements].any? { |p| p.key?('codo') && p['codo'] }
+    # Media solapa a la izquierda, solapada a la derecha.
+    assert_equal [9,0],%w[left right].map { |side| door.call(12,586,side:side)[:codo] }
+    assert_equal 0,door.call(20,560,2,setups:{'9/4'=>{'codo'=>0}})[:codo]
+  end
+  # 0.8.66: la caja contra lo que pide la corredera. Mueble de 600: 564 entre laterales.
+  def test_the_box_is_checked_against_the_runner
+    front=box('9/4','Frente cajón',[596,18,200],[2,-18,5])
+    build=lambda do |outer,thick,long=450,type='telescopic'|
+      sides=[0,1].map { |i| box("9/#{5+i}",'Lateral cajón',[thick,long,120],[i==0 ? 300-outer/2.0 : 300+outer/2.0-thick,0,40]) }
+      P.build('drawer','9/4',body+[front]+sides,setups:{'9/4'=>{'runner'=>type}})
+    end
+    assert_equal [[],[],1,1],[build.call(538.6,15),build.call(539.5,15),build.call(545,15),build.call(520,15)].map { |plan| plan[:issues] }.then { |a,b,c,d| [a,b,c.length,d.length] }
+    assert_equal 'La caja mide 545 mm de ancho y para esta corredera va de 538,6: le sobran 6,4.',build.call(545,15)[:note]
+    # Oculta: 564 − 42 de ancho interior con laterales de 15; con 18, 564 − 50 y otro modelo.
+    assert_empty build.call(552,15,450,'hidden')[:issues]
+    assert_equal ['con laterales de 18 mm hace falta una oculta para caja de 19; la común es hasta 16'],build.call(550,18,450,'hidden')[:issues]
+    assert_match(/lleva hasta 19/,build.call(550,25,450,'hidden')[:note])
+    assert_match(/472 mm de largo y la oculta de 450/,build.call(552,15,472,'hidden')[:note]) if build.call(552,15,472,'hidden')[:length]==450
+    # Debajo de la caja: su canto de abajo a 40, la base de la corredera a 30 (25 sobre el frente) y arranca a 4 del lateral.
+    plan=build.call(552,15,450,'hidden')
+    assert_equal ['hidden 25 a 4',4.0,30.0],plan[:placements][0].then { |p| [p['spec'],p['matrix'][13],p['matrix'][14]] }
+    assert_equal 'Tornillos en el lateral: a 67 de abajo, el primero a 37 del frente',plan[:drill]
+  end
   # 0.8.65: una rebatible de alacena: 600 de ancho y 360 de alto, entre dos laterales.
   def test_pistons_join_the_side_panel_and_the_door
     cabinet=[box('9/1','Lateral',[18,300,360],[0,0,0]),box('9/2','Lateral',[18,300,360],[582,0,0]),box('9/3','Techo',[564,300,18],[18,0,342])];leaf=box('9/4','Puerta',[596,18,356],[2,-18,2])
     plan=P.build('piston','9/4',cabinet+[leaf],choice:{'pistons'=>'both'})
-    assert_equal ['2 pistones y 2 bisagras arriba',nil,[250.0,90.0]],plan.values_at(:text,:note,:pistonAt)
-    # Puntas: en el lateral a 250 de arriba y 45 adentro; en la puerta a 90 y 10. Arranca a 12 del lateral.
+    assert_equal ['2 pistones y 2 bisagras codo 0 arriba',nil,[254.0,80.0]],plan.values_at(:text,:note,:pistonAt)
+    # Puntas: en el lateral a 254 de arriba (238 por debajo del techo) y 25 del frente; en la puerta a 80 y 20. Arranca a 12 del lateral.
     plan[:placements].last(2).zip([30.0,570.0]).each do |p,x|
       m=p['matrix'];tip=(0..2).map { |i| m[12+i]+m[i]*p['lengthMm'] }
-      [[m[12,3],[x,45.0,108.0]],[tip,[x,10.0,268.0]]].each { |got,want| got.zip(want).each { |a,b| assert_in_delta b,a,0.5 } }
+      [[m[12,3],[x,25.0,104.0]],[tip,[x,20.0,278.0]]].each { |got,want| got.zip(want).each { |a,b| assert_in_delta b,a,0.5 } }
     end
     assert_equal [[110.0+2,0.0,358.0],[486.0+2,0.0,358.0]],plan[:placements].first(2).map { |p| p['matrix'][12,3] }
     assert_equal P::NO_TOP,P.build('piston','9/4',cabinet.first(2)+[leaf])[:note]

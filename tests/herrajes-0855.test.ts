@@ -100,8 +100,8 @@ describe('0.8.55 · puerta sin tirador',()=>{
     expect(planFurniture(off,rows(off))).toEqual(planFurniture(f,rows(f)));
     const data:CutlistData={schema:1,complete:true,readOnly:true,modelName:'SINTÉTICO',unit:'mm',furniture:[{id:'1',name:'Bajo'}],sections:[],edgeSections:[],pieces:rows(off)};
     const obra=parseObra(JSON.parse(JSON.stringify(buildObra({version:'0.8.55',exportedAt:'2026-12-24T12:00:00.000Z',data,furniture:[off]}))));
-    expect(obra.muebles[0].herrajes?.map(h=>h.cantidad)).toEqual([4,1,1]);
-    expect(furnitureHardware(off).map(l=>l.quantity)).toEqual([4,1,1]);
+    expect(obra.muebles[0].herrajes?.map(h=>h.cantidad)).toEqual([2,2,1,1]);
+    expect(furnitureHardware(off).map(l=>l.quantity)).toEqual([2,2,1,1]);
     expect(cutlistCsv([],[],compute(off).lines).split('\r\n').filter(line=>line.startsWith('Herraje;Tirador'))).toHaveLength(1);
   });
   it('una puerta de varias piezas va entera, y si no queda ningún tirador no hay renglón',()=>{
@@ -165,7 +165,9 @@ describe('0.8.55 · lista de compra de toda la obra',()=>{
     }
     // Dos fichas con el mismo nombre no se juntan, y un nombre libre no elige una de las dos.
     expect(shoppingList([{id:'1',name:'A',lines:[],manual:manualLines(manual([['Tirador',1,'tir'],['Tirador',2,'ti2'],['Tirador',4]]),twice)}],twice).map(i=>[i.sku,i.quantity])).toEqual([['TIR',1],['TI2',2],[null,4]]);
-    expect(list(twice).find(i=>i.name==='Bisagra cazoleta 35 mm')?.pending).toEqual(['Elegir ficha']);
+    // 0.8.66: entre dos fichas de bisagra decide el codo; con dos del mismo codo, no se adivina.
+    expect(list(twice).find(i=>i.name==='Bisagra codo 0')).toMatchObject({sku:'BIS',pending:[]});
+    expect(list([...twice,ficha('bi3','Bisagra recta codo 0')]).find(i=>i.name==='Bisagra cazoleta 35 mm codo 0')?.pending).toEqual(['Elegir ficha']);
   });
   it('no junta unidades ni largos distintos de una misma ficha',()=>{
     const any=[ficha('gen','Corredera 450 / 500')];

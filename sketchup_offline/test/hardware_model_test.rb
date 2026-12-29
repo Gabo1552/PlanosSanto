@@ -422,11 +422,23 @@ class HardwareModelTest < Minitest::Test
     before = @model.operations.length
     H.set_setups(@model, @document, { '101/3' => { 'close' => 'soft' } })
     assert_equal before, @model.operations.length, 'Sin cambios no abre operación'
-    [{}, nil, { '101/3' => 1 }, { '101/3' => { 'close' => 'x' } }, { '101/3' => { 'height' => -1 } }, { '101/3' => { 'otro' => 1 } }, { '101/3' => { 'pistonAt' => [1] } }, { 'no' => { 'close' => 'soft' } }].each do |bad|
+    [{}, nil, { '101/3' => 1 }, { '101/3' => { 'close' => 'x' } }, { '101/3' => { 'height' => -1 } }, { '101/3' => { 'codo' => 5 } }, { '101/3' => { 'codo' => '9' } }, { '101/3' => { 'otro' => 1 } }, { '101/3' => { 'pistonAt' => [1] } }, { 'no' => { 'close' => 'soft' } }].each do |bad|
       assert_raises(PlanosSanto::ExportError, bad.inspect) { H.set_setups(@model, @document, bad) }
     end
     assert_equal before, @model.operations.length
     assert_equal({}, H.set_setups(@model, @document, { '101/3' => { 'close' => nil, 'runner' => nil } })['setups'])
+  end
+
+  # 0.8.66: cada codo tiene su forma; el 0 es el de siempre y no se guarda.
+  def test_each_elbow_is_another_shape_and_is_read_back
+    hinges = [hinge_at('202/2', 'left', 100.0), hinge_at('202/2', 'left', 500.0).merge('codo' => 9)]
+    status = H.place(@model, @document, [{ 'id' => '202', 'placements' => hinges }])['status']
+    assert_equal({ '202/2' => 9 }, status[0]['codos'])
+    assert_equal ['Planos Santo · Bisagra codo 0', 'Planos Santo · Bisagra codo 9'], @model.definitions.items.map(&:name)
+    assert_equal [18.0, 9.0, 0.0], [0, 9, 18].map { |codo| H.hinge_boxes(codo).last[0][0] }
+    [hinges[0].merge('codo' => 0), hinges[0].merge('codo' => 12), rail_at('101/1', 'left').merge('codo' => 9)].each do |bad|
+      assert_raises(PlanosSanto::ExportError) { H.place(@model, @document, [{ 'id' => '202', 'placements' => [bad] }]) }
+    end
   end
 
   def test_rails_go_away_when_the_leaf_is_no_longer_sliding

@@ -28,6 +28,13 @@ const sinLateral=(f:Furniture):Furniture=>({...f,pieces:f.pieces.filter(p=>p.id!
 const rebatible=(transform=place.recto)=>furnitureOf('RB','Rebatible',[
   board('RB/li','Lateral',[18,300,400],[0,0,0]),board('RB/ld','Lateral',[18,300,400],[882,0,0]),board('RB/t','Techo',[864,300,18],[18,0,382]),board('RB/f','Fondo',[900,3,400],[0,300,0]),
   board('RB/p','Puerta',[896,18,396],[2,-18,2])],transform);
+/** Dos puertas que comparten un divisor (media solapa), una inserta entre laterales y una más con el codo a mano. */
+const codos=(transform=place.recto)=>furnitureOf('CO','Codos',[
+  board('CO/li','Lateral',[18,560,1500],[0,0,0]),board('CO/d','Divisor',[18,560,1500],[591,0,0]),board('CO/ld','Lateral',[18,560,760],[1182,0,740]),board('CO/r','Regrosado',[18,560,760],[1164,0,740]),
+  board('CO/p1','Puerta',[596,18,700],[2,-18,2]),board('CO/p2','Puerta',[590,18,700],[601.5,-18,2]),board('CO/p3','Puerta',[567,18,700],[21,2,750]),board('CO/p4','Puerta',[549,18,700],[612,2,750])],transform);
+const rebatibleInserta=(transform=place.recto)=>furnitureOf('RI','Rebatible',[
+  board('RI/li','Lateral',[18,300,400],[0,0,0]),board('RI/ld','Lateral',[18,300,400],[882,0,0]),board('RI/t','Techo',[864,300,18],[18,0,382]),
+  board('RI/p','Puerta',[858,18,376],[21,0,3])],transform);
 const cases:[string,Furniture,HardwareSetups?][]=[
   ...project().map((f):[string,Furniture]=>[`base ${f.id}`,f]),
   ...(['recto','girado','espejado','espejadoGirado'] as const).flatMap((where):typeof cases=>[
@@ -37,6 +44,9 @@ const cases:[string,Furniture,HardwareSetups?][]=[
     [`bisagras a mano ${where}`,confirmed(bajo(place[where])),{'BM/p1':{heights:[90,500.5],close:'soft'},'BM/p2':{heights:[1,2]}}],
     [`rebatible ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'both'}}],
     [`rebatible sin un lateral ${where}`,confirmed(sinLateral(rebatible(place[where]))),{'RB/p':{lift:true,pistons:where.startsWith('espejado')?'right':'left'}}],
+    // 0.8.66: media solapa contra un divisor, puerta inserta, codo elegido a mano y caja que se mide para una oculta.
+    [`codos ${where}`,confirmed(codos(place[where])),{'CO/p3':{codo:0}}],
+    [`rebatible inserta ${where}`,confirmed(rebatibleInserta(place[where])),{'RI/p':{lift:true}}],
     [`rebatible un pistón ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'left',pistonAt:[300,120]}}]]),
 ];
 const fixture=()=>cases.map(([name,f,setups])=>{

@@ -66,7 +66,7 @@ const settled=async(page:Page,info:{outputPath:(name:string)=>string},name:strin
 
 test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',async({page},info)=>{
  await boot(page,info.outputDir,mueble,read);await front(page);await rail(page,'Herrajes').click();
- const view=page.locator('section.hardware'),drawers=view.locator('[data-drawer]'),first=drawers.nth(0),names=view.locator('.is-calculated .hardware-name'),stale=view.getByText('Cambió una corredera o un pistón: volvé a colocar.');
+ const view=page.locator('section.hardware'),drawers=view.locator('[data-drawer]'),first=drawers.nth(0),names=view.locator('.is-calculated .hardware-name'),stale=view.getByText('Cambió un codo, una corredera o un pistón: volvé a colocar.');
  await expect(drawers).toHaveCount(2);await expect(first).toContainText('Altura: 30 mm (automática)');
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 4 correderas');await expect(stale).toHaveCount(0);
  await first.getByLabel(/^Tipo de corredera/).selectOption('hidden');await expect(stale).toBeVisible();await expect(first).toContainText('Altura: 10 mm (automática)');
@@ -83,7 +83,7 @@ test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',as
  await settled(page,info,'correderas');
  await first.getByRole('button',{name:'Dejar igual el otro cajón'}).click();await expect.poll(()=>setups['MU/c1']).toEqual({runner:'hidden',close:'soft',height:45.5});
  await view.getByRole('button',{name:'Volver a colocar',exact:true}).click();await expect(stale).toHaveCount(0);
- expect(sent.filter(p=>p.kind==='runner').map(p=>[p.type,p.spec,p.matrix[14]])).toEqual([['hidden','hidden 45,5',50.5],['hidden','hidden 45,5',50.5],['hidden','hidden 45,5',295.5],['hidden','hidden 45,5',295.5]]);
+ expect(sent.filter(p=>p.kind==='runner').map(p=>[p.type,p.spec,p.matrix[14]])).toEqual([['hidden','hidden 45,5 a 4',50.5],['hidden','hidden 45,5 a 4',50.5],['hidden','hidden 45,5 a 4',295.5],['hidden','hidden 45,5 a 4',295.5]]);
  await first.getByRole('button',{name:'Automática',exact:true}).click();await expect(stale).toBeVisible();
  // Si SketchUp no lo pudo guardar, lo dice y vuelve lo que hay en el modelo.
  refuse='Se rompió algo.';await first.getByLabel(/^Tipo de corredera/).selectOption('telescopic');await expect(view.getByRole('alert')).toContainText('Se rompió algo.');await expect(first.getByLabel(/^Tipo de corredera/)).toHaveValue('hidden');
@@ -91,7 +91,7 @@ test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',as
 test('una puerta que abre hacia arriba lleva pistones y se puede volver atrás',async({page},info)=>{
  await boot(page,info.outputDir,mueble,read);await front(page);await rail(page,'Herrajes').click();
  const view=page.locator('section.hardware'),door=view.locator('[data-door]'),names=view.locator('.is-calculated .hardware-name');
- await door.getByRole('radio',{name:'Arriba',exact:true}).check();await expect(door).toContainText('Pistón: a 250 mm en el lateral y 90 en la puerta (automático)');
+ await door.getByRole('radio',{name:'Arriba',exact:true}).check();await expect(door).toContainText('Pistón: a 254 mm en el lateral y 80 en la puerta (automático)');
  await expect(names.filter({hasText:'Pistón a gas'})).toHaveCount(1);await expect(view.locator('.cutlist-totals')).toContainText('2 pistones');
  await door.getByLabel(/^Pistones de/).selectOption('left');await expect(view.locator('.cutlist-totals')).toContainText('1 pistón');
  await door.getByRole('button',{name:/^Cambiar los pistones/}).click();const side=door.getByRole('textbox',{name:'En el lateral'}),own=door.getByRole('textbox',{name:'En la puerta'});
@@ -100,5 +100,5 @@ test('una puerta que abre hacia arriba lleva pistones y se puede volver atrás',
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras, 4 correderas y 1 pistón');
  expect(sent.filter(p=>p.pieceId==='MU/p').map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left']]);
  await door.getByRole('radio',{name:/^Derecha/}).check();await expect(door).toContainText('Alturas: ');await expect(door.getByRole('radio',{name:/^Derecha/})).toBeChecked();expect(setups).toEqual({});
- await expect(view.getByText('Cambió una corredera o un pistón: volvé a colocar.')).toBeVisible();
+ await expect(view.getByText('Cambió un codo, una corredera o un pistón: volvé a colocar.')).toBeVisible();
 });

@@ -16,7 +16,7 @@ const roundMatrix=(m:number[])=>m.map((value,index)=>round(value,index>=12&&inde
 const roundVec=(v:number[])=>v.map(value=>round(value,2)) as [number,number,number];
 
 /** `catalog`: fichas de la biblioteca para nombrar los herrajes calculados (0.8.36); sin ellas van con el nombre genérico. */
-export type ObraInput={version:string;exportedAt:string;data:CutlistData;furniture:Furniture[];catalog?:HardwareCatalogItem[];roles?:HardwareRoles;setups?:HardwareSetups};
+export type ObraInput={version:string;exportedAt:string;data:CutlistData;furniture:Furniture[];catalog?:HardwareCatalogItem[];roles?:HardwareRoles;setups?:HardwareSetups;/** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>};
 
 /** Código de una pieza física: el de Ruby por pieza (`idCodes`); sin él, el de la fila solo si es de una pieza. */
 function codeOf(piece:CutlistPiece,index:number):string{
@@ -24,7 +24,7 @@ function codeOf(piece:CutlistPiece,index:number):string{
   return piece.ids.length===1?piece.code||'':'';
 }
 
-export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={},setups={}}:ObraInput):Obra{
+export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={},setups={},sides={}}:ObraInput):Obra{
   const byId=new Map(furniture.map(f=>[f.id,f]));
   const colors=new Map(data.sections.map(section=>[section.key,hexColor(section.colorRgb)]));
   const rows=new Map<string,{piece:CutlistPiece;code:string}>();
@@ -43,7 +43,7 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
         medidas:roundVec([piece.lengthMm,piece.widthMm,piece.thicknessMm]),
         caja:{min:roundVec(box.min.toArray()),max:roundVec(box.max.toArray())},transform:roundMatrix(p.transform)};
     });
-    const herrajes=computeHardware({pieces:data.pieces.filter(piece=>piece.furnitureId===entry.id)},[f],catalog,roles,setups).lines.map((line):ObraHerraje=>({
+    const herrajes=computeHardware({pieces:data.pieces.filter(piece=>piece.furnitureId===entry.id)},[f],catalog,roles,setups,sides).lines.map((line):ObraHerraje=>({
       nombre:line.ficha?.name||line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
     // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.

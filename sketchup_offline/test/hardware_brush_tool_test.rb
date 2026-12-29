@@ -92,10 +92,10 @@ class HardwareBrushToolTest < Minitest::Test
     assert_equal ['hardware',true,'door'],@events.last.values_at('mode','active','kind')
     hover(*door)
     assert_empty drawn;assert_equal 0,starts
-    assert_match(/2 bisagras a la izquierda/,@events.last['message'])
+    assert_match(/2 bisagras codo 0 a la izquierda/,@events.last['message'])
     @tool.draw(@view)
     assert @view.draws2d.any? { |row| row[0]==1 && row[1]==3*24*2 },'Las bisagras se ven antes del clic'
-    assert @view.texts.any? { |text| text.include?('2 bisagras a la izquierda') }
+    assert @view.texts.any? { |text| text.include?('→ 2 bisagras a la izquierda') }
     click(*door)
     assert_equal({'hinge'=>2},kinds);assert_equal 1,starts;assert_equal 1,@placed
     assert_equal({id(*door)=>'door'},roles)
@@ -233,7 +233,7 @@ class HardwareBrushToolTest < Minitest::Test
     assert_equal({'runner'=>2},kinds);assert_equal [14.0],bottoms
     assert_equal ['Planos Santo · Corredera oculta 500 mm'],drawn.map { |item| item.definition.name }.uniq
     assert_equal({id(*front)=>{'close'=>'soft','runner'=>'hidden'}},setups)
-    assert_equal({id(*front)=>'hidden 10'},PlanosSanto::HardwareModel.status(@model)[0]['specs'])
+    assert_equal({id(*front)=>'hidden 10 a 4'},PlanosSanto::HardwareModel.status(@model)[0]['specs'])
     @model.undo!
     assert_equal 'telescopic',setups[id(*front)]['runner'];assert_equal [34.0],bottoms
   end
@@ -274,6 +274,15 @@ class HardwareBrushToolTest < Minitest::Test
     bar('Puerta');bar('Automática');click(*door)
     assert_equal({'hinge'=>2},kinds);assert_equal({'close'=>'common'},setups[id(*door)])
     bar('Quitar');click(*door);assert_empty setups
+  end
+  # 0.8.66: el codo sale de cómo tapa la puerta; el elegido en la ventana manda y se conserva al volver a tocar.
+  def test_the_elbow_is_drawn_saved_and_kept
+    @tool.activate;click(*door);assert_equal ['Planos Santo · Bisagra codo 0'],drawn.map { |item| item.definition.name }.uniq
+    refute PlanosSanto::HardwareModel.status(@model)[0].key?('codos')
+    setup=setups;setup[id(*door)]=(setup[id(*door)] || {}).merge('codo'=>18);@model.set_attribute(D,'setups_v1',JSON.generate(setup))
+    hover(*door);assert_match(/2 bisagras codo 18/,@events.last['message']);@tool.draw(@view)
+    click(*door);assert_equal ['Planos Santo · Bisagra codo 18'],drawn.map { |item| item.definition.name }.uniq
+    assert_equal({id(*door)=>18},PlanosSanto::HardwareModel.status(@model)[0]['codos']);assert_equal 18,setups[id(*door)]['codo']
   end
   def test_what_another_version_saved_stays
     @model.set_attribute(D,'setups_v1',JSON.generate(id(*front)=>{'marca'=>'X','runner'=>'futura'},'77'=>{'close'=>'soft','otro'=>1}))

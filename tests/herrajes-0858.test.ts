@@ -45,7 +45,7 @@ describe('0.8.58 · frentes que no se abren',()=>{
   it('un bajo pileta con frente falso lleva solo lo de las puertas, y no se propone nada por la forma',()=>{
     for(const name of ['Frente cajón falso','Frente falso','Falso frente','Fte. fijo','Pta. ciega']){
       const f=build([...body(900,560,720),p(name,[896,18,146],[2,-18,572]),p('Puerta',[446,18,566],[2,-18,2]),p('Puerta',[446,18,566],[452,-18,2])]);
-      expect([name,counts(f),shapeSuggestions([f],rows(f)).suggestions]).toEqual([name,{'hinge:':4,'handle:':2},[]]);
+      expect([name,counts(f),shapeSuggestions([f],rows(f)).suggestions]).toEqual([name,{'hinge::codo0':4,'handle:':2},[]]);
     }
   });
   it('un frente falso no deja sin contar los cajones nombrados «Del Caj»; lo elegido a mano sigue mandando',()=>{
@@ -53,7 +53,7 @@ describe('0.8.58 · frentes que no se abren',()=>{
     expect(counts(f)).toEqual({'runner:500':1,'handle:':1});
     const fixed=build([...body(600,560,720),p('Puerta fija',[596,18,716],[2,-18,2])]),id=fixed.pieces[5].id;
     expect(counts(fixed)).toEqual({});
-    expect(counts(fixed,{[id]:'door'})).toEqual({'hinge:':2,'handle:':1});
+    expect(counts(fixed,{[id]:'door'})).toEqual({'hinge::codo0':2,'handle:':1});
   });
 });
 
@@ -62,7 +62,7 @@ describe('0.8.58 · corredizas llamadas «Puerta»',()=>{
     p(name,[910,18,2270],[20,5,105]),p(name,[910,18,2270],[870,23+gap,105])]);
   it('avisa con sus códigos, sigue contando hasta que se decide y se sacan con lo mismo que la ×',()=>{
     const f=placard(),lines=compute(f).lines,found=slidingSuspects(f,lines),codes=f.pieces.slice(5).map(q=>q.code);
-    expect(counts(f)).toEqual({'hinge:':10,'handle:':2});
+    expect(counts(f)).toEqual({'hinge::codo18':10,'handle:':2});
     expect(slidingText(found)).toBe(`${codes[0]} y ${codes[1]} parecen corredizas: si lo son, sacá las bisagras.`);
     const ids=found.flatMap(sourceIds);expect(ids.sort()).toEqual(f.pieces.slice(5).map(q=>q.id).sort());
     const after=compute(f,[],Object.fromEntries(ids.map(id=>[id,'none' as const])));
@@ -161,7 +161,7 @@ describe('0.8.58 · lo agregado a mano escrito distinto que la ficha',()=>{
   });
   it('sin ficha también se junta en la hoja; con dos fichas del mismo nombre no se adivina cuál',()=>{
     const loose={...f,hardware:[{id:'m1',name:'TIRADOR',quantity:2}]};
-    expect(furnitureHardware(loose).map(l=>[l.name,l.quantity])).toEqual([['Bisagra cazoleta 35 mm',2],['Tirador',3]]);
+    expect(furnitureHardware(loose).map(l=>[l.name,l.quantity])).toEqual([['Bisagra cazoleta 35 mm codo 0',2],['Tirador',3]]);
     expect(manualLines(hardware,[...catalog,ficha('man2','MANIJA barral')])[0].ficha).toBeNull();
   });
 });
