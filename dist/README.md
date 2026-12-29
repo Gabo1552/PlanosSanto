@@ -10,12 +10,6 @@
 
 ---
 
-# Entrega 0.8.62 — cantos desde la pieza y herrajes tocando, PENDIENTE DE VALIDACIÓN REAL
-
-**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.62-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.61: en Muebles se ve y se cambia el canto de cada lado desde la fila de la pieza; en Herrajes, «Colocar tocando» pone solo las bisagras o las correderas de la pieza tocada; se reconocen los listones y la obra admite tres caracteres. El TXT no cambia. Validar con `docs/validacion-0862/VALIDACION_LOCAL.md`.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.61 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.62 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
