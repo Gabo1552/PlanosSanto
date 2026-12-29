@@ -74,11 +74,12 @@ test('Hito 1: ficha comercial sin visual muestra la causa real y "Asignar color"
  const palette=await openQuickPalette(page);
  const attention=palette.getByRole('region',{name:'Materiales que necesitan atención'});
  await expect(attention).toContainText('Placa QA sintética');
- await expect(attention).toContainText('no tiene imagen, textura ni color');
+ await expect(attention).toContainText('No tiene imagen, textura ni color');
  const library=palette.getByRole('region',{name:'Materiales disponibles para pintar'});
  await expect(library.getByRole('button',{name:/Placa QA sintética/})).toHaveCount(0);
  await page.setViewportSize({width:680,height:420});await page.screenshot({path:resolve(evidence,'hito1-necesita-visual-SINTETICA.png')});
  const row=attention.getByRole('listitem').filter({hasText:'Placa QA sintética'});
+ expect((await row.getByLabel('Color para Placa QA sintética').boundingBox())!.width).toBeGreaterThanOrEqual(34); // 0.8.63: era una raya sin color.
  await row.getByLabel('Color para Placa QA sintética').fill('#d8cfbf');
  await row.getByRole('button',{name:'Asignar color a Placa QA sintética',exact:true}).click();
  await expect.poll(()=>calls.filter(call=>call.action==='smart_assign_color').length).toBe(1);

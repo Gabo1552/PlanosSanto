@@ -213,3 +213,19 @@ test('0.8.51: el buscador usa el estilo común',async({page},info)=>{
  await boot(page,info.outputDir);const box=await search(page).evaluate(node=>{const style=getComputedStyle(node);return [node.getBoundingClientRect().height,style.borderTopWidth,style.borderTopColor,style.borderRadius,style.fontSize];});
  expect(box).toEqual([36,'1px','rgb(123, 127, 146)','7px','13px']);
 });
+
+test('0.8.63: al terminar el cuentagotas la paleta ya no pide tomar un material',async({page},info)=>{
+ await boot(page,info.outputDir,{active:optionsFor('roble18')});
+ await menu(page).click();await page.getByRole('button',{name:'Tomar material',exact:true}).click();await expect(current(page)).toContainText('● Tomando material');
+ // Mientras toma, los atajos de pintar no van: solo Esc.
+ await expect(page.locator('.immediate-keys')).toHaveText('Esc termina');
+ await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');
+ await expect(page.getByText(/Tomá un material|tomar su material/)).toHaveCount(0);await expect(current(page)).toContainText('Roble Kendal 18');await expect.poll(()=>dark(page)).toEqual(['Pintar']);
+});
+test('0.8.63: «Recientes» nunca queda sin ninguno al lado',async({page},info)=>{
+ await boot(page,info.outputDir,{rows:MANY,size:{width:440,height:520}});
+ for(const row of [MANY[2],MANY[3]]){await card(page,row.name).click();await expect(card(page,row.name)).toBeEnabled();}
+ await page.getByRole('button',{name:/^Todas las iguales/}).click();
+ const recents=page.getByRole('region',{name:'Materiales usados recientemente'}),box=(await recents.boundingBox())!,first=(await recents.getByRole('button').first().boundingBox())!;
+ expect(first.y+first.height).toBeLessThanOrEqual(box.y+box.height+1);
+});
