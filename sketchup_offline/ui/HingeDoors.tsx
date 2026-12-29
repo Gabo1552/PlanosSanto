@@ -87,7 +87,7 @@ export function DrawerRunners({drawers,setups,disabled,onSetup}:{drawers:DrawerR
               {others.length>0&&<button type="button" disabled={disabled} onClick={copy}>{others.length===1?'Dejar igual el otro cajón':`Dejar iguales los otros ${others.length} cajones`}</button>}
             </span>}
           </div>}
-          {drawer.screwsMm!=null&&<small className="hardware-drill">Tornillos en el lateral: a {formatMm(drawer.screwsMm)} mm de su canto de abajo, el primero a {HIDDEN.screwBack} del frente (ficha Häfele)</small>}
+          {drawer.screwsMm!=null&&<small className="hardware-drill">Tornillos en el lateral: a {formatMm(drawer.screwsMm)} mm de su canto de abajo, el primero a {HIDDEN.screwBack} del frente (Häfele Dynapro; en otro modelo cambia)</small>}
           <Issues list={drawer.issues} label={`Avisos de las correderas de ${label}`}/>
         </div>
       </div>;})}

@@ -20,7 +20,7 @@ module PlanosSanto
     HEIGHT_OPTIONS=[['heights:auto','Automática'],['heights:hand','A mano']].freeze
     CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand]}.freeze
     HINTS={'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
-           'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la ficha de Häfele.',
+           'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la Häfele Dynapro.',
            'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
            'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.'}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',

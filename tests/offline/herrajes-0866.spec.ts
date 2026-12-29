@@ -86,6 +86,6 @@ test('la caja que no da para la corredera se avisa, y la oculta dice dónde se a
  await expect(issues).toContainText('La caja mide 840 mm de ancho y para esta corredera va de 838,6: le sobran 1,4.');
  await expect(drawer.getByText(/Tornillos en el lateral/)).toHaveCount(0);
  await drawer.getByLabel(/^Tipo de corredera/).selectOption('hidden');await expect(issues).toContainText('va de 850: le faltan 10.');await expect(issues).toContainText('hace falta una oculta para caja de 19');
- await expect(drawer).toContainText('Altura: 30 mm (automática)');await expect(drawer).toContainText('Tornillos en el lateral: a 717 mm de su canto de abajo, el primero a 37 del frente (ficha Häfele)');
+ await expect(drawer).toContainText('Altura: 30 mm (automática)');await expect(drawer).toContainText('Tornillos en el lateral: a 717 mm de su canto de abajo, el primero a 37 del frente (Häfele Dynapro; en otro modelo cambia)');
  await settled(page,info,'caja');
 });

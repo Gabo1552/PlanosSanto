@@ -27,16 +27,16 @@ module PlanosSanto
     RUNNER_THICKNESS=12.5
     # 0.8.65: la corredera telescópica va al costado de la caja; la oculta, debajo, y puede ser más larga que la caja. `above`: a
     # qué altura del canto de abajo del frente va su borde inferior si nadie la cambió y, en la oculta, si no se ve la caja.
-    # `behind`: lo que pide detrás del frente además de su largo (oculta: ficha Häfele, 457 → 479).
+    # `behind`: lo que pide detrás del frente además de su largo (oculta: Häfele Matrix UM A50, 450 → 478).
     RUNNER_TYPES={'telescopic'=>{above:RUNNER_ABOVE,height:RUNNER_HEIGHT,thickness:RUNNER_THICKNESS,over_box:0,behind:RUNNER_BODY_MARGIN,many:'telescópicas'},
-                  'hidden'=>{above:10,height:22,thickness:45.0,over_box:10,behind:22,many:'ocultas'}}.freeze
+                  'hidden'=>{above:10,height:22,thickness:45.0,over_box:10,behind:28,many:'ocultas'}}.freeze
     # 0.8.66: telescópica: la caja mide el ancho interior menos esto (criterio del taller).
     TELESCOPIC={less:25.4,tolerance:1.0}.freeze
-    # 0.8.66: oculta de la ficha de Häfele (catálogo US, FC 8.63 y FC 8.66; no se consiguió una de Grupo Euro). El ancho INTERIOR de la caja
+    # 0.8.66: oculta de la ficha de Häfele (Dynapro, catálogo US, FC 8.63 y FC 8.66; no se consiguió una de Grupo Euro). El ancho INTERIOR de la caja
     # es el del mueble menos 42 con laterales de hasta 16, o menos 50 con laterales de hasta 19: son dos modelos. La caja va
     # `below` por encima de la base de la corredera, que arranca a `setback` del frente del lateral; tornillos a `screw_up`
     # de su base. Igual que HIDDEN de la ventana.
-    HIDDEN={sides:[[16,42],[19,50]],over:0.5,under:2.0,below:10,setback:4,screw_up:37,screw_back:37}.freeze
+    HIDDEN={sides:[[16,42],[19,50]],over:1.0,under:2.0,below:10,setback:4,screw_up:37,screw_back:37}.freeze
     # 0.8.66: cuánto tapa la puerta del lateral para cada codo: solapada (0), media solapa (9), menos, inserta (18).
     ELBOW_FULL=12
     ELBOW_HALF=3
@@ -384,7 +384,7 @@ module PlanosSanto
       x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=rule[:thickness]/2;hidden=type=='hidden'
       issues=box_issues(type,found,sides,length)
       # Desde el canto de abajo del lateral, que es de donde se mide para agujerear; si los dos no coinciden, no se dice.
-      level=faces.map { |r| r[:alto][0] };drill="Tornillos en el lateral: a #{text(front[:alto][0]+above+HIDDEN[:screw_up]-level[0])} de abajo, el primero a #{HIDDEN[:screw_back]} del frente" if hidden && (level[0]-level[1]).abs<=0.5
+      level=faces.map { |r| r[:alto][0] };drill="Tornillos en el lateral: a #{text(front[:alto][0]+above+HIDDEN[:screw_up]-level[0])} de abajo, el primero a #{HIDDEN[:screw_back]} del frente (Häfele Dynapro)" if hidden && (level[0]-level[1]).abs<=0.5
       {held:true,length:length,note:sentence(issues.first),issues:issues,count:1,setup:setup,runner:type,height:round(above,1),custom:custom,limits:[low,high],
        text:"Par de correderas #{rule[:many]} de #{length} mm#{', cierre suave' if setup['close']=='soft'}",detail:"A #{text(above)} mm del canto de abajo del frente",drill:drill,
        placements:[['left',sides[0]+half,faces[0]],['right',sides[1]-half,faces[1]]].map { |side,face,panel| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,front[:alto][0]+above,face,hidden ? [inner,panel[:profundidad][1]].min-HIDDEN[:setback] : inner)),type:hidden ? type : nil,spec:spec(type,above,*(hidden ? ['a',HIDDEN[:setback]] : []))) }}

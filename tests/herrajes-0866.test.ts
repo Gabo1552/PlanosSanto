@@ -50,6 +50,9 @@ describe('caja del cajón contra la corredera',()=>{
   it('oculta: por el ancho interior de la caja, el espesor y el largo',()=>{
     expect(issues(cajon(552,15),'hidden')).toEqual([]);
     expect(issues(cajon(550,18),'hidden')).toEqual(['con laterales de 18 mm hace falta una oculta para caja de 19; la común es hasta 16']);
+    // Otro modelo de la misma marca pide 1 mm más: no es un error de la caja.
+    expect(issues(cajon(551,18),'hidden')).toHaveLength(1);expect(issues(cajon(552,18),'hidden')).toHaveLength(2);
+    expect(issues(cajon(550,18,472),'hidden').at(-1)).toBe('la caja mide 472 mm de largo y la oculta de 450 pide una de 450');
     expect(issues(cajon(538.6,18),'hidden')[0]).toContain('va de 550: le faltan 11,4');
     expect(issues(cajon(550,25),'hidden')).toEqual(['los laterales de la caja son de 25 mm y la oculta lleva hasta 19']);
   });

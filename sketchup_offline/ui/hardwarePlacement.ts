@@ -20,12 +20,13 @@ export const PLACEMENT_RULES={cupCenterFromEdgeMm:22,endMarginMm:110,endMarginMi
 export const RUNNER_TYPES:Record<RunnerType,{above:number;height:number;thickness:number}>={telescopic:{above:30,height:35,thickness:12.5},hidden:{above:10,height:22,thickness:45}};
 /** 0.8.66: telescópica: la caja mide el ancho interior menos esto (criterio del taller), con `tolerance` de más o de menos. */
 export const TELESCOPIC={less:25.4,tolerance:1} as const;
-/** 0.8.66: corredera oculta de la ficha de Häfele (catálogo US, FC 8.63 y FC 8.66; no se consiguió una de Grupo Euro): el ancho
+/** 0.8.66: corredera oculta de la ficha de Häfele (Dynapro, catálogo US, FC 8.63 y FC 8.66; no se consiguió una de Grupo Euro): el ancho
  * INTERIOR de la caja es el del mueble menos 42 con laterales de hasta 16, o menos 50 con laterales de hasta 19 (son dos modelos),
  * +0/−1,5. La caja va `below` por encima de la base de la corredera, que arranca a `setback` del frente del lateral; los tornillos
- * van a `screwUp` de su base y el primero a `screwBack` del frente. */
-export const HIDDEN={sides:[{upTo:16,less:42},{upTo:19,less:50}],over:.5,under:2,below:10,setback:4,screwUp:37,screwBack:37} as const;
-/** 0.8.66: pistón de la ficha de Häfele (373.82.906 a 910, catálogo US FC 9.149; tampoco hay una de Grupo Euro), puerta solapada a 90°: en
+ * van a `screwUp` de su base y el primero a `screwBack` del frente. La Matrix UM A50 (catálogo UK 10.227B) coincide en 42, 4 y 37 del
+ * frente, pero pide menos 49 con laterales de 19 (de ahí `over`) y lleva los tornillos a otra altura. */
+export const HIDDEN={sides:[{upTo:16,less:42},{upTo:19,less:50}],over:1,under:2,below:10,setback:4,screwUp:37,screwBack:37} as const;
+/** 0.8.66: pistón de la ficha de Häfele (373.82.906 a 910, catálogo US FC 9.149; el UK 9.276 da 25, 236 y 80; tampoco hay una de Grupo Euro), puerta solapada a 90°: en
  * el lateral, `belowRoof` por debajo del techo y a `sideBack` de su frente; en la puerta, a `door` de su canto de arriba. La ficha da
  * puertas de 305 a 610 de alto. */
 export const PISTON={belowRoof:238,roof:18,door:80,sideBack:25,doorBack:20,inset:12,apart:100,longest:600,edge:20,from:305,to:610} as const;

@@ -125,11 +125,13 @@ class HardwarePlanTest < Minitest::Test
     assert_empty build.call(552,15,450,'hidden')[:issues]
     assert_equal ['con laterales de 18 mm hace falta una oculta para caja de 19; la común es hasta 16'],build.call(550,18,450,'hidden')[:issues]
     assert_match(/lleva hasta 19/,build.call(550,25,450,'hidden')[:note])
-    assert_match(/472 mm de largo y la oculta de 450/,build.call(552,15,472,'hidden')[:note]) if build.call(552,15,472,'hidden')[:length]==450
+    assert_match(/472 mm de largo y la oculta de 450/,build.call(552,15,472,'hidden')[:note])
+    # Otro modelo de la misma marca pide 1 mm más: no es un error de la caja.
+    assert_equal 1,build.call(551,18,450,'hidden')[:issues].length
     # Debajo de la caja: su canto de abajo a 40, la base de la corredera a 30 (25 sobre el frente) y arranca a 4 del lateral.
     plan=build.call(552,15,450,'hidden')
     assert_equal ['hidden 25 a 4',4.0,30.0],plan[:placements][0].then { |p| [p['spec'],p['matrix'][13],p['matrix'][14]] }
-    assert_equal 'Tornillos en el lateral: a 67 de abajo, el primero a 37 del frente',plan[:drill]
+    assert_equal 'Tornillos en el lateral: a 67 de abajo, el primero a 37 del frente (Häfele Dynapro)',plan[:drill]
   end
   # 0.8.65: una rebatible de alacena: 600 de ancho y 360 de alto, entre dos laterales.
   def test_pistons_join_the_side_panel_and_the_door

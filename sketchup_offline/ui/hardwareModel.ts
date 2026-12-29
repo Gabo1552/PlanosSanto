@@ -24,8 +24,9 @@ export const HARDWARE_RULES={
   boxSideMaxMm:40,boxGapMm:60,
   /** 0.8.65: una corredera oculta puede ser más larga que su caja (según la marca, hasta 10 mm). */
   hiddenOverBoxMm:10,
-  /** 0.8.66: lo que pide una oculta detrás del frente: su largo más 22 (ficha Häfele FC 8.63: 457 → 479, 533 → 555). */
-  hiddenBodyMarginMm:22,
+  /** 0.8.66: lo que pide una oculta detrás del frente: su largo más 28 (Häfele Matrix UM A50: 450 → 478; la Dynapro
+   * se arregla con 22). Vale el mayor, para no proponer una que no entra. */
+  hiddenBodyMarginMm:28,
   /** 0.8.66: cuánto tapa la puerta del lateral (del canto de la puerta a la cara de adentro del lateral) para cada codo: desde
    * `full`, solapada; desde `half`, media solapa; menos, inserta. */
   elbowFullMm:12,elbowHalfMm:3,
