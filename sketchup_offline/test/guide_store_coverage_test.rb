@@ -30,7 +30,7 @@ class GuideStoreCoverageTest < Minitest::Test
     stored(guide.merge('version'=>2));refuse_read(/formato incompatible/)
     stored(guide.merge('revision'=>-1));refuse_read(/formato incompatible/)
     stored(guide.merge('selection'=>['']));refuse_read(/selección guardada/)
-    stored(guide.merge('workCode'=>'vf'));refuse_read(/dos letras mayúsculas/)
+    stored(guide.merge('workCode'=>'vf'));refuse_read(/dos o tres caracteres en mayúsculas/)
     stored(guide.merge('workCode'=>''));assert_equal '',@store.read['workCode'],'Obra vacía es válida'
   end
   def test_read_rejects_broken_pieces_codes_notes_and_duplicates

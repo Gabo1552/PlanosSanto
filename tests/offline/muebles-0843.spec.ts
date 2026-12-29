@@ -70,11 +70,11 @@ test('cantos en «Grupos y piezas»: rectángulo con los lados con canto y el no
  await boot(page,info.outputDir);
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
  const table=page.getByRole('table',{name:'Piezas del mueble'}),row=table.locator('tr').filter({has:page.getByLabel('Nombre P01',{exact:true})});
- const mark=row.getByRole('img',{name:'Canto en: largo superior, ancho izquierdo. Canto de prueba, Canto secundario de prueba',exact:true});
+ const mark=row.getByRole('button',{name:'Cambiar cantos de P01. Largo superior: Canto de prueba. Ancho izquierdo: Canto secundario de prueba',exact:true});
  await expect(mark).toBeVisible();
  await expect(row.locator('.piece-edges line[data-state=edge]')).toHaveCount(2);
  expect(await row.locator('.piece-edges line[data-state=edge]').evaluateAll(lines=>lines.map(line=>line.getAttribute('data-side')))).toEqual(['top','left']);
- const names=row.locator('.piece-edge-names');await expect(names).toHaveAttribute('title','Canto de prueba · Canto secundario de prueba');await expect(names).toContainText('Canto de prueba');
+ const names=row.locator('.piece-edge-names');await expect(names.locator('[data-line=edge]')).toHaveText(['Largo superior: Canto de prueba','Ancho izquierdo: Canto secundario de prueba']);
  // Las medidas siguen como antes, junto al dibujo.
  await expect(row.locator('.piece-measures dt')).toHaveText(['Largo','Ancho','Espesor']);
  // Una lectura por guía: escribir nombres no vuelve a pedir la lista de corte.
@@ -112,7 +112,7 @@ test('0.8.48: canto pintado con un material que no es de tipo canto: se marca y 
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
  const notice=page.locator('.piece-edges-notice'),row=page.locator('tr[data-piece-row]').first();
  await expect(notice).toContainText('«Blanco Nature» está pintado en cantos, pero no es un material de tipo canto.');
- await expect(row.locator('.piece-edge-names')).toHaveText('Revisar: Blanco Nature');await expect(row.locator('line[data-state=review]')).toHaveCount(1);
+ await expect(row.locator('.piece-edge-names')).toContainText('Revisar largo superior: Blanco Nature');await expect(row.locator('line[data-state=review]')).toHaveCount(1);
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).include('.parts-config').analyze();
  expect(violations.map(v=>`${v.impact} ${v.id}`)).toEqual([]);
  await page.locator('.parts-config').screenshot({path:info.outputPath('cantos-revisar-0848.png')});

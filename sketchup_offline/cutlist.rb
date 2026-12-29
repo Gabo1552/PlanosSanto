@@ -163,7 +163,8 @@ module PlanosSanto
         key ? edge.merge('edgeKey'=>key) : edge
       end
       along=grain(board,g,u,v);grained=along && along!='none'
-      {'id'=>id,'strips'=>strips(edges,thickness,g['rectangular']==true,context),'ids'=>[id],'definitionId'=>observed && observed['definition_id'],'quantity'=>1,
+      # 0.8.62: qué lado local (eje y tope) es cada canto, por pieza física: las iguales pueden estar espejadas.
+      {'id'=>id,'edgeSides'=>{id=>observation['sides'].map { |side| [side['axis'],side['bound']] }},'strips'=>strips(edges,thickness,g['rectangular']==true,context),'ids'=>[id],'definitionId'=>observed && observed['definition_id'],'quantity'=>1,
        'lengthMm'=>lengths[u].round(2),'widthMm'=>lengths[v].round(2),'thicknessMm'=>thickness,
        'rectangular'=>g['rectangular']==true,'mirrored'=>g['mirrored']==true,'material'=>material,'thicknessInList'=>thickness_in_list(board,thickness),
        'sectionKey'=>"#{section_source_key(material)}|#{format('%.1f',SupplierOrder.thickness_tenths(thickness)/10.0)}",'edges'=>edges,
@@ -321,11 +322,11 @@ module PlanosSanto
                    entry['edges'].map { |edge| [edge['status'],edge['catalogId'],edge['observedIds'],edge['reason'],edge['paintedNames']] },entry['grain'],entry['rectangular'],entry['grainAxis'],entry['grainSource'],entry['grainReview']]
         found=groups[signature]
         if found
-          found['ids'] << entry['id'];found['idCodes'] << entry['code'];found['quantity']+=1;found['codes'] |= [entry['code']] unless entry['code'].empty?
+          found['ids'] << entry['id'];found['idCodes'] << entry['code'];found['edgeSides'].merge!(entry['edgeSides']);found['quantity']+=1;found['codes'] |= [entry['code']] unless entry['code'].empty?
           found['notes'] |= entry['notes']
         else
           # idCodes (0.8.35): código de cada pieza física alineado con ids, para el paquete de obra.
-          groups[signature]=entry.merge('codes'=>entry['code'].empty? ? [] : [entry['code']],'idCodes'=>[entry['code']])
+          groups[signature]=entry.merge('edgeSides'=>entry['edgeSides'].dup,'codes'=>entry['code'].empty? ? [] : [entry['code']],'idCodes'=>[entry['code']])
         end
       end
       groups.values.each do |entry|

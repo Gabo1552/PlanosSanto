@@ -126,6 +126,8 @@ export function furnitureExterior(f:Furniture){
 }
 type Context=ReturnType<typeof pieceContexts>[number];
 type Span=[number,number];
+/** 0.8.62: ancho de un listón (el del taller es de 80) y espesor máximo, en mm; `end`: hasta dónde llega a los laterales (un frente embutido deja 2 o 3 de luz). */
+const RAIL={min:40,max:120,thick:40,end:1} as const;
 /** Una pieza en los ejes del mueble: x a la derecha, y hacia el frente, z hacia arriba. */
 type Placed={c:Context;x:Span;y:Span;z:Span;w:number;d:number;h:number;facing:'side'|'front'|'flat'|null};
 type DrawerRole='Frente cajón'|'Delantera cajón'|'Trasera cajón'|'Divisor cajón'|'Lateral cajón'|'Fondo cajón';
@@ -322,6 +324,25 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
  // Levels of the body's horizontal boards: the lowest is the piso, the highest the tapa.
  const levels=flat.filter(c=>!plinth.has(c)&&!drawer(c)),lowest=Math.min(...levels.map(c=>range(c.box,up)[0])),highest=Math.max(...levels.map(c=>range(c.box,up)[1]));
  const structural=bodyHeight>100&&new Set(levels.map(c=>Math.round(range(c.box,up)[0]))).size>1;
+ /**
+  * 0.8.62: listones: tiras angostas que atan el cuerpo. A lo ancho, de un lateral al otro (acostadas o de canto) o contra el
+  * fondo para amurar; a lo profundo, pegadas a un lateral para apoyar un estante. Las que llegan a los dos laterales no dejan dudas.
+  */
+ const rails=new Map<Context,'high'|'review'>();
+ for(const p of placed){
+  const [long,strip,thick]=p.c.ordered;
+  if(drawer(p.c)||!p.facing||strip<RAIL.min||strip>RAIL.max||thick>RAIL.thick||long<strip*2||bodyHeight<strip*3)continue;
+  const ends=bodySides.length>1&&[p.x[0],p.x[1]].every((at,i)=>bodySides.some(s=>s!==p&&Math.abs((i?s.x[0]:s.x[1])-at)<=RAIL.end&&overlap(s.z,p.z)>0&&overlap(s.y,p.y)>0));
+  if(p.facing==='flat'){if(p.w>p.d&&depth>=strip*2.5)rails.set(p.c,ends?'high':'review');}
+  else if(p.facing==='front'){
+   if(p.w<p.h||thick<=THIN_BACK)continue;
+   const back=(middle(p.y)-yRange[0])/(depth||1)<.15;
+   // Frentes de cajón embutidos, uno pegado al otro.
+   const stacked=placed.some(q=>q!==p&&q.facing==='front'&&Math.abs(q.x[0]-p.x[0])<=5&&Math.abs(q.x[1]-p.x[1])<=5&&Math.abs(q.y[1]-p.y[1])<=5&&overlap(q.z,p.z)<=0&&overlap(q.z,p.z)>=-10);
+   if((ends||back)&&!stacked)rails.set(p.c,ends?'high':'review');
+  }
+  else if(p.d>p.h&&bodySides.some(s=>s!==p&&s.h>=p.h*2&&(Math.abs(s.x[1]-p.x[0])<=RAIL.end||Math.abs(p.x[1]-s.x[0])<=RAIL.end)&&overlap(s.y,p.y)>=p.d*.9&&overlap(s.z,p.z)>=p.h*.9))rails.set(p.c,'review');
+ }
  const sideways=sidePanels(bodySides,contexts.filter(c=>horizontal(c)&&!plinth.has(c)&&!drawer(c)),right,front,up);
  function classify(p:Piece){
   if(!orientation.confirmed||orientation.upAxis===orientation.frontAxis)return {base:'Sin clasificar',confidence:'unclassified' as const,reason:'Falta confirmar vertical y frente del mueble.',position:'Sin frente confirmado'};
@@ -338,6 +359,8 @@ export function nameSuggestions(f:Furniture,orientation:NamingOrientation,includ
    'Divisor cajón':'Panel en el medio de la caja del cajón. Confirmar.',
    'Lateral cajón':'Costado de la caja del cajón, entre los paneles del mueble. Confirmar.',
    'Fondo cajón':'Panel horizontal entre los laterales de la caja del cajón. Confirmar.'} as const)[role]);
+  const rail=rails.get(context);
+  if(rail)return result('Listón',rail,rail==='high'?'Tira angosta entre los dos laterales: ata el cuerpo (List).':'Tira angosta que ata o apoya; confirmar listón/travesaño (List).');
   // A long piece is a listón even when its section is not thin (40×18): check it before the thin-board filter.
   if(!irregular&&ordered[0]/ordered[1]>8)return result('Listón','review','Pieza alargada; confirmar listón/travesaño/refuerzo (List).');
   if(irregular||ordered[2]/ordered[1]>.2)return result('Sin clasificar','unclassified','Geometría irregular o proporciones ajenas a un tablón fino; revisar sin adivinar su función.');

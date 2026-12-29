@@ -66,7 +66,7 @@ describe('Propuestas de nombre por posición en el mueble',()=>{
  // BUG-TS-05 (docs/qa/BUGS_ENCONTRADOS_TS.md): corregido en 0.8.12; la regla de Listón va antes del filtro de tablón fino.
  it('un listón de sección 40 × 18 se propone como Listón (BUG-TS-05)',()=>{
   const f=module([board('liston','Componente',[764,40,18],[18,410,600])]);
-  expect(byId(f,'liston')).toMatchObject({base:'Listón',confidence:'review'});
+  expect(byId(f,'liston')).toMatchObject({base:'Listón',confidence:'high'});
  });
  it('en un conjunto anidado bajo propone piezas de cajón',()=>{
   const drawer:RawNode={id:'caj',name:'Cajón',kind:'group',transform:new Matrix4().makeTranslation(18,0,30).toArray(),children:[

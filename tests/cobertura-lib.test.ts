@@ -157,7 +157,7 @@ describe('Nombres de taller: obra, módulo y base',()=>{
   const f=withNaming(createDemo().furniture[0],'VF','M01');
   expect(namingIssues(f)).toEqual([]);
   expect(effectiveWorkCode('vf')).toBe('');expect(effectiveWorkCode('V')).toBe('');expect(effectiveWorkCode('VF')).toBe('VF');
-  expect(namingNotices('V')).toEqual(['La obra lleva dos letras (por ejemplo VF); mientras tanto los nombres se guardan sin obra.']);
+  expect(namingNotices('V')).toEqual([expect.stringMatching(/^La obra lleva dos o tres caracteres/)]);
   expect(namingNotices('VF')).toEqual([]);expect(namingNotices('')).toEqual([]);
   const noModule={...f,naming:{...f.naming!,moduleCode:'X1'}};
   expect(namingIssues(noModule)).toEqual([]);

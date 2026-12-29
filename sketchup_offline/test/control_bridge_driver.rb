@@ -70,6 +70,7 @@ else raise "modelo desconocido: #{MODEL}"
 end
 MODEL_DOUBLE=GrainDouble::Model.new(Sketchup::Model.new(entities,'control-sintetico','Control sintético',''))
 MODEL_DOUBLE.materials=[WHITE,OAK,BACK,EDGE,*(MODEL=='cambio' ? [EDGE_OAK] : [])]
+MODEL_DOUBLE.all_instances.each { |entity| GrainDouble.enable_unique(entity) } if MODEL=='cambio'
 VIEW=HighlightViewDouble.new;MODEL_DOUBLE.define_singleton_method(:active_view) { VIEW }
 MODEL_DOUBLE.define_singleton_method(:select_tool) { |_tool| true }
 module Sketchup; def self.active_model; MODEL_DOUBLE; end; end

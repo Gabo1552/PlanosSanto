@@ -5,7 +5,7 @@ import {withModuleInName,withNaming} from '../lib/naming';
 import {identity,importDocument,type Furniture,type RawNode} from '../lib/model';
 import {pieceRows} from '../lib/pieceGroups';
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,startProposals,withRow} from '../sketchup_offline/ui/inlineNames';
-import {edgeNamesText,edgeOutline,edgesByPiece} from '../sketchup_offline/ui/edgeOutline';
+import {edgeOutline,edgesByPiece,sidesText} from '../sketchup_offline/ui/edgeOutline';
 import {chooserLists,chosenIn,furnitureToOpen} from '../sketchup_offline/ui/chooserLists';
 import type {CutlistEdge,CutlistPiece} from '../sketchup_offline/ui/cutlistModel';
 
@@ -99,14 +99,13 @@ describe('Cantos de la pieza en la tabla',()=>{
   it('arriba y abajo son los largos (arr/aba), izquierda y derecha los anchos (izq/der)',()=>{
     const outline=edgeOutline([700,450,18],cut([edge('arr','catalog','Canto PVC blanco 22×0,45'),edge('aba','catalog','Canto PVC blanco 22×0,45'),edge('izq','none'),edge('der','none')]));
     expect(outline.sides).toEqual({top:'edge',bottom:'edge',left:'none',right:'none'});
-    expect(outline.names).toEqual(['Canto PVC blanco 22×0,45']);
-    expect(outline.label).toBe('Canto en: largo superior, largo inferior. Canto PVC blanco 22×0,45');
+    expect(outline.label).toBe('Los 2 largos: Canto PVC blanco 22×0,45');
     expect(outline.width).toBe(48);expect(outline.height).toBe(30);
   });
   it('si el pedido giró la pieza (largo del corte = ancho de la fila) los lados se ubican por la medida',()=>{
     const outline=edgeOutline([700,450,18],cut([edge('arr','observed','Blanco'),edge('aba','none'),edge('izq','catalog','Roble'),edge('der','none')],450,700))!;
     expect(outline.sides).toEqual({left:'edge',right:'none',top:'edge',bottom:'none'});
-    expect(outline.label).toBe('Canto en: largo superior, ancho izquierdo. Roble, Blanco');
+    expect(outline.label).toBe('Largo superior: Roble. Ancho izquierdo: Blanco');
   });
   const four=(status:CutlistEdge['status'],extra:Partial<CutlistEdge>={})=>(['arr','aba','izq','der'] as const).map(side=>({...edge(side,status),...extra}));
   it('la fila nunca queda muda: sin canto, sin leer o sin datos lo dicen; un lado sin leer se avisa sin inventar',()=>{
@@ -116,7 +115,7 @@ describe('Cantos de la pieza en la tabla',()=>{
       expect(outline.sides).toEqual({top:'unknown',bottom:'unknown',left:'unknown',right:'unknown'});expect(outline.text).toBe('Cantos sin leer');expect(outline.label).toBe('Cantos sin leer');
     }
     const partial=edgeOutline([700,450,18],cut([edge('arr','catalog','Blanco'),edge('aba','unknown'),edge('izq','none'),edge('der','none')]));
-    expect(partial.sides.bottom).toBe('unknown');expect(partial.label).toBe('Canto en: largo superior. Blanco. Sin leer: largo inferior');
+    expect(partial.sides.bottom).toBe('unknown');expect(partial.label).toBe('Largo superior: Blanco. Sin leer: largo inferior');
     // Piezas angostas: el alto del dibujo no baja de 12 px.
     expect(edgeOutline([2000,40,18],cut([edge('arr','none'),edge('aba','none'),edge('izq','none'),edge('der','none')],2000,40)).height).toBe(12);
   });
@@ -127,22 +126,22 @@ describe('Cantos de la pieza en la tabla',()=>{
   it('0.8.48: pintado con un material que no es de tipo canto: se marca para revisar, con su nombre',()=>{
     const outline=edgeOutline([700,450,18],cut([{...edge('arr','unknown'),reason:'untyped',paintedNames:['Blanco Nature']},edge('aba','none'),edge('izq','catalog','Roble'),edge('der','none')]));
     expect(outline.sides).toEqual({top:'review',bottom:'none',left:'edge',right:'none'});expect(outline.untyped).toEqual(['Blanco Nature']);
-    expect(outline.text).toBe('Revisar: Blanco Nature · Roble');
-    expect(outline.label).toBe('Canto en: ancho izquierdo. Roble. Revisar: largo superior, pintado con Blanco Nature (el material no es de tipo canto)');
+    expect(outline.text).toBe('Revisar largo superior: Blanco Nature · Ancho izquierdo: Roble');
+    expect(outline.label).toBe('Revisar largo superior: Blanco Nature. Ancho izquierdo: Roble. El material no es de tipo canto');
   });
   it('0.8.48: el canto pintado de una pieza con calados se muestra; en una rectangular que Maderera no pudo tomar, se revisa',()=>{
     const edges=[{...edge('arr','unknown'),reason:'painted' as const,paintedNames:['Blanco']},...four('unknown',{reason:'unpainted'}).slice(1)];
-    expect(edgeOutline([700,450,18],cut(edges,700,450,{rectangular:false}))).toMatchObject({text:'Blanco',sides:{top:'edge',bottom:'none'}});
+    expect(edgeOutline([700,450,18],cut(edges,700,450,{rectangular:false}))).toMatchObject({text:'Largo superior: Blanco',sides:{top:'edge',bottom:'none'}});
     const review=edgeOutline([700,450,18],cut(edges));
-    expect(review.sides.top).toBe('review');expect(review.untyped).toEqual([]);expect(review.label).toBe('Revisar: largo superior, pintado con Blanco (Maderera no pudo tomar el canto de ese lado)');
+    expect(review.sides.top).toBe('review');expect(review.untyped).toEqual([]);expect(review.label).toBe('Revisar largo superior: Blanco. Maderera no pudo tomar el canto de ese lado');
   });
   it('0.8.49: pintado con otra placa: Maderera lo toma sin canto, pero se marca para revisar',()=>{
     const outline=edgeOutline([700,450,18],cut([{...edge('arr','none'),reason:'board',paintedNames:['Roble']},...four('none').slice(1)]));
     expect(outline.sides).toEqual({top:'review',bottom:'none',left:'none',right:'none'});expect(outline.untyped).toEqual([]);
-    expect(outline.text).toBe('Revisar: Roble');expect(outline.label).toBe('Revisar: largo superior, pintado con Roble (es una placa, no un canto)');
+    expect(outline.text).toBe('Revisar largo superior: Roble');expect(outline.label).toBe('Revisar largo superior: Roble. Es una placa, no un canto');
   });
-  it('nombres abreviados con el texto completo aparte y mapa por id de cada pieza física',()=>{
-    expect(edgeNamesText(['Canto PVC blanco 22×0,45','Canto roble natural 45×2'],20)).toEqual({full:'Canto PVC blanco 22×0,45 · Canto roble natural 45×2',short:'Canto PVC blanco 22…'});
+  it('0.8.62: los lados se nombran juntos cuando llevan el mismo canto, y mapa por id de cada pieza física',()=>{
+    expect([sidesText(['top','bottom','left','right']),sidesText(['top','left','right']),sidesText(['bottom','right'])]).toEqual(['Los 4 lados','Largo superior y los 2 anchos','Largo inferior y ancho derecho']);
     const map=edgesByPiece([cut([])]);expect(map.get('a')).toBe(map.get('b'));
   });
 });

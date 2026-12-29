@@ -202,7 +202,8 @@ module PlanosSanto
     end
 
     def validate_work_code!(value)
-      raise ExportError, 'La obra necesita dos letras mayúsculas (por ejemplo VF).' unless value.is_a?(String) && (value.empty? || value.match?(/\A[A-Z]{2}\z/))
+      # 0.8.62: dos o tres caracteres (la misma regla que effectiveWorkCode en lib/naming.ts).
+      raise ExportError, 'La obra necesita dos o tres caracteres en mayúsculas, el primero una letra (por ejemplo VF o VFU).' unless value.is_a?(String) && (value.empty? || value.match?(/\A(?!M\d+\z)[A-Z][A-Z0-9]{1,2}\z/))
     end
 
     def validate_options!(f, ids)
