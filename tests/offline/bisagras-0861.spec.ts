@@ -58,7 +58,7 @@ test('cambiar una altura: se dibuja ahí, avisa si después cambia y la hoja de 
  expect(await exported(page,info.outputDir)).not.toContain('AGUJEROS PARA BISAGRAS');
  await rail(page,'Herrajes').click();const view=page.locator('section.hardware'),doors=view.locator('.hinge-door'),first=doors.nth(0),second=doors.nth(1),sheet=view.getByRole('checkbox',{name:/Sumar a la guía la hoja de agujeros/});
  await expect(doors).toHaveCount(2);await expect(first).toContainText('Alturas: 110 · 606 mm (automáticas)');await expect(sheet).not.toBeChecked();
- const place=view.getByRole('button',{name:/olocar en el modelo/}),moved=view.getByText('Cambió la altura de alguna bisagra: volvé a colocar.');
+ const place=view.getByRole('button',{name:/^(Colocar en el modelo|Volver a colocar)$/}),moved=view.getByText('Cambió la altura de alguna bisagra: volvé a colocar.');
  await place.click();await expect(view.getByText('4 herrajes colocados',{exact:false})).toBeVisible();await expect(moved).toHaveCount(0);
  await first.getByRole('button',{name:/^Cambiar las alturas de Puerta/}).click();
  const low=first.getByRole('textbox',{name:/^Bisagra 1 de/}),high=first.getByRole('textbox',{name:/^Bisagra 2 de/});
