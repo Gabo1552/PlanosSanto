@@ -66,7 +66,7 @@ const iconPaths:Record<string,ReactNode>={
  unknown:<><path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.4-1.5 1.1-1.5 2.1V15"/><path d="M12 18.5v.5"/></>,
  pencil:<><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></>,
  star:<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>,
- trash:<><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/><path d="M10.5 10.5v6M13.5 10.5v6"/></>,
+ archive:<><path d="M4 5h16v4H4z"/><path d="M5.5 9v10h13V9M10 13h4"/></>,
  restore:<><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></>,
  copy:<><rect x="8" y="8" width="11" height="12" rx="1.5"/><path d="M5 16V5.5A1.5 1.5 0 0 1 6.5 4H15"/></>,
  export:<><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v6h14v-6"/></>,
@@ -111,6 +111,8 @@ function MaterialProperties(props:PropertiesProps){
  const [tab,setTab]=useState<'general'|'texture'>(ficha.mode==='edit'&&ficha.tab==='texture'?'texture':'general'),[sub,setSub]=useState<'formats'|'price'>('formats');
  const [nativeKindError,setNativeKindError]=useState(false);
  const [errors,setErrors]=useState<DraftErrors>({}),[color,setColor]=useState(''),[copy,setCopy]=useState<string>();
+ // 0.8.63: «Más» junta lo que se usa poco (duplicar, exportar, archivar); se abre hacia arriba, desde el pie.
+ const [more,setMore]=useState(false),moreTrigger=useRef<HTMLButtonElement>(null),moreMenu=useRef<HTMLDivElement>(null);
  const applyButton=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLElement>(null),nameInput=useRef<HTMLInputElement>(null),copyInput=useRef<HTMLInputElement>(null),oclPanel=useRef<HTMLDivElement>(null);
  const dirty=!!props.nativeSource||(base?draftChanged(base,draft,defaults):true)||!!color;
  // 0.8.50: Escape, Cancelar y × preguntan solo si se cambió algo (una ficha sin crear cuenta como «dirty» aunque esté intacta).
@@ -127,13 +129,23 @@ function MaterialProperties(props:PropertiesProps){
  useEffect(()=>{if(tab==='general')nameInput.current?.focus();else dialog.current?.focus();},[]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{if(copy!==undefined)copyInput.current?.focus();},[copy!==undefined]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{if(props.oclResult)oclPanel.current?.focus();},[props.oclResult]);
+ useEffect(()=>{
+  if(!more)return;
+  moreMenu.current?.querySelector<HTMLElement>('button')?.focus();
+  const outside=(event:PointerEvent)=>{if(!moreMenu.current?.contains(event.target as Node)&&!moreTrigger.current?.contains(event.target as Node))setMore(false);};
+  document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside);
+ },[more]);
+ const toMore=()=>requestAnimationFrame(()=>(moreTrigger.current||dialog.current)?.focus());
+ function closeCopy(){setCopy(undefined);toMore();}
  // «+» leaves the cursor in the new row, ready to type the thickness.
  const focusNewRow=useRef(false);
  useEffect(()=>{if(!focusNewRow.current)return;focusNewRow.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list:not(.is-widths) .material-thickness-row .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.thicknesses.length]);
  const focusNewWidth=useRef(false);
  useEffect(()=>{if(!focusNewWidth.current)return;focusNewWidth.current=false;const inputs=dialog.current?.querySelectorAll<HTMLInputElement>('.material-thickness-list.is-widths .material-mm-input input');inputs?.[inputs.length-1]?.focus();},[draft.widths.length]);
- useModal(dialog,true,()=>{if(busy)return;if(conflict){backToForm();return;}if(leaving){stay();return;}if(copy!==undefined){setCopy(undefined);return;}leave();});
+ useModal(dialog,true,()=>{if(busy)return;if(conflict){backToForm();return;}if(leaving){stay();return;}if(more){setMore(false);toMore();return;}if(copy!==undefined){closeCopy();return;}leave();});
  const missing=useMemo(()=>{const preview=applyDraft(base||({id:'',name:'',kind:draft.kind,sku:'',supplier:'',thicknessMm:null,widthMm:null,lengthMm:null,grain:null,compatibleIds:[],price:null,favorite:false,approved:false,updatedAt:'',sourceHash:'',observed:{}} as FichaItem),draft).item;return preview?catalogMissing(preview):null;},[base,draft]);
+ // 0.8.63: «Revisá los datos marcados» sale solo si hay algo marcado; una ficha nueva dice por dónde empezar, sin color de aviso ni de listo.
+ const marked=Object.keys(errors).length>0,starting=missing===null&&!marked&&!draft.name.trim();
  const collision=nameCollision(items,base?.id,draft.name);
  const nativeHex=hexColor(info?.bound.find(material=>material.color)?.color);
  const hasVisual=!!info&&(info.bound.length>0||info.photoAvailable||safeImage(info.thumbnail)||info.canInstall);
@@ -163,10 +175,10 @@ function MaterialProperties(props:PropertiesProps){
   <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="material-properties-title" aria-describedby="material-properties-status" className="material-properties" aria-busy={!!busy}>
    <header className="material-properties-header">
     <div><h2 id="material-properties-title">{title}</h2>
-     <p id="material-properties-status" className={`material-properties-status ${missing&&missing.length?'incomplete':'complete'}`}>{missing===null?'Revisá los datos marcados.':missing.length?<>Ficha incompleta · para Maderera falta: {missing.join(', ')}</>:'Ficha completa: lista para Maderera.'}{archived&&' · Archivada'}</p></div>
+     <p id="material-properties-status" className={`material-properties-status ${starting?'':missing===null||missing.length?'incomplete':'complete'}`}>{missing===null?starting?'Empezá por el nombre.':marked?'Revisá los datos marcados.':'Hay un número para corregir.':missing.length?<>Ficha incompleta · para Maderera falta: {missing.join(', ')}</>:'Ficha completa: lista para Maderera.'}{archived&&' · Archivada'}</p></div>
     <button type="button" className="material-icon-button" aria-label="Cerrar propiedades" disabled={disabled} onClick={leave}><Icon name="close"/></button>
    </header>
-   {props.nativeSource&&<div className="material-native-context"><strong>Datos del material ya usado en SketchUp</strong><p>Se conserva su textura y color. Completá los datos que falten; guardar crea la ficha y vincula este material sin repintar piezas.</p>{nativeWarnings.length>0&&<ul>{nativeWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}</div>}
+   {props.nativeSource&&<div className="material-native-context"><p>El material conserva su textura y color; ninguna pieza se repinta.</p>{nativeWarnings.length>0&&<ul>{nativeWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}</div>}
    <div className="material-tabs" role="tablist" aria-label="Secciones de la ficha">
     <button type="button" role="tab" id="material-tab-general" aria-selected={tab==='general'} aria-controls="material-panel-general" tabIndex={tab==='general'?0:-1} onClick={()=>setTab('general')} onKeyDown={event=>tabKey(event,'general')}>General</button>
     <button type="button" role="tab" id="material-tab-texture" aria-selected={tab==='texture'} aria-controls="material-panel-texture" tabIndex={tab==='texture'?0:-1} onClick={()=>setTab('texture')} onKeyDown={event=>tabKey(event,'texture')}><Icon name="texture"/>Textura</button>
@@ -177,17 +189,17 @@ function MaterialProperties(props:PropertiesProps){
       <label htmlFor="material-field-name">Nombre</label>
       <div><input ref={nameInput} id="material-field-name" value={draft.name} maxLength={160} disabled={disabled} aria-invalid={!!errors.name} aria-describedby={errors.name?'material-error-name':collision?'material-name-collision':undefined} onChange={event=>update({...draft,name:event.target.value})}/>
        {errors.name&&<p id="material-error-name" className="material-field-error">{errors.name}</p>}
-       {!errors.name&&collision&&<p id="material-name-collision" className="material-field-hint warning">Ya hay otra ficha con este nombre: el vínculo automático con el modelo te va a pedir que elijas.</p>}</div>
+       {!errors.name&&collision&&<p id="material-name-collision" className="material-field-hint warning">Ya hay otra ficha con este nombre: al vincularla con el modelo vas a tener que elegir.</p>}</div>
       <span className="material-form-label" id="material-color-label">Color</span>
       <div className="material-color-field" role="group" aria-labelledby="material-color-label">
-       {colorEditable?<><input type="color" aria-label="Elegir color del material" value={color||'#c8b79a'} disabled={disabled} onChange={event=>setColor(event.target.value)}/><input aria-label="Color en hexadecimal" value={color} placeholder="#c8b79a" maxLength={7} disabled={disabled} onChange={event=>setColor(event.target.value)}/>{color&&!rgbFromHex(color)&&<p className="material-field-error">Escribí el color como #rrggbb.</p>}<p className="material-field-hint">Sin foto ni material en el modelo: al aplicar se crea su color en este modelo y queda para los demás.</p></>
-        :<><span className="material-color-swatch" style={nativeHex?{backgroundColor:nativeHex}:safeImage(info?.thumbnail)?{backgroundImage:`url("${info?.thumbnail}")`}:undefined} aria-hidden="true"/><span className="material-color-value">{nativeHex||(safeImage(info?.thumbnail)?'Textura':'Sin color')}</span><span className="material-field-hint">{creating?'Se elige después de crear la ficha.':nativeHex?'Color del material en el modelo (se cambia en SketchUp).':hasVisual?'La apariencia la da su textura (pestaña Textura).':'Solo placas y cantos llevan color o foto.'}</span></>}
+       {colorEditable?<><input type="color" aria-label="Elegir color del material" value={color||'#c8b79a'} disabled={disabled} onChange={event=>setColor(event.target.value)}/><input aria-label="Color en hexadecimal" value={color} placeholder="#c8b79a" maxLength={7} disabled={disabled} onChange={event=>setColor(event.target.value)}/>{color&&!rgbFromHex(color)&&<p className="material-field-error">Escribí el color como #rrggbb.</p>}<p className="material-field-hint">Al aplicar, se crea con este color en el modelo.</p></>
+        :<>{(nativeHex||safeImage(info?.thumbnail))&&<span className="material-color-swatch" style={nativeHex?{backgroundColor:nativeHex}:safeImage(info?.thumbnail)?{backgroundImage:`url("${info?.thumbnail}")`}:undefined} aria-hidden="true"/>}{nativeHex&&<span className="material-color-value">{nativeHex}</span>}<span className="material-field-hint">{creating?'Se elige después de crear la ficha.':nativeHex?'Se cambia en SketchUp.':hasVisual?'Lo da su textura.':'Solo placas y cantos llevan color o foto.'}</span></>}
       </div>
       <label htmlFor="material-field-notes">Descripción</label>
       <textarea id="material-field-notes" value={draft.notes} maxLength={500} rows={2} disabled={disabled} onChange={event=>update({...draft,notes:event.target.value})}/>
       <label htmlFor="material-field-sku">SKU</label>
       <div className="material-field-stack"><input id="material-field-sku" aria-describedby="material-field-sku-help" value={draft.sku} placeholder={draftAutoSku(draft)||undefined} maxLength={160} disabled={disabled} onChange={event=>update({...draft,sku:event.target.value})}/>
-      <p id="material-field-sku-help" className="material-field-help">Se arma solo con el nombre y el espesor. Si lo cambiás a mano, queda el tuyo.</p></div>
+      <p id="material-field-sku-help" className="material-field-help">Se arma solo. Si lo cambiás, queda el tuyo.</p></div>
       <label htmlFor="material-field-supplier">Proveedor</label>
       <input id="material-field-supplier" value={draft.supplier} maxLength={160} disabled={disabled} onChange={event=>update({...draft,supplier:event.target.value})}/>
       <label htmlFor="material-field-kind">Tipo</label>
@@ -198,8 +210,8 @@ function MaterialProperties(props:PropertiesProps){
       <button type="button" role="tab" id="material-subtab-price" aria-selected={sub==='price'} aria-controls="material-subpanel-price" tabIndex={sub==='price'?0:-1} onClick={()=>setSub('price')} onKeyDown={event=>subKey(event,'price')}>Precio</button>
      </div>
      <div role="tabpanel" id="material-subpanel-formats" aria-labelledby="material-subtab-formats" hidden={sub!=='formats'} className="material-form">
-      {draft.kind==='sheet'&&<><label htmlFor="material-field-grain">Dirección de fibra</label>
-       <select id="material-field-grain" value={draft.grain} disabled={disabled} onChange={event=>update({...draft,grain:event.target.value as FichaDraft['grain']})}><option value="">Sin definir</option><option value="true">La fibra sigue el largo (con veta)</option><option value="false">Sin veta (se puede girar)</option></select></>}
+      {draft.kind==='sheet'&&<><label htmlFor="material-field-grain">Veta</label>
+       <select id="material-field-grain" value={draft.grain} disabled={disabled} onChange={event=>update({...draft,grain:event.target.value as FichaDraft['grain']})}><option value="">Sin definir</option><option value="true">A lo largo de la placa</option><option value="false">Sin veta (se puede girar)</option></select></>}
       {/* 0.8.20: una placa vale para todos sus espesores (sin elegir uno); el canto marca el suyo, que se descuenta del corte. */}
       {draft.kind!=='hardware'&&<>      <span className="material-form-label" id="material-thicknesses-label">{sheetKind?'Espesores disponibles':'Espesores estándar'}</span>
       <div>
@@ -214,12 +226,12 @@ function MaterialProperties(props:PropertiesProps){
        </div>
        <div className="material-thickness-tools"><button type="button" className="material-icon-button" disabled={disabled||draft.thicknesses.length>=32} aria-label="Agregar espesor" onClick={()=>{focusNewRow.current=true;update(addThickness(draft));}}><Icon name="plus"/></button>
         {!sheetKind&&draft.chosen!==null&&<button type="button" className="material-link-button" disabled={disabled} onClick={()=>update(chooseThickness(draft,null))}>Dejar sin espesor elegido</button>}</div>
-       <p id="material-thicknesses-help" className="material-field-hint">{sheetKind?'Todos valen: al pintar es el mismo material y el listado de piezas lo separa por el espesor real de cada pieza. Un espesor que no está acá se lista igual y se marca para agregarlo.':draft.kind==='edge'?'Marcá el espesor del canto (se descuenta del corte); el resto queda como opciones del material.':'Marcá el espesor de esta ficha; el resto queda como opciones del material.'} {errors.thicknesses&&<span className="material-field-error">{errors.thicknesses}</span>}</p>
+       <p id="material-thicknesses-help" className="material-field-hint">{sheetKind?'Es el mismo material: cada pieza usa su espesor real.':draft.kind==='edge'?'El marcado es el que se descuenta del corte.':'El marcado es el de esta ficha.'} {errors.thicknesses&&<span className="material-field-error">{errors.thicknesses}</span>}</p>
       </div>
 </>}
-      {draft.kind==='hardware'&&<p className="material-field-hint">Herraje para identificar y listar por unidades. No se incluye en el cálculo de placas ni requiere espesor, veta o formato de corte.</p>}
-      {draft.kind==='sheet'&&<><span className="material-form-label" id="material-size-label">Tamaño de panel</span>
-       <div><div className="material-size-field" role="group" aria-labelledby="material-size-label"><span className="material-mm-input"><input inputMode="decimal" aria-label="Largo del panel (mm)" placeholder="Largo" value={draft.lengthMm} disabled={disabled} aria-invalid={!!errors.lengthMm} onChange={event=>update({...draft,lengthMm:event.target.value})}/><span aria-hidden="true">mm</span></span><span aria-hidden="true">×</span><span className="material-mm-input"><input inputMode="decimal" aria-label="Ancho del panel (mm)" placeholder="Ancho" value={draft.widthMm} disabled={disabled} aria-invalid={!!errors.widthMm} onChange={event=>update({...draft,widthMm:event.target.value})}/><span aria-hidden="true">mm</span></span></div>
+      {draft.kind==='hardware'&&<p className="material-field-hint">Se cuenta por unidades: no lleva espesor, veta ni placa.</p>}
+      {draft.kind==='sheet'&&<><span className="material-form-label" id="material-size-label">Tamaño de placa</span>
+       <div><div className="material-size-field" role="group" aria-labelledby="material-size-label"><span className="material-mm-input"><input inputMode="decimal" aria-label="Largo de la placa (mm)" placeholder="Largo" value={draft.lengthMm} disabled={disabled} aria-invalid={!!errors.lengthMm} onChange={event=>update({...draft,lengthMm:event.target.value})}/><span aria-hidden="true">mm</span></span><span aria-hidden="true">×</span><span className="material-mm-input"><input inputMode="decimal" aria-label="Ancho de la placa (mm)" placeholder="Ancho" value={draft.widthMm} disabled={disabled} aria-invalid={!!errors.widthMm} onChange={event=>update({...draft,widthMm:event.target.value})}/><span aria-hidden="true">mm</span></span></div>
         {(errors.lengthMm||errors.widthMm)&&<p className="material-field-error">{errors.lengthMm||errors.widthMm}</p>}</div></>}
       {draft.kind==='edge'&&<><span className="material-form-label" id="material-widths-label">Anchos estándar</span>
        <div>
@@ -232,7 +244,7 @@ function MaterialProperties(props:PropertiesProps){
          {!draft.widths.length&&<p className="material-field-hint">Sin anchos: agregá al menos uno para pedir el canto.</p>}
         </div>
         <div className="material-thickness-tools"><button type="button" className="material-icon-button" disabled={disabled||draft.widths.length>=32} aria-label="Agregar ancho" onClick={()=>{focusNewWidth.current=true;update(addWidth(draft));}}><Icon name="plus"/></button></div>
-        <p id="material-widths-help" className="material-field-hint">El canto se refila: el ancho no se compara con el espesor de la pieza mientras alguno la cubra. {errors.widths&&<span className="material-field-error">{errors.widths}</span>}</p>
+        <p id="material-widths-help" className="material-field-hint">El canto se refila: alcanza con un ancho que cubra la pieza. {errors.widths&&<span className="material-field-error">{errors.widths}</span>}</p>
        </div></>}
       {draft.kind==='sheet'&&<><span className="material-form-label" id="material-compatible-label">Cantos compatibles</span><CompatibleEdges edges={props.edges} selected={draft.compatibleIds} disabled={disabled} labelledBy="material-compatible-label" onChange={compatibleIds=>update({...draft,compatibleIds})}/></>}
       {!creating&&!props.nativeSource&&base&&['sheet','edge'].includes(draft.kind)&&<><span/><p className="material-field-hint">Variantes de espesor con SKU propio: <button type="button" className="material-link-button" disabled={disabled||dirty} onClick={props.onWorkshop}>abrir en Taller</button></p></>}
@@ -288,16 +300,18 @@ function MaterialProperties(props:PropertiesProps){
     <div className="material-footer-main"><button ref={keepEditing} type="button" onClick={stay}>Seguir editando</button><button type="button" className="material-danger" onClick={props.onCancel}>Descartar</button></div>
    </div>:<footer className="material-properties-footer">
     {!creating&&!props.nativeSource&&base&&(copy===undefined?<div className="material-footer-tools">
-     <button type="button" className="material-danger" disabled={disabled||dirty} aria-label={archived?'Restaurar ficha':'Archivar ficha'} title={archived?'Restaurar ficha':'Archivar ficha: la oculta sin borrar nada'} onClick={()=>props.onArchive(!archived)}><Icon name={archived?'restore':'trash'}/></button>
-     <button type="button" disabled={disabled||dirty} onClick={()=>setCopy(copyName(base.name,items.map(row=>row.name)))}><Icon name="copy"/>Duplicar…</button>
+     <div className="material-menu is-up"><button ref={moreTrigger} type="button" disabled={disabled||dirty} title={dirty?'Aplicá o cancelá los cambios primero':'Duplicar, exportar o archivar la ficha'} aria-expanded={more} aria-haspopup="true" onClick={()=>setMore(value=>!value)}><Icon name="more"/>Más</button>
+      {more&&!dirty&&!disabled&&<div ref={moreMenu} className="material-menu-list" role="group" aria-label="Más acciones de la ficha">
+       <button type="button" onClick={()=>{setMore(false);setCopy(copyName(base.name,items.map(row=>row.name)));}}><Icon name="copy"/>Duplicar…</button>
+       <button type="button" onClick={()=>{setMore(false);toMore();props.onExport();}}><Icon name="export"/>Exportar (.zip)…</button>
+       {!archived&&<button type="button" title="La oculta sin borrar nada" onClick={()=>{setMore(false);props.onArchive(true);}}><Icon name="archive"/>Archivar ficha</button>}</div>}</div>
+     {archived&&<button type="button" disabled={disabled||dirty} onClick={()=>props.onArchive(false)}><Icon name="restore"/>Restaurar ficha</button>}
      {!!info?.bound.length&&['sheet','edge'].includes(base.kind)&&<button type="button" disabled={disabled||dirty} title="Cambiarlo por otro en las piezas del modelo" onClick={props.onChangeMaterial}><Icon name="swap"/>Cambiar por otro…</button>}
-     <button type="button" disabled={disabled||dirty} onClick={props.onExport}><Icon name="export"/>Exportar (.zip)…</button>
     </div>:<form className="material-inline-form" aria-label="Duplicar ficha" onSubmit={event=>{event.preventDefault();if(copy.trim())props.onDuplicate(copy.trim());}}>
-     <label>Nombre de la copia<input ref={copyInput} value={copy} maxLength={160} required disabled={disabled} aria-invalid={!copy.trim()} aria-describedby="material-duplicate-help" onChange={event=>setCopy(event.target.value)}/></label>
-     <p id="material-duplicate-help">La copia conserva la textura y los datos comerciales.</p>
-     <button className="primary" type="submit" disabled={disabled||!copy.trim()}>Crear copia</button><button type="button" disabled={disabled} onClick={()=>setCopy(undefined)}>Cancelar copia</button>
+     <label>Nombre de la copia<input ref={copyInput} value={copy} maxLength={160} required disabled={disabled} aria-invalid={!copy.trim()} onChange={event=>setCopy(event.target.value)}/></label>
+     <button type="button" disabled={disabled} onClick={closeCopy}>Cancelar</button><button className="primary" type="submit" disabled={disabled||!copy.trim()}>Crear copia</button>
     </form>)}
-    <div className="material-footer-main"><button type="button" disabled={disabled} onClick={leave}>Cancelar</button><button ref={applyButton} type="button" className="primary" disabled={disabled||copy!==undefined||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>
+    {copy===undefined&&<div className="material-footer-main"><button type="button" disabled={disabled} onClick={leave}>Cancelar</button><button ref={applyButton} type="button" className="primary" disabled={disabled||(!creating&&!dirty)} onClick={submit}>{props.nativeSource?'Guardar ficha y vincular':creating?'Crear ficha':'Aplicar'}</button></div>}
    </footer>}
   </section>
  </div>;
@@ -394,6 +408,7 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
  const defaults=useMemo<StandardThicknesses>(()=>({...(library?.standardThicknessesMm||DEFAULT_THICKNESSES),edgeWidths:library?.standardWidthsMm?.edge||DEFAULT_WIDTHS}),[library?.standardThicknessesMm,library?.standardWidthsMm]);
  const nativeMaterials=useMemo(()=>library?.materials||[],[library?.materials]);
  const catalogIds=useMemo(()=>new Set(library?.catalog.items.map(item=>item.id)||[]),[library]);
+ const unfiled=nativeMaterials.filter(material=>!material.binding?.catalogId||!catalogIds.has(material.binding.catalogId)).length;
  const modelCatalogIds=useMemo(()=>new Set(nativeMaterials.flatMap(material=>material.binding?.catalogId?[material.binding.catalogId]:[])),[nativeMaterials]);
  const scoped=useMemo(()=>library?.catalog.items.filter(item=>scope!=='model'||modelCatalogIds.has(item.id))||[],[library,scope,modelCatalogIds]);
  const filtered=useMemo(()=>filterItems(scoped,{filter,query,archived,favorites}),[scoped,filter,query,archived,favorites]);
@@ -556,8 +571,8 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   if(Array.isArray(result.archivedIds))setArchivedIds(result.archivedIds);await load();changedLibrary();
   if(!value&&filter==='archived')setFilter('all');
   closeFicha(value?undefined:id);if(value)pendingFocus.current='search';
-  const row=result.rows?.find(entry=>entry.catalogId===id),inModel=row?.inModel?` Sigue vinculada a ${row.inModel} ${row.inModel===1?'material':'materiales'} de este modelo, que se ven y pintan igual.`:'';
-  setNotice(value?`«${name}» archivada: no se borró la ficha ni sus archivos; la encontrás en Archivados y se restaura con un clic.${inModel}`:`«${name}» restaurada en la biblioteca activa.`);
+  const row=result.rows?.find(entry=>entry.catalogId===id),inModel=row?.inModel?' Sigue en uso en este modelo.':'';
+  setNotice(value?`«${name}» archivada. La encontrás en Archivados.${inModel}`:`«${name}» restaurada en la biblioteca activa.`);
  }
  // Punto 27: sincronizar aplica en un clic. Solo escribe claves vacías o que escribió Planos Santo, en una operación que Ctrl+Z deshace.
  async function syncOcl(item:CatalogItem){
@@ -719,8 +734,8 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
   {ambiguous.length>0&&<section ref={pendingLinks.length?undefined:linkNotice} tabIndex={-1} className="material-link-choices" aria-labelledby="material-link-choices-title"><h2 id="material-link-choices-title"><Icon name="warning"/>Elegí la ficha de {ambiguous.length===1?'este material':'estos materiales'} del modelo</h2>
    {ambiguous.map(entry=><div className="material-link-choice" key={entry.materialId}><p>{entry.message}</p><div role="group" aria-label={`Ficha para ${entry.name}`}>{entry.candidates.map(candidate=><button type="button" key={candidate.catalogId} disabled={blocked} onClick={()=>void run('Vinculando material…',()=>resolve(entry,candidate.catalogId))}>Es «{candidate.name}» · {[kindName(candidate.kind),formatMm(candidate.thicknessMm)].filter(Boolean).join(' ')}</button>)}</div></div>)}
   </section>}
-  {scope==='workshop'&&nativeMaterials.some(material=>!material.binding?.catalogId||!catalogIds.has(material.binding.catalogId))&&<div className="material-native-entry"><p><strong>Materiales del modelo sin ficha.</strong> Creá su ficha desde el material existente.</p><button type="button" disabled={blocked} onClick={()=>{setScope('model');setFilter('all');setFavorites(false);setQuery('');}}>Revisar materiales del modelo</button></div>}
-  {filter==='archived'&&<p className="material-library-context">Fichas archivadas: no aparecen en la biblioteca activa ni en los paquetes exportados. Sus archivos y vínculos se conservan.</p>}{scope==='model'&&<p className="material-library-context">Materiales ya cargados en el modelo abierto. Importar a la biblioteca del taller no los carga ni los pinta aquí.</p>}
+  {scope==='workshop'&&!!library&&unfiled>0&&<div className="material-native-entry"><p><strong>{unfiled===1?'1 material del modelo no tiene ficha.':`${unfiled} materiales del modelo no tienen ficha.`}</strong></p><button type="button" disabled={blocked} onClick={()=>{setScope('model');setFilter('all');setFavorites(false);setQuery('');}}>Revisar materiales del modelo</button></div>}
+  {filter==='archived'&&<p className="material-library-context">No aparecen en la biblioteca ni en lo que exportás; no se borró nada.</p>}{scope==='model'&&<p className="material-library-context">Materiales ya cargados en el modelo abierto.</p>}
   <div ref={grid} className="material-library-grid" role="group" aria-label="Materiales visuales del taller" onKeyDown={gridKey}>
    {splitting&&<section className="material-project-block" aria-labelledby="material-project-title">
     <h2 id="material-project-title" className="material-block-title"><span className="material-group-icon kind-model"><Icon name="project"/></span>En este proyecto<span className="material-group-count">{split.project.length}</span></h2>
@@ -735,8 +750,8 @@ export default function MaterialLibraryPanel({onEdit,onPaint,onChanged,onDirtyCh
    {nativeOnly.length>0&&<section className="material-group" aria-labelledby="material-group-native"><h2 id="material-group-native" className="material-group-title"><span className="material-group-icon kind-model"><Icon name="model"/></span>En el modelo, sin ficha<span className="material-group-count">{nativeOnly.length}</span></h2>
     <div className="material-tiles">{nativeOnly.map(material=>{const pending=ambiguous.find(entry=>entry.materialId===material.id);return <article className="material-tile native-only" key={`native-${material.id}`} aria-label={`Material del modelo ${material.name}`}>
      <div className="material-tile-visual" style={nativeColor(material.color)?{backgroundColor:nativeColor(material.color)}:undefined}><span className="material-tile-name">{material.name}</span></div>
-     <div className="material-tile-footer column"><span className="material-tile-meta">{material.hasTexture?'Color base · textura en el modelo':'Color nativo'}</span>
-      {pending?<p className="material-card-warning">{pending.message}</p>:<p className="material-tile-note">Sin ficha con este nombre en la biblioteca.</p>}
+     <div className="material-tile-footer column">{material.hasTexture&&<span className="material-tile-meta">Con textura en el modelo</span>}
+      {pending&&<p className="material-card-warning">{pending.message}</p>}
       <button ref={node=>{if(node)nativeButtons.current.set(material.id,node);else nativeButtons.current.delete(material.id);}} type="button" disabled={blocked} onClick={()=>void run('Leyendo datos del material…',()=>openModelFicha(material.id))}>Crear ficha desde material</button></div>
     </article>;})}</div>
    </section>}

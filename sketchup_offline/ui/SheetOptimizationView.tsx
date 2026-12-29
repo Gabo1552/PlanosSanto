@@ -165,6 +165,8 @@ function SheetThumb({material,group}:{material:MaterialOptimization;group:Layout
  return <svg className="workshop-thumb-svg" viewBox={`0 0 ${L} ${W}`} aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet"><rect width={L} height={W} fill="#ece6d7" stroke="#8f866f" strokeWidth={Math.max(L,W)/120}/>{group.layout.placements.map(p=><rect key={p.id} x={p.x} y={p.y} width={p.w} height={p.h} fill={pieceColor(material.legend,material.keys[p.id]||'?')} stroke="#1f3a33" strokeWidth={Math.max(L,W)/300}/>)}</svg>;
 }
 
+/** 0.8.63: una sola cuenta por medida («2 piezas», «1 de 3 piezas» o «3 en otra placa»). */
+const legendCount=(here:number,total:number)=>here===total?plural(total,'pieza','piezas'):here?`${here} de ${total} piezas`:`${total} en otra placa`;
 type BoardProps={material:MaterialOptimization;board:ProjectBoard;busy:boolean;exporting:boolean;onExport:(board:ProjectBoard)=>void;onHighlight:(id:string)=>void;onOpenMaterial?:(materialId:string)=>void;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void};
 /** Una placa del proyecto: cifras, su TXT, avisos, el visor de placas con la leyenda y sus cantos. */
 function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOpenMaterial,onEditMaterial,onShowPiece}:BoardProps){
@@ -196,7 +198,7 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
   <dl className="workshop-figures workshop-board-figures">
    <div><dt>Placas a comprar</dt><dd>{m.status==='ok'?m.sheets.length:'—'}{m.status==='ok'&&<Unplaced count={unplaced}/>}</dd></div>
    <div><dt>Aprovechamiento</dt><dd>{m.utilization===null?'—':percent.format(m.utilization)}<small>{area.format(placedM2(m))} m² netos de {area.format(m.boughtM2)} m²</small></dd></div>
-   <div><dt>Piezas</dt><dd>{m.pieces+m.unsized}<small>{m.rotatable?`${plural(m.rotatable,'se puede girar','se pueden girar')} (rota 1)`:'Todas con rota 0'}</small></dd></div>
+   <div><dt>Piezas</dt><dd>{m.pieces+m.unsized}<small>{m.rotatable?plural(m.rotatable,'se puede girar','se pueden girar'):'No se giran'}</small></dd></div>
    {m.status==='ok'&&m.method==='experto'&&m.sawMetres!==undefined&&<div><dt>Recorrido de sierra estimado</dt><dd>{formatMetres(m.sawMetres)} m<small>{m.estimatedSawSteps!==undefined?`${m.estimatedSawSteps} pasos estimados`:''} · confirmar con la maderera</small></dd></div>}
   </dl>
   {board.blocker&&<p className="warning workshop-board-blocker">{board.blocker}</p>}
@@ -220,8 +222,8 @@ function BoardSection({material:m,board,busy,exporting,onExport,onHighlight,onOp
     <div className="workshop-legend"><h4 id={`${id}-legend`}>Piezas <HelpPopover inline title="Leyenda de piezas"><p>Piezas con la misma medida comparten letra y color. Tocá una letra (o la pieza en el diagrama) para resaltarla; «Ver en el modelo» la marca en SketchUp.</p><p>{m.grain?`Veta a lo largo de la placa (${mm(m.lengthMm!)} mm): las piezas mantienen su base en ese sentido.`:'Las piezas giradas llevan ↻ en el diagrama.'} El TXT lleva las medidas de las piezas, no las del diagrama.</p></HelpPopover></h4>
      <ul className="workshop-legend-list" aria-labelledby={`${id}-legend`}>{legendRows.map(entry=>{const here=onSheet.get(entry.key)||0;return <li key={entry.key} className={`${active===entry.key?'is-active':''}${here?'':' is-absent'}`} onMouseEnter={()=>setHover(entry.key)} onMouseLeave={()=>setHover(null)}>
       <button className="workshop-legend-key" aria-pressed={picked===entry.key} aria-label={`Resaltar pieza ${entry.key}`} onClick={()=>pick(entry.key)}><span className="workshop-swatch" style={{background:pieceColor(m.legend,entry.key)}} aria-hidden="true"/>{entry.key}</button>
-      <span className="workshop-legend-text"><span className="workshop-legend-line"><strong>{mm(entry.base)} × {mm(entry.height)} mm</strong><span className="workshop-legend-count">{here&&m.sheets.length>1?`${here} en esta · `:''}{placed.get(entry.key)} en total</span></span><small>{names(entry.details)}</small>
-       <button className="workshop-piece-link" onClick={()=>{const piece=firstPiece(entry.key);if(piece)onHighlight(piece);}} disabled={busy} aria-label={`Ver en el modelo: pieza ${entry.key}`}>Ver en el modelo</button></span>
+      <span className="workshop-legend-text"><span className="workshop-legend-line"><strong>{mm(entry.base)} × {mm(entry.height)} mm</strong><span className="workshop-legend-count">{legendCount(here,placed.get(entry.key)||0)}</span></span><span className="workshop-legend-line"><small>{names(entry.details)}</small>
+       <button className="workshop-piece-link" onClick={()=>{const piece=firstPiece(entry.key);if(piece)onHighlight(piece);}} disabled={busy} aria-label={`Ver en el modelo: pieza ${entry.key}`}>Ver en el modelo</button></span></span>
      </li>;})}</ul>
     </div>
    </div>
