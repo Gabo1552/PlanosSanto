@@ -13,6 +13,10 @@
 4. Si ya tenías rieles de la 0.8.63, volvé a tocar esas puertas: los largos tienen que reemplazarse.
 5. Con **Quitar**, tocá una puerta: se van solo los suyos. Ctrl+Z los devuelve.
 
+## Pintar (1 minuto)
+
+1. Elegí un material, tocá **Terminar** y dejá el cursor quieto: el botón **Pintar** que aparece ahí se tiene que leer.
+
 ## Lo que no tiene que cambiar
 
 1. Las bisagras y las correderas, el TXT de la maderera y la hoja A4, iguales a los de la 0.8.63.

@@ -1,6 +1,6 @@
 # Entrega 0.8.64 — rieles del ancho de cada corrediza, PENDIENTE DE VALIDACIÓN REAL
 
-**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.64-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.63: al tocar una puerta con Corrediza, los rieles de arriba y abajo miden lo mismo que esa puerta; con dos o tres hojas, cada una lleva los suyos. Lo demás no cambia. Validar con `docs/validacion-0864/VALIDACION_LOCAL.md`.
+**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.64-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.63: al tocar una puerta con Corrediza, los rieles de arriba y abajo miden lo mismo que esa puerta; con dos o tres hojas, cada una lleva los suyos. El botón «Pintar» se lee con el cursor encima. Lo demás no cambia. Validar con `docs/validacion-0864/VALIDACION_LOCAL.md`.
 
 ---
 

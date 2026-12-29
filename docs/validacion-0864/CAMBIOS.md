@@ -9,6 +9,10 @@ Base: 0.8.63. Estado de esta candidata: **pendiente de comprobar en SketchUp**. 
 3. Funciona igual con las hojas cerradas o abiertas una sobre la otra, sueltas o juntas en un grupo.
 4. El riel se dibuja de 18 mm de ancho (antes 24), para que los de dos hojas vecinas no se pisen.
 
+## Pintar
+
+- El botón «Pintar» se lee con el cursor encima. Antes quedaba con letra blanca sobre fondo casi blanco justo después de tocar «Terminar».
+
 ## Límites conocidos
 
 - Los rieles puestos con la 0.8.63 no cambian solos: volvé a tocar cada puerta con **Corrediza** y se reemplazan.
