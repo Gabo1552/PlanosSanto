@@ -36,3 +36,9 @@ Se revisaron todas las secciones. Las medidas, el CSV y el TXT de la maderera no
 - Los **rieles** son una guía visual con medidas genéricas. El sistema corredizo (carros, frenos, perfil) se sigue agregando a mano en la lista de compra.
 - «Volver a colocar» no recalcula los rieles: los deja como están. Si cambiaste la medida de la puerta, volvé a tocarla con Corrediza.
 - Con la guía generada se usan sus lados y alturas de bisagra. Sin guía, se calculan automáticamente.
+- Con dos vistas en la misma hoja, el texto de la profundidad puede quedar lejos de su línea. La medida es correcta.
+
+## Pruebas
+
+- Resultado local: 1088 pruebas unitarias, 452 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Se probó con dobles de SketchUp y muebles sintéticos, no dentro de SketchUp. Los clics de la herramienta «Herrajes» también son simulados.
