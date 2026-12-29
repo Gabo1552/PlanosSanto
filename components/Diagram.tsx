@@ -8,6 +8,7 @@ import DimensionLayer from './DimensionLayer';
 import {dimensionCaption,type DimensionRef} from '@/lib/dimensions';
 import {groupedPieces} from '@/lib/pieceGroups';
 import {diagramViewport} from '@/lib/diagramViewport';
+import {labelEnd} from '@/lib/callouts';
 import {TextureContext} from './textureContext';
 
 /** Surface point under the pointer in the scene actually drawn: a supplied A4 scene has its own box and defaults. */
@@ -79,7 +80,7 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     <DimensionLayer dimensions={visibleScene.dimensions} phase="lines"/>
     {/* Every line before every box: with many codes a line never crosses another code (same order as the PDF). */}
     <g className="piece-label-lines" pointerEvents="none">{visibleScene.labels.map(label=><g key={label.pieceId}>
-      <path d={`M${label.anchor.x},${label.anchor.y} L${label.x+label.w/2},${label.y+12}`} stroke="#1f4d78" strokeWidth="1" strokeDasharray={label.hidden?'5 4':undefined}/>
+      <path d={(end=>`M${label.anchor.x},${label.anchor.y} L${end.x},${end.y}`)(labelEnd(label,label.anchor))} stroke="#1f4d78" strokeWidth="1" strokeDasharray={label.hidden?'5 4':undefined}/>
       {!label.hidden&&<circle cx={label.anchor.x} cy={label.anchor.y} r="2" fill="#1f4d78"/>}
     </g>)}</g>
     {scene.notes.filter(n=>n.marker).map(note=><g key={note.id} data-note-marker={note.number}>

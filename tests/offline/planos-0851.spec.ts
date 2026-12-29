@@ -30,7 +30,7 @@ const zoom=(page:Page)=>page.getByRole('slider',{name:'Zoom',exact:true});
 test('la franja de la hoja es baja, dice cada cosa una vez y no tiene botón oscuro',async({page},info)=>{
  await boot(page,info.outputDir);const preview=sheet(page),header=preview.locator('header');
  await expect(preview.getByRole('status')).toHaveText('Hoja lista');
- for(const once of ['ueble. «Exportar PDF A4» junta los 2 muebles.','Placa y cantos','Hoja lista'])expect((await header.innerText()).split(once)).toHaveLength(2);
+ for(const once of ['ueble · «Exportar PDF A4» junta los 2','Placa y cantos','Hoja lista'])expect((await header.innerText()).split(once)).toHaveLength(2);
  expect(await header.innerText()).not.toMatch(/297 × 210|\d (KB|MB)/);
  // Los textos cortos conservan el nombre completo para el lector de pantalla.
  await expect(preview.getByRole('link',{name:'Abrir solo este mueble',exact:true})).toHaveText('Abrir');await expect(preview.getByRole('link',{name:'Descargar solo este mueble',exact:true})).toHaveText('Descargar');

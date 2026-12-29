@@ -58,10 +58,9 @@ function FitProblem({error,onRetry,onFix,stale}:{error:unknown;onRetry:()=>void;
   const action=fit?.kind==='view'&&onFix?undefined:fit?.action;
   return <div className="a4-preview-blocked" role="alert" data-fit-kind={fit?.kind}>
     <strong>{fit?.furniture?`No entra en la hoja: ${fit.furniture}`:'La hoja necesita un ajuste'}</strong>
-    <p className="a4-fit-reason">{fit?fit.reason:message}</p>
-    {fit?.detail&&<p className="a4-fit-detail">{fit.detail}</p>}
+    <p className="a4-fit-reason">{fit?[fit.reason,fit.detail].filter(Boolean).join(' '):message}</p>
     {action&&<p className="a4-fit-action"><span>Qué hacer:</span> {action}</p>}
-    <p className="a4-fit-note">No se recortó información ni se agregaron hojas.{stale?' Se muestra la última versión que entraba.':''}</p>
+    {stale&&<p className="a4-fit-note">Se muestra la última versión que entraba.</p>}
     <div className="a4-fit-buttons">{onFix&&<button type="button" className="a4-fit-fix" onClick={onFix}>Ir a corregir</button>}<button type="button" onClick={onRetry}>Reintentar</button></div>
   </div>;
 }
@@ -148,8 +147,8 @@ export default function A4SheetPreview({project,textures,references,pending,hard
       <div className="a4-sheet-meta">
         <p className="a4-live-status" role="status" aria-live="polite" data-note={acting||undefined}>{live}</p>
         {!disabled&&sheet&&sheet.bytes>=LARGE_PDF&&<small className="a4-sheet-size" data-testid="a4-sheet-size">{formatBytes(sheet.bytes)}</small>}
-        {alone&&<p className="a4-sheet-scope">Solo este mueble. «Exportar PDF A4» junta los {guideCount} muebles.</p>}
-        <div className="a4-order-state" data-order={references?(missing||waiting||doubts?'partial':'complete'):orderFailed?'partial':'none'}>{references||orderFailed?<p className="a4-order-pill"><span aria-hidden="true">{references&&!doubts?'✓':'!'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}${doubts?` · ${doubts} ${doubts===1?'canto':'cantos'} para revisar`:''}`:'Placa y cantos: sin leer'}</p>:<p className="a4-order-off">Placa y cantos: no se imprimen. Se activan en Opciones.</p>}{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}{doubts>0&&<p className="a4-order-missing">Salen con «?»: sin vincular o sin leer. Miralos en Piezas.</p>}</div>
+        {alone&&<p className="a4-sheet-scope">Solo este mueble · «Exportar PDF A4» junta los {guideCount}</p>}
+        <div className="a4-order-state" data-order={references?(missing||waiting||doubts?'partial':'complete'):orderFailed?'partial':'none'}>{references||orderFailed?<p className="a4-order-pill"><span aria-hidden="true">{references&&!doubts?'✓':'!'}</span> {references?`Con placa y cantos de Maderera · ${coverage.covered} de ${count(coverage.total,'pieza','piezas')}${waiting?` · ${waiting} ${waiting===1?'pendiente':'pendientes'} en Maderera`:''}${doubts?` · ${doubts} ${doubts===1?'canto':'cantos'} para revisar`:''}`:'Placa y cantos: sin leer'}</p>:<p className="a4-order-off">Placa y cantos: se activan en Opciones</p>}{references&&missing>0&&<p className="a4-order-missing">{missing===1?'1 pieza fuera de Maderera se imprime sin material.':`${missing} piezas fuera de Maderera se imprimen sin material.`}</p>}{doubts>0&&<p className="a4-order-missing">Salen con «?»: sin vincular o sin leer. Miralos en Piezas.</p>}</div>
       </div>
       {!disabled&&pages>1&&sheet&&<div className="a4-sheet-pager" role="group" aria-label="Hojas" title="Cambiar de hoja: RePág / AvPág o Alt + ← / →">
         <button type="button" disabled={shown===0} aria-keyshortcuts="PageUp Alt+ArrowLeft" onClick={()=>go(shown-1)}><span aria-hidden="true">‹</span> Anterior</button>

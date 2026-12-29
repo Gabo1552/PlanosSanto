@@ -146,7 +146,7 @@ describe('hoja A4: códigos en el Interior',()=>{
     const on={...placard(),presentation:{hideIds:false}};expect(compose(on).codes).toBe(true);expect(compose(on).scenes[0].scene.labels.length).toBeGreaterThan(5);
   });
   it('los códigos automáticos nunca traban una hoja que sin ellos sale',()=>{
-    // El renglón «ID compartido» que agregan los códigos no entra con las observaciones casi al límite.
+    // El renglón «Mismo código» que agregan los códigos no entra con las observaciones casi al límite.
     let tight=0;
     for(let words=1;words<=60;words++){
       const observations=Array.from({length:words},(_,i)=>`Observación ${i+1}: revisar la unión antes de montar.`).join('\n').slice(0,2000);

@@ -213,7 +213,7 @@ describe('Leyenda de la hoja',()=>{
  it('guía A4: pie por defecto, piezas ocultas en interior y observaciones recortadas',()=>{
   const f=createDemo().furniture[0];
   f.presentation={guide:{mode:'both',hiddenPieceIds:[f.pieces[0].id],sharedCamera:true,observations:'  Pegar con cola  '}};
-  expect(sheetEntries(f)).toEqual(['Las piezas ocultas en la vista interior permanecen incluidas en el listado.','Observaciones de armado: Pegar con cola','Guía de armado · medidas en mm · no medir a escala.']);
+  expect(sheetEntries(f)).toEqual(['Pegar con cola','Las piezas ocultas en la vista interior permanecen incluidas en el listado.','Guía de armado · medidas en mm · no medir a escala.']);
   f.presentation.guide!.mode='exterior';
   expect(sheetEntries(f)).not.toContain('Las piezas ocultas en la vista interior permanecen incluidas en el listado.');
  });
