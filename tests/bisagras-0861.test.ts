@@ -130,6 +130,18 @@ describe('hoja de agujeros de bisagras',()=>{
     const two=(await printed(withHoles(furnitureOf('CU','Torre',[...sides(0),...sides(720),...row('p',0).slice(0,1),...row('q',720).slice(0,1)]),{pieceId:'CU/p0',side:'left',heights:[150,500]},{pieceId:'CU/q0',side:'left'}))).text.join(' ');
     expect(two).toContain('A 2 de la izquierda y 2 de la base');expect(two).toContain('A 2 de la izquierda y 722 de la base');
   });
+  it('muchas puertas apiladas: el lateral va en partes, sin perder ni repetir alturas y sin salirse de la hoja',async()=>{
+    const column=(n:number)=>{const h=2400/n;return withHoles(furnitureOf('CO','Columna',[board('CO/li','Lateral',[18,560,2400],[0,0,0]),board('CO/ld','Lateral',[18,560,2400],[582,0,0]),
+      ...Array.from({length:n},(_,i)=>board(`CO/p${i}`,'Puerta',[596,18,h-4],[2,-18,i*h+2]))]),{pieceId:'CO/p0',side:'left'});};
+    const eight=await printed(column(8));expect(eight.text.join(' ')).not.toContain('parte 1');
+    const f=column(16),{text,pages}=await printed(f),all=text.slice(1).join(' ');
+    expect(all).toContain('parte 1 de 2');expect(all).toContain('parte 2 de 2');expect(all).not.toContain('de 3');
+    // Las 32 alturas, una vez cada una: puertas de 146 cada 150, con bisagras a un cuarto del alto.
+    const heights=plan(f).doors.flatMap(d=>d.bases.map(b=>String(b!.height).replace('.',',')));expect(new Set(heights).size).toBe(32);
+    const words=all.split(' ');for(const h of heights.filter(h=>Number(h.replace(',','.'))>150))expect(words.filter(w=>w===h),h).toHaveLength(1);
+    // Un solo renglón de aviso para todas.
+    expect(pages[1].notices!.filter(n=>/más anchas que altas/.test(n))).toHaveLength(1);
+  });
   it('una puerta más ancha que alta avisa que puede ser rebatible',async()=>{
     const f=furnitureOf('RE','Alacena',[board('RE/li','Lateral',[18,320,400],[0,0,0]),board('RE/ld','Lateral',[18,320,400],[782,0,0]),board('RE/p','Puerta',[796,18,396],[2,-18,2])]);
     expect((await printed(withHoles(f,{pieceId:'RE/p',side:'left'}))).pages[1].notices!.join(' ')).toMatch(/más ancha que alta\. Si es rebatible/);

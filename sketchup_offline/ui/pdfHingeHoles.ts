@@ -14,7 +14,9 @@ const MM=72/25.4,PAGE_H=210*MM;
 /** `edge`: el canto desde donde se mide, y de qué lado queda en el dibujo. `front`: distancia de ese canto al centro. */
 type Hole={height:number;front:number;door?:string};
 type Board={kind:'door'|'panel';id:string;side:HingeSide;width:number;height:number;edge:'BISAGRAS'|'FRENTE';edgeLeft:boolean;diameter:number;holes:Hole[]};
-export type HingeGroup={board:Board;also:Board[]};
+export type HingeGroup={board:Board;also:Board[];part?:string};
+/** Alturas que se leen al lado de un dibujo aunque la hoja lleve todos los avisos que entran. */
+const PER_DRAWING=16;
 export type HingeHolePage=HolePage<HingeGroup>;
 
 /** Las iguales comparten el dibujo: misma medida y mismos agujeros, aunque una sea espejo de la otra. */
@@ -25,6 +27,11 @@ function grouped(boards:Board[],code:(id:string)=>string):HingeGroup[]{
     if(same)same.also.push(board);else groups.set(key,{board,also:[]});
   }
   return [...groups.values()];
+}
+/** Un lateral con muchas puertas apiladas va en varios dibujos, de abajo hacia arriba: en uno solo los números se encimaban. */
+function split(group:HingeGroup):HingeGroup[]{
+  const {holes}=group.board,total=Math.ceil(holes.length/PER_DRAWING);if(total<2)return [group];
+  return Array.from({length:total},(_,i)=>({...group,board:{...group.board,holes:holes.slice(i*PER_DRAWING,(i+1)*PER_DRAWING)},part:`${i+1} de ${total}`}));
 }
 const sideText=(side:HingeSide)=>side==='left'?'a la izquierda':'a la derecha';
 /** Hojas de bisagras de un mueble, sin dibujarlas; ninguna si no se pidió ni se cambió nada. `code`: el que se imprime. */
@@ -38,7 +45,8 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   const twin=(d:DoorHinges)=>doors.some(o=>o!==d&&code(o.pieceId)===code(d.pieceId)),position=(d:DoorHinges)=>doorPosition(d,doors.filter(o=>code(o.pieceId)===code(d.pieceId)));
   const notices=doors.flatMap(d=>d.issues.map(issue=>`${code(d.pieceId)}${twin(d)?` ${position(d)}`:''}: ${issue}.`));
   // Una rebatible lleva las bisagras arriba, y acá se calculan de costado (Herrajes también lo avisa).
-  for(const d of doors)if(d.widthMm>d.heightMm+.5)notices.push(`${code(d.pieceId)}${twin(d)?` ${position(d)}`:''}: es más ancha que alta. Si es rebatible, no uses esta hoja para esa puerta.`);
+  const wide=doors.filter(d=>d.widthMm>d.heightMm+.5),wideCodes=[...new Set(wide.map(d=>code(d.pieceId)))].join(', ');
+  if(wide.length)notices.push(wide.length===1?`${wideCodes}: es más ancha que alta. Si es rebatible, no uses esta hoja para esa puerta.`:`${wideCodes}: son más anchas que altas. Si son rebatibles, no uses esta hoja para esas puertas.`);
   // Alturas escritas en una pieza que hoy no lleva bisagras: sin decirlo, la puerta faltaría en la hoja.
   const lost=f.hingeHoles.filter(h=>h.heights&&f.pieces.some(p=>p.id===h.pieceId)&&!doors.some(d=>d.pieceId===h.pieceId));
   if(lost.length)notices.push(`${[...new Set(lost.map(h=>code(h.pieceId)))].join(', ')}: tiene alturas de bisagras escritas y hoy no lleva bisagras. Revisala en Herrajes.`);
@@ -63,7 +71,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     const drawn=doorGroups.map(g=>[g.board,...g.also].filter(b=>code(b.id)===code(id))).filter(g=>g.length),all=drawn.flat();
     return drawn.length>1||all.length>2&&new Set(all.map(b=>b.side)).size>1;
   };
-  const pages=holePages<HingeGroup>([...doorGroups,...grouped(sides,code)],intro,notices,'Herrajes',fonts,({board,also},lines)=>{
+  const pages=holePages<HingeGroup>([...doorGroups,...grouped(sides,code)].flatMap(split),intro,notices,'Herrajes',fonts,({board,also,part},lines)=>{
     const own=(b:Board)=>b.kind==='door'?`bisagras ${sideText(b.side)}, mirando de frente`:where(f,{panelId:b.id,face:b.side});
     const door=doors.find(d=>d.pieceId===board.id);
     const same=(mirrored:boolean)=>{
@@ -75,7 +83,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     };
     const parts=board.kind==='door'&&door&&door.name!==f.pieces.find(p=>p.id===board.id)?.name;
     return {title:lines(`${code(board.id)} ${parts?printedName(door!.name):name.get(board.id)}`,TITLE),
-      sub:[own(board),...(door&&apart(board.id)?[position(door)]:[]),...same(false),...same(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
+      sub:[`${own(board)}${part?` · parte ${part}`:''}`,...(door&&apart(board.id)?[position(door)]:[]),...same(false),...same(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
   });
   return {pages,notices};
 }
