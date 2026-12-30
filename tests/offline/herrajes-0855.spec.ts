@@ -79,8 +79,10 @@ test('Herrajes 0.8.55: la lista de compra suma toda la obra, abre el detalle por
  await views.getByRole('button',{name:'Lista de compra'}).click();
  const table=view.getByRole('table',{name:'Lista de compra de toda la obra'}),rows=table.locator('tr[data-item]');
  await expect.poll(()=>rows.evaluateAll(list=>list.map(row=>[...row.querySelectorAll('td')].map(cell=>(cell as HTMLElement).innerText.replace(/\s+/g,' ').trim())))).toEqual([
-  ['Bisagra codo 0','5','BIS-0','Herrajes Sur','2 muebles'],['Tirador Sin ficha','1','','','1 mueble'],['Tornillo 4 × 16 Sin ficha','34','','','2 muebles']]);
- await expect(view.locator('.cutlist-totals')).toHaveText('5 bisagras · 1 tirador · 34 agregados a mano · 2 por definir');
+  ['Bisagra codo 0','5','BIS-0','Herrajes Sur','2 muebles'],['Tirador Sin ficha','1','','','1 mueble'],['Tornillo 4 × 16 Sin ficha','34','','','2 muebles'],
+  // 0.8.70: los de las bisagras calculadas, 4 por cada una; las agregadas a mano no suman.
+  ['Tornillo autoperforante cabeza 8 × 15 mm Sin ficha','8','','','1 mueble']]);
+ await expect(view.locator('.cutlist-totals')).toHaveText('5 bisagras · 1 tirador · 34 agregados a mano · 3 por definir');
  await expect(view.getByLabel('Mueble',{exact:true})).toHaveCount(0);await expect(view.locator('.hardware-card')).toHaveCount(0);
  await expect(view.getByRole('note')).toHaveText(['Herrajes agregados sin guardar: usá Guardar guía (Ctrl+S).','Antes de comprar, mirá los avisos de Bajo Mesada y Otro mueble en «Por mueble».']);
  const generate=view.locator('.cutlist-generate');await expect(generate).toHaveCount(1);await expect(generate).toHaveText('Exportar lista');
@@ -91,10 +93,10 @@ test('Herrajes 0.8.55: la lista de compra suma toda la obra, abre el detalle por
  for(const [width,height] of [[1536,864],[1100,700],[440,760]]){await page.setViewportSize({width,height});await expect.poll(()=>cut(page)).toEqual([]);await page.screenshot({path:info.outputPath(`lista-compra-${width}-SINTETICA.png`)});}
  expect(await axe(page,'lista de compra a 440')).toEqual([]);
  await generate.click();
- await expect(view.locator('.cutlist-notice')).toContainText(/^Lista de compra guardada: Compra-.*\.csv\. 2 artículos quedan por definir\.$/);
+ await expect(view.locator('.cutlist-notice')).toContainText(/^Lista de compra guardada: Compra-.*\.csv\. 3 artículos quedan por definir\.$/);
  const reply=replies.get('cutlist_csv')!;expect(reply.error).toBeNull();expect(calls.find(call=>call.action==='cutlist_csv')!.data).toMatchObject({kind:'compra'});
  expect((await readFile((reply.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n')).toEqual(['Herraje;Cant.;Unidad;Largo (mm);SKU;Proveedor;Muebles;A definir',
-  'Bisagra codo 0;5;u;;BIS-0;Herrajes Sur;Bajo Mesada (3) / Otro mueble (2);','Tirador;1;u;;;;Otro mueble (1);Sin ficha','Tornillo 4 × 16;34;u;;;;Bajo Mesada (10) / Otro mueble (24);Sin ficha','']);
+  'Bisagra codo 0;5;u;;BIS-0;Herrajes Sur;Bajo Mesada (3) / Otro mueble (2);','Tirador;1;u;;;;Otro mueble (1);Sin ficha','Tornillo 4 × 16;34;u;;;;Bajo Mesada (10) / Otro mueble (24);Sin ficha','Tornillo autoperforante cabeza 8 × 15 mm;8;u;15;;;Otro mueble (8);Sin ficha','']);
  // Exportar no guarda la guía. Al ir a otro módulo y volver, sigue la lista.
  expect(calls.some(call=>call.action==='save')).toBe(false);
  await rail(page,'Piezas').click();await rail(page,'Herrajes').click();await expect(table).toBeVisible();

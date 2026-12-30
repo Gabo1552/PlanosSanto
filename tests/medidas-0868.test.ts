@@ -73,7 +73,7 @@ describe('Medidas del taller',()=>{
     expect(of([...body(600)],only('thicknesses',[15]))).toHaveLength(1);
   });
   it('puerta ancha: no cuenta las corredizas ni las que abren hacia arriba',()=>{
-    expect(of([...body(828),door('a',825,1)])).toEqual(['door a: 825 de ancho de hoja; hasta 600']);
+    expect(of([...body(828),door('a',825,1)])).toEqual(['door a: 825 de ancho de hoja; hasta 600. Van 2 de 411']);
     expect(of([...body(828),door('a',600,1)],only('door'))).toEqual([]);
     expect(of([...body(900),door('a',894,3,'Puerta basculante')],only('door'))).toEqual([]);
     expect(of([...body(828),door('a',825,1,'Puerta corrediza')])).toEqual([]);

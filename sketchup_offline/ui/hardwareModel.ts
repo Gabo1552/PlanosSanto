@@ -325,11 +325,15 @@ export function hingeSideOf(door:Ranges,panels:readonly {r:Ranges}[],middleMm:nu
 }
 /** Cuánto tapa del techo una puerta que abre hacia arriba y el codo que lleva; null si no hay un techo donde atornillar las bisagras. */
 export function roofOf(door:Ranges,others:readonly Ranges[]):{cover:number;codo:HingeElbow|null}|null{
-  const top=door.alto[1],inner=door.profundidad[0],wide=door.ancho[1]-door.ancho[0],thin=HARDWARE_RULES.boxSideMaxMm;
-  const roofs=others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0])>=wide/2);
+  const top=door.alto[1],inner=door.profundidad[0],roofs=roofBoards(door,others);
   if(!roofs.length)return null;
   const cover=top-Math.min(...roofs.map(p=>p.alto[0]));
   return {cover,codo:elbowFor(cover,roofs.some(p=>p.profundidad[1]>inner+1))};
+}
+/** Los tableros del techo detrás del canto de arriba de esa puerta. */
+export function roofBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]{
+  const top=door.alto[1],inner=door.profundidad[0],wide=door.ancho[1]-door.ancho[0],thin=HARDWARE_RULES.boxSideMaxMm;
+  return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0])>=wide/2);
 }
 /** Hacia dónde mira un tablero: al frente marcado o a su contrario (`front`), a un costado o en diagonal. */
 function facing(f:Furniture,id:string):'front'|'side'|'oblique'{

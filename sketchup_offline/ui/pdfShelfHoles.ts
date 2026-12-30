@@ -11,7 +11,8 @@ import {A4_LAYOUT} from './a4Layout';
 import {band,line,linesFor,text,type Fonts,type Metrics} from './pdf';
 
 // 0.8.61: la hoja de bisagras (pdfHingeHoles.ts) usa la misma página: título, notas, dibujos en columnas y avisos.
-const L=A4_LAYOUT,MM=72/25.4,PAGE_H=210*MM,LEFT=L.margin*MM,WIDTH=(L.tableX+L.tableWidth-L.margin)*MM,TOP=L.contentTop*MM+2*MM,BOTTOM=L.contentBottom*MM;
+const L=A4_LAYOUT,MM=72/25.4,PAGE_H=210*MM;
+export const LEFT=L.margin*MM,WIDTH=(L.tableX+L.tableWidth-L.margin)*MM,TOP=L.contentTop*MM+2*MM,BOTTOM=L.contentBottom*MM;
 export const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46),RULE=rgb(0.72,0.77,0.82),AMBER=rgb(0.6,0.36,0),BOARD=rgb(0.97,0.96,0.93),SHELF=rgb(0.86,0.83,0.76);
 export const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,FRONT=8,FRONT_ROOM=4.5*MM;
 const GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12;

@@ -8,7 +8,8 @@ import {computeHardware,manualLines,sameName,type HardwareCatalogItem,type Hardw
 /** `roles`: lo elegido en Piezas por pieza física (sin leer: los herrajes salen por el nombre, como el CSV).
  * `catalog`: fichas activas de la biblioteca para nombrar los herrajes (sin ellas, el nombre genérico). */
 export type A4HardwareSource={roles?:HardwareRoles;catalog?:HardwareCatalogItem[];/** 0.8.65: cierre, tipo y alturas elegidos por pieza. */setups?:HardwareSetups;
-  /** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>};
+  /** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>;
+  /** 0.8.70: sumar la hoja de armado, con los tornillos de cada unión. */assembly?:boolean};
 /** Una línea del bloque «Herrajes»: `unit` «u» o «par» (correderas). `manual`: solo agregada a mano en Herrajes. */
 export type A4HardwareLine={name:string;quantity:number;unit:'u'|'par';manual:boolean};
 

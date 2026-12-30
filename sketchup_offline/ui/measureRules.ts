@@ -43,11 +43,15 @@ export function readLimit<F extends MeasureField>(field:F,text:string):MeasureLi
 export const writeLimit=(value:number|number[]|null)=>value===null?'':Array.isArray(value)?listed(value.map(measureText)):measureText(value);
 const listed=(items:string[],last='y')=>items.length>1?`${items.slice(0,-1).join(', ')} ${last} ${items[items.length-1]}`:items[0]||'';
 
-/** Junta los avisos que dicen lo mismo de piezas distintas. */
-function together(rule:MeasureField,found:{ids:string[];value:number}[],text:(value:number,count:number)=>string):MeasureIssue[]{
-  const groups=new Map<number,string[][]>();
-  for(const {ids,value} of found){const at=tenth(value);groups.set(at,[...(groups.get(at)||[]),ids]);}
-  return [...groups].sort((a,b)=>b[0]-a[0]).map(([value,sets])=>{const ids=[...new Set(sets.flat())];return {rule,ids,value,text:text(value,sets.length),key:`${rule}|${value}|${[...ids].sort().join(',')}`};});
+/** Junta los avisos que dicen lo mismo de piezas distintas. `advice`: lo que se propone, si no es igual para todas. */
+function together(rule:MeasureField,found:{ids:string[];value:number;advice?:string}[],text:(value:number,count:number)=>string):MeasureIssue[]{
+  const groups=new Map<string,{value:number;advice:string;sets:string[][]}>();
+  for(const {ids,value,advice=''} of found){const at=tenth(value),key=`${at}|${advice}`,group=groups.get(key)||{value:at,advice,sets:[]};group.sets.push(ids);groups.set(key,group);}
+  return [...groups.values()].sort((a,b)=>b.value-a.value).map(({value,advice,sets})=>{const ids=[...new Set(sets.flat())];return {rule,ids,value,text:text(value,sets.length)+advice,key:`${rule}|${value}|${[...ids].sort().join(',')}`};});
+}
+/** 0.8.70: en cuántas hojas partir `width` para que ninguna pase de `limit`, con `gap` de luz entre ellas, y cuánto mide cada una. */
+export function splitLeaves(width:number,limit:number,gap:number):{count:number;leaf:number}{
+  const count=Math.max(1,Math.ceil((width+gap-RULES.slack)/(limit+gap)-1e-9));return {count,leaf:tenth((width-(count-1)*gap)/count)};
 }
 
 /** La luz más larga de un estante entre lo que lo sostiene; null si no se ven dos apoyos o si está reforzado. */
@@ -119,8 +123,22 @@ function check(f:Furniture,limits:MeasureLimits):MeasureIssue[]{
   }).filter(front=>size(front.deep)<=60);
   // Corrediza por el nombre o porque pasa por delante o por detrás de otra hoja.
   const slides=(a:typeof fronts[number])=>a.ids.some(id=>slidingDoor(nameOf(id)))||fronts.some(b=>b!==a&&b.kind==='door'&&overlap(a.across,b.across)>10&&overlap(a.up,b.up)>size(a.up)/2&&overlap(a.deep,b.deep)<=0&&-overlap(a.deep,b.deep)<=RULES.sliding);
-  if(door!==null)issues.push(...together('door',fronts.filter(a=>a.kind==='door'&&size(a.across)<=RULES.flap*size(a.up)&&over(size(a.across),door)&&!slides(a)&&!a.ids.some(id=>LIFT.test(nameOf(id)))).map(a=>({ids:[a.ids[0]],value:size(a.across)})),
-    value=>`${measureText(value)} de ancho de hoja; hasta ${measureText(door)}`));
+  if(door!==null){
+    const wide=fronts.filter(a=>a.kind==='door'&&size(a.across)<=RULES.flap*size(a.up)&&over(size(a.across),door)&&!slides(a)&&!a.ids.some(id=>LIFT.test(nameOf(id)))).sort((a,b)=>a.across[0]-b.across[0]);
+    // 0.8.70: dos hojas anchas que se encuentran sin un divisor detrás se reparten juntas: 1650 va en 3, no en 4.
+    const panel=(from:number,to:number,a:typeof wide[number])=>all.some(r=>standingBoard(r)&&!a.ids.includes(r.p.id)&&r.box.across[1]>from&&r.box.across[0]<to&&overlap(r.box.up,a.up)>size(a.up)/2&&r.box.deep[1]>a.deep[0]-RULES.sliding);
+    const spans:(typeof wide)[]=[];
+    for(const a of wide){
+      const span=spans.find(own=>{const b=own[own.length-1],free=a.across[0]-b.across[1];return free>=-RULES.touch&&free<=RULES.gapMax&&Math.abs(a.up[0]-b.up[0])<=RULES.touch&&Math.abs(a.up[1]-b.up[1])<=RULES.touch&&Math.abs(a.deep[1]-b.deep[1])<=2&&!panel(b.across[1]-RULES.reach,a.across[0]+RULES.reach,a);});
+      if(span)span.push(a);else spans.push([a]);
+    }
+    issues.push(...together('door',spans.flatMap(own=>{
+      const total=own[own.length-1].across[1]-own[0].across[0],{count,leaf}=splitLeaves(total,door,gap??MEASURE_DEFAULTS.gap!);
+      // Una hoja del medio no tiene lateral donde abrir.
+      const advice=`. ${own.length>1?`Entre las ${own.length} (${measureText(total)}), van`:'Van'} ${count} de ${measureText(leaf)}${count>2?`, con ${count>3?'divisores':'un divisor'} para ${count>3?'las':'la'} del medio`:''}`;
+      return own.map(a=>({ids:[a.ids[0]],value:size(a.across),advice}));
+    }),value=>`${measureText(value)} de ancho de hoja; hasta ${measureText(door)}`));
+  }
   if(gap!==null){
     const pairs:{ids:string[];value:number}[]=[];
     fronts.forEach((a,i)=>fronts.slice(i+1).forEach(b=>{
