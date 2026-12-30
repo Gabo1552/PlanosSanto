@@ -121,6 +121,8 @@ class HardwarePlanTest < Minitest::Test
     end
     assert_equal [[],[],1,1],[build.call(538.6,15),build.call(539.5,15),build.call(545,15),build.call(520,15)].map { |plan| plan[:issues] }.then { |a,b,c,d| [a,b,c.length,d.length] }
     assert_equal 'La caja mide 545 mm de ancho y para esta corredera va de 538,6: le sobran 6,4.',build.call(545,15)[:note]
+    # Más ancha que el hueco: es cuando más falta hace el aviso.
+    assert_equal %w[27,4 61,4],[566,600].map { |outer| build.call(outer,15)[:note][/le sobran ([\d,]+)\./,1] }
     # Oculta: 564 − 42 de ancho interior con laterales de 15; con 18, 564 − 50 y otro modelo.
     assert_empty build.call(552,15,450,'hidden')[:issues]
     assert_equal ['con laterales de 18 mm hace falta una oculta para caja de 19; la común es hasta 16'],build.call(550,18,450,'hidden')[:issues]

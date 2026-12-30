@@ -102,10 +102,12 @@ export function pistonAt(doorMm:number,roofMm:number=PISTON.roof):[number,number
 export const pistonIssues=(doorMm:number,codo:HingeElbow|null):string[]=>[
   ...(doorMm<PISTON.from?[`la ficha del pistón empieza en puertas de ${PISTON.from} mm de alto: probá antes de agujerear`]:doorMm>PISTON.to?[`la ficha del pistón llega a puertas de ${PISTON.to} mm de alto: confirmá la fuerza`]:[]),
   ...(codo?['la ficha del pistón es para puerta solapada: probá antes de agujerear']:[])];
-/** 0.8.66: lo que esa caja no cumple para esa corredera. `roomMm`: de lateral a lateral del mueble. Igual que box_issues de hardware_plan.rb. */
-export function boxIssues(type:RunnerType,box:DrawerBox|null,room:readonly [number,number],lengthMm:number|null):string[]{
-  if(!box||room[0]>box.left.ancho[0]+.5||room[1]<box.right.ancho[1]-.5)return [];
-  const mm=(value:number)=>String(round(value,1)).replace('.',','),own=box.right.ancho[1]-box.left.ancho[0],inside=room[1]-room[0];
+/** 0.8.66: lo que esa caja no cumple para esa corredera. `faces`: los laterales del mueble; si son los de la
+ * propia caja (un cajón suelto, sin mueble), no hay contra qué comparar. Igual que box_issues de hardware_plan.rb. */
+export function boxIssues(type:RunnerType,box:DrawerBox|null,faces:readonly [Ranges,Ranges],lengthMm:number|null):string[]{
+  const same=(a:{ancho:number[]},b:{ancho:number[]})=>Math.abs(a.ancho[0]-b.ancho[0])<=.5&&Math.abs(a.ancho[1]-b.ancho[1])<=.5;
+  if(!box||same(box.left,faces[0])||same(box.right,faces[1]))return [];
+  const mm=(value:number)=>String(round(value,1)).replace('.',','),own=box.right.ancho[1]-box.left.ancho[0],inside=faces[1].ancho[0]-faces[0].ancho[1];
   const width=(wanted:number,under:number,over:number)=>own-wanted>over||wanted-own>under?[`la caja mide ${mm(own)} mm de ancho y para esta corredera va de ${mm(wanted)}: le ${own>wanted?'sobran':'faltan'} ${mm(Math.abs(own-wanted))}`]:[];
   if(type==='telescopic')return width(inside-TELESCOPIC.less,TELESCOPIC.tolerance,TELESCOPIC.tolerance);
   const thick=[box.left,box.right].map(side=>side.ancho[1]-side.ancho[0]),most=Math.max(...thick),rule=HIDDEN.sides.find(side=>most<=side.upTo+.3);
@@ -247,7 +249,7 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     const own=pick(behind.filter(p=>p.id.startsWith(group))),out=pick(behind.filter(p=>!p.id.startsWith(group))),air=(gap:number)=>gap>=4&&gap<=50;
     const faces=own&&out&&air(own[0].ancho[0]-out[0].ancho[1])&&air(out[1].ancho[0]-own[1].ancho[1])?out:pick(behind);
     if(!faces){plan.notes.push(`${row.name} (${plan.furnitureName}): no encontré los laterales a los costados del cajón; sus correderas no se colocan.`);continue;}
-    entry.issues=boxIssues(type,box,[faces[0].ancho[1],faces[1].ancho[0]],length);
+    entry.issues=boxIssues(type,box,[faces[0],faces[1]],length);
     if(type==='hidden'&&Math.abs(faces[0].alto[0]-faces[1].alto[0])<=.5)entry.screwsMm=round(r.alto[0]+above+HIDDEN.screwUp-faces[0].alto[0],1);
     const half=rule.thickness/2,x=axes.profundidad.clone().negate(),y=axes.ancho.clone().negate(),z=axes.alto.clone();
     for(const [side,face,panel] of [['left',faces[0].ancho[1]+half,faces[0]],['right',faces[1].ancho[0]-half,faces[1]]] as const)

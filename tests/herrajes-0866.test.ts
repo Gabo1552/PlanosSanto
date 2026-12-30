@@ -46,6 +46,9 @@ describe('caja del cajón contra la corredera',()=>{
     expect([issues(cajon(538.6,15)),issues(cajon(539.5,15))]).toEqual([[],[]]);
     expect(issues(cajon(545,15))).toEqual(['la caja mide 545 mm de ancho y para esta corredera va de 538,6: le sobran 6,4']);
     expect(issues(cajon(520,15))[0]).toContain('le faltan 18,6');
+    // Más ancha que el hueco: es cuando más falta hace el aviso.
+    expect([566,600].map(outer=>issues(cajon(outer,15))[0])).toEqual([expect.stringContaining('le sobran 27,4'),expect.stringContaining('le sobran 61,4')]);
+    expect(issues(cajon(566,25),'hidden')).toEqual(['los laterales de la caja son de 25 mm y la oculta lleva hasta 19']);
   });
   it('oculta: por el ancho interior de la caja, el espesor y el largo',()=>{
     expect(issues(cajon(552,15),'hidden')).toEqual([]);

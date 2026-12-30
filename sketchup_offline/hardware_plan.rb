@@ -103,10 +103,12 @@ module PlanosSanto
     end
     # `inset`: la puerta va metida entre los tableros. Una que va por delante y no tapa nada no se sabe cómo es: nil.
     def elbow_for(cover,inset);cover>=ELBOW_FULL ? 0 : cover>=ELBOW_HALF ? 9 : inset ? 18 : nil;end
-    # Lo que esa caja no cumple para esa corredera (boxIssues de la ventana). `room`: de lateral a lateral del mueble.
-    def box_issues(type,box,room,length)
-      return [] if box.nil? || room[0]>box[:left][:ancho][0]+0.5 || room[1]<box[:right][:ancho][1]-0.5
-      own=box[:right][:ancho][1]-box[:left][:ancho][0];inside=room[1]-room[0]
+    # Lo que esa caja no cumple para esa corredera (boxIssues de la ventana). `faces`: los laterales del mueble; si son los de la
+    # propia caja (un cajón suelto, sin mueble), no hay contra qué comparar.
+    def box_issues(type,box,faces,length)
+      same=lambda { |a,b| a[:ancho].zip(b[:ancho]).all? { |x,y| (x-y).abs<=0.5 } }
+      return [] if box.nil? || same.call(box[:left],faces[0]) || same.call(box[:right],faces[1])
+      own=box[:right][:ancho][1]-box[:left][:ancho][0];inside=faces[1][:ancho][0]-faces[0][:ancho][1]
       width=lambda do |wanted,under,over|
         next [] unless own-wanted>over || wanted-own>under
         ["la caja mide #{text(own)} mm de ancho y para esta corredera va de #{text(wanted)}: le #{own>wanted ? 'sobran' : 'faltan'} #{text((own-wanted).abs)}"]
@@ -382,7 +384,7 @@ module PlanosSanto
         raise ExportError,"Detrás del frente quedan #{text(room || depth)} mm: no entra una corredera de #{RUNNERS.first}."
       end
       x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=rule[:thickness]/2;hidden=type=='hidden'
-      issues=box_issues(type,found,sides,length)
+      issues=box_issues(type,found,faces,length)
       # Desde el canto de abajo del lateral, que es de donde se mide para agujerear; si los dos no coinciden, no se dice.
       level=faces.map { |r| r[:alto][0] };drill="Tornillos en el lateral: a #{text(front[:alto][0]+above+HIDDEN[:screw_up]-level[0])} de abajo, el primero a #{HIDDEN[:screw_back]} del frente (Häfele Dynapro)" if hidden && (level[0]-level[1]).abs<=0.5
       {held:true,length:length,note:sentence(issues.first),issues:issues,count:1,setup:setup,runner:type,height:round(above,1),custom:custom,limits:[low,high],
