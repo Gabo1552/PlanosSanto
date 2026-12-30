@@ -14,7 +14,7 @@ Salieron de revisar con agentes lo hecho de la 0.8.67 a la 0.8.71.
 
 ### Copia por si se cierra SketchUp
 
-1. Abrir un archivo que todavía no tiene los muebles de la copia ya no la pisa: avisa y manda a abrir el autoguardado.
+1. Abrir un archivo que todavía no tiene los muebles de la copia ya no la pisa: avisa y manda a abrir el autoguardado. Descartar ese aviso no borra lo que se haya editado después.
 2. Con el aviso «los muebles cambiaron de medidas» sin contestar, lo nuevo también se copia, y «Guardar guía» no da por contestado el aviso.
 3. Lo editado de un mueble borrado o agrupado sigue en la copia.
 
@@ -47,5 +47,5 @@ Salieron de revisar con agentes lo hecho de la 0.8.67 a la 0.8.71.
 
 ## Pruebas
 
-- Resultado local: 1247 pruebas unitarias, 469 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1248 pruebas unitarias, 469 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.
