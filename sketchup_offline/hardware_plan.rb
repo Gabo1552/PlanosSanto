@@ -46,6 +46,12 @@ module PlanosSanto
     # La ficha da puertas de 305 a 610 de alto. Igual que PISTON de la ventana.
     PISTON={below_roof:238,roof:18,door:80,side_back:25,door_back:20,inset:12,apart:100,longest:600,edge:20,from:305,to:610}.freeze
     PISTONS=%w[both left right].freeze
+    # 0.8.67: los kilos que sostiene UN pistón de cada fuerza (N) en puertas de esos altos (Häfele, catálogo UK 9.276, a 90°); la
+    # puerta se pesa como melamina (kg/m³) con un tirador. Igual que PISTON_KG de la ventana.
+    PISTON_KG={60=>[1.8,1.3,1.0,0.9],80=>[2.4,1.8,1.4,1.2],100=>[3.0,2.2,1.8,1.5],120=>[3.6,2.7,2.1,1.8],150=>[4.1,3.2,2.3,2.1]}.freeze
+    PISTON_KG_HEIGHTS=[300,400,500,600].freeze
+    PISTON_FORCES=PISTON_KG.keys.freeze
+    LEAF={up_to:610,density:720,handle:0.2,thickest:45}.freeze
     CLOSES=%w[common soft].freeze
     # Lo que puede tener de espesor una puerta o un frente, con molduras y tirador.
     FRONT_DEPTH_MAX=80
@@ -100,6 +106,31 @@ module PlanosSanto
              elsif door>PISTON[:to] then "la ficha del pistón llega a puertas de #{PISTON[:to]} mm de alto: confirmá la fuerza"
              end
       [height,codo.to_i>0 ? 'la ficha del pistón es para puerta solapada: probá antes de agujerear' : nil].compact
+    end
+    # Los kilos que sostienen `count` pistones de esa fuerza (pistonHolds de la ventana).
+    def piston_holds(force,door,count)
+      heights=PISTON_KG_HEIGHTS;moments=heights.each_with_index.map { |height,i| PISTON_KG[force][i]*height };tall=[door,heights[0]].max
+      following=heights.index { |height| height>=tall }
+      moment=if following.nil? then moments.last
+             elsif following.zero? then moments[0]
+             else moments[following-1]+(moments[following]-moments[following-1])*(tall-heights[following-1])/(heights[following]-heights[following-1]).to_f
+             end
+      moment/tall.to_f*count
+    end
+    # Lo que pesa la puerta y la fuerza que lleva cada pistón (pistonLoad de la ventana); sin fuerza, no hay una que alcance.
+    def piston_load(size,count,chosen=nil,custom=false)
+      tall,wide,thick=size;kg=thick>LEAF[:thickest] ? nil : tall*wide*thick*LEAF[:density]/1e9+LEAF[:handle];known=tall<=LEAF[:up_to]
+      enough=lambda { |force,n| !kg.nil? && piston_holds(force,tall,n)>=kg }
+      auto=known ? PISTON_FORCES.find { |force| enough.call(force,count) } : nil;force=chosen || auto;issues=[]
+      plain=lambda { |tenths| text(tenths/10.0) }
+      if kg.nil? then issues << 'la puerta no parece una hoja de melamina: elegí la fuerza del pistón según su peso'
+      elsif known && (force.nil? || !enough.call(force,count))
+        most=force || 150;one=count==1
+        said="la puerta pesa unos #{plain.call((kg*10-1e-6).ceil)} kg y #{one ? 'un pistón' : 'dos pistones'} de #{most} N #{one ? 'sostiene' : 'sostienen'} hasta #{plain.call((piston_holds(most,tall,count)*10+1e-6).floor)}"
+        issues << "#{said}: #{auto ? "va de #{auto} N" : one && enough.call(150,2) ? 'poné dos' : 'hace falta otro elevador'}"
+      end
+      issues << 'la fuerza sale de las medidas de la ficha: con otras puntas, probá antes de agujerear' if custom && force
+      {kg:kg,force:force,issues:issues}
     end
     # `inset`: la puerta va metida entre los tableros. Una que va por delante y no tapa nada no se sabe cómo es: nil.
     def elbow_for(cover,inset);cover>=ELBOW_FULL ? 0 : cover>=ELBOW_HALF ? 9 : inset ? 18 : nil;end
@@ -256,7 +287,7 @@ module PlanosSanto
       kept=case kind
            when 'door' then own['lift'] ? {} : own.slice('close','heights','codo')
            when 'drawer' then choice['runner'] && choice['runner']!=(own['runner'] || 'telescopic') ? own.slice('close') : own.slice('close','runner','height')
-           when 'piston' then own['lift'] ? own.slice('pistons','pistonAt','codo') : {}
+           when 'piston' then own['lift'] ? own.slice('pistons','pistonAt','force','codo') : {}
            else {}
            end
       allowed={'door'=>%w[close heights],'drawer'=>%w[close runner height],'piston'=>%w[pistons pistonAt]}.fetch(kind,[])
@@ -338,6 +369,7 @@ module PlanosSanto
       custom=piston_at?(setup['pistonAt'],tall);setup=setup.reject { |key,_| key=='pistonAt' && !custom }
       sides=setup['pistons']=='both' ? %w[left right] : [setup['pistons']]
       faces=lift_faces(front,panels(members,parts,names).values,top-at[0]);return nil unless sides.all? { |side| faces[side] }
+      load=piston_load([tall,wide,size(front[:profundidad])],sides.length,setup['force'],custom);strength=load[:force] ? " de #{load[:force]} N" : ''
       count=hinge_count(wide);x=scale(axes[:alto],-1);y=scale(axes[:profundidad],-1)
       hinges=hinge_heights(wide,count).map { |w| placement(lead,'hinge','top',nil,matrix(x,y,axes[:ancho],point(axes,top,front[:ancho][0]+w,inner)),codo:turned(codo)) }
       rise=at[0]-at[1]
@@ -348,9 +380,9 @@ module PlanosSanto
         dir=(0..2).map { |i| (axes[:alto][i]*rise+axes[:profundidad][i]*out)/length }
         placement(lead,'piston',side,round(length,0),matrix(dir,axes[:ancho],cross(dir,axes[:ancho]),point(axes,top-at[0],across,depth)),spec:spec(setup['pistons'],*at,'a',PISTON[:side_back]))
       end
-      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,codo:codo,note:roof ? sentence(piston_issues(tall,fits).first) : NO_TOP,
-       text:"#{struts.length==1 ? "1 pistón a la #{SIDE_NAMES[sides[0]]}" : '2 pistones'} y #{count} bisagras #{"codo #{codo} " if codo}arriba",
-       tip:"#{struts.length==1 ? '1 pistón' : '2 pistones'} y #{count} bisagras arriba",drill:codo && "Bisagras codo #{codo}",detail:"Pistón: a #{text(at[0])} de arriba y #{PISTON[:side_back]} del frente en el lateral; a #{text(at[1])} en la puerta",placements:hinges+struts}
+      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,codo:codo,load:load,note:roof ? sentence((load[:issues]+piston_issues(tall,fits)).first) : NO_TOP,
+       text:"#{struts.length==1 ? "1 pistón#{strength} a la #{SIDE_NAMES[sides[0]]}" : "2 pistones#{strength}"} y #{count} bisagras #{"codo #{codo} " if codo}arriba",
+       tip:"#{struts.length==1 ? '1 pistón' : '2 pistones'} y #{count} bisagras arriba",drill:[load[:force] && "#{struts.length==1 ? 'Pistón' : 'Pistones'} de #{load[:force]} N#{load[:kg] ? " (puerta de unos #{text((load[:kg]*10-1e-6).ceil/10.0)} kg)" : ''}",codo && "Bisagras codo #{codo}"].compact.join(' · ').then { |line| line.empty? ? nil : line },detail:"Pistón: a #{text(at[0])} de arriba y #{PISTON[:side_back]} del frente en el lateral; a #{text(at[1])} en la puerta",placements:hinges+struts}
     end
     def no_piston(pistons);pistons=='both' ? NO_PISTON : "No hay un lateral a la #{SIDE_NAMES[pistons]} donde atornillar el pistón.";end
     # Los laterales que están en los bordes de la puerta, a la altura del pistón; nil donde no hay.

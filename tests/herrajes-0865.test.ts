@@ -50,10 +50,10 @@ describe('compra: el tipo y el cierre son artículos distintos',()=>{
   });
   it('una rebatible: bisagras según el ancho y sus pistones, también en la compra y los totales',()=>{
     const f=alzada();
-    expect(named(f,{'R/p':{lift:true,pistons:'both'}})).toEqual([['Bisagra cazoleta 35 mm codo 0',2],['Pistón a gas para rebatible',2]]);
-    const one=lines(f,{'R/p':{lift:true,pistons:'right'}});
+    expect(named(f,{'R/p':{lift:true,pistons:'both'}})).toEqual([['Bisagra cazoleta 35 mm codo 0',2],['Pistón a gas 120 N para rebatible',2]]);
+    const one=lines(f,{'R/p':{lift:true,pistons:'right',force:150}});
     expect(hardwareTotals(one,[])).toEqual(['2 bisagras','1 pistón']);
-    expect(shoppingList([{id:'R',name:'Alacena',lines:one,manual:[]}],[]).map(row=>row.name)).toEqual(['Bisagra cazoleta 35 mm codo 0','Pistón a gas para rebatible']);
+    expect(shoppingList([{id:'R',name:'Alacena',lines:one,manual:[]}],[]).map(row=>row.name)).toEqual(['Bisagra cazoleta 35 mm codo 0','Pistón a gas 150 N para rebatible']);
     // Ya elegida como rebatible, no hace falta el aviso.
     expect(computeHardware({pieces:rowsOf(f)},[f]).notes.join()).toContain('«Arriba»');
     expect(computeHardware({pieces:rowsOf(f)},[f],[],{},{'R/p':{lift:true}}).notes).toEqual([]);

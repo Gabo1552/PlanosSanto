@@ -4,7 +4,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
-import {ELBOWS,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonSides,type RunnerType} from './hardwareModel';
+import {ELBOWS,PISTON_FORCES,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
 import {HIDDEN,PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
@@ -117,11 +117,11 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
   const place=(id:string)=>seen.current.indexOf(id);
   /** Hacia dónde abre: a un lado (con el lado guardado en la guía si suma la hoja) o hacia arriba, con pistones. */
   const lift=(id:string)=>onSetup?.({[id]:{lift:true,pistons:'both',heights:null,close:null,codo:null}});
-  const drop=(door:LiftDoor,side:HingeSide)=>{onSide(door.pieceId,side);if(saved?.some(row=>row.pieceId===door.pieceId))onChange?.(saved.map(row=>row.pieceId===door.pieceId?{...row,side}:row));onSetup?.(Object.fromEntries((door.parts||[door.pieceId]).map(id=>[id,{lift:null,pistons:null,pistonAt:null,codo:null}])));};
+  const drop=(door:LiftDoor,side:HingeSide)=>{onSide(door.pieceId,side);if(saved?.some(row=>row.pieceId===door.pieceId))onChange?.(saved.map(row=>row.pieceId===door.pieceId?{...row,side}:row));onSetup?.(Object.fromEntries((door.parts||[door.pieceId]).map(id=>[id,{lift:null,pistons:null,pistonAt:null,force:null,codo:null}])));};
   const automatic=({heights:_heights,...row}:HingeHoles):HingeHoles=>{void _heights;return row;};
   return <fieldset className="cutlist-hinge-sides"><legend>Bisagras</legend>
     {items.sort((a,b)=>place(a.pieceId)-place(b.pieceId)).map(door=>{
-      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} codo={setups[door.pieceId]?.codo} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={onSetup}/>;
+      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} codo={setups[door.pieceId]?.codo} force={setups[door.pieceId]?.force} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={onSetup}/>;
       const same=doors.filter(d=>d.name===door.name&&d.code===door.code),label=`${door.name}${door.code?` ${door.code}`:''}${same.length>1?` ${doorPosition(door,same)}`:''}`,id=door.pieceId,opened=open===id&&!!onChange,panel=`${uid}-heights-${id}`,[low,high]=hingeLimits(door.heightMm);
       const twins=doors.filter(d=>d!==door&&d.hinges===door.hinges&&Math.abs(d.heightMm-door.heightMm)<.1),behind=twins.filter(d=>String(sortedHeights(d.heights))!==String(sortedHeights(door.heights)));
       return <div key={id} className="hinge-door" data-door={id}>
@@ -154,19 +154,21 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
 
 const PISTON_NAMES:Record<PistonSides,string>={both:'Dos',left:'Uno, a la izquierda',right:'Uno, a la derecha'};
 /** 0.8.65: una puerta que abre hacia arriba: cuántos pistones y dónde se atornillan. */
-function LiftRow({door,codo,label,group,disabled,onSide,onSetup}:{door:LiftDoor;codo?:HingeElbow;label:string;group:string;disabled:boolean;onSide:(side:HingeSide)=>void;onSetup?:SetupProps['onSetup']}){
+function LiftRow({door,codo,force,label,group,disabled,onSide,onSetup}:{door:LiftDoor;codo?:HingeElbow;force?:PistonForce;label:string;group:string;disabled:boolean;onSide:(side:HingeSide)=>void;onSetup?:SetupProps['onSetup']}){
   const [open,setOpen]=useState(false),id=door.pieceId,at=door.at,opened=open&&!!onSetup&&!!at,panel=`${group}-pistons`;
   const [draft,setDraft]=useState<[string,string]|null>(null),shown=draft||(at?[written(at[0]),written(at[1])] as [string,string]:['','']);
   const values=shown.map(measure),good=values.every(value=>value!==null)&&pistonFits(values as number[],door.heightMm);
   // Las dos medidas se guardan juntas: cambiar una sola puede dejar un pistón que no entra.
   const commit=()=>{if(!draft)return;if(good&&at&&(values[0]!==at[0]||values[1]!==at[1]))onSetup?.({[id]:{pistonAt:values as [number,number]}});if(good)setDraft(null);};
-  return <div className="hinge-door" data-door={id}>
+  return <div className="hinge-door is-lift" data-door={id}>
     <div className="cutlist-hinge-side" role="radiogroup" aria-label={`Bisagras de ${label}`}>
       <span>{label} <small>· {door.hinges} bisagras</small></span>
       {(['left','right'] as const).map(side=><label key={side}><input type="radio" name={group} checked={false} disabled={disabled||!onSetup} onChange={()=>onSide(side)}/>{side==='left'?'Izquierda':'Derecha'}</label>)}
       <label title="Rebatible: bisagras arriba y pistones a los costados"><input type="radio" name={group} checked readOnly disabled={disabled}/>Arriba</label>
     </div>
     <label className="hardware-option">Pistones<select aria-label={`Pistones de ${label}`} value={door.pistons} disabled={disabled||!onSetup} onChange={event=>onSetup?.({[id]:{pistons:event.target.value as PistonSides}})}>{(['both','left','right'] as const).map(value=><option key={value} value={value}>{PISTON_NAMES[value]}</option>)}</select></label>
+    <label className="hardware-option">Fuerza<select aria-label={`Fuerza de los pistones de ${label}`} value={force??''} disabled={disabled||!onSetup} onChange={event=>onSetup?.({[id]:{force:event.target.value===''?null:Number(event.target.value) as PistonForce}})}>
+      <option value="">{door.load.forceAuto==null?'Sin definir':`Automática (${door.load.forceAuto} N)`}</option>{PISTON_FORCES.map(value=><option key={value} value={value}>{value} N</option>)}</select></label>
     <ElbowSelect value={codo} automatic={door.codoAuto} label={`Codo de las bisagras de ${label}`} disabled={disabled||!onSetup} onChange={next=>onSetup?.({[id]:{codo:next}})}/>
     {at&&<div className="hinge-heights">
       {opened?<span>Puntas del pistón, desde el canto de arriba</span>:<span>Pistón: a {formatMm(at[0])} mm en el lateral y {formatMm(at[1])} en la puerta{door.custom?'':<small> (automático)</small>}</span>}
@@ -177,6 +179,7 @@ function LiftRow({door,codo,label,group,disabled,onSide,onSetup}:{door:LiftDoor;
         <p className="hardware-hint">El lateral va por lo menos {PISTON.apart} mm más abajo que la puerta. Las automáticas son de la ficha de Häfele para abrir a 90°; con otro pistón, usá su plantilla.</p>
         {(door.custom||draft)&&<span className="hinge-heights-actions"><button type="button" disabled={disabled} onClick={()=>{setDraft(null);if(door.custom)onSetup?.({[id]:{pistonAt:null}});}}>Automático</button></span>}
       </div>}
+      {door.load.kg!=null&&!door.load.issues.some(issue=>issue.startsWith('la puerta pesa'))&&<small className="hardware-drill">Puerta de unos {formatMm(Math.ceil(door.load.kg*10-1e-6)/10)} kg con tirador{door.load.holdsKg!=null&&`; ${door.pistons==='both'?'los dos pistones sostienen':'el pistón sostiene'} hasta ${formatMm(Math.floor(door.load.holdsKg*10+1e-6)/10)} kg`}</small>}
       <small className="hardware-drill">En el lateral, a {PISTON.sideBack} mm de su frente (ficha Häfele)</small>
       <Issues list={door.issues} label={`Avisos de los pistones de ${label}`}/>
     </div>}

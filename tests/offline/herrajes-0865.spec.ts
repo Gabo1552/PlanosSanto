@@ -93,6 +93,11 @@ test('una puerta que abre hacia arriba lleva pistones y se puede volver atrás',
  const view=page.locator('section.hardware'),door=view.locator('[data-door]'),names=view.locator('.is-calculated .hardware-name');
  await door.getByRole('radio',{name:'Arriba',exact:true}).check();await expect(door).toContainText('Pistón: a 254 mm en el lateral y 80 en la puerta (automático)');
  await expect(names.filter({hasText:'Pistón a gas'})).toHaveCount(1);await expect(view.locator('.cutlist-totals')).toContainText('2 pistones');
+ // 0.8.67: la fuerza sale del peso y va a la compra; una a mano que no alcanza lo dice, sin tocar lo dibujado.
+ const force=door.getByLabel(/^Fuerza de los pistones/),issues=door.getByRole('list',{name:/^Avisos de los pistones/});
+ const auto=(await force.locator('option:checked').textContent())!.match(/^Automática \((\d+) N\)$/)![1];await expect(names.filter({hasText:`Pistón a gas ${auto} N`})).toHaveCount(1);await expect(door).toContainText(/Puerta de unos [\d,]+ kg con tirador; los dos pistones sostienen hasta [\d,]+ kg/);await expect(issues).toHaveCount(0);
+ await force.selectOption('60');await expect.poll(()=>setups['MU/p']).toEqual({lift:true,pistons:'both',force:60});await expect(names.filter({hasText:'Pistón a gas 60 N'})).toHaveCount(1);await expect(issues).toContainText(`dos pistones de 60 N sostienen hasta`);await expect(issues).toContainText(`va de ${auto} N`);await expect(door.getByText(/con tirador/)).toHaveCount(0);
+ await settled(page,info,'fuerza');await force.selectOption('');await expect.poll(()=>setups['MU/p']).toEqual({lift:true,pistons:'both'});
  await door.getByLabel(/^Pistones de/).selectOption('left');await expect(view.locator('.cutlist-totals')).toContainText('1 pistón');
  await door.getByRole('button',{name:/^Cambiar los pistones/}).click();const side=door.getByRole('textbox',{name:'En el lateral'}),own=door.getByRole('textbox',{name:'En la puerta'});
  await side.fill('120');await expect(side).toHaveAttribute('aria-invalid','true');await own.fill('20');await own.press('Enter');await expect.poll(()=>setups['MU/p']).toEqual({lift:true,pistons:'left',pistonAt:[120,20]});

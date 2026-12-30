@@ -43,12 +43,41 @@ export type HingeElbow=0|9|18;
 export const ELBOWS:readonly HingeElbow[]=[0,9,18];
 /** `inset`: la puerta va metida entre los tableros. Una que va por delante y no tapa nada no se sabe cómo es: null. */
 export const elbowFor=(coverMm:number,inset:boolean):HingeElbow|null=>coverMm>=HARDWARE_RULES.elbowFullMm?0:coverMm>=HARDWARE_RULES.elbowHalfMm?9:inset?18:null;
+/** 0.8.67: fuerza de los pistones, en N, y los kilos que sostiene UNO según el alto de la puerta (Häfele, catálogo UK 9.276, puerta
+ * solapada a 90°; la hoja 9.258 da lo mismo o más). Con dos, el doble. `density`: la melamina MDP de 18 está entre 630 y 680 kg/m³ y
+ * la de MDF llega a 720: vale la mayor, con un tirador de 200 g. `thickest`: más que eso no es una hoja de melamina y no se pesa.
+ * Igual que PISTON_KG de hardware_plan.rb. */
+export const PISTON_FORCES=[60,80,100,120,150] as const;
+export type PistonForce=typeof PISTON_FORCES[number];
+const PISTON_KG={heights:[300,400,500,600],upTo:610,density:720,handle:.2,thickest:45,
+  one:{60:[1.8,1.3,1,.9],80:[2.4,1.8,1.4,1.2],100:[3,2.2,1.8,1.5],120:[3.6,2.7,2.1,1.8],150:[4.1,3.2,2.3,2.1]} as Record<PistonForce,number[]>} as const;
+/** Los kilos que sostienen `count` pistones de esa fuerza. Entre dos altos de la tabla se reparte el momento (kilos por alto), que es casi
+ * constante; por debajo de 300, lo de 300. */
+export function pistonHolds(force:PistonForce,doorMm:number,count:number):number{
+  const {heights,one}=PISTON_KG,moments=heights.map((height,i)=>one[force][i]*height),tall=Math.max(doorMm,heights[0]),next=heights.findIndex(height=>height>=tall);
+  const moment=next<0?moments[moments.length-1]:next===0?moments[0]:moments[next-1]+(moments[next]-moments[next-1])*(tall-heights[next-1])/(heights[next]-heights[next-1]);
+  return moment/tall*count;
+}
+/** `force`: la que lleva; null, no hay una de la tabla que alcance o no se puede saber. `issues`: lo que hay que mirar de la fuerza. */
+export type PistonLoad={kg:number|null;holdsKg:number|null;force:PistonForce|null;forceAuto:PistonForce|null;issues:string[]};
+export function pistonLoad([tall,wide,thick]:readonly [number,number,number],count:number,chosen?:PistonForce,custom=false):PistonLoad{
+  const kg=thick>PISTON_KG.thickest?null:tall*wide*thick*PISTON_KG.density/1e9+PISTON_KG.handle,known=tall<=PISTON_KG.upTo;
+  const enough=(force:PistonForce,n:number)=>kg!=null&&pistonHolds(force,tall,n)>=kg,forceAuto=known?PISTON_FORCES.find(force=>enough(force,count))??null:null,force=chosen??forceAuto;
+  const plain=(value:number)=>String(value/10).replace('.',','),weight=kg==null?'':plain(Math.ceil(kg*10-1e-6)),holds=(value:PistonForce,n:number)=>plain(Math.floor(pistonHolds(value,tall,n)*10+1e-6)),issues:string[]=[];
+  if(kg==null)issues.push('la puerta no parece una hoja de melamina: elegí la fuerza del pistón según su peso');
+  else if(known&&(force==null||!enough(force,count))){
+    const most=force??150,said=`la puerta pesa unos ${weight} kg y ${count===1?'un pistón':'dos pistones'} de ${most} N ${count===1?'sostiene':'sostienen'} hasta ${holds(most,count)}`;
+    issues.push(`${said}: ${forceAuto?`va de ${forceAuto} N`:count===1&&enough(150,2)?'poné dos':'hace falta otro elevador'}`);
+  }
+  if(custom&&force!=null)issues.push('la fuerza sale de las medidas de la ficha: con otras puntas, probá antes de agujerear');
+  return {kg,holdsKg:force==null||!known?null:pistonHolds(force,tall,count),force,forceAuto,issues};
+}
 /** 0.8.65: cómo es el herraje de una puerta o de un cajón, por pieza. Se guarda en el modelo (HardwareModel.setups), lo elija la
  * herramienta o esta ventana. `height`: de la corredera, desde el canto de abajo del frente. `heights`: de las bisagras; vacío,
  * las automáticas aunque la guía tenga otras. `lift`: abre hacia arriba, con las bisagras arriba y pistones; `pistonAt`: sus
  * puntas en el lateral y en la puerta, desde el canto de arriba de la puerta. `codo` (0.8.66): el elegido a mano; vacío, el que sale
  * de cómo tapa la puerta. */
-export type HardwareSetup={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerType;height?:number;heights?:number[];lift?:true;pistons?:PistonSides;pistonAt?:[number,number]};
+export type HardwareSetup={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerType;height?:number;heights?:number[];lift?:true;pistons?:PistonSides;pistonAt?:[number,number];/** 0.8.67: la fuerza elegida a mano, en N; vacío, la que sale del peso. */force?:PistonForce};
 export type HardwareSetups=Record<string,HardwareSetup>;
 /** Lo elegido para una puerta: por la pieza que la representa o, si no, por otra de las que la forman. */
 export const setupOf=(setups:HardwareSetups,id:string,parts?:readonly string[]):HardwareSetup=>setups[id]||(parts||[]).map(part=>setups[part]).find(Boolean)||{};
@@ -269,6 +298,8 @@ function bodyRoom(f:Furniture,id:string,nameOf:(id:string)=>string,rangesOf:Rang
   const backs=body.filter(r=>size(r.profundidad)<=thin&&r.profundidad[1]<=inner-100&&beside(r)>=size(front.alto)*.5&&r.ancho[0]<=middle-left.face+2&&r.ancho[1]>=middle+right.face-2);
   return inner-Math.max(left.end,right.end,...backs.map(r=>r.profundidad[1]));
 }
+/** 0.8.67: alto, ancho y espesor de una hoja, para pesarla. */
+export const leafSize=(r:Ranges):[number,number,number]=>[r.alto[1]-r.alto[0],r.ancho[1]-r.ancho[0],r.profundidad[1]-r.profundidad[0]];
 /** 0.8.66: los laterales y divisores del cuerpo, donde se atornillan bisagras, correderas y pistones; no los de la caja del cajón. */
 export const bodyPanels=(f:Furniture,nameOf:(id:string)=>string,rangesOf:RangesOf=measurer(f))=>f.pieces.filter(p=>!DRAWER_BOX.test(nameOf(p.id))).flatMap(p=>{
   const r=rangesOf(p.id);return r&&r.ancho[1]-r.ancho[0]<=HARDWARE_RULES.boxSideMaxMm&&r.alto[1]-r.alto[0]>100&&r.profundidad[1]-r.profundidad[0]>100?[{id:p.id,r}]:[];});
@@ -345,14 +376,14 @@ const covers=(front:Ranges,piece:Ranges)=>piece.profundidad[1]<=front.profundida
 
 const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 /** 0.8.65: lo que cambia la compra de un mismo herraje: el cierre (sin elegir no se dice), telescópica u oculta y, desde 0.8.66,
- * el codo de la bisagra (sin un lateral a la vista ni elegido, no se dice). */
-export type HardwareVariant={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerType};
+ * el codo de la bisagra (sin un lateral a la vista ni elegido, no se dice). `force` (0.8.67): la del pistón; null, a definir. */
+export type HardwareVariant={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerType;force?:PistonForce|null};
 const closeText=(close?:HardwareClose)=>close?`, cierre ${close==='soft'?'suave':'común'}`:'';
 const pair=(variant:HardwareVariant)=>`Par de correderas ${variant.runner==='hidden'?'ocultas':'telescópicas'}`;
 const NAMES:Record<HardwareKind,(length:number|null,variant?:HardwareVariant)=>string>={
   hinge:(_length,variant={})=>`Bisagra cazoleta 35 mm${variant.codo==null?'':` codo ${variant.codo}`}${closeText(variant.close)}`,
   runner:(length,variant={})=>`${pair(variant)} ${length?`${length} mm`:'(largo a definir)'}${closeText(variant.close)}`,
-  piston:()=>'Pistón a gas para rebatible',
+  piston:(_length,{force}={})=>`Pistón a gas ${force?`${force} N `:''}para rebatible${force===null?' (fuerza a definir)':''}`,
   handle:()=>'Tirador',
   support:()=>'Soporte para estante',
 };
@@ -399,6 +430,13 @@ export function saysElbow(name:string):HingeElbow|undefined{
   return /(?<![a-z0-9])(?:solapad[ao]s?|superposicion\s+total)(?![a-z0-9])/.test(text)?0:undefined;
 }
 const pistonName=(name:string)=>names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
+/** 0.8.67: los newtons que dice el nombre de un pistón; en kilos («10 kg») son diez veces más. */
+export function saysForce(name:string):number|undefined{
+  const text=fold(name),newtons=/(?<![\d.,])(\d{2,4})\s*(?:n|nw|newtons?)(?![a-z0-9])/.exec(text),kilos=/(?<![\d.,])(\d{1,3})\s*(?:kgf?|kilos?)(?![a-z0-9])/.exec(text);
+  return newtons?Number(newtons[1]):kilos?Number(kilos[1])*10:undefined;
+}
+/** Aviso de un pistón sin fuerza: no se sabe cuál comprar. */
+export const NO_FORCE='Sin fuerza de pistón';
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
@@ -418,6 +456,13 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
     const same=found.filter(item=>saysElbow(item.name)===variant.codo),silent=found.filter(item=>saysElbow(item.name)===undefined);
     if(!same.length&&silent.length&&variant.codo)return {ficha:null,warning:silent.length===1?`La ficha «${silent[0].name}» no dice el codo: agregalo al nombre`:NO_FICHA};
     found=same.length?same:variant.codo?[]:silent;
+  }
+  // 0.8.67: un pistón de otra fuerza no sostiene la puerta: la ficha tiene que decir la suya.
+  if(kind==='piston'&&variant.force===null)return {ficha:null,warning:NO_FORCE};
+  if(kind==='piston'&&variant.force!=null&&found.length){
+    const same=found.filter(item=>saysForce(item.name)===variant.force),silent=found.find(item=>saysForce(item.name)===undefined);
+    if(!same.length&&silent)return {ficha:null,warning:`La ficha «${silent.name}» no dice la fuerza: agregala al nombre`};
+    found=same;
   }
   // Un soporte de otro diámetro no entra en el agujero: la ficha tiene que decir el suyo.
   if(kind==='support'&&diameterMm!=null&&found.length){
@@ -472,7 +517,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     return leaves.get(f.id)!.has(id);
   };
   const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false,variant:HardwareVariant={})=>{
-    const key=`${kind}:${short?'corta':lengthMm??''}${variant.runner==='hidden'?':oculta':''}${variant.codo==null?'':`:codo${variant.codo}`}${variant.close?`:${variant.close==='soft'?'suave':'comun'}`:''}`;
+    const key=`${kind}:${short?'corta':lengthMm??''}${variant.runner==='hidden'?':oculta':''}${variant.codo==null?'':`:codo${variant.codo}`}${variant.close?`:${variant.close==='soft'?'suave':'comun'}`:''}${variant.force===undefined?'':`:${variant.force??'sin'}n`}`;
     let line=lines.get(key);
     if(!line){const match=matchFicha(catalog,kind,lengthMm,null,variant);line={key,kind,name:short?shortRunner(variant):NAMES[kind](lengthMm,variant),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
     line.quantity+=perPiece*ids.length;
@@ -508,18 +553,21 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
         const found=own.lift?roofOf(range,f.pieces.flatMap(p=>{const r=parts.includes(p.id)?null:rangesOf(f)(p.id);return r?[r]:[];})):hingeSideOf(range,panels,middleMm,saved?.side,sides[id]);
         return found?.codo??undefined;
       };
-      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<number,string[]>();
+      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;ids:string[]}>();
       for(const id of hinged){
         const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,own=setupOf(setups,id,set?.ids);
         // 0.8.65: una rebatible lleva las bisagras arriba (según su ancho) y sus pistones.
         const height=extent?own.lift?extent.ancho:extent.alto:piece.lengthMm,count=hingeCount(height),close=own.lift?undefined:own.close,codo=elbowOf(id,own),key=`${count}:${codo??''}:${close||''}`;
         counts.set(key,{count,close,codo,ids:[...(counts.get(key)?.ids||[]),id]});
-        if(own.lift){const pistons=own.pistons==='left'||own.pistons==='right'?1:2;lifts.set(pistons,[...(lifts.get(pistons)||[]),id]);}
+        if(own.lift){
+          const pistons=own.pistons==='left'||own.pistons==='right'?1:2,range=whole||(f&&rangesOf(f)(id)),force=range?pistonLoad(leafSize(range),pistons,own.force).force:own.force??null,key=`${pistons}:${force}`;
+          lifts.set(key,{count:pistons,force,ids:[...(lifts.get(key)?.ids||[]),id]});
+        }
         else if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, elegí «Arriba» en Bisagras.`);
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const {count,close,codo,ids} of counts.values())add('hinge',null,piece,count,ids,false,{close,codo});
-      for(const [count,ids] of lifts)add('piston',null,piece,count,ids);
+      for(const {count,force,ids} of lifts.values())add('piston',null,piece,count,ids,false,{force});
     }
     if(doors.length)addHandles(piece,doors);
     if(drawers.length){

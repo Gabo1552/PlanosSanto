@@ -41,7 +41,7 @@ module PlanosSanto
     # Una versión anterior no la reconoce y la deja como está.
     PART_OF = 'part:'
     MAX_ROLES = 5000
-    # 0.8.65: cómo es el herraje de cada puerta o cajón: {id => {'close','codo','runner','height','heights','lift','pistons','pistonAt'}}.
+    # 0.8.65: cómo es el herraje de cada puerta o cajón: {id => {'close','codo','runner','height','heights','lift','pistons','pistonAt','force'}}.
     # Va aparte de los roles para que una versión anterior abra el modelo igual y no lo toque.
     SETUPS_KEY = 'setups_v1'
     SETUP_FIELDS = {
@@ -52,7 +52,8 @@ module PlanosSanto
       'heights' => ->(value) { value.is_a?(Array) && value.length <= 10 && value.all? { |height| height?(height) } },
       'lift' => ->(value) { value == true },
       'pistons' => ->(value) { HardwarePlan::PISTONS.include?(value) },
-      'pistonAt' => ->(value) { value.is_a?(Array) && value.length == 2 && value.all? { |height| height?(height) } }
+      'pistonAt' => ->(value) { value.is_a?(Array) && value.length == 2 && value.all? { |height| height?(height) } },
+      'force' => ->(value) { value.is_a?(Integer) && HardwarePlan::PISTON_FORCES.include?(value) }
     }.freeze
     DAMAGED_SETUPS = 'Los tipos y alturas de herrajes guardados en este SKP están dañados o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
     DAMAGED_ROLES = 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'

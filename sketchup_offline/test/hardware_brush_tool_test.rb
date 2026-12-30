@@ -261,7 +261,7 @@ class HardwareBrushToolTest < Minitest::Test
   end
   def test_pistons_go_on_a_lift_up_door_with_the_hinges_on_top
     @tool.activate;bar('Pistón');hover(*door)
-    assert_match(/2 pistones y 2 bisagras arriba/,@events.last['message']);@tool.draw(@view)
+    assert_match(/2 pistones de 80 N y 2 bisagras arriba/,@events.last['message']);@tool.draw(@view)
     click(*door)
     assert_equal({'hinge'=>2,'piston'=>2},kinds);assert_equal({id(*door)=>'door'},roles)
     assert_equal ['top'],drawn.select { |item| item.get_attribute(D,'kind')=='hinge' }.map { |item| item.get_attribute(D,'side') }.uniq
