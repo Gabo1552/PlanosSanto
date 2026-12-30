@@ -99,6 +99,7 @@ export type HardwareRoles=Record<string,HardwareChoice|`part:${string}`>;
 export const PART_OF='part:';
 export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par';lengthMm:number|null;quantity:number;
   ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[];
+  /** 0.8.72: pistones de una fuerza elegida a mano que no sostienen alguna de sus puertas. */weak?:true;
   /** 0.8.71: de un tramo, la barra de donde sale. El nombre de la línea y el de su ficha dicen también el largo del tramo. */bar?:{article:string;material:string|null;/** 0.8.72: un riel de corrediza: su ficha es una sola barra aunque no diga la sección. */rail?:true}};
 /** `withoutHandle` (0.8.55): puertas y frentes a los que se les sacó solo el tirador (Furniture.withoutHandle). */
 export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[]};
@@ -335,10 +336,17 @@ export function roofOf(door:Ranges,others:readonly Ranges[]):{cover:number;codo:
   const cover=top-Math.min(...roofs.map(p=>p.alto[0]));
   return {cover,codo:elbowFor(cover,roofs.some(p=>p.profundidad[1]>inner+1))};
 }
-/** Los tableros del techo detrás del canto de arriba de esa puerta. */
+const across=(door:Ranges,p:Ranges)=>Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0]);
+/** Los tableros del techo detrás del canto de arriba de esa puerta: el que tapa la mitad o más. 0.8.72: o los que juntos la tapan. */
 export function roofBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]{
-  const top=door.alto[1],inner=door.profundidad[0],wide=door.ancho[1]-door.ancho[0],thin=HARDWARE_RULES.boxSideMaxMm;
-  return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0])>=wide/2);
+  const wide=door.ancho[1]-door.ancho[0],near=topBoards(door,others),whole=near.filter(p=>across(door,p)>=wide/2);if(whole.length)return whole;
+  const parts=near.filter(p=>across(door,p)>=wide/4);
+  return parts.reduce((sum,p)=>sum+across(door,p),0)>=wide/2?parts:[];
+}
+/** Todo lo que hay acostado a la altura de ese canto, de cualquier ancho. */
+export function topBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]{
+  const top=door.alto[1],inner=door.profundidad[0],thin=HARDWARE_RULES.boxSideMaxMm;
+  return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&across(door,p)>0);
 }
 /** Hacia dónde mira un tablero: al frente marcado o a su contrario (`front`), a un costado o en diagonal. */
 function facing(f:Furniture,id:string):'front'|'side'|'oblique'{
@@ -537,6 +545,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     const same=line.sources.find(source=>source.piece===piece&&source.perPiece===perPiece);
     if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);if(same.parts||partsOf(ids).parts)same.parts={...same.parts,...partsOf(ids).parts};}
     else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length,...(kind==='runner'?{}:partsOf(ids))});
+    return line;
   };
   // 0.8.55: sin tirador (uñero, push): lleva sus bisagras o correderas igual.
   const addHandles=(piece:CutlistPiece,ids:string[])=>{
@@ -579,21 +588,21 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
         const found=own.lift?roofOf(range,f.pieces.flatMap(p=>{const r=parts.includes(p.id)?null:rangesOf(f)(p.id);return r?[r]:[];})):hingeSideOf(range,panels,middleMm,saved?.side,sides[id]);
         return found?.codo??undefined;
       };
-      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;ids:string[]}>();
+      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;weak:boolean;ids:string[]}>();
       for(const id of hinged){
         const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,own=setupOf(setups,id,set?.ids);
         // 0.8.65: una rebatible lleva las bisagras arriba (según su ancho) y sus pistones.
         const height=extent?own.lift?extent.ancho:extent.alto:piece.lengthMm,count=hingeCount(height),close=own.lift?undefined:own.close,codo=elbowOf(id,own),key=`${count}:${codo??''}:${close||''}`;
         counts.set(key,{count,close,codo,ids:[...(counts.get(key)?.ids||[]),id]});
         if(own.lift){
-          const pistons=own.pistons==='left'||own.pistons==='right'?1:2,range=whole||(f&&rangesOf(f)(id)),force=range?pistonLoad(leafSize(range),pistons,own.force).force:own.force??null,key=`${pistons}:${force}`;
-          lifts.set(key,{count:pistons,force,ids:[...(lifts.get(key)?.ids||[]),id]});
+          const pistons=own.pistons==='left'||own.pistons==='right'?1:2,range=whole||(f&&rangesOf(f)(id)),load=range&&pistonLoad(leafSize(range),pistons,own.force),force=load?load.force:own.force??null,key=`${pistons}:${force}`;
+          lifts.set(key,{count:pistons,force,weak:lifts.get(key)?.weak||!!load&&load.kg!=null&&load.holdsKg!=null&&load.holdsKg<load.kg,ids:[...(lifts.get(key)?.ids||[]),id]});
         }
         else if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, elegí «Arriba» en Bisagras.`);
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const {count,close,codo,ids} of counts.values())add('hinge',null,piece,count,ids,false,{close,codo});
-      for(const {count,force,ids} of lifts.values())add('piston',null,piece,count,ids,false,{force});
+      for(const {count,force,weak,ids} of lifts.values()){const line=add('piston',null,piece,count,ids,false,{force});if(weak)line.weak=true;}
     }
     if(doors.length)addHandles(piece,doors);
     if(drawers.length){

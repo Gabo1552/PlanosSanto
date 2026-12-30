@@ -6,7 +6,7 @@ import {Matrix4,Vector3} from 'three';
 import {bounds,plainMm,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
-import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,hingeCount,hingeSideOf,leafSize,pistonLoad,roofBoards,roofOf,setupOf,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
+import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,hingeCount,hingeSideOf,leafSize,pistonLoad,roofBoards,roofOf,setupOf,topBoards,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
 
 /** Bisagra: cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas (criterio del taller, 0.8.61); en puertas chicas se acercan hasta `endMarginMinMm`. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
@@ -51,7 +51,7 @@ export type HingeBase={panelId:string;face:HingeSide;height:number;front:number;
 export type RunnerBase=Omit<HingeBase,'front'>&{from:number;length:number;screw:number|null};
 /** 0.8.70: lo que se agujerea para una puerta que abre hacia arriba. `cups`: de su costado izquierdo, mirando de frente, a cada
  * cazoleta; `ends`: ídem, a la punta de cada pistón en la puerta. `roof`: las bases en el techo, desde su punta izquierda. */
-export type LiftHoles={widthMm:number;cups:number[];ends:number[];pistons:HingeBase[];roof:{panelId:string;width:number;depth:number;front:number;at:number[]}|null};
+export type LiftHoles={widthMm:number;cups:number[];ends:number[];pistons:HingeBase[];/** 0.8.72: uno por tablero: un techo puede ser de dos. */roofs:{panelId:string;width:number;depth:number;front:number;at:number[]}[]};
 /** `heights`: del canto de abajo de la puerta al centro de cada bisagra, como se guardaron (al editar pueden no estar en orden);
  * `automatic`: las que calcula la extensión; `custom`: se usan las escritas. `bases`: una por altura, o nada si ahí no hay lateral. */
 export type DoorHinges={pieceId:string;name:string;code:string;suggested:HingeSide;side:HingeSide;hinges:number;
@@ -81,6 +81,13 @@ function ranges(envelope:Envelope,f:Furniture,id:string):Ranges|null{
   }
   return result;
 }
+/** 0.8.72: «del frente» se mide desde un solo plano, el de los tableros que llegan más adelante (en una puerta inserta, la cara de
+ * adentro de la puerta), y no desde el canto de cada tablero: a un divisor retirado 20 se le descuentan esos 20. */
+const frontPlane=(inner:number,list:readonly Ranges[])=>list.length?Math.min(inner,Math.max(...list.map(p=>p.profundidad[1]))):inner;
+/** Cuánto sale (o, en negativo, está retirado) un tablero de ese plano; hasta 3 mm de retiro es juego del dibujo. */
+const ahead=(p:Ranges,plane:number)=>{const value=p.profundidad[1]-plane;return value>=1||value<-3?value:0;};
+/** Más cerca que esto del canto no entra un tornillo. */
+const EDGE_MIN=12;
 const round=(value:number,digits:number)=>{const factor=10**digits,result=Math.round(value*factor)/factor;return Object.is(result,-0)?0:result;};
 /** Punto del mundo con coordenadas en los ejes del mueble (ortonormales). */
 function point(envelope:Envelope,alto:number,ancho:number,profundidad:number){
@@ -121,6 +128,14 @@ export function boxIssues(type:RunnerType,box:DrawerBox|null,faces:readonly [Ran
   return [...width(inside-rule.less+thick[0]+thick[1],HIDDEN.under,HIDDEN.over),
     ...(rule.upTo>16?[`con laterales de ${mm(most)} mm hace falta una oculta para caja de 19; la común es hasta 16`]:[]),
     ...(lengthMm!=null&&(box.length>lengthMm+2||box.length<lengthMm-12)?[`la caja mide ${mm(box.length)} mm de largo y la oculta de ${lengthMm} pide una de ${lengthMm}`]:[])];
+}
+/** 0.8.72: las dos correderas arrancan a la par. Con un lateral más atrás que el otro, las telescópicas se corren las dos hasta ahí; una
+ * oculta engancha en el frente de la caja y no se puede correr. `plane`: desde dónde; null, cada una desde su frente, como siempre. */
+export function runnerShift(type:RunnerType,inner:number,fronts:readonly [number,number]):{plane:number|null;issues:string[]}{
+  const [low,high]=[Math.min(...fronts),Math.max(...fronts)].map(front=>Math.min(front,inner)),gap=high-low,mm=String(round(gap,1)).replace('.',',');
+  if(gap<=3)return {plane:null,issues:[]};
+  return type==='hidden'?{plane:high,issues:[`un lateral está ${mm} mm más atrás que el otro y la oculta arranca en el frente: emparejalos`]}
+    :{plane:low,issues:[`un lateral está ${mm} mm más atrás que el otro: las dos correderas arrancan ahí, y en la caja también van ${mm} más atrás`]};
 }
 export const runnerLimits=(frontMm:number,type:RunnerType):[number,number]=>[0,round(Math.max(frontMm-RUNNER_TYPES[type].height,0),1)];
 /** Entre qué alturas se puede poner una bisagra en una puerta de ese alto. */
@@ -174,24 +189,33 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
   function placeLift(id:string,row:CutlistPiece,r:NonNullable<ReturnType<typeof unionRanges>>,setup:HardwareSetup,parts?:string[]){
     const [bottom,top]=r.alto,inner=r.profundidad[0],doorMm=top-bottom,center=(r.ancho[0]+r.ancho[1])/2,wide=r.ancho[1]-r.ancho[0];
     const name=parts?doorOf(parts):row.name,custom=!!setup.pistonAt&&pistonFits(setup.pistonAt,doorMm),around=f.pieces.flatMap(p=>(parts||[id]).includes(p.id)?[]:[{...ranges(envelope!,f,p.id)!,id:p.id}]),roof=roofOf(r,around),at=custom?setup.pistonAt!:pistonAt(doorMm,roof?.cover),pistons=setup.pistons||'both',count=hingeCount(wide),codoAuto=roof?.codo??null,codo=setup.codo??codoAuto,load=pistonLoad(leafSize(r),pistons==='both'?2:1,setup.force,custom);
-    const under=roofBoards(r,around).sort((a,b)=>a.alto[0]-b.alto[0])[0],along=hingeHeights(0,wide,count),recessOf=(p:Ranges)=>{const recess=p.profundidad[1]-inner;return recess>=1?recess:0;};
-    const holes:LiftHoles={widthMm:round(wide,1),cups:along.map(w=>round(w,1)),ends:[],pistons:[],
-      roof:under?{panelId:under.id,width:round(under.ancho[1]-under.ancho[0],1),depth:round(under.profundidad[1]-under.profundidad[0],1),front:round(PLACEMENT_RULES.baseFromFrontMm+recessOf(under),1),at:along.map(w=>round(r.ancho[0]+w-under.ancho[0],1))}:null};
-    plan.lifts.push({pieceId:id,name,holes,code:codeOf(row,id),hinges:count,pistons,at,custom,leftMm:round(r.ancho[0]-envelope!.min.ancho,1),bottomMm:round(bottom-envelope!.min.alto,1),heightMm:round(doorMm,1),codo,codoAuto,load,issues:[...load.issues,...pistonIssues(doorMm,codoAuto)],...(parts?{parts}:{})});
-    if(!at){plan.notes.push(`${name} (${plan.furnitureName}): mide ${plainMm(round(doorMm,1))} mm de alto y no entra un pistón.`);return;}
-    const height=top-at[0],near=panels.filter(({id:other,r:p})=>!(parts||[id]).includes(other)&&p.alto[0]<=height&&p.alto[1]>=height&&p.profundidad[1]>=inner-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<inner-PISTON.sideBack).map(p=>({...p.r,id:p.id}));
+    const near=panels.filter(({id:other,r:p})=>!(parts||[id]).includes(other)&&!!at&&p.alto[0]<=top-at[0]&&p.alto[1]>=top-at[0]&&p.profundidad[1]>=inner-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<inner-PISTON.sideBack).map(p=>({...p.r,id:p.id}));
     const lefts=near.filter(({ancho:[,face]})=>face<=center&&Math.abs(face-r.ancho[0])<=HARDWARE_RULES.boxGapMm).sort((a,b)=>b.ancho[1]-a.ancho[1]),rights=near.filter(({ancho:[face]})=>face>=center&&Math.abs(face-r.ancho[1])<=HARDWARE_RULES.boxGapMm).sort((a,b)=>a.ancho[0]-b.ancho[0]);
+    // Un techo que vuela por encima de la puerta no dice dónde está el frente del cuerpo.
+    const tops=roofBoards(r,around).sort((a,b)=>a.alto[0]-b.alto[0]),plane=frontPlane(inner,[...lefts.slice(0,1),...rights.slice(0,1),...tops.filter(p=>p.profundidad[1]<=inner+1)]);
+    // 0.8.72: cada base, en el tablero que tiene arriba: un techo de dos tablas no lleva todas en una.
+    const along=hingeHeights(0,wide,count),over=(w:number)=>(p:Ranges)=>p.ancho[0]<=r.ancho[0]+w-EDGE_MIN&&p.ancho[1]>=r.ancho[0]+w+EDGE_MIN,lying=tops.length?topBoards(r,around):[],roofAt=(w:number)=>tops.find(over(w))||lying.find(over(w)),roofs=[...new Set(along.map(roofAt))].filter((p):p is typeof tops[number]=>!!p);
+    const holes:LiftHoles={widthMm:round(wide,1),cups:along.map(w=>round(w,1)),ends:[],pistons:[],
+      roofs:roofs.map(p=>({panelId:p.id,width:round(p.ancho[1]-p.ancho[0],1),depth:round(p.profundidad[1]-p.profundidad[0],1),front:round(PLACEMENT_RULES.baseFromFrontMm+ahead(p,plane),1),at:along.filter(w=>roofAt(w)===p).map(w=>round(r.ancho[0]+w-p.ancho[0],1))}))};
+    const issues=[...load.issues,...pistonIssues(doorMm,codoAuto)],bare=along.filter(w=>!roofAt(w)).map(w=>plainMm(round(w,1)));
+    if(setup.pistonAt&&!custom)issues.push('cambió la puerta y el lugar elegido para el pistón ya no sirve; va en el automático');
+    if(tops.length&&bare.length)issues.push(`a ${bare.join(' y ')} mm de la punta izquierda no hay techo donde atornillar la bisagra`);
+    if(holes.roofs.some(p=>p.front<EDGE_MIN))issues.push(`el techo está retirado del frente y la base de la bisagra queda a menos de ${EDGE_MIN} mm de su canto`);
+    plan.lifts.push({pieceId:id,name,holes,code:codeOf(row,id),hinges:count,pistons,at,custom,leftMm:round(r.ancho[0]-envelope!.min.ancho,1),bottomMm:round(bottom-envelope!.min.alto,1),heightMm:round(doorMm,1),codo,codoAuto,load,issues,...(parts?{parts}:{})});
+    if(!at){plan.notes.push(`${name} (${plan.furnitureName}): mide ${plainMm(round(doorMm,1))} mm de alto y no entra un pistón.`);return;}
+    const height=top-at[0];
     // Con un solo pistón alcanza con el lateral de su lado.
     const sides=pistons==='both'?['left','right'] as const:[pistons];
     if(sides.some(side=>!(side==='left'?lefts:rights).length)){plan.notes.push(`${name} (${plan.furnitureName}): ${pistons==='both'?'no hay laterales a los dos costados donde atornillar los pistones; no se colocan':`no hay un lateral a la ${pistons==='left'?'izquierda':'derecha'} donde atornillar el pistón; no se coloca`}.`);return;}
     const x=axes.alto.clone().negate(),y=axes.profundidad.clone().negate();
     for(const w of hingeHeights(0,wide,count))plan.placements.push({pieceId:id,kind:'hinge',side:'top',lengthMm:null,matrix:matrix(x,y,axes.ancho,point(envelope!,top,r.ancho[0]+w,inner)),...(codo?{codo}:{})});
     for(const side of sides){
-      // La base va desde el frente del lateral; en una puerta inserta, desde la cara de adentro de la puerta.
-      const panel=(side==='left'?lefts:rights)[0],depth=Math.min(inner,panel.profundidad[1])-PISTON.sideBack,rise=at[0]-at[1],out=inner-PISTON.doorBack-depth,length=Math.hypot(rise,out);
+      // La base va desde el frente del cuerpo; en una puerta inserta, desde la cara de adentro de la puerta.
+      const panel=(side==='left'?lefts:rights)[0],depth=plane-PISTON.sideBack,front=round(PISTON.sideBack+ahead(panel,plane),1),rise=at[0]-at[1],out=inner-PISTON.doorBack-depth,length=Math.hypot(rise,out);
       const face=side==='left'?panel.ancho[1]+PISTON.inset:panel.ancho[0]-PISTON.inset;
       holes.ends.push(round(face-r.ancho[0],1));
-      holes.pistons.push({panelId:panel.id,face:side==='left'?'right':'left',height:round(height-panel.alto[0],1),front:round(PISTON.sideBack+recessOf(panel),1),panelWidth:round(panel.profundidad[1]-panel.profundidad[0],1),panelHeight:round(panel.alto[1]-panel.alto[0],1),across:panel.ancho[0]});
+      holes.pistons.push({panelId:panel.id,face:side==='left'?'right':'left',height:round(height-panel.alto[0],1),front,panelWidth:round(panel.profundidad[1]-panel.profundidad[0],1),panelHeight:round(panel.alto[1]-panel.alto[0],1),across:panel.ancho[0]});
+      if(front<EDGE_MIN)issues.push(`el lateral de la ${side==='left'?'izquierda':'derecha'} está retirado y la base del pistón queda a ${plainMm(front)} mm de su canto`);
       const dir=axes.alto.clone().multiplyScalar(rise).addScaledVector(axes.profundidad,out).divideScalar(length);
       plan.placements.push({pieceId:id,kind:'piston',side,lengthMm:Math.round(length),matrix:matrix(dir,axes.ancho,dir.clone().cross(axes.ancho),point(envelope!,height,face,depth)),spec:spec(pistons,...at,'a',PISTON.sideBack)});
     }
@@ -213,14 +237,18 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     const exact=hingeHeights(0,doorMm,count),automatic=exact.map(h=>round(h,1));
     // Lo escrito vale mientras la puerta lleve esa cantidad de bisagras y entren todas; si no, vuelven las automáticas y se avisa.
     const custom=!!own?.heights&&own.heights.length===count&&own.heights.every(h=>h>=low&&h<=high),heights=custom?[...own!.heights!]:automatic;
+    const lapsed=!!setup.heights?.length&&!fitting(setup.heights),plane=frontPlane(r.profundidad[0],panels.map(p=>p.r).filter(p=>p.alto[1]>r.alto[0]+20&&p.alto[0]<r.alto[1]-20&&p.ancho[1]>=r.ancho[0]-PLACEMENT_RULES.sidePanelMaxMm&&p.ancho[0]<=r.ancho[1]+PLACEMENT_RULES.sidePanelMaxMm
+      &&p.profundidad[1]>=r.profundidad[0]-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<r.profundidad[0]-PLACEMENT_RULES.hingeSetbackMm));
     const face:HingeSide=side==='left'?'right':'left',bases=heights.map((h):HingeBase|undefined=>{
       const base=baseAt(r,side,r.alto[0]+h);if(!base)return undefined;
-      const {r:p}=base,recess=p.profundidad[1]-r.profundidad[0];
-      // Una puerta metida entre los laterales corre la base lo que la puerta entra.
-      return {panelId:base.id,face,height:round(r.alto[0]+h-p.alto[0],1),front:round(PLACEMENT_RULES.baseFromFrontMm+(recess>=1?recess:0),1),panelWidth:round(p.profundidad[1]-p.profundidad[0],1),panelHeight:round(p.alto[1]-p.alto[0],1),across:p.ancho[0]};
+      const {r:p}=base;
+      // Una puerta metida entre los laterales corre la base lo que la puerta entra; un tablero retirado, al revés.
+      return {panelId:base.id,face,height:round(r.alto[0]+h-p.alto[0],1),front:round(PLACEMENT_RULES.baseFromFrontMm+ahead(p,plane),1),panelWidth:round(p.profundidad[1]-p.profundidad[0],1),panelHeight:round(p.alto[1]-p.alto[0],1),across:p.ancho[0]};
     });
     const issues:string[]=[],at=(list:number[])=>sortedHeights(list).map(written).join(', ').replace(/, ([^,]*)$/,' y $1');
-    if(own?.heights&&!custom)issues.push('cambió la puerta y las alturas escritas ya no sirven; se usan las automáticas');
+    if(own?.heights&&!custom||lapsed)issues.push(`cambió la puerta y las alturas escritas ya no sirven; se usan las ${custom?'de la guía':'automáticas'}`);
+    const tight=heights.filter((_,i)=>bases[i]&&bases[i]!.front<EDGE_MIN);
+    if(tight.length)issues.push(`a ${at(tight)} mm la base queda a menos de ${EDGE_MIN} mm del canto: el lateral está retirado del frente`);
     const loose=heights.filter((_,i)=>!bases[i]);
     if(loose.length)issues.push(loose.length===heights.length?'no encontré el lateral donde van las bases':`a ${at(loose)} mm no hay lateral donde atornillar la base`);
     const hit=new Map<string,number[]>();
@@ -246,13 +274,15 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     const setup=setups[id]||{},type=setup.runner||'telescopic',rule=RUNNER_TYPES[type],limits=runnerLimits(r.alto[1]-r.alto[0],type);
     // 0.8.66: una oculta va debajo de la caja: su altura sale de ahí.
     const box=drawerBox(f,id,rawName),under=type==='hidden'&&box?round(Math.max(Math.min(box.left.alto[0],box.right.alto[0])-HIDDEN.below-r.alto[0],0),1):rule.above;
-    const custom=setup.height!=null&&setup.height>=limits[0]&&setup.height<=limits[1],automatic=Math.min(under,limits[1]),above=custom?setup.height!:automatic;
-    const entry:DrawerRunner={pieceId:id,name:row.name,code:codeOf(row,id),type,lengthMm:length,height:above,automatic,custom,frontMm:r.alto[1]-r.alto[0],limits,issues:[],screwsMm:null,bases:[]};plan.drawers.push(entry);
+    const custom=setup.height!=null&&setup.height>=limits[0]&&setup.height<=limits[1],lapsed=setup.height!=null&&!custom?['cambió el frente y la altura escrita ya no sirve; va en la automática']:[],automatic=Math.min(under,limits[1]),above=custom?setup.height!:automatic;
+    const entry:DrawerRunner={pieceId:id,name:row.name,code:codeOf(row,id),type,lengthMm:length,height:above,automatic,custom,frontMm:r.alto[1]-r.alto[0],limits,issues:lapsed,screwsMm:null,bases:[]};plan.drawers.push(entry);
     if(length==null)continue;
     const inner=r.profundidad[0],center=(r.ancho[0]+r.ancho[1])/2;
     const bottom=Math.max(r.alto[0],Math.min(r.alto[0]+PLACEMENT_RULES.runnerAboveFrontBottomMm,r.alto[1]-PLACEMENT_RULES.runnerHeightMm));
-    // Paneles detrás del frente que cubren la altura de la corredera.
-    const behind=panels.filter(({id:other,r:p})=>other!==id&&p.profundidad[1]<=inner+2&&p.profundidad[1]>=inner-100&&p.alto[0]<=bottom&&p.alto[1]>=bottom+PLACEMENT_RULES.runnerHeightMm);
+    // Paneles que siguen detrás del frente y cubren la altura de la corredera. 0.8.72: también si salen por delante (un frente
+    // inserto, un cajón detrás de una puerta). Los costados de la caja no son laterales, salvo en un cajón suelto, sin mueble.
+    const sameBoard=(p:Ranges,q:DrawerBox['left'])=>AXES.every(axis=>Math.abs(p[axis][0]-q[axis][0])<=.5&&Math.abs(p[axis][1]-q[axis][1])<=.5),boxed=({r:p}:{r:Ranges})=>!!box&&(sameBoard(p,box.left)||sameBoard(p,box.right)),bodies=panels.filter(p=>p.id!==id&&!boxed(p));
+    const behind=(bodies.length?bodies:panels).filter(({id:other,r:p})=>other!==id&&p.profundidad[0]<inner-100&&p.profundidad[1]>=inner-100&&p.alto[0]<=bottom&&p.alto[1]>=bottom+PLACEMENT_RULES.runnerHeightMm);
     // 0.8.63: los costados de una caja armada en el mismo grupo que su frente, aunque no se llamen «caj», no son los
     // laterales: esos quedan afuera, a la distancia de una corredera (runner_faces en hardware_plan.rb).
     const group=id.slice(0,id.lastIndexOf('/')+1),pick=(list:typeof behind):[Ranges,Ranges]|null=>{
@@ -262,14 +292,15 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
     const own=pick(behind.filter(p=>p.id.startsWith(group))),out=pick(behind.filter(p=>!p.id.startsWith(group))),air=(gap:number)=>gap>=4&&gap<=50;
     const faces=own&&out&&air(own[0].ancho[0]-out[0].ancho[1])&&air(out[1].ancho[0]-own[1].ancho[1])?out:pick(behind);
     if(!faces){plan.notes.push(`${row.name} (${plan.furnitureName}): no encontré los laterales a los costados del cajón; sus correderas no se colocan.`);continue;}
-    entry.issues=boxIssues(type,box,[faces[0],faces[1]],length);
+    const shift=runnerShift(type,inner,faces.map(p=>p.profundidad[1]) as [number,number]);
+    entry.issues=[...lapsed,...boxIssues(type,box,[faces[0],faces[1]],length),...shift.issues];
     if(type==='hidden'&&Math.abs(faces[0].alto[0]-faces[1].alto[0])<=.5)entry.screwsMm=round(r.alto[0]+above+HIDDEN.screwUp-faces[0].alto[0],1);
     const half=rule.thickness/2,x=axes.profundidad.clone().negate(),y=axes.ancho.clone().negate(),z=axes.alto.clone();
     for(const [side,face,panel] of [['left',faces[0].ancho[1]+half,faces[0]],['right',faces[1].ancho[0]-half,faces[1]]] as const){
-      const hidden=type==='hidden',front=Math.min(inner,panel.profundidad[1]),from=panel.profundidad[1]-front;
-      entry.bases.push({panelId:panels.find(p=>p.r===panel)!.id,face:side==='left'?'right':'left',height:round(r.alto[0]+above+(hidden?HIDDEN.screwUp:rule.height/2)-panel.alto[0],1),from:round(from+(hidden?HIDDEN.setback:0),1),length,
+      const hidden=type==='hidden',front=shift.plane??Math.min(inner,panel.profundidad[1]),from=panel.profundidad[1]-front;
+      if(!hidden||from+HIDDEN.screwBack>=EDGE_MIN)entry.bases.push({panelId:panels.find(p=>p.r===panel)!.id,face:side==='left'?'right':'left',height:round(r.alto[0]+above+(hidden?HIDDEN.screwUp:rule.height/2)-panel.alto[0],1),from:round(Math.max(from+(hidden?HIDDEN.setback:0),0),1),length,
         screw:hidden?round(from+HIDDEN.screwBack,1):null,panelWidth:round(panel.profundidad[1]-panel.profundidad[0],1),panelHeight:round(panel.alto[1]-panel.alto[0],1),across:panel.ancho[0]});
-      plan.placements.push({pieceId:id,kind:'runner',side,lengthMm:length,matrix:matrix(x,y,z,point(envelope,r.alto[0]+above,face,type==='hidden'?Math.min(inner,panel.profundidad[1])-HIDDEN.setback:inner)),...(type==='hidden'?{type}:{}),spec:spec(type,above,...(type==='hidden'?['a',HIDDEN.setback]:[]))});
+      plan.placements.push({pieceId:id,kind:'runner',side,lengthMm:length,matrix:matrix(x,y,z,point(envelope,r.alto[0]+above,face,type==='hidden'?front-HIDDEN.setback:shift.plane??inner)),...(type==='hidden'?{type}:{}),spec:spec(type,above,...(type==='hidden'?['a',HIDDEN.setback]:[]))});
     }
   }
   plan.notes=[...new Set(plan.notes)];

@@ -35,6 +35,18 @@ const codos=(transform=place.recto)=>furnitureOf('CO','Codos',[
 const rebatibleInserta=(transform=place.recto)=>furnitureOf('RI','Rebatible',[
   board('RI/li','Lateral',[18,300,400],[0,0,0]),board('RI/ld','Lateral',[18,300,400],[882,0,0]),board('RI/t','Techo',[864,300,18],[18,0,382]),
   board('RI/p','Puerta',[858,18,376],[21,0,3])],transform);
+/** 0.8.72: los frentes metidos entre los laterales (`by`=18) o detrás de una puerta (`by`=60), y la caja en su propio grupo con nombres de tablero. */
+const insertos=(by:number,transform=place.recto)=>furnitureOf('IN','Cajones insertos',[
+  board('IN/li','Lateral',[18,560,700],[0,0,0]),board('IN/ld','Lateral',[18,560,700],[582,0,0]),board('IN/fondo','Fondo',[600,3,700],[0,560,0]),
+  board('IN/f0','Frente cajón',[558,18,300],[21,by-18,5]),...[0,1].map(s=>board(`IN/c0${s}`,'Lateral cajón',[15,450,200],[s?554.5:30.5,by,40])),
+  board('IN/k/f1','Frente cajón',[558,18,300],[21,by-18,350]),...[0,1].map(s=>board(`IN/k/c1${s}`,'Lateral',[15,450,200],[s?554.5:30.5,by,385]))],transform);
+const dosTablas=(transform=place.recto)=>furnitureOf('DT','Dos tablas',[
+  board('DT/li','Lateral',[18,300,400],[0,0,0]),board('DT/ld','Lateral',[18,300,400],[882,0,0]),board('DT/t1','Techo',[432,300,25],[18,0,375]),board('DT/t2','Techo',[432,300,25],[450,0,375]),board('DT/p','Puerta',[896,18,396],[2,-18,2])],transform);
+/** Un lateral retirado 20 del frente: cajones (telescópica y oculta) y una rebatible arriba. */
+const retirado=(transform=place.recto)=>furnitureOf('RE','Retirado',[
+  board('RE/li','Lateral',[18,560,1100],[0,0,0]),board('RE/d','Divisor',[18,540,1100],[582,20,0]),board('RE/t','Techo',[564,560,18],[18,0,1082]),
+  ...[0,1].flatMap(i=>[board(`RE/f${i}`,'Frente cajón',[596,18,340],[2,-18,5+i*345]),...[0,1].map(s=>board(`RE/c${i}${s}`,'Lateral cajón',[15,450,200],[s?554.5:30.5,0,40+i*345]))]),
+  board('RE/p','Puerta',[596,18,396],[2,-18,700])],transform);
 const cases:[string,Furniture,HardwareSetups?][]=[
   ...project().map((f):[string,Furniture]=>[`base ${f.id}`,f]),
   ...(['recto','girado','espejado','espejadoGirado'] as const).flatMap((where):typeof cases=>[
@@ -47,6 +59,10 @@ const cases:[string,Furniture,HardwareSetups?][]=[
     // 0.8.66: media solapa contra un divisor, puerta inserta, codo elegido a mano y caja que se mide para una oculta.
     [`codos ${where}`,confirmed(codos(place[where])),{'CO/p3':{codo:0}}],
     [`rebatible inserta ${where}`,confirmed(rebatibleInserta(place[where])),{'RI/p':{lift:true}}],
+    // 0.8.72
+    [`cajones insertos ${where}`,confirmed(insertos(18,place[where])),{'IN/k/f1':{runner:'hidden'}}],[`cajones detrás de una puerta ${where}`,confirmed(insertos(60,place[where]))],
+    [`lateral retirado ${where}`,confirmed(retirado(place[where])),{'RE/f1':{runner:'hidden'},'RE/p':{lift:true}}],
+    [`rebatible con techo de dos tablas ${where}`,confirmed(dosTablas(place[where])),{'DT/p':{lift:true}}],
     [`rebatible un pistón ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'left',pistonAt:[300,120]}}]]),
 ];
 const fixture=()=>cases.map(([name,f,setups])=>{

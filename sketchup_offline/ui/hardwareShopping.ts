@@ -40,6 +40,7 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   // Primero lo calculado de todos los muebles: da el orden del renglón y lo que falta definir, esté donde esté lo de a mano.
   for(const card of cards)for(const line of card.lines)if(line.ficha&&!line.bar)fromFicha(card,line.ficha,line.unit,line.quantity,line.lengthMm??lengthOf(line.ficha.id,line.ficha.name),line.kind);
   for(const card of cards)for(const line of card.manual)if(line.ficha)fromFicha(card,line.ficha,line.unit,line.quantity,lengthOf(line.ficha.id,line.ficha.name));
+  const weak=(line:HardwareLine,key:string)=>{const item=items.get(key);if(line.weak&&item&&!item.pending.includes(WEAK_PISTON))item.pending.push(WEAK_PISTON);};
   // Un nombre escrito igual que una sola ficha es ese artículo, como en el renglón de la tarjeta (sameHardware).
   const named=new Map<string,string[]>();
   for(const item of items.values()){const key=`${item.unit}:${same(item.name)}`;named.set(key,[...(named.get(key)||[]),item.key]);}
@@ -50,6 +51,8 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     add(card,known.length===1?known[0]:`${line.catalogId?`archivada:${line.catalogId}`:'nombre'}:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:length,sku:null,supplier:null,catalogId:null,
       pending:[...(line.unit==='par'&&length==null?['Definir largo']:[]),line.catalogId?'Ficha no disponible':'Sin ficha']}));
   }
+  // 0.8.72: un pistón elegido a mano que no sostiene su puerta no se compra sin saberlo.
+  for(const card of cards)for(const line of card.lines)if(line.weak)weak(line,line.ficha?`ficha:${line.ficha.id}:${line.unit}:${line.lengthMm??lengthOf(line.ficha.id,line.ficha.name)??''}`:`nombre:${line.unit}:${same(line.name)}`);
   // 0.8.71: los tramos de toda la obra de una misma barra, repartidos. Van aparte de una barra agregada a mano.
   const runs=new Map<string,number[]>(),opened=new Map<string,Map<string,string>>();
   for(const card of cards)for(const line of card.lines)if(line.bar){
@@ -81,6 +84,7 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     .map(({kind:_kind,...item})=>{void _kind;return item;});
 }
 
+export const WEAK_PISTON='No sostiene su puerta: revisá la fuerza';
 export const SHOPPING_HEADER=['Herraje','Cant.','Unidad','Largo (mm)','SKU','Proveedor','Muebles','A definir'];
 /** La lista en CSV, con el mismo formato que el de Piezas (`;`, coma decimal, celdas protegidas). 0.8.71: con algo que va por
  * barra, una columna más dice los cortes. */

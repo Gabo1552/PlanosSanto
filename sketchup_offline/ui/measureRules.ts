@@ -22,7 +22,7 @@ export type MeasureIssue={rule:MeasureField;/** Las piezas que hay que mirar, de
  * estante así de grueso no se controla; `upright`: parte del alto
  * del lateral que tiene que medir un divisor; `legs`: cuánto puede bajar un lateral más que su piso (zócalo o patas); `set`: cuánto puede volar el piso;
  * `flap`: una puerta tantas veces más ancha que alta abre hacia arriba. */
-const RULES={slack:.5,gapSlack:.5,gapMax:12,thin:6,narrow:60,stiff:30,upright:.4,legs:200,set:40,reach:10,touch:1,sliding:120,flap:1.3} as const;
+const RULES={slack:.5,gapSlack:.5,gapMax:12,thin:6,narrow:60,stiff:30,upright:.4,legs:200,set:40,reach:10,touch:1,sliding:120,flap:1.3,flapHigh:500} as const;
 /** Fondos de más de 6: 9 o 12. */
 const BACK=/(?<![\p{L}])(?:fondos?|respaldos?)(?![\p{L}])/iu,LIFT=/(?<![\p{L}])(?:rebatibles?|basculantes?|volcables?|elevables?|levadizas?)(?![\p{L}])/iu;
 const OTHER_MATERIAL=/(?<![\p{L}])(?:vidrios?|espejos?|cristal(?:es)?|m[aá]rmol|granito|cuarzo|silestone|dekton|mesadas?|aluminio|chapas?|metal(?:es)?|hierro)(?![\p{L}])/iu;
@@ -124,7 +124,7 @@ function check(f:Furniture,limits:MeasureLimits):MeasureIssue[]{
   // Corrediza por el nombre o porque pasa por delante o por detrás de otra hoja.
   const slides=(a:typeof fronts[number])=>a.ids.some(id=>slidingDoor(nameOf(id)))||fronts.some(b=>b!==a&&b.kind==='door'&&overlap(a.across,b.across)>10&&overlap(a.up,b.up)>size(a.up)/2&&overlap(a.deep,b.deep)<=0&&-overlap(a.deep,b.deep)<=RULES.sliding);
   if(door!==null){
-    const wide=fronts.filter(a=>a.kind==='door'&&size(a.across)<=RULES.flap*size(a.up)&&over(size(a.across),door)&&!slides(a)&&!a.ids.some(id=>LIFT.test(nameOf(id)))).sort((a,b)=>a.across[0]-b.across[0]);
+    const wide=fronts.filter(a=>a.kind==='door'&&(size(a.across)<=RULES.flap*size(a.up)||size(a.up)>RULES.flapHigh)&&over(size(a.across),door)&&!slides(a)&&!a.ids.some(id=>LIFT.test(nameOf(id)))).sort((a,b)=>a.across[0]-b.across[0]);
     // 0.8.70: dos hojas anchas que se encuentran sin un divisor detrás se reparten juntas: 1650 va en 3, no en 4.
     const panel=(from:number,to:number,a:typeof wide[number])=>all.some(r=>standingBoard(r)&&!a.ids.includes(r.p.id)&&r.box.across[1]>from&&r.box.across[0]<to&&overlap(r.box.up,a.up)>size(a.up)/2&&r.box.deep[1]>a.deep[0]-RULES.sliding);
     const spans:(typeof wide)[]=[];

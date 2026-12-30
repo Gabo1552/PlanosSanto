@@ -3,9 +3,9 @@
 import type {Note,Project} from '../../lib/model';
 import {mergeGuide,type Generated,type GuideFurniture} from './guide';
 
-/** own: de este archivo, vuelve sola · changed: los muebles cambiaron de medidas · older: la guía se guardó después · other: los mismos muebles en otro archivo.
+/** own: de este archivo, vuelve sola · changed: los muebles cambiaron de medidas · older: la guía se guardó después · other: los mismos muebles en otro archivo · absent (0.8.72): este archivo no tiene ninguno; solo se avisa.
  * `from` identifica la copia en el disco; `missing`, los muebles que tenía y este archivo no (siguen en la copia). */
-export type RecoveryCopy={kind:'own'|'changed'|'older'|'other';from:string;missing:number;path:string;name:string;at:string;revision:number;workCode?:string|null;furniture:GuideFurniture[]};
+export type RecoveryCopy={kind:'own'|'changed'|'older'|'other'|'absent';from:string;missing:number;path:string;name:string;at:string;revision:number;workCode?:string|null;furniture:GuideFurniture[]};
 export type CopySource={project:Project;orphans:Record<string,Note[]>;renumbered:ReadonlySet<string>};
 
 /** Las guías como estaban en la ventana, sobre las piezas que el modelo tiene ahora. */
@@ -25,6 +25,7 @@ export function recoveredText(copy:RecoveryCopy):string{
 }
 export function offerText(copy:RecoveryCopy):string{
   const from=when(copy.at)&&` del ${when(copy.at)}`;
+  if(copy.kind==='absent')return `Hay cambios sin guardar${from} de ${copy.missing===1?'1 mueble que no está en este archivo: sigue en la copia':`${copy.missing} muebles que no están en este archivo: siguen en la copia`}. Probá abrir el autoguardado de SketchUp.`;
   return copy.kind==='other'?`Hay cambios sin guardar${from} de ${copy.name?`«${copy.name}»`:'un modelo sin nombre'}, con estos mismos muebles.`
     :copy.kind==='changed'?`Hay cambios sin guardar${from}, pero los muebles cambiaron de medidas después.`:`Hay cambios sin guardar${from}, pero la guía de este archivo se guardó después.`;
 }

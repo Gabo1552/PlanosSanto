@@ -87,6 +87,8 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
     const isFloor=(b:Board)=>boards.some(o=>o!==b&&o.parent===b.parent&&o.row.box.up[1]>b.row.box.up[1]+TOUCH&&around(o,b));
     // La tapa de un escritorio es su tablero horizontal más grande.
     const area=(b:Board)=>size(b.row.box.across)*size(b.row.box.deep),widest=DESK.test(f.name)||boards.some(b=>DESK.test(b.row.p.name))?Math.max(...boards.filter(b=>b.thin==='up').map(area)):Infinity;
+    // 0.8.72: dos muebles que ya se hermanan cara con cara (apilados, una cajonera bajo la tapa) no llevan además de 50.
+    const paired=new Set<string>(),pair=(p:string,q:string)=>[p,q].sort().join('|');
     for(const [i,a] of boards.entries())for(const b of boards.slice(i+1)){
       if(!around(a,b)||drawers.has(a.id)!==drawers.has(b.id)||(drawers.has(a.id)&&a.parent!==b.parent))continue;
       for(const axis of AXES){
@@ -106,7 +108,8 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
             }
           }
           // Dos caras: módulos que se hermanan. En el mismo grupo es un regrosado, que va con PUR y clavos.
-          if(amounts.modules&&a.parent!==b.parent&&!drawers.has(a.id)&&others.every(o=>overlap(a.row.box[o],b.row.box[o])>=150)){
+          if(a.parent!==b.parent&&!drawers.has(a.id)&&others.every(o=>overlap(a.row.box[o],b.row.box[o])>=150)){
+            paired.add(pair(a.parent,b.parent));if(!amounts.modules)continue;
             if(a.thickness+b.thickness<SCREW_RULES.sideBySide+1.5)thin.push([first.id,second.id]);
             else joints.push({kind:'modules',through:first.id,into:[second.id],run:tenth(Math.max(...others.map(o=>overlap(a.row.box[o],b.row.box[o])))),count:amounts.modules,screwMm:SCREW_RULES.sideBySide,margin:null});
           }
@@ -130,8 +133,11 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
       }
     }
     // Lo que tapa el frente (una puerta sin nombre) no recibe tornillos por su cara; un listón metido entre dos laterales, sí.
-    const held=new Set(joints.flatMap(j=>j.kind==='edge'?j.into:[])),own=new Map(boards.map(b=>[b.id,b]));
-    for(let i=joints.length-1;i>=0;i--){const {kind,through}=joints[i];if(kind==='edge'&&fronts.has(through)&&!held.has(through)&&!plinth(own.get(through)!)&&!BACK.test(own.get(through)!.row.p.name))joints.splice(i,1);}
+    const own=new Map(boards.map(b=>[b.id,b]));
+    for(let i=joints.length-1;i>=0;i--){const {kind,through,into}=joints[i],p=own.get(through)!.parent,q=own.get(into[0])!.parent;if(kind==='edge'&&p!==q&&paired.has(pair(p,q)))joints.splice(i,1);}
+    const held=new Set(joints.flatMap(j=>j.kind==='edge'?j.into:[]));
+    // 0.8.72: en un esquinero, el lateral del otro costado mira al frente y sigue siendo un lateral.
+    for(let i=joints.length-1;i>=0;i--){const {kind,through}=joints[i];if(kind==='edge'&&fronts.has(through)&&!CARCASS.test(pieceName(own.get(through)!.row.p.name))&&!held.has(through)&&!plinth(own.get(through)!)&&!BACK.test(own.get(through)!.row.p.name))joints.splice(i,1);}
     if(amounts.drawerFront)for(const front of faces){
       const behind=boards.filter(b=>drawers.has(b.id)&&Math.abs(size(front.box[b.thin])-front.p.dimensions[2])<=PLANE&&AXES.every(o=>o===b.thin||overlap(front.box[o],b.row.box[o])>=.6*size(b.row.box[o]))
         &&Math.min(Math.abs(front.box[b.thin][0]-b.row.box[b.thin][1]),Math.abs(b.row.box[b.thin][0]-front.box[b.thin][1]))<=FRONT_GAP);

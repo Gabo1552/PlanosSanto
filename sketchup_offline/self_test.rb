@@ -896,7 +896,8 @@ module PlanosSanto
         lambda do
           scope=analyze.recovery_scope;moved=scope.merge(sizes:scope[:sizes].transform_values { |size| size.map { |n| n+100 } })
           found=find.call(moved);verify(found && found['kind']=='changed','Con el mueble de otra medida, la copia no pide confirmación.')
-          store.call('despues').saved(path);verify(find.call(analyze.recovery_scope).nil?,'Después de guardar, la copia sigue apareciendo.');nil
+          back=find.call(scope);verify(back && back['kind']=='own','Con las medidas de antes, la copia ya no vuelve sola.')
+          store.call('despues').saved(path);verify(find.call(scope).nil?,'Después de guardar, la copia sigue apareciendo.');nil
         end
       ]
     end

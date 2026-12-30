@@ -56,7 +56,32 @@ class RecoveryStoreTest < Minitest::Test
   def test_furniture_with_other_measures_asks_instead_of_coming_back_alone_or_vanishing
     keep;copy=find(sizes:{'1/11'=>[1,1,1],'1/12'=>[2,2,2]});assert_equal ['changed',[M1]],copy.values_at('kind','furniture')
     assert_equal 'own',find(sizes:ONLY1.merge('1/11'=>[1,1,1]))['kind']
-    @store.decline(KEY,'changed',KEY);assert_empty files
+    find(sizes:{'1/11'=>[1,1,1],'1/12'=>[2,2,2]});@store.decline(KEY,'changed',KEY);assert_empty files
+  end
+  # 0.8.72: mientras el aviso espera, lo nuevo se copia aparte y guardar la guía no responde la pregunta.
+  def test_the_question_about_other_measures_waits_while_new_edits_are_copied
+    other_size={'1/11'=>[1,1,1],'1/12'=>[2,2,2]};new=self.class.furniture('1','Nuevo');keep;find(sizes:other_size)
+    keep(furniture:[new],sizes:other_size)
+    assert_equal ['own',[new]],find(sizes:other_size).values_at('kind','furniture')
+    @store.saved(KEY);assert_equal ['changed',[M1]],find(sizes:other_size,revision:3).values_at('kind','furniture')
+    @store.take(KEY,'changed',KEY,KEY,'bajo.skp');assert_nil find(sizes:other_size,revision:3);assert_empty files
+    # Si se deshizo el cambio de medidas, vuelve sola.
+    keep;find(sizes:other_size);assert_equal ['own',[M1]],find.values_at('kind','furniture');assert_equal 1,files.length
+  end
+  # 0.8.72: el SKP es de antes de dibujar todo lo editado: se avisa y lo que se edite acá no pisa lo que espera al autoguardado.
+  def test_a_file_without_any_of_its_furniture_keeps_the_copy_for_the_autosave
+    keep(furniture:[M2]);only2=SIZES.select { |id,_| id.start_with?('2/') }
+    absent=find;assert_equal ['absent',1,[],KEY],absent.values_at('kind','missing','furniture','from')
+    keep(sizes:ONLY1);autosave=lambda { find(key:'c:/obra/autosave_bajo.skp',roots:%w[2],sizes:only2) }
+    assert_equal ['other',[M2]],autosave.call.values_at('kind','furniture')
+    @store.saved(KEY);assert_equal [M2],autosave.call['furniture'];assert_nil find(revision:3)
+    @store.drop(KEY);keep(furniture:[M2]);find;@store.decline(KEY,'absent',KEY);assert_empty files
+  end
+  # 0.8.72: un mueble borrado del modelo sigue en la copia con las medidas que tenía: el archivo todavía lo tiene.
+  def test_furniture_deleted_from_the_model_keeps_its_sizes_in_the_copy
+    keep(furniture:[M1,M2]);keep(furniture:[M1,M2],sizes:ONLY1)
+    copy=find(roots:%w[1 2],sizes:SIZES);assert_equal ['own',2],[copy['kind'],copy['furniture'].length]
+    assert_equal 'changed',find(roots:%w[1 2],sizes:SIZES.merge('2/11'=>[1,1,1],'2/12'=>[1,1,1]))['kind']
   end
   def test_a_furniture_and_the_one_that_contains_it_never_come_back_together
     inner={'id'=>'1/5','pieces'=>[{'id'=>'1/5/7','name'=>'Frente','code'=>'P01'}],'notes'=>[]}
@@ -113,8 +138,9 @@ class RecoveryStoreTest < Minitest::Test
     assert_equal 'own',find(other,key:'sin:d',path:'',roots:%w[2 2/11],sizes:SIZES.select { |id,_| id.start_with?('2/') })['kind']
     assert_nil find(other,key:'sin:e',path:'',sizes:{'1/11'=>[1,2,3]})
   end
-  def test_none_of_its_furniture_in_the_model_means_no_offer
-    keep;assert_nil find(roots:%w[9],sizes:{'9'=>[1,1,1]})
+  def test_none_of_its_furniture_in_the_model_only_warns
+    assert_nil find(roots:%w[9],sizes:{'9'=>[1,1,1]})
+    keep;assert_equal ['absent',[]],find(roots:%w[9],sizes:{'9'=>[1,1,1]}).values_at('kind','furniture')
   end
   def test_a_cut_or_edited_copy_is_ignored
     keep;target=files.first;text=File.binread(target)

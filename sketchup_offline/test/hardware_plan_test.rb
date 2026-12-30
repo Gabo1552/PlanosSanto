@@ -181,6 +181,22 @@ class HardwarePlanTest < Minitest::Test
     short=[box('9/1','Lateral',[18,250,720],[0,0,0]),box('9/2','Lateral',[18,250,720],[582,0,0]),box('9/3','Fondo',[600,3,720],[0,250,0])]
     assert_match(/no entra una corredera de 300/,refused('drawer',box('9/4','Frente',[596,18,300],[2,-18,2]),short))
   end
+  # 0.8.72: lo escrito a mano que ya no sirve se dice antes del clic que lo borra.
+  def test_what_was_typed_and_no_longer_fits_is_said
+    leaf=box('9/4','Puerta',[596,18,716],[2,-18,2]);old={'9/4'=>{'heights'=>[100,300,600]}}
+    assert_equal 'Cambió la puerta y las alturas escritas ya no sirven; van las automáticas.',P.build('door','9/4',body+[leaf],setups:old)[:note]
+    guide={'9/4'=>{'pieceId'=>'9/4','side'=>'left','heights'=>[150,600]}}
+    assert_match(/van las de la guía/,P.build('door','9/4',body+[leaf],setups:old,saved:guide)[:note])
+    assert_nil P.build('door','9/4',body+[leaf],setups:{'9/4'=>{'heights'=>[]}})[:note]
+    front=box('9/5','Frente cajón',[596,18,300],[2,-18,2])
+    assert_match(/Cambió el frente y la altura escrita ya no sirve/,P.build('drawer','9/5',body+[front],setups:{'9/5'=>{'height'=>900}})[:note])
+    lift=box('9/6','Puerta',[596,18,396],[2,-18,320]);roof=box('9/7','Techo',[564,560,18],[18,0,702])
+    assert_match(/Cambió la puerta y el lugar elegido para el pistón/,P.build('piston','9/6',body+[lift,roof],setups:{'9/6'=>{'lift'=>true,'pistonAt'=>[900,80]}})[:note])
+  end
+  def test_a_loose_drawer_still_uses_its_own_box
+    loose=[box('8/1','Frente cajón',[500,18,200],[0,-18,0]),box('8/2','Lateral',[15,450,160],[10,0,20]),box('8/3','Lateral',[15,450,160],[475,0,20])]
+    assert_equal [31.25,468.75],P.build('drawer','8/1',loose)[:placements].map { |p| p['matrix'][12] }.sort
+  end
   def test_a_loose_leaf_opens_toward_the_eye
     leaf=box('4','Puerta',[500,18,2000],[0,0,0])
     [[[0.0,-1.0,0.0],[0.0,18.0]],[[0.0,1.0,0.0],[500.0,0.0]]].each do |eye,origin|

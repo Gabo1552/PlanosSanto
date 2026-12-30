@@ -31,7 +31,7 @@ describe('posiciones para agujerear',()=>{
   it.each(['recto','corrido','girado'] as const)('la que abre hacia arriba: cazoletas, pistones y techo, %s',key=>{
     const [lift]=plan(torre(place[key])).lifts;
     // 896 de ancho: dos bisagras a 110 de las puntas. Pistón: a 12 de cada lateral. Techo: arranca en 18 y la puerta en 2.
-    expect(lift.holes).toMatchObject({widthMm:896,cups:[110,786],ends:[28,868],roof:{panelId:'T/t',width:864,depth:560,front:37,at:[94,770]}});
+    expect(lift.holes).toMatchObject({widthMm:896,cups:[110,786],ends:[28,868],roofs:[{panelId:'T/t',width:864,depth:560,front:37,at:[94,770]}]});
     // 238 por debajo del techo (1382).
     expect(lift.holes.pistons.map(b=>[b.panelId,b.face,b.height,b.front])).toEqual([['T/li','right',1144,25],['T/ld','left',1144,25]]);
   });

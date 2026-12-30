@@ -16,7 +16,10 @@ describe('puerta ancha: cuántas hojas y de qué ancho',()=>{
     expect(splitLeaves(1000,600,0)).toEqual({count:2,leaf:500});
   });
   it('una sola hoja de 1650 va en 3, con un divisor para la del medio',()=>{
-    expect(of([...body(1656),door('a',1650,3)],only(null,600))).toEqual([]); // Más de 1,3 veces más ancha que alta: abre hacia arriba.
+    // 0.8.72: también en un bajo de 714 de alto. Solo una puerta baja (hasta 500) más ancha que alta se toma como que abre hacia arriba.
+    expect(of([...body(1656),door('a',1650,3)])).toEqual(['a: 1650 de ancho de hoja; hasta 600. Van 3 de 548, con un divisor para la del medio']);
+    expect(of([...body(956),door('a',950,3)])).toEqual(['a: 950 de ancho de hoja; hasta 600. Van 2 de 473,5']);
+    expect(of([...body(906),board('M/a','Puerta',[900,18,396],[3,-18,3])])).toEqual([]);
     const tall=board('M/a','Puerta',[1650,18,1400],[3,-18,3]);
     expect(of([...body(1656),tall])).toEqual(['a: 1650 de ancho de hoja; hasta 600. Van 3 de 548, con un divisor para la del medio']);
   });

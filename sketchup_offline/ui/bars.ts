@@ -57,7 +57,9 @@ export function barFicha(ficha:string,name:string,section:readonly [number,numbe
 }
 /** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, el del taller. */
 export function barLength(ficha?:{name:string;lengthMm?:number|null}|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
-  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name)),said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:0);
+  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name));
+  // 0.8.72: «Perfil J 6000mm»: un solo número de cuatro cifras.
+  const plain=[...new Set(ficha&&!metres?fold(ficha.name).match(/(?<![\d.,a-z])[1-7]\d{3}(?!\d|[.,]\d)(?=\s*(?:mm)?(?![a-z0-9]))/g)||[]:[])],said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:plain.length===1?Number(plain[0]):0);
   return said>=1000&&said<=7000?said:usual;
 }
 

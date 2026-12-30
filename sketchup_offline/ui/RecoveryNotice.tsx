@@ -6,6 +6,6 @@ export default function RecoveryNotice({state,busy,onRecover,onDiscard,onClose}:
   const {copy,done}=state;
   return <div className="model-missing" role="status" aria-label="Cambios recuperados"><span>{done?recoveredText(copy):offerText(copy)}</span>
     <span className="model-missing-actions">{done?<><button type="button" onClick={onClose}>Entendido</button><button type="button" className="quiet" disabled={busy} onClick={onDiscard}>Descartar</button></>
-      :<><button type="button" disabled={busy} onClick={onRecover}>Recuperar</button><button type="button" className="quiet" disabled={busy} onClick={onDiscard}>{copy.kind==='other'?'No son de este archivo':'Descartar'}</button></>}</span>
+      :<>{copy.kind==='absent'?<button type="button" onClick={onClose}>Entendido</button>:<button type="button" disabled={busy} onClick={onRecover}>Recuperar</button>}<button type="button" className="quiet" disabled={busy} onClick={onDiscard}>{copy.kind==='other'?'No son de este archivo':'Descartar'}</button></>}</span>
   </div>;
 }
