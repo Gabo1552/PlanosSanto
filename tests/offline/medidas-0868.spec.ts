@@ -70,7 +70,7 @@ test('los límites se editan, un campo vacío no controla y quedan para la próx
  await field('Luz de un estante').fill('ocho');await expect(field('Luz de un estante')).toHaveAttribute('aria-invalid','true');await field('Luz de un estante').blur();await expect(field('Luz de un estante')).toHaveValue('700');
  await field('Luz de un estante').fill('');await field('Luz de un estante').press('Enter');await expect(issues(page)).toHaveCount(0);
  expect(await axe(page,'.measures')).toEqual([]);await page.setViewportSize({width:1536,height:864});await panel(page).scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('limites-1536.png')});
- await page.setViewportSize({width:440,height:900});await panel(page).scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('limites-440.png')});
+ await page.setViewportSize({width:440,height:900});await panel(page).scrollIntoViewIfNeeded();await page.waitForTimeout(400);await page.screenshot({path:info.outputPath('limites-440.png')});
  await page.reload();await rail(page,'Muebles').click();await expect(page.getByLabel('Nombre P01',{exact:true}).or(page.getByRole('button',{name:/^Generar guías? /}))).toBeVisible();
  if(!await panel(page).isVisible())await generate(page);
  await expect(panel(page)).toContainText('Todo dentro de los límites');await edit.click();await expect(field('Luz de un estante')).toHaveValue('');await expect(field('Luz entre frentes')).toHaveValue('4');

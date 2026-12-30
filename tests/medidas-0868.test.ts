@@ -46,15 +46,36 @@ describe('Medidas del taller',()=>{
     // Un divisor bajo no divide.
     expect(of([...body(1000),board('M/d','Divisor',[18,562,200],[491,0,18])],only('bay'))).toHaveLength(1);
   });
+  it('ancho: cada módulo por su piso, sin mezclar vecinos, apilados ni huecos',()=>{
+    const at=(wide:number,tall:number,x:number,id:string,z=0)=>body(wide,tall,x,id).map(n=>({...n,id:`M/${n.id.replace('/','')}`,transform:n.transform.map((v,i)=>i===14?v+z:v)}));
+    const divider=(id:string,x:number,tall=684,z=18)=>board(`M/${id}`,'Divisor',[18,562,tall],[x,0,z]),widths={...MEASURE_DEFAULTS,span:null};
+    // Una torre pegada a un bajo de 1800 no lo tapa, y dos costados altos no juntan tres módulos.
+    expect(of([...at(600,2100,1800,'T'),...at(1800,720,0,'B'),divider('d1',591),divider('d2',1191)],widths)).toEqual(['module Bli+Bld: el módulo mide 1800 de ancho; hasta 1200, partilo en módulos']);
+    expect(of([...[0,1,2].flatMap(i=>at(600,720,18+i*600,`N${i}`)),board('M/c1','Costado',[18,580,2100],[0,0,0]),board('M/c2','Costado',[18,580,2100],[1818,0,0])],widths)).toEqual([]);
+    // La división de la baulera no divide el cuerpo de abajo.
+    expect(of([...at(1000,1200,0,'A'),...at(1000,700,0,'S',1200),divider('d',491,664,1218)],widths)).toEqual(['bay Ali+Ald: 1000 de ancho sin división; hasta 900']);
+    // El hueco de la cocina y el de las piernas tienen tapa pero no piso.
+    expect(of([...at(600,720,0,'I'),...at(600,720,1200,'D')],widths)).toEqual([]);
+    expect(of([...at(400,720,0,'I'),...at(400,720,1400,'D'),board('M/tapa','Tapa',[1800,600,18],[0,-20,720])],widths)).toEqual([]);
+    // Un divisor en dos tramos, cortado por un estante corrido.
+    expect(of([...body(1000),shelf('e',964,351),divider('d1',491,333,18),divider('d2',491,333,369)],only('bay'))).toEqual([]);
+  });
+  it('ancho: con base y tapa pasantes, y pisos cortados por un divisor entero',()=>{
+    const through=(wide:number,x:number,id:string)=>[board(`M/${id}b`,'Base',[wide,580,18],[x,0,0]),board(`M/${id}t`,'Tapa',[wide,580,18],[x,0,702]),board(`M/${id}l`,'Lateral',[18,562,684],[x,0,18]),board(`M/${id}r`,'Lateral',[18,562,684],[x+wide-18,0,18])];
+    expect(of([...through(800,0,'a'),...through(800,800,'b')],only('module'))).toEqual([]);
+    expect(of(through(1000,0,'a'),only('bay'))).toEqual(['bay al+ar: 1000 de ancho sin división; hasta 900']);
+    expect(of([0,700,1400].map(x=>board(`M/l${x}`,'Lateral',[18,562,720],[x,0,0])).concat([0,700].map(x=>board(`M/p${x}`,'Piso',[682,562,18],[x+18,0,80]))))).toEqual(['module l0+l1400: el módulo mide 1418 de ancho; hasta 1200, partilo en módulos']);
+  });
   it('espesores: avisa 25 y 30, y no fondos, vidrios, mesadas ni perfiles',()=>{
     expect(of([...body(600),shelf('a',564,200,18,25),shelf('b',564,300,18,25),shelf('c',564,450,18,30)],only('thicknesses')))
       .toEqual(['thicknesses c: 30 mm de espesor; se usa 18 o 36','thicknesses a+b: 25 mm de espesor; se usa 18 o 36']);
-    expect(of([...body(600),board('M/v','Estante vidrio',[564,500,8],[18,0,300]),board('M/m','Mesada',[600,600,30],[0,-20,720]),board('M/g','Perfil gola',[564,25,12],[18,0,650])],only('thicknesses'))).toEqual([]);
+    expect(of([...body(600),board('M/v','Estante vidrio',[564,500,8],[18,0,300]),board('M/m','Mesada',[600,600,30],[0,-20,720]),board('M/k','Fondo cajón',[500,500,9],[50,20,100]),board('M/g','Perfil gola',[564,25,12],[18,0,650])],only('thicknesses'))).toEqual([]);
     expect(of([...body(600)],only('thicknesses',[15]))).toHaveLength(1);
   });
   it('puerta ancha: no cuenta las corredizas ni las que abren hacia arriba',()=>{
     expect(of([...body(828),door('a',825,1)])).toEqual(['door a: 825 de ancho de hoja; hasta 600']);
     expect(of([...body(828),door('a',600,1)],only('door'))).toEqual([]);
+    expect(of([...body(900),door('a',894,3,'Puerta basculante')],only('door'))).toEqual([]);
     expect(of([...body(828),door('a',825,1,'Puerta corrediza')])).toEqual([]);
     expect(of([...body(1200),door('a',620,0),door('b',620,580,'Puerta',-40)],only('door'))).toEqual([]);
     expect(of([...body(900,400),door('a',894,3,'Puerta',-18,394)],only('door'))).toEqual([]);
@@ -73,6 +94,7 @@ describe('Medidas del taller',()=>{
   it('una puerta de marco y panel es una sola',()=>{
     const frame=[board('M/l1','Puerta larguero izq',[60,18,700],[0,-18,0]),board('M/l2','Puerta larguero der',[60,18,700],[340,-18,0]),board('M/t1','Puerta travesaño',[280,18,60],[60,-18,0]),board('M/t2','Puerta travesaño',[280,18,60],[60,-18,640]),board('M/v','Puerta panel',[280,6,580],[60,-12,60])];
     expect(of([...body(400,700),...frame])).toEqual([]);
+    expect(of([...body(400,700),...frame.map(n=>({...n,name:n.name.replace('Puerta','Frente cajón')}))])).toEqual([]);
   });
   it('gira, corre y espeja sin cambiar el resultado',()=>{
     const all=[...body(1000),shelf('e',964,350),door('a',497,0),door('b',497,499)],expected=of(all);

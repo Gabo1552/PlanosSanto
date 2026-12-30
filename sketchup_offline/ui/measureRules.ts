@@ -19,9 +19,12 @@ export type MeasureIssue={rule:MeasureField;/** Las piezas que hay que mirar, de
 
 /** `slack`: lo que puede pasarse sin avisar; `gapSlack`: de más o de menos entre frentes; `gapMax`: más separados no son vecinos (una gola, un
  * divisor a la vista); `thin`: hasta ahí es un fondo o un vidrio; `narrow`: más angosto es un perfil o un herraje; `stiff`: un
- * estante así de grueso no se controla; `upright`: parte del alto del lateral más alto que tiene que medir un divisor;
+ * estante así de grueso no se controla; `upright`: parte del alto
+ * del lateral que tiene que medir un divisor; `legs`: cuánto puede bajar un lateral más que su piso (zócalo o patas); `set`: cuánto puede volar el piso;
  * `flap`: una puerta tantas veces más ancha que alta abre hacia arriba. */
-const RULES={slack:.5,gapSlack:.5,gapMax:12,thin:6,narrow:60,stiff:30,upright:.5,reach:10,touch:1,sliding:120,flap:1.3} as const;
+const RULES={slack:.5,gapSlack:.5,gapMax:12,thin:6,narrow:60,stiff:30,upright:.4,legs:200,set:40,reach:10,touch:1,sliding:120,flap:1.3} as const;
+/** Fondos de más de 6: 9 o 12. */
+const BACK=/(?<![\p{L}])(?:fondos?|respaldos?)(?![\p{L}])/iu,LIFT=/(?<![\p{L}])(?:rebatibles?|basculantes?|volcables?|elevables?|levadizas?)(?![\p{L}])/iu;
 const OTHER_MATERIAL=/(?<![\p{L}])(?:vidrios?|espejos?|cristal(?:es)?|m[aá]rmol|granito|cuarzo|silestone|dekton|mesadas?|aluminio|chapas?|metal(?:es)?|hierro)(?![\p{L}])/iu;
 type Range=readonly [number,number];
 const size=(r:Range)=>r[1]-r[0],overlap=(a:Range,b:Range)=>Math.min(a[1],b[1])-Math.max(a[0],b[0]);
@@ -67,16 +70,26 @@ function shelfSpan(shelf:Row,rows:readonly Row[]):number|null{
   }
   return widest;
 }
-/** Los módulos del mueble, por sus laterales y divisores: dos laterales pegados son dos módulos vecinos. */
+/** Los módulos del mueble. Un módulo es un piso con los paneles que nacen con él: los laterales de sus puntas, vayan apoyados encima
+ * o a los costados, y los divisores. Así no se mezclan un bajo con la torre de al lado, dos cuerpos apilados ni el hueco de la
+ * cocina o de un escritorio, que tienen tapa pero no piso. Dos pisos que comparten un panel son el mismo módulo. */
 function modules(f:Furniture,rows:ReadonlyMap<string,Row>):Row[][]{
-  const places=piecePlaces(f).pieces,standing=[...rows.values()].filter(r=>places.get(r.p.id)?.upright&&standingBoard(r)),tallest=Math.max(0,...standing.map(r=>size(r.box.up)));
+  const {pieces:places,drawers}=piecePlaces(f),all=places.size?[...rows.values()]:[],standing=all.filter(r=>!drawers.has(r.p.id)&&standingBoard(r));
   const found:Row[][]=[];
-  for(const row of standing.filter(r=>size(r.box.up)>=tallest*RULES.upright).sort((a,b)=>a.box.across[0]-b.box.across[0]||a.box.across[1]-b.box.across[1])){
-    const own=found[found.length-1],last=own?.[own.length-1];
-    if(!last||row.box.across[0]-last.box.across[1]<=RULES.touch)found.push([row]);else own.push(row);
+  for(const floor of all.filter(r=>places.has(r.p.id)&&flatBoard(r)&&r.p.dimensions[2]>RULES.thin)){
+    const {box}=floor,[from,to]=box.across;
+    const born=standing.filter(r=>r.box.up[0]>=box.up[0]-RULES.legs&&r.box.up[0]<=box.up[1]+RULES.touch&&size(r.box.up)>=100&&r.box.up[1]>box.up[1]+50&&overlap(r.box.deep,box.deep)>=size(r.box.deep)/2);
+    const inside=born.filter(r=>r.box.across[0]>=from-RULES.touch&&r.box.across[1]<=to+RULES.touch);
+    // Con un lateral apoyado en la punta del piso, el panel de afuera es de otro módulo o una terminación.
+    const side=(left:boolean)=>inside.some(r=>left?r.box.across[0]-from<=RULES.set:to-r.box.across[1]<=RULES.set)?undefined
+      :born.find(r=>Math.abs(left?from-r.box.across[1]:r.box.across[0]-to)<=RULES.touch);
+    const left=side(true),right=side(false),own=[...(left?[left]:[]),...inside,...(right?[right]:[])],tallest=Math.max(0,...own.map(r=>size(r.box.up)));
+    const kept=own.filter(r=>size(r.box.up)>=tallest*RULES.upright);if(kept.length<2)continue;
+    const shared=found.filter(other=>other.some(r=>kept.includes(r)));
+    for(const other of shared)found.splice(found.indexOf(other),1);
+    found.push([...new Set([...shared.flat(),...kept])].sort((a,b)=>a.box.across[0]-b.box.across[0]||a.box.across[1]-b.box.across[1]));
   }
-  // Una placa pegada a un lateral (un regrosado) no es un módulo.
-  return found.filter(own=>own.length>1);
+  return found;
 }
 
 function check(f:Furniture,limits:MeasureLimits):MeasureIssue[]{
@@ -85,7 +98,7 @@ function check(f:Furniture,limits:MeasureLimits):MeasureIssue[]{
   const nameOf=(id:string)=>f.naming?.bases.find(b=>b.id===id)?.base??rows.get(id)?.p.name??'';
   const {span,bay,module,door,gap,thicknesses}=limits;
   if(thicknesses)issues.push(...together('thicknesses',all.filter(({p})=>p.dimensions[2]>RULES.thin&&p.dimensions[1]>=RULES.narrow&&p.dimensions[1]>=3*p.dimensions[2]
-    &&!thicknesses.some(value=>Math.abs(value-p.dimensions[2])<=RULES.slack)&&!OTHER_MATERIAL.test(nameOf(p.id))).map(({p})=>({ids:[p.id],value:p.dimensions[2]})),
+    &&!thicknesses.some(value=>Math.abs(value-p.dimensions[2])<=RULES.slack)&&!OTHER_MATERIAL.test(nameOf(p.id))&&!(p.dimensions[2]<15&&BACK.test(nameOf(p.id)))).map(({p})=>({ids:[p.id],value:p.dimensions[2]})),
     value=>`${measureText(value)} mm de espesor; se usa ${listed(thicknesses.map(measureText),'o')}`));
   if(bay!==null||module!==null)for(const own of modules(f,rows)){
     const wide=own[own.length-1].box.across[1]-own[0].box.across[0],tooWide=module!==null&&over(wide,module);
@@ -97,14 +110,16 @@ function check(f:Furniture,limits:MeasureLimits):MeasureIssue[]{
   if(span!==null)issues.push(...together('span',shelfCandidates(f).flatMap(({piece})=>{const free=shelfSpan(rows.get(piece.id)!,all);return free!==null&&over(free,span)?[{ids:[piece.id],value:free}]:[];}),
     value=>`${measureText(value)} de luz sin apoyo; hasta ${measureText(span)}`));
   if(door===null&&gap===null)return issues;
-  // Puertas y frentes de cajón por su nombre; una puerta de varias piezas se mide entera.
-  const doors=all.filter(r=>hardwareRole(nameOf(r.p.id))==='door').map(r=>r.p.id),sets=doorSets(f,doors,nameOf),inSet=new Set(sets.flat());
-  const union=(ids:string[],kind:'door'|'drawer')=>{const boxes=ids.map(id=>rows.get(id)!.box),join=(axis:'up'|'across'|'deep'):Range=>[Math.min(...boxes.map(b=>b[axis][0])),Math.max(...boxes.map(b=>b[axis][1]))];return {ids,kind,up:join('up'),across:join('across'),deep:join('deep')};};
-  const fronts=[...sets.map(ids=>union(ids,'door')),...doors.filter(id=>!inSet.has(id)).map(id=>union([id],'door')),...all.filter(r=>hardwareRole(nameOf(r.p.id))==='drawer').map(r=>union([r.p.id],'drawer'))]
-    .filter(front=>size(front.deep)<=60);
+  // Puertas y frentes de cajón por su nombre; los de varias piezas (marco y panel) se miden enteros.
+  const fronts=(['door','drawer'] as const).flatMap(kind=>{
+    // doorSets reconoce las partes por lo que sigue a «Puerta»: «Frente cajón larguero izq» se lee igual.
+    const ids=all.filter(r=>hardwareRole(nameOf(r.p.id))===kind).map(r=>r.p.id),part=(id:string)=>kind==='door'?nameOf(id):nameOf(id).replace(/^.*?(?:frentes?|ftes?)(?:\s+(?:de\s+)?caj[oó]n(?:es)?)?\s*/iu,'Puerta ');
+    const sets=doorSets(f,ids,part),inSet=new Set(sets.flat());
+    return [...sets,...ids.filter(id=>!inSet.has(id)).map(id=>[id])].map(own=>{const boxes=own.map(id=>rows.get(id)!.box),join=(axis:'up'|'across'|'deep'):Range=>[Math.min(...boxes.map(b=>b[axis][0])),Math.max(...boxes.map(b=>b[axis][1]))];return {ids:own,kind,up:join('up'),across:join('across'),deep:join('deep')};});
+  }).filter(front=>size(front.deep)<=60);
   // Corrediza por el nombre o porque pasa por delante o por detrás de otra hoja.
   const slides=(a:typeof fronts[number])=>a.ids.some(id=>slidingDoor(nameOf(id)))||fronts.some(b=>b!==a&&b.kind==='door'&&overlap(a.across,b.across)>10&&overlap(a.up,b.up)>size(a.up)/2&&overlap(a.deep,b.deep)<=0&&-overlap(a.deep,b.deep)<=RULES.sliding);
-  if(door!==null)issues.push(...together('door',fronts.filter(a=>a.kind==='door'&&size(a.across)<=RULES.flap*size(a.up)&&over(size(a.across),door)&&!slides(a)).map(a=>({ids:[a.ids[0]],value:size(a.across)})),
+  if(door!==null)issues.push(...together('door',fronts.filter(a=>a.kind==='door'&&size(a.across)<=RULES.flap*size(a.up)&&over(size(a.across),door)&&!slides(a)&&!a.ids.some(id=>LIFT.test(nameOf(id)))).map(a=>({ids:[a.ids[0]],value:size(a.across)})),
     value=>`${measureText(value)} de ancho de hoja; hasta ${measureText(door)}`));
   if(gap!==null){
     const pairs:{ids:string[];value:number}[]=[];

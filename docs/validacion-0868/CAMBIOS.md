@@ -26,13 +26,15 @@ Compara cada mueble dibujado con los límites del taller, antes de cortar. **Sol
 
 - **Ancho de una puerta, 600:** el criterio del taller dice que 825 es demasiado y 550 está bien; el número exacto es una propuesta.
 - **Tolerancia de 0,5 mm** en todos los controles.
-- Un divisor cuenta si mide al menos la mitad del alto del lateral.
+- Un divisor cuenta si mide al menos el 40 % del alto del lateral.
+- Un módulo es un piso con sus laterales y divisores. Así no se mezclan un bajo con la torre de al lado, dos cuerpos apilados ni el hueco de la cocina o de un escritorio.
 
 ## Límites conocidos
 
 - Puertas y frentes de cajón se reconocen por el nombre. Sin nombre, no se controlan ni su ancho ni su luz.
+- Un mueble sin piso no tiene control de ancho.
 - No controla el ancho de corredizas ni de puertas que abren hacia arriba.
-- No controla estantes de 30 mm o más, dobles o con un listón a lo largo, ni fondos, vidrios, mesadas y metales.
+- No controla estantes de 30 mm o más, dobles o con un listón a lo largo, ni fondos finos, vidrios, mesadas y metales.
 - La luz se mira entre frentes del mismo mueble, no entre dos muebles vecinos.
 - Los límites y los avisos dados por buenos quedan en la computadora, no en el SKP.
 

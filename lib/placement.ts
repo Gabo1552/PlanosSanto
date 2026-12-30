@@ -17,6 +17,8 @@ export type PiecePlace={height?:number;left?:number;
   /** An upright panel, and whether it stands between the two laterals. */
   upright:boolean;divider:boolean};
 export type Places={pieces:ReadonlyMap<string,PiecePlace>;
+  /** 0.8.68: pieces of a drawer box. They have no place. */
+  drawers:ReadonlySet<string>;
   /** Legs or a zócalo lift the lowest board. */
   raised:boolean;
   /** Doors that hang below the body: the total height counts them and these heights do not. */
@@ -34,7 +36,7 @@ export function piecePlaces(f:Furniture):Places{
   const places=measure(f,away);cache.set(f.pieces,{key,places});return places;
 }
 function measure(f:Furniture,away:boolean):Places{
-  const pieces=new Map<string,PiecePlace>(),none:Places={pieces,raised:false,hangingDoors:false};
+  const pieces=new Map<string,PiecePlace>(),none:Places={pieces,drawers:new Set(),raised:false,hangingDoors:false};
   const envelope=furnitureEnvelope(f),orientation=proposeOrientation(f);
   // An oblique group whose front was never marked: nobody said which way is up.
   if(!envelope||orientation.askUp)return none;
@@ -72,7 +74,7 @@ function measure(f:Furniture,away:boolean):Places{
     if(place.height!==undefined||place.left!==undefined)pieces.set(r.p.id,place);
   }
   const boards=body.filter(r=>flat(r)&&slab(r.p));
-  return {pieces,raised:boards.length>0&&low(boards,'up')-base>=RAISED,hangingDoors:low(rows,'up')<base-FLUSH};
+  return {pieces,drawers,raised:boards.length>0&&low(boards,'up')-base>=RAISED,hangingDoors:low(rows,'up')<base-FLUSH};
 }
 /** Pieces of a drawer box: it hangs from its runners, so the height of its boards is not an assembly measure. */
 function drawerPieces(f:Furniture,orientation:Parameters<typeof nameSuggestions>[1]):Set<string>{
