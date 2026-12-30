@@ -6,7 +6,7 @@ import {Matrix4,Vector3} from 'three';
 import {bounds,plainMm,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
-import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,hingeCount,hingeSideOf,roofOf,setupOf,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonSides,type RunnerType} from './hardwareModel';
+import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,hingeCount,hingeSideOf,leafSize,pistonLoad,roofOf,setupOf,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
 
 /** Bisagra: cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas (criterio del taller, 0.8.61); en puertas chicas se acercan hasta `endMarginMinMm`. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
@@ -57,7 +57,7 @@ export type DoorHinges={pieceId:string;name:string;code:string;suggested:HingeSi
  * puerta que abre hacia arriba (`at`, las puntas del pistón desde el canto de arriba; null si no entra). */
 export type DrawerRunner={pieceId:string;name:string;code:string;type:RunnerType;lengthMm:number|null;height:number;automatic:number;custom:boolean;frontMm:number;limits:[number,number];
   /** 0.8.66: lo que la caja no cumple, y dónde se atornilla una oculta: altura desde el canto de abajo del lateral. */issues:string[];screwsMm:number|null};
-export type LiftDoor={pieceId:string;name:string;code:string;hinges:number;pistons:PistonSides;at:[number,number]|null;custom:boolean;heightMm:number;codo:HingeElbow|null;codoAuto:HingeElbow|null;issues:string[];parts?:string[]};
+export type LiftDoor={pieceId:string;name:string;code:string;hinges:number;pistons:PistonSides;at:[number,number]|null;custom:boolean;heightMm:number;codo:HingeElbow|null;codoAuto:HingeElbow|null;issues:string[];/** 0.8.67: lo que pesa y la fuerza que lleva cada pistón. */load:PistonLoad;parts?:string[]};
 export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];drawers:DrawerRunner[];lifts:LiftDoor[];notes:string[]};
 
 type Range=[number,number];
@@ -166,8 +166,8 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
   /** 0.8.65: una rebatible: las bisagras en el canto de arriba, según el ancho, y los pistones contra los laterales (`lift` en Ruby). */
   function placeLift(id:string,row:CutlistPiece,r:NonNullable<ReturnType<typeof unionRanges>>,setup:HardwareSetup,parts?:string[]){
     const [bottom,top]=r.alto,inner=r.profundidad[0],doorMm=top-bottom,center=(r.ancho[0]+r.ancho[1])/2,wide=r.ancho[1]-r.ancho[0];
-    const name=parts?doorOf(parts):row.name,custom=!!setup.pistonAt&&pistonFits(setup.pistonAt,doorMm),roof=roofOf(r,f.pieces.flatMap(p=>(parts||[id]).includes(p.id)?[]:[ranges(envelope!,f,p.id)!])),at=custom?setup.pistonAt!:pistonAt(doorMm,roof?.cover),pistons=setup.pistons||'both',count=hingeCount(wide),codoAuto=roof?.codo??null,codo=setup.codo??codoAuto;
-    plan.lifts.push({pieceId:id,name,code:codeOf(row,id),hinges:count,pistons,at,custom,heightMm:round(doorMm,1),codo,codoAuto,issues:pistonIssues(doorMm,codoAuto),...(parts?{parts}:{})});
+    const name=parts?doorOf(parts):row.name,custom=!!setup.pistonAt&&pistonFits(setup.pistonAt,doorMm),roof=roofOf(r,f.pieces.flatMap(p=>(parts||[id]).includes(p.id)?[]:[ranges(envelope!,f,p.id)!])),at=custom?setup.pistonAt!:pistonAt(doorMm,roof?.cover),pistons=setup.pistons||'both',count=hingeCount(wide),codoAuto=roof?.codo??null,codo=setup.codo??codoAuto,load=pistonLoad(leafSize(r),pistons==='both'?2:1,setup.force,custom);
+    plan.lifts.push({pieceId:id,name,code:codeOf(row,id),hinges:count,pistons,at,custom,heightMm:round(doorMm,1),codo,codoAuto,load,issues:[...load.issues,...pistonIssues(doorMm,codoAuto)],...(parts?{parts}:{})});
     if(!at){plan.notes.push(`${name} (${plan.furnitureName}): mide ${plainMm(round(doorMm,1))} mm de alto y no entra un pistón.`);return;}
     const height=top-at[0],near=panels.filter(({id:other,r:p})=>!(parts||[id]).includes(other)&&p.alto[0]<=height&&p.alto[1]>=height&&p.profundidad[1]>=inner-PLACEMENT_RULES.hingeSetbackMm&&p.profundidad[0]<inner-PISTON.sideBack).map(p=>p.r);
     const lefts=near.filter(({ancho:[,face]})=>face<=center&&Math.abs(face-r.ancho[0])<=HARDWARE_RULES.boxGapMm).sort((a,b)=>b.ancho[1]-a.ancho[1]),rights=near.filter(({ancho:[face]})=>face>=center&&Math.abs(face-r.ancho[1])<=HARDWARE_RULES.boxGapMm).sort((a,b)=>a.ancho[0]-b.ancho[0]);

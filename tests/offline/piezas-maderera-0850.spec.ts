@@ -183,7 +183,8 @@ test('Maderera: una ficha incompleta se dice una vez y el botón abre esa ficha 
 test('Piezas: el CSV lleva los herrajes de las piezas que incluye y no sale con un listado sin releer',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist-hardware');await rail(page,'Piezas').click();
  const view=page.locator('section.cutlist'),csvButton=view.getByRole('button',{name:'Exportar CSV',exact:true}),search=view.getByRole('searchbox');
- const files=async()=>(await readdir(info.outputDir)).filter(name=>name.endsWith('.csv')),rows=async()=>(await readFile(info.outputPath((await files())[0]))).toString('utf8').split('\r\n').filter(line=>line.startsWith('Herraje'));
+ // Sin el temporal («.planos-santo-…») que existe un instante mientras se guarda.
+ const files=async()=>(await readdir(info.outputDir)).filter(name=>name.endsWith('.csv')&&!name.startsWith('.')),rows=async()=>(await readFile(info.outputPath((await files())[0]))).toString('utf8').split('\r\n').filter(line=>line.startsWith('Herraje'));
  await expect(csvButton).toBeEnabled();await search.fill('Lateral');await csvButton.click();
  await expect.poll(()=>count('cutlist_csv')).toBe(1);await expect(view.locator('.cutlist-notice')).toBeVisible();expect(await rows()).toEqual([]);
  await search.fill('Puerta');await csvButton.click();await expect.poll(()=>count('cutlist_csv')).toBe(2);await expect.poll(async()=>(await rows()).length).toBeGreaterThan(0);

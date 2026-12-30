@@ -2,7 +2,7 @@
 // y lo agregado a mano de todos los muebles. Lógica pura sobre las mismas líneas que muestra cada tarjeta de Herrajes:
 // cada unidad de una tarjeta va en un renglón y en uno solo.
 import {csvCell} from './cutlistModel';
-import {NO_FICHA,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
+import {NO_FICHA,NO_FORCE,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
 export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[]};
 export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
@@ -39,7 +39,7 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   const named=new Map<string,string[]>();
   for(const item of items.values()){const key=`${item.unit}:${same(item.name)}`;named.set(key,[...(named.get(key)||[]),item.key]);}
   for(const card of cards)for(const line of card.lines)if(!line.ficha)add(card,`nombre:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:line.lengthMm,sku:null,supplier:null,catalogId:null,kind:line.kind,
-    pending:line.unit==='par'&&line.lengthMm==null?['Definir largo']:[line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
+    pending:line.unit==='par'&&line.lengthMm==null?['Definir largo']:[line.warning===NO_FORCE?'Definir fuerza':line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
   for(const card of cards)for(const line of card.manual)if(!line.ficha){
     const known=line.catalogId?[]:named.get(`${line.unit}:${same(line.name)}`)||[],length=line.unit==='par'?lengthIn(line.name):null;
     add(card,known.length===1?known[0]:`${line.catalogId?`archivada:${line.catalogId}`:'nombre'}:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:length,sku:null,supplier:null,catalogId:null,

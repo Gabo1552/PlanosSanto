@@ -135,11 +135,30 @@ class HardwarePlanTest < Minitest::Test
     assert_equal ['hidden 25 a 4',4.0,30.0],plan[:placements][0].then { |p| [p['spec'],p['matrix'][13],p['matrix'][14]] }
     assert_equal 'Tornillos en el lateral: a 67 de abajo, el primero a 37 del frente (Häfele Dynapro)',plan[:drill]
   end
+  # 0.8.67: la fuerza sale del peso y del alto; la misma grilla de la ventana (tests/herrajes-0867.test.ts).
+  def test_the_strut_force_is_the_one_of_the_window
+    rows=JSON.parse(File.read(File.expand_path('../../tests/fixtures/pistones-0867.json',__dir__),encoding:'UTF-8'))
+    assert_operator rows.length,:>,500
+    rows.each do |row|
+      load=P.piston_load(row['size'],row['count'],row['chosen'],row['custom'])
+      assert_equal row.values_at('force','issues'),load.values_at(:force,:issues),row.inspect
+      row['kg'] ? assert_in_delta(row['kg'],load[:kg],1e-5) : assert_nil(load[:kg])
+    end
+  end
+  def test_a_door_too_heavy_says_so_and_the_chosen_force_stays
+    cabinet=[box('9/1','Lateral',[18,300,600],[0,0,0]),box('9/2','Lateral',[18,300,600],[882,0,0]),box('9/3','Techo',[864,300,18],[18,0,582])];leaf=box('9/4','Puerta',[896,18,596],[2,-18,2])
+    plan=P.build('piston','9/4',cabinet+[leaf])
+    assert_match(/\ALa puerta pesa unos 7,2 kg y dos pistones de 150 N sostienen hasta 4,2: hace falta otro elevador\.\z/,plan[:note])
+    assert_equal '2 pistones y 2 bisagras codo 0 arriba',plan[:text]
+    kept=P.build('piston','9/4',cabinet+[leaf],setups:{'9/4'=>{'lift'=>true,'force'=>150}},choice:{'pistons'=>'both'})
+    assert_equal [150,'Pistones de 150 N (puerta de unos 7,2 kg) · Bisagras codo 0'],[kept[:setup]['force'],kept[:drill]]
+    refute P.build('door','9/4',cabinet+[leaf],setups:{'9/4'=>{'lift'=>true,'force'=>150}})[:setup].key?('force')
+  end
   # 0.8.65: una rebatible de alacena: 600 de ancho y 360 de alto, entre dos laterales.
   def test_pistons_join_the_side_panel_and_the_door
     cabinet=[box('9/1','Lateral',[18,300,360],[0,0,0]),box('9/2','Lateral',[18,300,360],[582,0,0]),box('9/3','Techo',[564,300,18],[18,0,342])];leaf=box('9/4','Puerta',[596,18,356],[2,-18,2])
     plan=P.build('piston','9/4',cabinet+[leaf],choice:{'pistons'=>'both'})
-    assert_equal ['2 pistones y 2 bisagras codo 0 arriba',nil,[254.0,80.0]],plan.values_at(:text,:note,:pistonAt)
+    assert_equal ['2 pistones de 60 N y 2 bisagras codo 0 arriba',nil,[254.0,80.0]],plan.values_at(:text,:note,:pistonAt)
     # Puntas: en el lateral a 254 de arriba (238 por debajo del techo) y 25 del frente; en la puerta a 80 y 20. Arranca a 12 del lateral.
     plan[:placements].last(2).zip([30.0,570.0]).each do |p,x|
       m=p['matrix'];tip=(0..2).map { |i| m[12+i]+m[i]*p['lengthMm'] }

@@ -39,7 +39,7 @@ const boards=(page:Page)=>page.getByRole('list',{name:'Materiales y espesores de
 async function txts(page:Page){
  await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
  await page.getByRole('button',{name:'Exportar todos los TXT…'}).click();
- const files=async()=>(await readdir(out,{recursive:true})).map(String).filter(name=>name.endsWith('.txt'));
+ const files=async()=>(await readdir(out,{recursive:true})).map(String).filter(name=>name.endsWith('.txt')&&!name.includes('.planos-santo-'));
  await expect(page.locator('.workshop-live')).toContainText('TXT guardados');await expect.poll(async()=>(await files()).length).toBeGreaterThan(0);await idle(page);
  return Object.fromEntries(await Promise.all((await files()).sort().map(async name=>[name.split('/').pop()!,await readFile(resolve(out,name),'utf8')] as const)));
 }

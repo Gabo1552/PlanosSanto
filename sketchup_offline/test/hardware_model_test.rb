@@ -422,7 +422,7 @@ class HardwareModelTest < Minitest::Test
     before = @model.operations.length
     H.set_setups(@model, @document, { '101/3' => { 'close' => 'soft' } })
     assert_equal before, @model.operations.length, 'Sin cambios no abre operación'
-    [{}, nil, { '101/3' => 1 }, { '101/3' => { 'close' => 'x' } }, { '101/3' => { 'height' => -1 } }, { '101/3' => { 'codo' => 5 } }, { '101/3' => { 'codo' => '9' } }, { '101/3' => { 'otro' => 1 } }, { '101/3' => { 'pistonAt' => [1] } }, { 'no' => { 'close' => 'soft' } }].each do |bad|
+    [{}, nil, { '101/3' => 1 }, { '101/3' => { 'close' => 'x' } }, { '101/3' => { 'height' => -1 } }, { '101/3' => { 'codo' => 5 } }, { '101/3' => { 'codo' => '9' } }, { '101/3' => { 'force' => 90 } }, { '101/3' => { 'force' => 80.0 } }, { '101/3' => { 'otro' => 1 } }, { '101/3' => { 'pistonAt' => [1] } }, { 'no' => { 'close' => 'soft' } }].each do |bad|
       assert_raises(PlanosSanto::ExportError, bad.inspect) { H.set_setups(@model, @document, bad) }
     end
     assert_equal before, @model.operations.length
