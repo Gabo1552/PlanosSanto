@@ -90,6 +90,9 @@
 .hardware-shopping .cutlist-link-button{margin-left:0;padding-left:0;white-space:nowrap}
 .hardware-shopping-detail ul{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;list-style:none;font-size:12px}
 .hardware-shopping-detail li{font-weight:400;white-space:nowrap}
+.hardware-shopping-detail .hardware-cuts{display:grid;gap:2px;margin:6px 0 0;padding:0;list-style:none;font-size:12px}
+.hardware-shopping-detail .hardware-cuts li{white-space:normal}
+.hardware-cuts b{display:inline-block;min-width:56px;font-weight:600}
 .hardware-orphans{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;border-left:4px solid var(--warning-solid);background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
 .hardware-orphans p{flex:1 1 280px;margin:0}
 .hardware-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}

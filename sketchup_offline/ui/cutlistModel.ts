@@ -229,7 +229,7 @@ export const CSV_BASE_HEADER=['Tipo','Material','Espesor material (mm)','No.','D
 export const CSV_EXTRA=['ID mueble','SKU','Unidad','Veta','Canto largo sup','Canto largo inf','Canto ancho izq','Canto ancho der'];
 export const CSV_HEADER=[...CSV_BASE_HEADER,...CSV_EXTRA];
 /** Herraje calculado (hardwareModel.ts), sin depender de ese módulo: lo que necesita el CSV. `unit`: las correderas van por par. */
-export type CsvHardwareLine={name:string;lengthMm:number|null;unit?:'u'|'par';ficha:{name:string;sku?:string|null}|null;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
+export type CsvHardwareLine={name:string;lengthMm:number|null;unit?:'u'|'par';ficha:{name:string;sku?:string|null}|null;/** 0.8.71: un tramo de barra; el SKU de su ficha es el de la barra entera y no se escribe. */bar?:unknown;warning:string|null;sources:{piece:CutlistPiece;quantity:number}[]};
 /** 0.8.41: herraje agregado a mano en el módulo Herrajes (por mueble, sin pieza). 0.8.44: id del mueble y SKU de la ficha.
  * 0.8.50: unidad (las correderas, por par). */
 export type CsvManualLine={name:string;quantity:number;unit?:'u'|'par';furnitureName:string;furnitureId?:string;sku?:string|null};
@@ -293,7 +293,7 @@ export function cutlistCsv(sections:CutlistSection[],edges:CutlistEdgeSection[],
       piece.furnitureId,info.sku||'','u','',...none]);}
   for(const line of hardware){const name=line.ficha?.name||line.name;
     line.sources.forEach(({piece,quantity},index)=>lines.push(['Herraje',name,null,rowLetter(index),`${name} – ${piece.name}`,piece.furnitureName,codeText(piece,99),quantity,
-      line.lengthMm,null,null,'No',line.warning||'',piece.furnitureId,line.ficha?.sku||'',line.unit||'u','',...none]));}
+      line.lengthMm,null,null,'No',line.warning||'',piece.furnitureId,line.bar?'':line.ficha?.sku||'',line.unit||'u','',...none]));}
   // Como los calculados: las letras cuentan dentro de cada herraje (el mismo nombre en varios muebles: A, B…).
   const letters=new Map<string,number>();
   manual.forEach(line=>{const index=letters.get(line.name)??0;letters.set(line.name,index+1);

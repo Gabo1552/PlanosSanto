@@ -5,16 +5,21 @@ import type {Furniture} from '../../lib/model';
 import {piecePlaces} from '../../lib/placement';
 import {frontPieceIds} from '../../lib/scene';
 import {isAdjustable,measured,type Row} from '../../lib/shelfHoles';
-import {hardwareRole,neverOpens,type HardwareCatalogItem,type HardwareLine,type HardwareRoles} from './hardwareModel';
+import {CARCASS_WORDS,pieceName} from './bars';
+import {hardwareRole,isInner,neverOpens,type HardwareCatalogItem,type HardwareLine,type HardwareRoles} from './hardwareModel';
 
-/** Medidas en mm. `hinge`, `runner`, `piston` y `sideBySide` son supuestos a confirmar por el taller. */
-export const SCREW_RULES={assembly:50,sideBySide:30,hardware:15,deep:600,margin:60,shortMargin:40,plinth:4,joinModules:4,perHinge:4,perRunnerPair:12,perPiston:4} as const;
+/** Medidas en mm. `perHinge`, `perRunnerPair`, `perPiston`, `joinModules` y `perDrawerFront` son supuestos a confirmar por el taller.
+ * 0.8.71: `deskShort` y `deskLong`, por cada lado corto y cada lado largo de una tapa de escritorio regrosada (criterio del taller). */
+export const SCREW_RULES={assembly:50,sideBySide:30,hardware:15,deep:600,margin:60,shortMargin:40,plinth:4,joinModules:4,perHinge:4,perRunnerPair:12,perPiston:4,perDrawerFront:4,deskShort:2,deskLong:3} as const;
 /** De esos, los que el taller no confirmó. */
-export const SCREW_GUESSES=`${SCREW_RULES.perHinge} por bisagra, ${SCREW_RULES.perRunnerPair} por par de correderas, ${SCREW_RULES.perPiston} por pistón y ${SCREW_RULES.joinModules} para unir dos módulos`;
+export const SCREW_GUESSES=`${SCREW_RULES.perHinge} por bisagra, ${SCREW_RULES.perRunnerPair} por par de correderas, ${SCREW_RULES.perPiston} por pistón, ${SCREW_RULES.perDrawerFront} por frente de cajón y ${SCREW_RULES.joinModules} para unir dos módulos`;
+/** Entre la caja y su frente puede quedar dibujada una luz chica. */
+const FRONT_GAP=3,/** Una faja de regrosado no es más ancha. */STRIP_MAX=150,RAIL_NAME=/(?<![\p{L}\p{N}])(?:trav(?:esa[nñ]os?)?|list[oó]n(?:es)?|techos?|pisos?)(?![\p{L}\p{N}])/iu,DESK=/(?<![\p{L}\p{N}])escritorios?(?![\p{L}\p{N}])/iu;
 const TOUCH=1,PLANE=.5,THIN=6.5,THICK=40,MIN_RUN=40,STEP=10,PLINTH_MAX=200,REACH=14;
 export type ScrewJoint={
-  /** `edge`: el canto de `into` contra la cara de `through`. `plinth`: el piso sobre la banquina. `modules`: dos módulos cara con cara. */
-  kind:'edge'|'plinth'|'modules';
+  /** `edge`: el canto de `into` contra la cara de `through`. `plinth`: el piso sobre la banquina. `modules`: dos módulos cara con cara.
+   * 0.8.71: `front`: la caja del cajón contra su frente, desde adentro. `desk`: las dos placas de una tapa de escritorio regrosada. */
+  kind:'edge'|'plinth'|'modules'|'front'|'desk';
   through:string;into:string[];
   /** Largo de la unión; 0 en un piso sobre banquina. */
   run:number;count:number;screwMm:number;
@@ -22,7 +27,7 @@ export type ScrewJoint={
   margin:number|null};
 export type ScrewPlan={joints:ScrewJoint[];/** Cantidad por largo, de mayor a menor. */totals:{lengthMm:number;quantity:number}[];
   /** Piezas de las que no se calculan uniones porque están inclinadas. */oblique:string[];/** Uniones donde el de 50 no alcanza: la cara es muy gruesa. */thick:string[];
-  /** Tableros que se dejan afuera por su nombre (una mesada, un vidrio). */skipped:string[];/** Módulos pegados donde el de 30 atraviesa. */thin:[string,string][]};
+  /** Tableros que se dejan afuera por su nombre (una mesada, un vidrio). */skipped:string[];/** Dos placas pegadas donde el de 30 atraviesa. */thin:[string,string][]};
 
 type Axis='up'|'across'|'deep';
 const AXES:Axis[]=['up','across','deep'];
@@ -30,7 +35,7 @@ type Board={row:Row;id:string;thin:Axis;thickness:number;parent:string};
 const STONE='(?:vidrios?|espejos?|cristal(?:es)?|m[aá]rmol(?:es)?|granitos?)(?![\\p{L}\\p{N}])';
 const NOT_BOARD=new RegExp(`(?<![\\p{L}\\p{N}])${STONE}`,'iu'),NOT_CARCASS=/(?<![\p{L}\p{N}])(?:mesadas?|barral(?:es)?|rieles?|riel|perfil(?:es)?|golas?|patas?|led|z[oó]calos? de aluminio)(?![\p{L}\p{N}])/iu;
 /** «Lateral bajo mesada», «Techo led»: manda la primera palabra. Solo queda afuera si dice de qué es: «Estante de vidrio». */
-const CARCASS=/^\s*(?:lateral(?:es)?|costados?|pisos?|bases?|techos?|tapas?|estantes?|repisas?|travesa[nñ]os?|list[oó]n(?:es)?|divisor(?:es|ias?)?|divisi[oó]n(?:es)?|parantes?|fajas?|fondos?|traser[oa]s?|respaldos?|banquinas?|z[oó]calos?|refuerzos?|cenefas?)(?![\p{L}\p{N}])/iu;
+const CARCASS=new RegExp(`^\\s*(?:${CARCASS_WORDS})(?![\\p{L}\\p{N}])`,'iu');
 const MADE_OF=new RegExp(`${CARCASS.source}(?:\\s+\\d+)?\\s+(?:de\\s+|en\\s+)?${STONE}`,'iu');
 /** «Cajonera móvil» o «patas regulables» dicen cómo es el mueble, no la pieza. */
 const OF_UNIT=/(?<![\p{L}\p{N}])(?:(?:cajoneras?|muebles?|m[oó]dulos?|mesas?|islas?|escritorios?|carros?)\s+(?:m[oó]vil(?:es)?|suelt[oa]s?)|patas?\s+(?:regulables?|ajustables?))(?![\p{L}\p{N}])/giu;
@@ -60,13 +65,16 @@ export function jointScrews(run:number):{count:number;margin:number}{
 export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:HardwareRoles={}):ScrewPlan{
   const joints:ScrewJoint[]=[],oblique:string[]=[],skipped:string[]=[],thin:[string,string][]=[],rows=measured(f);
   if(rows){
-    const fronts=new Set(frontPieceIds(f)),drawers=piecePlaces(f).drawers,boards:Board[]=[];
+    const fronts=new Set(frontPieceIds(f)),drawers=piecePlaces(f).drawers,boards:Board[]=[],faces:Row[]=[];
     for(const row of rows.values()){
       const {id,name,dimensions}=row.p,[long,wide,thickness]=dimensions;
-      if((roles[id]&&roles[id]!=='none')||hardwareRole(name)||neverOpens(name)||NAMED_LOOSE.test(name.replace(OF_UNIT,''))||isAdjustable(f,id))continue;
+      // 0.8.71: el frente de cajón se atornilla a su caja; la delantera de la caja («Del Caj») es un tablero más.
+      const inner=isInner(name)&&drawers.has(id)&&roles[id]!=='drawer';
+      if(roles[id]?roles[id]==='drawer':hardwareRole(name)==='drawer'&&!inner)faces.push(row);
+      if((roles[id]&&roles[id]!=='none')||(hardwareRole(name)&&!inner)||neverOpens(name)||NAMED_LOOSE.test(pieceName(name).replace(OF_UNIT,''))||isAdjustable(f,id))continue;
       // Ni fondos finos (van con grampas) ni barras y patas.
       if(thickness<=THIN||thickness>THICK||wide<1.5*thickness)continue;
-      if(notBoard(name)){skipped.push(id);continue;}
+      if(notBoard(pieceName(name))){skipped.push(id);continue;}
       const sorted=AXES.map(axis=>[axis,size(row.box[axis])] as const).sort((a,b)=>a[1]-b[1]);
       if([thickness,wide,long].some((value,i)=>Math.abs(value-sorted[i][1])>PLANE)){oblique.push(id);continue;}
       boards.push({row,id,thin:sorted[0][0],thickness,parent:parentOf(id)});
@@ -78,6 +86,8 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
     const plinth=(b:Board)=>b.thin!=='up'&&size(b.row.box.up)<=PLINTH_MAX&&b.row.box.up[0]-base<=TOUCH;
     /** El piso de un mueble tiene algo de ese mueble que sube más que él; la tapa de un mueble bajo, no. */
     const isFloor=(b:Board)=>boards.some(o=>o!==b&&o.parent===b.parent&&o.row.box.up[1]>b.row.box.up[1]+TOUCH&&around(o,b));
+    // La tapa de un escritorio es su tablero horizontal más grande.
+    const area=(b:Board)=>size(b.row.box.across)*size(b.row.box.deep),widest=DESK.test(f.name)||boards.some(b=>DESK.test(b.row.p.name))?Math.max(...boards.filter(b=>b.thin==='up').map(area)):Infinity;
     for(const [i,a] of boards.entries())for(const b of boards.slice(i+1)){
       if(!around(a,b)||drawers.has(a.id)!==drawers.has(b.id)||(drawers.has(a.id)&&a.parent!==b.parent))continue;
       for(const axis of AXES){
@@ -85,6 +95,17 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
         if(Math.abs(planes[1]-planes[0])>TOUCH)continue;
         const others=AXES.filter(o=>o!==axis);if(others.some(o=>overlap(a.row.box[o],b.row.box[o])<=TOUCH))continue;
         if(a.thin===axis&&b.thin===axis){
+          // 0.8.71: la tapa regrosada: 2 por cada lado corto y 3 por cada lado largo; una faja suelta es uno solo de esos lados.
+          if(axis==='up'&&!drawers.has(a.id)&&Math.max(area(a),area(b))>=.9*widest){
+            const main=area(a)>=area(b)?a:b,strip=main===a?b:a,[short,long]=others.map(o=>[size(main.row.box[o]),overlap(main.row.box[o],strip.row.box[o])] as const).sort((p,q)=>p[0]-q[0]);
+            const {deskShort,deskLong}=SCREW_RULES,whole=a.parent===b.parent&&short[1]>=.6*short[0]&&long[1]>=.6*long[0],run=tenth(Math.max(short[1],long[1]));
+            // Ni el techo ni los listones de una cajonera apoyada debajo son un regrosado.
+            if(whole||(strip.row.p.dimensions[1]<=STRIP_MAX&&!RAIL_NAME.test(strip.row.p.name))){
+              if(a.thickness+b.thickness<SCREW_RULES.sideBySide+1.5)thin.push([first.id,second.id]);
+              else if(run>=2*MIN_RUN)joints.push({kind:'desk',through:first.id,into:[second.id],run,count:whole?2*(deskShort+deskLong):long[1]>=short[1]?deskLong:deskShort,screwMm:SCREW_RULES.sideBySide,margin:null});
+              continue;
+            }
+          }
           // Dos caras: módulos que se hermanan. En el mismo grupo es un regrosado, que va con PUR y clavos.
           if(a.parent!==b.parent&&!drawers.has(a.id)&&others.every(o=>overlap(a.row.box[o],b.row.box[o])>=150)){
             if(a.thickness+b.thickness<SCREW_RULES.sideBySide+1.5)thin.push([first.id,second.id]);
@@ -112,6 +133,15 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
     // Lo que tapa el frente (una puerta sin nombre) no recibe tornillos por su cara; un listón metido entre dos laterales, sí.
     const held=new Set(joints.flatMap(j=>j.kind==='edge'?j.into:[])),own=new Map(boards.map(b=>[b.id,b]));
     for(let i=joints.length-1;i>=0;i--){const {kind,through}=joints[i];if(kind==='edge'&&fronts.has(through)&&!held.has(through)&&!plinth(own.get(through)!)&&!BACK.test(own.get(through)!.row.p.name))joints.splice(i,1);}
+    for(const front of faces){
+      const behind=boards.filter(b=>drawers.has(b.id)&&Math.abs(size(front.box[b.thin])-front.p.dimensions[2])<=PLANE&&AXES.every(o=>o===b.thin||overlap(front.box[o],b.row.box[o])>=.6*size(b.row.box[o]))
+        &&Math.min(Math.abs(front.box[b.thin][0]-b.row.box[b.thin][1]),Math.abs(b.row.box[b.thin][0]-front.box[b.thin][1]))<=FRONT_GAP);
+      // Un frente que tapa dos cajas lleva los de cada una.
+      for(const {id,thickness} of behind){
+        if(thickness+front.p.dimensions[2]<SCREW_RULES.sideBySide+1.5)thin.push([id,front.p.id]);
+        else joints.push({kind:'front',through:id,into:[front.p.id],run:0,count:SCREW_RULES.perDrawerFront,screwMm:SCREW_RULES.sideBySide,margin:null});
+      }
+    }
     for(const [through,into] of plinths)joints.push({kind:'plinth',through,into:[...into],run:0,count:SCREW_RULES.plinth,screwMm:SCREW_RULES.assembly,margin:null});
   }
   const byLength=new Map<number,number>(),add=(length:number,quantity:number)=>{if(quantity)byLength.set(length,(byLength.get(length)||0)+quantity);};
@@ -120,7 +150,7 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
   add(SCREW_RULES.hardware,lines.reduce((sum,line)=>sum+line.quantity*(each[line.kind]||0),0));
   const thickness=(id:string)=>rows?.get(id)?.p.dimensions[2]??0;
   return {joints,totals:[...byLength].map(([lengthMm,quantity])=>({lengthMm,quantity})).sort((a,b)=>b.lengthMm-a.lengthMm),oblique,skipped,thin,
-    thick:[...new Set(joints.filter(j=>j.kind!=='modules'&&SCREW_RULES.assembly-thickness(j.through)<=REACH+.5).map(j=>j.through))]};
+    thick:[...new Set(joints.filter(j=>j.screwMm===SCREW_RULES.assembly&&SCREW_RULES.assembly-thickness(j.through)<=REACH+.5).map(j=>j.through))]};
 }
 
 export const screwName=(lengthMm:number)=>`Tornillo autoperforante cabeza 8 × ${lengthMm} mm`;
