@@ -22,7 +22,7 @@ const SQUARE=.5,SIDE=10,PLAY=1,TOUCH=1,PIN=8,WEB=3,MIN_DEEP=100;
 type Range=[number,number];
 type Box={up:Range;across:Range;deep:Range};
 type Flat=readonly [number,number];
-type Row={p:Piece;box:Box;faces:Map<string,(readonly [Flat,Flat,Flat])[]>;points:{up:number;across:number;deep:number}[]};
+export type Row={p:Piece;box:Box;faces:Map<string,(readonly [Flat,Flat,Flat])[]>;points:{up:number;across:number;deep:number}[]};
 export type ShelfHole={height:number;front:number;shelfId:string;drawn:boolean};
 /** What one face of a piece carries. `face`: the side of the furniture it looks to, seen from the front. */
 export type Drilling={panelId:string;face:'left'|'right';width:number;height:number;thickness:number;
@@ -43,7 +43,7 @@ const FIXED=/^(?:pisos?|techos?|tapas?|mesadas?|bases?|travesa[ñn]os?|listones|
 /** The base name, without obra and module: «VF M01 Piso» is a piso. */
 const baseName=(f:Furniture,p:Piece)=>(f.naming?.bases.find(b=>b.id===p.id)?.base??p.name).trim();
 
-function measured(f:Furniture):Map<string,Row>|undefined{
+export function measured(f:Furniture):Map<string,Row>|undefined{
   const envelope=furnitureEnvelope(f);if(!envelope)return undefined;
   const {alto,ancho,profundidad}=envelope.axes;
   return new Map(f.pieces.map(p=>{
@@ -53,12 +53,12 @@ function measured(f:Furniture):Map<string,Row>|undefined{
   }));
 }
 /** A board lying flat and square to the furniture: its three extents are its own measures. */
-function flatBoard({p,box}:Row):boolean{
+export function flatBoard({p,box}:Row):boolean{
   const [a,b]=[p.dimensions[0],p.dimensions[1]],w=size(box.across),d=size(box.deep);
   return p.dimensions[1]>=3*thick(p)&&near(size(box.up),thick(p))&&((near(w,a)&&near(d,b))||(near(w,b)&&near(d,a)));
 }
 /** A board standing square to the front, its thickness across. */
-function standingBoard({p,box}:Row):boolean{
+export function standingBoard({p,box}:Row):boolean{
   const [a,b]=[p.dimensions[0],p.dimensions[1]],h=size(box.up),d=size(box.deep);
   return p.dimensions[1]>=3*thick(p)&&near(size(box.across),thick(p))&&((near(h,a)&&near(d,b))||(near(h,b)&&near(d,a)));
 }
