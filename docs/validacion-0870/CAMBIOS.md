@@ -44,3 +44,7 @@ Cuando una puerta se pasa del límite, el aviso dice en cuántas hojas partirla 
 - No se calculan los tornillos del frente al cajón, los de un regrosado, los de patas ni los de piezas inclinadas (la hoja de armado avisa cuáles).
 - Los tornillos no salen en el CSV de Piezas ni en el paquete de obra.
 
+## Pruebas
+
+- Resultado local: 1174 pruebas unitarias, 465 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.
