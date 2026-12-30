@@ -56,5 +56,5 @@ No agrega pantallas. Corrige las fallas menores o menos frecuentes que la revisi
 
 ## Pruebas
 
-- Resultado local: @U pruebas unitarias, @P de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1268 pruebas unitarias, 471 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.
