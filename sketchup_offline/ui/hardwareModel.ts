@@ -191,7 +191,7 @@ export function unionRanges(list:readonly (Ranges|null)[]):Ranges|null{
  * que se tocan o se tapan; dos puertas vecinas siguen siendo dos: sus largueros van lado a lado y no se unen, un travesaño
  * no se une al larguero de al lado si su punta ya encuentra el propio, y dos hojas enteras solo son una si están pegadas
  * cara con cara. Devuelve los conjuntos de más de una pieza. */
-function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string):string[][]{
+export function doorSets(f:Furniture,doors:readonly string[],nameOf:(id:string)=>string):string[][]{
   if(doors.length<2)return [];
   const envelope=furnitureEnvelope(f);
   const items=doors.flatMap(id=>{
