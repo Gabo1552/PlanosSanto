@@ -11,10 +11,12 @@ class SelfTestTest < Minitest::Test
   # El reloj de la prueba es el de los timers del doble: las esperas no tardan de verdad.
   class Timed < PlanosSanto::SelfTest
     def clock;UI.now;end
+    # 0.8.72: lo construido por build:offline, que trae la página de las cuentas.
+    def initialize(model,folder: File.expand_path('../build/planos_santo',__dir__),**rest);super;end
   end
 
   def setup
-    UI.reset;Sketchup.length_unit=:mm
+    UI.reset;UI::HtmlDialog.silent=UI::HtmlDialog.tamper=nil;Sketchup.length_unit=:mm
     @model=Sketchup.active_model=Sketchup::SelfTestModel.new
     @figure=@model.entities.add_instance(@model.definitions.add('Figura'),Geom::Transformation.new)
   end
@@ -31,8 +33,8 @@ class SelfTestTest < Minitest::Test
     camera=@model.active_view.camera.dup
     test=run_test
     assert_empty test.results.select { |entry| entry.status=='fail' }.map { |entry| [entry.id,entry.detail] }
-    assert_equal ['files'],test.results.select { |entry| entry.status=='skip' }.map(&:id)
-    assert_equal 15,test.results.length
+    assert_empty test.results.select { |entry| entry.status=='skip' }.map(&:id)
+    assert_equal 18,test.results.length
     assert_equal [@figure],@model.entities.to_a
     assert_equal ['Figura'],@model.definitions.map(&:name)
     assert_empty @model.materials.to_a
@@ -57,7 +59,7 @@ class SelfTestTest < Minitest::Test
 
   def test_deshacer_roto_se_ve_en_cada_comprobacion_que_lo_usa
     test=run_test { |model| model.break_undo=true }
-    assert_equal %w[draw sheet edges remove copy names grain hardware watch],failed(test)
+    assert_equal %w[draw sheet edges remove copy names grain hardware lift watch],failed(test)
     assert_match(/Un solo Deshacer no quitó la pieza/,row(test,'draw').detail)
     assert_match(/Quedó: .*Pieza 1/,row(test,'draw').detail)
   end
@@ -68,6 +70,31 @@ class SelfTestTest < Minitest::Test
     setup;UI.repeats=3;test=run_test
     assert_equal once.results.map { |entry| [entry.id,entry.status,entry.detail] },test.results.map { |entry| [entry.id,entry.status,entry.detail] }
     assert_equal operations,@model.operations.map(&:first)
+  end
+
+  # 0.8.72: las cuentas de la ventana salen de la página del RBZ, con las piezas que leyó Ruby.
+  def test_cuentas_de_la_ventana
+    test=run_test;checked=row(test,'window')
+    assert_equal ['pass',nil],[checked.status,checked.detail]
+    assert(checked.notes.any? { |note| note.match?(/Chromium 88\. Compra: .*4 Pata 100 mm/) },checked.notes.inspect)
+    setup;UI::HtmlDialog.tamper=lambda { |json| json.sub('"50":20','"50":18') }
+    test=run_test;assert_equal ['window'],failed(test);assert_match(/Contó tornillos .*18 de 50.*tenían que ser 20 de 50 y 16 de 15/,row(test,'window').detail)
+    setup;UI::HtmlDialog.tamper=lambda { |json| json.sub('[[460,460]]','[[460],[460]]') }
+    test=run_test;assert_match(/de corrediza» salió/,row(test,'window').detail)
+    setup;UI::HtmlDialog.tamper=lambda { |_json| '{"error":"no se pudo leer"}' }
+    test=run_test;assert_match(/no pudo hacer las cuentas: no se pudo leer/,row(test,'window').detail)
+  end
+  def test_ventana_que_no_abre_no_traba_la_prueba
+    UI::HtmlDialog.silent=true
+    test=run_test;assert_equal ['window'],failed(test)
+    assert_match(/no terminó de abrir/,row(test,'window').detail);assert_operator row(test,'window').seconds,:>,20
+    assert_equal 'pass',row(test,'watch').status
+  end
+  def test_pistones_que_no_quedan_en_su_lugar
+    place=PlanosSanto::HardwareModel.method(:brush)
+    moved=lambda { |model,**args| place.call(model,**args.merge(placements:args[:placements].map { |p| p['kind']=='piston' ? p.merge('matrix'=>p['matrix'].dup.tap { |m| m[12]+=5 }) : p })) }
+    test=PlanosSanto::HardwareModel.stub(:brush,moved) { run_test }
+    assert_equal ['lift'],failed(test);assert_match(/quedaron a 35 y 875 mm del costado/,row(test,'lift').detail)
   end
 
   # 0.8.54: con el grupo abierto SketchUp informa la pieza en el mundo.
@@ -118,7 +145,7 @@ class SelfTestTest < Minitest::Test
   def test_sin_materiales_lo_que_depende_no_se_prueba_y_el_resto_si
     test=run_test { |model| model.materials.define_singleton_method(:add) { |_name| raise IOError,"no abre #{Dir.tmpdir}/x" } }
     assert_equal ['materials'],failed(test)
-    assert_equal %w[files sheet edges remove copy grain txt],test.results.select { |entry| entry.status=='skip' }.map(&:id)
+    assert_equal %w[sheet edges remove copy grain txt],test.results.select { |entry| entry.status=='skip' }.map(&:id)
     assert_match(/IOError: no abre <temporales>/,row(test,'materials').detail)
     assert_match(/Depende de «Crear e instalar materiales/,row(test,'txt').detail)
     assert_equal 'pass',row(test,'hardware').status
@@ -128,7 +155,7 @@ class SelfTestTest < Minitest::Test
     other=Sketchup::SelfTestModel.new;test=Timed.new(@model);test.start
     UI.start_timer(1,false) { Sketchup.active_model=other };UI.run
     assert test.finished?
-    assert_equal 15,test.results.length
+    assert_equal 18,test.results.length
     assert_equal ['fail'],test.results.map(&:status).uniq-%w[pass skip]
     assert_empty other.entities.to_a
     assert_empty other.operations
@@ -183,7 +210,7 @@ class SelfTestTest < Minitest::Test
       refute_includes text,Dir.home
       refute_includes text,Dir.tmpdir
       refute_match(/[^\r]\n/,text)
-      assert_match(/14 de 15 comprobaciones pasaron/,UI.messages.last.first)
+      assert_match(/16 de 18 comprobaciones pasaron/,UI.messages.last.first)
       assert_nil PlanosSanto::SelfTest.running
     end
   end

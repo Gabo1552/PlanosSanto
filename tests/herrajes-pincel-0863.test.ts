@@ -69,13 +69,13 @@ describe('Puerta corrediza elegida con la herramienta',()=>{
   it('lleva tirador, no bisagras, y avisa que falta el sistema',()=>{
     const result=computeHardware({pieces:rows},[f],[],roles),of=(kind:string)=>result.lines.filter(line=>line.kind===kind).flatMap(line=>line.sources.flatMap(source=>source.ids));
     expect(of('hinge')).toEqual(['BM/p2']);expect(of('handle')).toEqual(['BM/p1','BM/p2']);
-    expect(result.notes.join()).toContain('las puertas corredizas van sin bisagras');
+    expect(result.notes.join()).toContain('agregá a mano los carros, las guías y los topes');
     expect(planFurniture(f,rows,{},roles).placements.map(item=>item.pieceId)).toEqual(['BM/p2','BM/p2']);
   });
   it('vale también en una pieza sin nombre de puerta y se lee del modelo',()=>{
     const unnamed=rows.map(row=>({...row,name:'Tablero'}));
     expect(hasHardware(unnamed,{})).toBe(false);expect(hasHardware(unnamed,roles)).toBe(true);
-    expect(computeHardware({pieces:unnamed},[f],[],roles).lines.map(line=>line.kind)).toEqual(['handle']);
+    expect(computeHardware({pieces:unnamed},[f],[],roles).lines.map(line=>line.kind)).toEqual(['handle','bar','bar']);
     expect(validRoles({a:'sliding',b:'door',c:'otra'})).toEqual({a:'sliding',b:'door'});
   });
 });

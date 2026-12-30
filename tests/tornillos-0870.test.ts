@@ -4,7 +4,7 @@ import {pieceRows} from '../sketchup_offline/ui/a4Hardware';
 import {computeHardware,type HardwareCatalogItem} from '../sketchup_offline/ui/hardwareModel';
 import {shoppingCsv,shoppingList} from '../sketchup_offline/ui/hardwareShopping';
 import {assemblyPages} from '../sketchup_offline/ui/pdfAssembly';
-import {jointScrews,screwFicha,screwLength,screwPlan,screwsText,SCREW_RULES} from '../sketchup_offline/ui/screws';
+import {jointScrews,screwFicha,screwLength,screwPlan,screwsText} from '../sketchup_offline/ui/screws';
 import {alacena,bajo,board,furnitureOf,placard,place,vestidor} from './fixtures/armadoFixture';
 import {Matrix4} from 'three';
 
@@ -66,7 +66,7 @@ describe('tornillos por unión',()=>{
     expect(total(of(box(560,[board('M/r','Regrosado',[18,560,720],[600,0,0])])))).toBe('8 de 50 mm');
     const unit=(id:string,x:number):RawNode=>({id:`M/${id}`,name:id,kind:'group',transform:new Matrix4().makeTranslation(x,0,0).toArray(),children:box().map(n=>({...n,id:n.id.replace('M/',`M/${id}/`)}))} as unknown as RawNode);
     const plan=screwPlan(of([unit('a',0),unit('b',600)]));
-    expect(screwsText(plan)).toBe('16 de 50 mm · 4 de 30 mm');expect(plan.joints.find(j=>j.kind==='modules')).toMatchObject({through:'M/a/ld',into:['M/b/li'],count:SCREW_RULES.joinModules});
+    expect(screwsText(plan)).toBe('16 de 50 mm · 4 de 30 mm');expect(plan.joints.find(j=>j.kind==='modules')).toMatchObject({through:'M/a/ld',into:['M/b/li'],count:4});
   });
   it('una pieza inclinada queda sin calcular y se dice; una cara de 36 avisa que el de 50 no alcanza',()=>{
     const tilted=screwPlan(of(box(560,[board('M/x','Panel',[300,18,200],[100,100,300],new Matrix4().makeRotationX(.4))])));

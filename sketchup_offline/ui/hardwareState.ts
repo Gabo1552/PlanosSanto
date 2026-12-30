@@ -8,6 +8,7 @@ import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {PART_OF,activeCatalog,hardwareRole,type HardwareCatalogItem,type HardwareChoice,type HardwareRoles,type HardwareSetup,type HardwareSetups} from './hardwareModel';
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
+import {AMOUNTS_CHANGED,savedAmounts,type Amounts} from './amounts';
 
 /** Un pedido de colocar: todo lo de ese mueble. */
 export type PlaceRequest={id:string;placements:HardwarePlacement[]};
@@ -135,7 +136,7 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
 export async function loadA4Hardware(hardwareStatus:()=>Promise<HardwareStatusReply>=defaultHardwareStatus,loadCatalog:()=>Promise<HardwareCatalogItem[]>=defaultLoadCatalog):Promise<A4HardwareSource>{
   // El lado dibujado y, sobre ese, el elegido en esta sesión: los mismos que usa Herrajes.
   const [{roles,setups,sides},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{},sides:{...drawnSides(reply.status),...sessionSides}}),()=>({roles:{},setups:{},sides:{...sessionSides}})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
-  return {roles,catalog,setups,sides};
+  return {roles,catalog,setups,sides,amounts:savedAmounts()};
 }
 /** Lo mismo para la vista previa de la hoja: se lee al mostrarla y otra vez si Deshacer o Rehacer cambian lo elegido. */
 export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=loadA4Hardware){
@@ -144,8 +145,14 @@ export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=
     if(!active)return;
     let live=true;
     const read=()=>{void load().then(next=>{if(live)setValue(next);});};
-    read();window.addEventListener('planos-santo-hardware-changed',read);
-    return()=>{live=false;window.removeEventListener('planos-santo-hardware-changed',read);};
+    read();window.addEventListener('planos-santo-hardware-changed',read);window.addEventListener(AMOUNTS_CHANGED,read);
+    return()=>{live=false;window.removeEventListener(AMOUNTS_CHANGED,read);window.removeEventListener('planos-santo-hardware-changed',read);};
   },[active,load]);
+  return value;
+}
+/** 0.8.72: las cantidades del taller, al día aunque se cambien en otra sección. */
+export function useAmounts():Amounts{
+  const [value,setValue]=useState(savedAmounts);
+  useEffect(()=>{const read=()=>setValue(savedAmounts());window.addEventListener(AMOUNTS_CHANGED,read);return()=>window.removeEventListener(AMOUNTS_CHANGED,read);},[]);
   return value;
 }

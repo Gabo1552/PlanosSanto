@@ -62,11 +62,18 @@ test('los barrales se compran por barra, con los cortes de cada una, y las patas
  await expect(view.getByRole('list',{name:'Cortes de Barral 25 × 25 mm'}).getByRole('listitem')).toHaveText(['Barra 1 1964 · 1000 (sobran 28)','Barra 2 900 (sobran 2096)']);
  expect((await new AxeBuilder({page}).include('section.hardware').analyze()).violations.map(v=>v.id)).toEqual([]);
  for(const [width,height] of [[1366,768],[440,760]]){await page.setViewportSize({width,height});await more.scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);await page.screenshot({path:info.outputPath(`cortes-${width}-SINTETICA.png`)});}
+ // 0.8.72: con barras de 6 m y 3,2 de corte entra todo en una; queda guardado al volver a la sección.
+ await page.setViewportSize({width:1366,height:768});await view.getByRole('button',{name:'Cantidades del taller',exact:true}).click();
+ const amounts=view.getByRole('group',{name:'Cantidades del taller'}),mm=amounts.getByRole('textbox',{name:'Largo de la barra, en mm'}),kerf=amounts.getByRole('textbox',{name:'Lo que come cada corte, en mm'});
+ await mm.fill('6000');await mm.press('Enter');await kerf.fill('3,2');await kerf.press('Tab');await expect(row.locator('.qty')).toHaveText('1 barra');
+ await expect(view.getByRole('list',{name:'Cortes de Barral 25 × 25 mm'}).getByRole('listitem')).toHaveText(['Barra 1 1964 · 1000 · 900 (sobran 2126)']);
+ expect((await new AxeBuilder({page}).include('section.hardware').analyze()).violations.map(v=>v.id)).toEqual([]);await page.screenshot({path:info.outputPath('cantidades-SINTETICA.png')});
+ await page.setViewportSize({width:440,height:760});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);await page.screenshot({path:info.outputPath('cantidades-440-SINTETICA.png')});
  // Una pata que no se compra: la × la saca de la cuenta.
  await page.setViewportSize({width:1366,height:768});await view.getByRole('button',{name:'Por mueble',exact:true}).click();
  await expect(view.locator('tr[data-hardware^="leg:"]').getByRole('button',{name:/no lleva herrajes/})).toHaveCount(4);
  // Lo que ya se había agregado a mano se avisa: con el dibujado contado, sumaría dos veces.
  await view.getByRole('button',{name:/^Agregar herraje a /}).click();const form=view.getByRole('form',{name:/^Agregar herraje a /});
  await form.locator('.hardware-add-name input').fill('Barral cromado');await form.getByRole('button',{name:'Agregar',exact:true}).click();
- await expect(view.getByRole('list',{name:/^Avisos de /})).toContainText('Barral cromado: agregado a mano, y lo dibujado ya se cuenta.');
+ await expect(view.getByRole('list',{name:/^Avisos de /})).toContainText('Barral cromado: agregado a mano, y ya se cuenta por lo dibujado.');
 });

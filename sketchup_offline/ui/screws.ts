@@ -5,14 +5,13 @@ import type {Furniture} from '../../lib/model';
 import {piecePlaces} from '../../lib/placement';
 import {frontPieceIds} from '../../lib/scene';
 import {isAdjustable,measured,type Row} from '../../lib/shelfHoles';
+import {AMOUNT_DEFAULTS,type Amounts} from './amounts';
 import {CARCASS_WORDS,pieceName} from './bars';
 import {hardwareRole,isInner,neverOpens,type HardwareCatalogItem,type HardwareLine,type HardwareRoles} from './hardwareModel';
 
-/** Medidas en mm. `perHinge`, `perRunnerPair`, `perPiston`, `joinModules` y `perDrawerFront` son supuestos a confirmar por el taller.
+/** Medidas en mm. 0.8.72: lo que cada taller resuelve distinto (tornillos por herraje, por frente de cajón y entre módulos) está en amounts.ts.
  * 0.8.71: `deskShort` y `deskLong`, por cada lado corto y cada lado largo de una tapa de escritorio regrosada (criterio del taller). */
-export const SCREW_RULES={assembly:50,sideBySide:30,hardware:15,deep:600,margin:60,shortMargin:40,plinth:4,joinModules:4,perHinge:4,perRunnerPair:12,perPiston:4,perDrawerFront:4,deskShort:2,deskLong:3} as const;
-/** De esos, los que el taller no confirmó. */
-export const SCREW_GUESSES=`${SCREW_RULES.perHinge} por bisagra, ${SCREW_RULES.perRunnerPair} por par de correderas, ${SCREW_RULES.perPiston} por pistón, ${SCREW_RULES.perDrawerFront} por frente de cajón y ${SCREW_RULES.joinModules} para unir dos módulos`;
+export const SCREW_RULES={assembly:50,sideBySide:30,hardware:15,deep:600,margin:60,shortMargin:40,plinth:4,deskShort:2,deskLong:3} as const;
 /** Entre la caja y su frente puede quedar dibujada una luz chica. */
 const FRONT_GAP=3,/** Una faja de regrosado no es más ancha. */STRIP_MAX=150,RAIL_NAME=/(?<![\p{L}\p{N}])(?:trav(?:esa[nñ]os?)?|list[oó]n(?:es)?|techos?|pisos?)(?![\p{L}\p{N}])/iu,DESK=/(?<![\p{L}\p{N}])escritorios?(?![\p{L}\p{N}])/iu;
 const TOUCH=1,PLANE=.5,THIN=6.5,THICK=40,MIN_RUN=40,STEP=10,PLINTH_MAX=200,REACH=14;
@@ -62,7 +61,7 @@ export function jointScrews(run:number):{count:number;margin:number}{
   return {count:run>deep+.5?3:2,margin:run>=4*margin?margin:run>=3*shortMargin?shortMargin:tenth(run/4)};
 }
 
-export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:HardwareRoles={}):ScrewPlan{
+export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:HardwareRoles={},amounts:Pick<Amounts,'hinge'|'runner'|'piston'|'drawerFront'|'modules'>=AMOUNT_DEFAULTS):ScrewPlan{
   const joints:ScrewJoint[]=[],oblique:string[]=[],skipped:string[]=[],thin:[string,string][]=[],rows=measured(f);
   if(rows){
     const fronts=new Set(frontPieceIds(f)),drawers=piecePlaces(f).drawers,boards:Board[]=[],faces:Row[]=[];
@@ -107,9 +106,9 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
             }
           }
           // Dos caras: módulos que se hermanan. En el mismo grupo es un regrosado, que va con PUR y clavos.
-          if(a.parent!==b.parent&&!drawers.has(a.id)&&others.every(o=>overlap(a.row.box[o],b.row.box[o])>=150)){
+          if(amounts.modules&&a.parent!==b.parent&&!drawers.has(a.id)&&others.every(o=>overlap(a.row.box[o],b.row.box[o])>=150)){
             if(a.thickness+b.thickness<SCREW_RULES.sideBySide+1.5)thin.push([first.id,second.id]);
-            else joints.push({kind:'modules',through:first.id,into:[second.id],run:tenth(Math.max(...others.map(o=>overlap(a.row.box[o],b.row.box[o])))),count:SCREW_RULES.joinModules,screwMm:SCREW_RULES.sideBySide,margin:null});
+            else joints.push({kind:'modules',through:first.id,into:[second.id],run:tenth(Math.max(...others.map(o=>overlap(a.row.box[o],b.row.box[o])))),count:amounts.modules,screwMm:SCREW_RULES.sideBySide,margin:null});
           }
           continue;
         }
@@ -133,20 +132,20 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
     // Lo que tapa el frente (una puerta sin nombre) no recibe tornillos por su cara; un listón metido entre dos laterales, sí.
     const held=new Set(joints.flatMap(j=>j.kind==='edge'?j.into:[])),own=new Map(boards.map(b=>[b.id,b]));
     for(let i=joints.length-1;i>=0;i--){const {kind,through}=joints[i];if(kind==='edge'&&fronts.has(through)&&!held.has(through)&&!plinth(own.get(through)!)&&!BACK.test(own.get(through)!.row.p.name))joints.splice(i,1);}
-    for(const front of faces){
+    if(amounts.drawerFront)for(const front of faces){
       const behind=boards.filter(b=>drawers.has(b.id)&&Math.abs(size(front.box[b.thin])-front.p.dimensions[2])<=PLANE&&AXES.every(o=>o===b.thin||overlap(front.box[o],b.row.box[o])>=.6*size(b.row.box[o]))
         &&Math.min(Math.abs(front.box[b.thin][0]-b.row.box[b.thin][1]),Math.abs(b.row.box[b.thin][0]-front.box[b.thin][1]))<=FRONT_GAP);
       // Un frente que tapa dos cajas lleva los de cada una.
       for(const {id,thickness} of behind){
         if(thickness+front.p.dimensions[2]<SCREW_RULES.sideBySide+1.5)thin.push([id,front.p.id]);
-        else joints.push({kind:'front',through:id,into:[front.p.id],run:0,count:SCREW_RULES.perDrawerFront,screwMm:SCREW_RULES.sideBySide,margin:null});
+        else joints.push({kind:'front',through:id,into:[front.p.id],run:0,count:amounts.drawerFront,screwMm:SCREW_RULES.sideBySide,margin:null});
       }
     }
     for(const [through,into] of plinths)joints.push({kind:'plinth',through,into:[...into],run:0,count:SCREW_RULES.plinth,screwMm:SCREW_RULES.assembly,margin:null});
   }
   const byLength=new Map<number,number>(),add=(length:number,quantity:number)=>{if(quantity)byLength.set(length,(byLength.get(length)||0)+quantity);};
   for(const joint of joints)add(joint.screwMm,joint.count);
-  const each={hinge:SCREW_RULES.perHinge,runner:SCREW_RULES.perRunnerPair,piston:SCREW_RULES.perPiston} as Record<string,number>;
+  const each:Partial<Record<string,number>>={hinge:amounts.hinge,runner:amounts.runner,piston:amounts.piston};
   add(SCREW_RULES.hardware,lines.reduce((sum,line)=>sum+line.quantity*(each[line.kind]||0),0));
   const thickness=(id:string)=>rows?.get(id)?.p.dimensions[2]??0;
   return {joints,totals:[...byLength].map(([lengthMm,quantity])=>({lengthMm,quantity})).sort((a,b)=>b.lengthMm-a.lengthMm),oblique,skipped,thin,

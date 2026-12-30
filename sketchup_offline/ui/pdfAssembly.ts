@@ -4,6 +4,7 @@ import type {PDFPage} from 'pdf-lib';
 import {plainMm,type Furniture} from '../../lib/model';
 import {piecePlaces} from '../../lib/placement';
 import {printedName} from '../../lib/pieceGroups';
+import {AMOUNT_DEFAULTS} from './amounts';
 import {computeHardware} from './hardwareModel';
 import {pieceRows,type A4HardwareSource} from './a4Hardware';
 import {measured} from '../../lib/shelfHoles';
@@ -20,9 +21,9 @@ export type AssemblyPage={intro:string[];columns:Block[][];notices:string[]};
 const tenth=(value:number)=>Number(value.toFixed(1));
 const detailOf=(j:ScrewJoint)=>j.kind==='plinth'?'desde adentro, por el piso':j.kind==='modules'?'repartidos':j.kind==='front'?'desde adentro del cajón, repartidos':j.kind==='desk'?j.count>SCREW_RULES.deskLong?`regrosado: ${SCREW_RULES.deskShort} por lado corto y ${SCREW_RULES.deskLong} por lado largo, con PUR y clavos`:'regrosado, con PUR y clavos':j.margin===SCREW_RULES.margin?'':`a ${plainMm(j.margin!)} de cada punta`;
 /** Hojas de armado de un mueble, sin dibujarlas; ninguna si no se pidió. `code`: el que se imprime. */
-export function assemblyPages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{assembly=false,roles={},catalog=[],setups={},sides={}}:A4HardwareSource={}):{pages:AssemblyPage[];notices:string[]}{
+export function assemblyPages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{assembly=false,roles={},catalog=[],setups={},sides={},amounts=AMOUNT_DEFAULTS}:A4HardwareSource={}):{pages:AssemblyPage[];notices:string[]}{
   if(!assembly)return {pages:[],notices:[]};
-  const lines=computeHardware({pieces:pieceRows(f)},[f],catalog,roles,setups,sides).lines,plan=screwPlan(f,lines,roles),order=new Map(f.pieces.map((p,i)=>[p.id,i])),name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
+  const lines=computeHardware({pieces:pieceRows(f)},[f],catalog,roles,setups,sides,amounts.rails).lines,plan=screwPlan(f,lines,roles,amounts),order=new Map(f.pieces.map((p,i)=>[p.id,i])),name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   const codes=(ids:readonly string[])=>[...new Set(ids.map(code))].join(', '),notices=[
     ...(plan.oblique.length?[`${codes(plan.oblique)}: no está a escuadra del mueble; no se calculan sus uniones.`]:[]),
     ...(plan.thick.length?[`${codes(plan.thick)}: es de más de 18 mm; el tornillo de ${SCREW_RULES.assembly} casi no entra en la otra pieza. Usá uno más largo.`]:[]),

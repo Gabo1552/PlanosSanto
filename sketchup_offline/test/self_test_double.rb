@@ -4,6 +4,7 @@
 # la autoprueba detecta fallas (cada `break_*` rompe una promesa de la API), nunca como prueba de la extensión.
 require 'json'
 require 'zlib'
+require 'open3'
 require_relative 'draw_component_double'
 
 module SelfTestDouble
@@ -222,6 +223,29 @@ end
 
 # Cola de timers propia: corre todo en orden, sin esperar de verdad. `clock` avanza lo que pide cada timer.
 module UI
+  # 0.8.72: la ventana de la autoprueba. Corre de verdad la página del RBZ (ui/check.js) en Node; no es el Chromium de SketchUp.
+  class HtmlDialog
+    STYLE_DIALOG=0
+    class << self;attr_accessor :silent,:tamper;end
+    def initialize(_options);@callbacks={};@visible=false;end
+    def set_file(path);@file=path;end
+    def add_action_callback(name,&block);@callbacks[name]=block;end
+    def visible?;@visible;end
+    def close;@visible=false;end
+    def show;@visible=true;UI.start_timer(0,false) { @callbacks['ready'].call(nil) } unless self.class.silent;end
+    RUN=<<~JS
+      const fs=require('fs'),[,script,input]=process.argv;const text=fs.readFileSync(0,'utf8');
+      global.window=global;Object.defineProperty(global,'navigator',{value:{userAgent:'Chrome/88'},configurable:true});
+      window.sketchup={ready(){},result(json){process.stdout.write(json);}};
+      (0,eval)(fs.readFileSync(script,'utf8'));(0,eval)(text);
+    JS
+    def execute_script(text)
+      out,error,done=Open3.capture3('node','-e',RUN,File.join(File.dirname(@file),'check.js'),stdin_data:text)
+      raise error unless done.success?
+      out=out.force_encoding('UTF-8');out=self.class.tamper.call(out) if self.class.tamper
+      UI.start_timer(0,false) { @callbacks['result'].call(nil,out) }
+    end
+  end
   class << self
     attr_accessor :answers,:save_path
     attr_reader :messages,:now

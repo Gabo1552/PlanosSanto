@@ -42,16 +42,24 @@ const placard=()=>furnitureOf('CO','Placard M6',[
  board('CO/p1','Puerta',[910,18,2270],[20,5,105]),board('CO/p2','Puerta',[910,18,2270],[870,45,105])]);
 const read=()=>placard().pieces.map(p=>cutPiece([p.id],{name:p.name,code:p.code,codes:[p.code],idCodes:[p.code],furnitureId:owner,furnitureName:'Placard M6',lengthMm:p.dimensions[0],widthMm:p.dimensions[1],thicknessMm:p.dimensions[2]}));
 
-test('dos «Puerta» que se pisan: el aviso aparece con el frente marcado, un clic saca bisagras y tiradores y se vuelve atrás',async({page},info)=>{
+test('dos «Puerta» que se pisan: el aviso aparece con el frente marcado, un clic las deja como corredizas, sin bisagras y con sus rieles',async({page},info)=>{
  await boot(page,info.outputDir,placard,read);
  const rail=(name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
  await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();const bar=page.getByRole('region',{name:'Propuestas de nombres',exact:true});
  await bar.locator('.name-proposals-axes summary').click();const front=bar.getByLabel('Frente local',{exact:true});await front.selectOption('0,1');await front.selectOption('1,-1');await bar.getByRole('button',{name:'Descartar',exact:true}).click();
- await rail('Herrajes').click();const view=page.locator('section.hardware'),off=view.getByRole('button',{name:'Sacar bisagras y tiradores',exact:true});
- await expect(view.getByText('P06 y P07 parecen corredizas: si lo son, sacá las bisagras.')).toBeVisible();await expect(view).toContainText('Bisagra');
+ await rail('Herrajes').click();const view=page.locator('section.hardware'),off=view.getByRole('button',{name:'Son corredizas',exact:true});
+ await expect(view.getByText('P06 y P07 parecen corredizas.')).toBeVisible();await expect(view).toContainText('Bisagra');
  await page.setViewportSize({width:1536,height:864});await page.screenshot({path:info.outputPath('aviso-1536.png')});
  await page.setViewportSize({width:440,height:800});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);await page.screenshot({path:info.outputPath('aviso-440.png'),fullPage:true});
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(violations.map(v=>v.id)).toEqual([]);
- await off.click();await expect(off).toHaveCount(0);await expect(view.getByText('Listo: sin bisagras ni tiradores.',{exact:false})).toBeVisible();expect(Object.entries(roles).sort()).toEqual([['CO/p1','none'],['CO/p2','none']]);
+ await off.click();await expect(off).toHaveCount(0);await expect(view.getByText('Listo: corredizas, sin bisagras.',{exact:false})).toBeVisible();expect(Object.entries(roles).sort()).toEqual([['CO/p1','sliding'],['CO/p2','sliding']]);
  await expect(view.getByText('parecen corredizas',{exact:false})).toHaveCount(0);await expect(view).toContainText('Elegidos por pieza');
+ // 0.8.72: los rieles entran solos en la compra, por barra; con 0 en Cantidades del taller, no.
+ await expect(view.locator('tr[data-hardware^="hinge:"]')).toHaveCount(0);await expect(view.locator('tr[data-hardware^="rail:"]')).toHaveCount(2);
+ await page.setViewportSize({width:1366,height:768});await view.getByRole('button',{name:'Lista de compra',exact:true}).click();
+ await expect(view.locator('tr[data-item*="Riel superior"] .qty')).toHaveText('1 barra');await expect(view.locator('tr[data-item*="Riel inferior"] .qty')).toHaveText('1 barra');
+ const toggle=view.getByRole('button',{name:'Cantidades del taller',exact:true});await toggle.click();const rails=view.getByRole('textbox',{name:'Rieles por hoja corrediza',exact:true});
+ await rails.fill('0');await rails.press('Enter');await expect(view.locator('tr[data-item*="Riel"]')).toHaveCount(0);
+ await rails.fill('3');await expect(rails).toHaveAttribute('aria-invalid','true');await rails.blur();await expect(rails).toHaveValue('0');
+ await view.getByRole('button',{name:'Volver a los de fábrica'}).click();await expect(rails).toHaveValue('2');await expect(view.locator('tr[data-item*="Riel"]')).toHaveCount(2);
 });

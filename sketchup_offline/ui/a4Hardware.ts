@@ -2,6 +2,7 @@
 // paquete de obra (computeHardware y manualLines), sobre las piezas del mueble en lugar del listado de Ruby: el
 // conteo es por pieza física, así que agrupar filas no cambia los números.
 import type {Furniture} from '../../lib/model';
+import {AMOUNT_DEFAULTS,type Amounts} from './amounts';
 import type {CutlistPiece} from './cutlistModel';
 import {computeHardware,manualLines,sameName,type HardwareCatalogItem,type HardwareRoles,type HardwareSetups} from './hardwareModel';
 
@@ -9,7 +10,7 @@ import {computeHardware,manualLines,sameName,type HardwareCatalogItem,type Hardw
  * `catalog`: fichas activas de la biblioteca para nombrar los herrajes (sin ellas, el nombre genérico). */
 export type A4HardwareSource={roles?:HardwareRoles;catalog?:HardwareCatalogItem[];/** 0.8.65: cierre, tipo y alturas elegidos por pieza. */setups?:HardwareSetups;
   /** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>;
-  /** 0.8.70: sumar la hoja de armado, con los tornillos de cada unión. */assembly?:boolean};
+  /** 0.8.70: sumar la hoja de armado, con los tornillos de cada unión. */assembly?:boolean;/** 0.8.72: las cantidades de este taller. */amounts?:Amounts};
 /** Una línea del bloque «Herrajes»: `unit` «u» o «par» (correderas). `manual`: solo agregada a mano en Herrajes. */
 export type A4HardwareLine={name:string;quantity:number;unit:'u'|'par';manual:boolean};
 
@@ -20,8 +21,8 @@ export function pieceRows(f:Furniture):CutlistPiece[]{
 }
 /** Herrajes calculados (bisagras, correderas, tiradores) y los agregados a mano, con la ficha de la biblioteca si la hay.
  * 0.8.50: el mismo herraje va en un solo renglón, con la suma. */
-export function furnitureHardware(f:Furniture,{roles={},catalog=[],setups={},sides={}}:A4HardwareSource={}):A4HardwareLine[]{
-  const computed=computeHardware({pieces:pieceRows(f)},[f],catalog,roles,setups,sides).lines.map((line):A4HardwareLine=>({name:line.ficha?.name||line.name,quantity:line.quantity,unit:line.unit,manual:false}));
+export function furnitureHardware(f:Furniture,{roles={},catalog=[],setups={},sides={},amounts=AMOUNT_DEFAULTS}:A4HardwareSource={}):A4HardwareLine[]{
+  const computed=computeHardware({pieces:pieceRows(f)},[f],catalog,roles,setups,sides,amounts.rails).lines.map((line):A4HardwareLine=>({name:line.ficha?.name||line.name,quantity:line.quantity,unit:line.unit,manual:false}));
   const rows=new Map<string,A4HardwareLine>();
   for(const line of [...computed,...manualLines(f.hardware,catalog).map((line):A4HardwareLine=>({name:line.name,quantity:line.quantity,unit:line.unit,manual:true}))]){
     const key=`${line.unit}:${sameName(line.name)}`,same=rows.get(key);

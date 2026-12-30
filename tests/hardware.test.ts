@@ -50,10 +50,12 @@ describe('Herrajes: cálculo sobre el listado',()=>{
   it('0.8.49: la puerta corrediza lleva tirador y ninguna bisagra, con un aviso por mueble; «Refuerzo puerta» no suma nada',()=>{
     const pieces=data().pieces.filter(p=>p.furnitureId==='202').map(p=>p.id==='202/2'?{...p,name:'Puerta corrediza izq'}:p.id==='202/3'?{...p,name:'Puerta corrediza der'}:{...p,name:'Refuerzo puerta'});
     const result=computeHardware({pieces},project());
-    expect(result.lines.map(l=>[l.name,l.quantity])).toEqual([['Tirador',2]]);
-    expect(result.notes).toEqual(['Placard: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.']);
+    // 0.8.72: los rieles, por barra (los prueba cantidades-0872).
+    expect(result.lines.filter(l=>!l.bar).map(l=>[l.name,l.quantity])).toEqual([['Tirador',2]]);
+    expect(result.notes).toEqual(['Placard: las corredizas llevan sus rieles en la cuenta; agregá a mano los carros, las guías y los topes.']);
+    expect(computeHardware({pieces}).notes).toEqual(['Placard: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.']);
     // Elegida como puerta en Piezas sigue siendo corrediza por su nombre.
-    expect(computeHardware({pieces},project(),[],{'202/2':'door','202/3':'none'}).lines.map(l=>[l.name,l.quantity])).toEqual([['Tirador',1]]);
+    expect(computeHardware({pieces},project(),[],{'202/2':'door','202/3':'none'}).lines.filter(l=>!l.bar).map(l=>[l.name,l.quantity])).toEqual([['Tirador',1]]);
   });
   it('0.8.49: «Frentes de cajones» cuenta como «Fte»: la «Del Caj» del mueble no suma aparte',()=>{
     const pieces=data().pieces.filter(p=>p.furnitureId==='101').map(p=>p.id==='101/3'?{...p,name:'Frentes de cajones'}:p);

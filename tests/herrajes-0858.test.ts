@@ -63,12 +63,12 @@ describe('0.8.58 · corredizas llamadas «Puerta»',()=>{
   it('avisa con sus códigos, sigue contando hasta que se decide y se sacan con lo mismo que la ×',()=>{
     const f=placard(),lines=compute(f).lines,found=slidingSuspects(f,lines),codes=f.pieces.slice(5).map(q=>q.code);
     expect(counts(f)).toEqual({'hinge::codo18':10,'handle:':2});
-    expect(slidingText(found)).toBe(`${codes[0]} y ${codes[1]} parecen corredizas: si lo son, sacá las bisagras.`);
+    expect(slidingText(found)).toBe(`${codes[0]} y ${codes[1]} parecen corredizas.`);
     const ids=found.flatMap(sourceIds);expect(ids.sort()).toEqual(f.pieces.slice(5).map(q=>q.id).sort());
     const after=compute(f,[],Object.fromEntries(ids.map(id=>[id,'none' as const])));
     expect(after.lines).toEqual([]);expect(slidingSuspects(f,after.lines)).toEqual([]);
     // Con una sola sin sacar, el aviso habla de esa.
-    expect(slidingText(slidingSuspects(f,compute(f,[],{[ids[0]]:'none'}).lines))).toBe(`${f.pieces.find(q=>q.id===ids[1])!.code} parece corrediza: si lo es, sacá las bisagras.`);
+    expect(slidingText(slidingSuspects(f,compute(f,[],{[ids[0]]:'none'}).lines))).toBe(`${f.pieces.find(q=>q.id===ids[1])!.code} parece corrediza.`);
   });
   it('no avisa con puertas de abrir, con las que ya se llaman corredizas ni sin el frente confirmado',()=>{
     const doors=build([...body(900,560,720),p('Puerta',[446,18,716],[2,-18,2]),p('Puerta',[446,18,716],[452,-18,2])]);
@@ -78,7 +78,7 @@ describe('0.8.58 · corredizas llamadas «Puerta»',()=>{
   });
   it('piezas iguales de una fila con el mismo código se nombran una vez, con su cantidad',()=>{
     const f=placard(),[a,b]=f.pieces.slice(5),row=cutPiece([a.id,b.id],{name:'Puerta',code:'P06',codes:['P06'],idCodes:['P06','P06'],furnitureId:'1',furnitureName:'Mueble'});
-    expect(slidingText(slidingSuspects(f,computeHardware({pieces:[row]},[f]).lines))).toBe('P06 ×2 parecen corredizas: si lo son, sacá las bisagras.');
+    expect(slidingText(slidingSuspects(f,computeHardware({pieces:[row]},[f]).lines))).toBe('P06 ×2 parecen corredizas.');
   });
 });
 

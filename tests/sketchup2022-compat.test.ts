@@ -39,7 +39,7 @@ describe('escaneo del bundle contra Chromium 88',()=>{
   });
   test('el build apunta a chrome88 o menos',async()=>{
     const {targets}=await targetOfBuild(root);
-    expect(targets.length).toBe(2);
+    expect(targets.length).toBe(3);
     for(const target of targets)expect(Number(/^chrome(\d+)$/.exec(target??"")?.[1])).toBeLessThanOrEqual(FLOOR);
   });
   test.skipIf(!existsSync(resolve(root,'sketchup_offline/build/planos_santo/ui/app.js')))('el bundle compilado no tiene errores de piso',async()=>{
