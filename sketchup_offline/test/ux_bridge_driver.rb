@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 # Browser comparison contract fixture. Never runs SketchUp, loads a SKP, or uses
 # customer materials. PLANOS_TEST_INSTALL_DIR permits frozen pre-redesign assets.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require 'fileutils'
 require_relative 'names_double'
 require_relative 'ocl_read_double'

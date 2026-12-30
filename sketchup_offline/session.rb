@@ -60,6 +60,13 @@ module PlanosSanto
       { 'tree' => @snapshot, 'guide' => guide, 'selected' => selected, 'path' => @model.path.to_s }
     end
 
+    # 0.8.69: con qué se reconoce una copia de recuperación: los ids y medidas del modelo leído y la guía que tiene.
+    def recovery_scope
+      return nil unless @snapshot
+      ids=[];Exporter.each_node(@snapshot.fetch('roots')) { |node| ids << node['id'] }
+      { roots:ids, sizes:RecoveryStore.sizes(@snapshot.fetch('roots')), revision:@store.read['revision'] }
+    end
+
     def generate(ids)
       raise ExportError, 'Primero analizá el modelo.' unless @snapshot
       current = NativeExporter.new(@model)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 # Browser/native bridge doubles only (0.8.28, «Ocultar frente» en sugerencias de nombres). Never opens or modifies a real SKP.
 # Placard sintético con dos puertas al frente (−Y): laterales, piso, tapa, dos estantes y las puertas delante de ellos.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require_relative 'iguales_bridge_driver_fixture'
 module NamesFixture
   def self.model

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 # A4 synthetic browser/native contracts only. Not packaged; never opens or writes a SKP.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require_relative 'names_double'
 require_relative 'ocl_read_double'
 $LOADED_FEATURES << 'sketchup.rb'

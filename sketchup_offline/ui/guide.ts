@@ -39,6 +39,9 @@ export type LocalGuide = {movedNotes:Record<string,MovedNote[]>;project:Project;
 const FOLD_KEY='planos-santo.a4.foldTable.v2';
 const foldId=(modelGuid:string,id:string)=>JSON.stringify([modelGuid,id]);
 function foldPreferences(storageKey=FOLD_KEY):Record<string,boolean>{try{const value:unknown=JSON.parse(globalThis.localStorage?.getItem(storageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,boolean>:{};}catch{return {};}}
+/** 0.8.69: con qué clave se recuerda (la ruta del archivo): el GUID del modelo cambia cada vez que se guarda el SKP. */
+let foldScope:string|undefined;
+export const scopeFold=(key:string|undefined)=>{foldScope=key;};
 export const modelGuidOf=(project?:{importedDocument?:RawDocument})=>project?.importedDocument?.exporter?.modelGuid;
 function remember(storageKey:string,modelGuid:string|undefined,id:string,value:boolean){if(!modelGuid)return;try{const all=foldPreferences(storageKey),key=foldId(modelGuid,id);if(value)all[key]=true;else delete all[key];globalThis.localStorage?.setItem(storageKey,JSON.stringify(all));}catch{/* storage unavailable: the option lasts for this session */}}
 export function rememberFoldTable(modelGuid:string|undefined,id:string,value:boolean){remember(FOLD_KEY,modelGuid,id,value);}
@@ -109,7 +112,7 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
     }
     orphans[furniture.id]=structuredClone(previous.notes.filter(n=>!pieceIds.has(n.pieceId)));
   }
-  const modelGuid=document.exporter?.modelGuid,folds=modelGuid?foldPreferences():{};
+  const modelGuid=foldScope??document.exporter?.modelGuid,folds=modelGuid?foldPreferences():{};
   // A remembered fold applies even when the saved guide has no options yet for that furniture.
   if(modelGuid)for(const furniture of project.furniture)if(folds[foldId(modelGuid,furniture.id)])furniture.presentation={...furniture.presentation,guide:{...(furniture.presentation?.guide||DEFAULT_GUIDE),foldTable:true}};
   project.furniture=project.furniture.map(f=>withNaming({...f,naming:f.naming?{...f.naming,moduleCode:moduleFromName(f.name)||f.naming.moduleCode}:undefined},guide.workCode||''));

@@ -65,6 +65,7 @@ const copies={
   'planos_santo/supplier_order.rb':'sketchup_offline/supplier_order.rb',
   'planos_santo/maderera_profile.rb':'sketchup_offline/maderera_profile.rb',
   'planos_santo/presets-taller.json':'sketchup_offline/presets-taller.json',
+  'planos_santo/recovery_store.rb':'sketchup_offline/recovery_store.rb',
   'planos_santo/workshop.rb':'sketchup_offline/workshop.rb',
   'planos_santo/order_proposal.rb':'sketchup_offline/order_proposal.rb',
   'planos_santo/names.rb':'sketchup_offline/names.rb',
