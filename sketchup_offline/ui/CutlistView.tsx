@@ -6,7 +6,7 @@ import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,d
   highlightNotice,listTotals,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,volumeText,wholeFurniture,TURN_TO_FIT,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,hardwareTotals,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
-import {defaultHardwareStatus,defaultLoadCatalog,useHardwareState,type HardwareStatusReply} from './hardwareState';
+import {defaultHardwareStatus,defaultLoadCatalog,useAmounts,useHardwareState,type HardwareStatusReply} from './hardwareState';
 import {buildObra} from './obra';
 import {checksSummary,exportChecks} from './exportChecks';
 import ExportOpenActions from './ExportOpenActions';
@@ -190,7 +190,8 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   };
   const summary=useMemo(()=>summaryRows(sections,edgeSections),[sections,edgeSections]);
   // Herrajes del mueble elegido (la búsqueda no los filtra: se calculan por mueble) y los agregados a mano en Herrajes.
-  const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles,setups,sides):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles,setups,sides]);
+  const {rails}=useAmounts();
+  const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles,setups,sides,rails):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles,setups,sides,rails]);
   const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,unit:line.unit,furnitureName:entry.name,furnitureId:entry.id,sku:line.ficha?.sku||null}))),[data,furnitureId,obraFurniture,catalog]);
   // 0.8.44 (SAL-02, SAL-17): nombres repetidos o de SketchUp y muebles de tamaño imposible, antes de exportar. No frena.
   const checks=useMemo(()=>data?exportChecks(data.furniture,obraFurniture):[],[data,obraFurniture]);
@@ -381,7 +382,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     if(!data||!obraFurniture||outdated)return;
     setExporting(true);showNotice('');setError('');
     try{
-      const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles,setups,sides});
+      const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles,setups,sides,rails});
       const result=await saveObra(JSON.stringify(obra),data.modelName);
       if(!result?.cancelled)saved(result,`Paquete de obra guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${rolesMissing}${checkNote()}`,true);
     }catch(value){setError(value instanceof Error?value.message:String(value));}

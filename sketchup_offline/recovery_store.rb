@@ -12,7 +12,8 @@ module PlanosSanto
   # aplicar por ids, como «Actualizar y conservar cambios». Cada modelo (clave) tiene hasta cuatro archivos:
   #   cambios  · lo editado y sin guardar.
   #   guia     · lo guardado en el modelo abierto que todavía no llegó al SKP.
-  #   anterior · cambios de antes de una guía más nueva: esperan que el operador decida.
+  #   anterior · cambios de antes de una guía más nueva o (0.8.72, 'changed') de muebles que ya no miden igual: esperan que el
+  #              operador decida, y mientras tanto lo nuevo se copia aparte.
   #   resto    · la copia completa cuando este archivo no tenía todos sus muebles: solo se ofrece en otro (el autoguardado).
   class RecoveryStore
     FOLDER='recuperacion'
@@ -42,6 +43,8 @@ module PlanosSanto
     def keep(key:,path:,name:,revision:,furniture:,sizes:,work_code: nil,slot: 'cambios',now: Time.now)
       raise ExportError,'La copia no tiene muebles.' unless revision.is_a?(Integer) && revision>=0 && entries?(furniture)
       old=read(key,slot);ids=furniture.flat_map { |f| f['pieces'].map { |piece| piece['id'] } }
+      # 0.8.72: lo editado en un mueble que salió del modelo sigue en la copia, con las medidas que tenía.
+      sizes=old['sizes'].merge(sizes) if old
       copy={'key'=>key,'path'=>path,'name'=>name.to_s[0,200],'at'=>now.iso8601,'revision'=>revision,'session'=>@token,'workCode'=>work_code,
             'furniture'=>furniture,'sizes'=>sizes.slice(*ids),'declined'=>old ? Array(old['declined']) : []}
       write(copy,key,slot);prune(now)
@@ -69,7 +72,8 @@ module PlanosSanto
 
     # Lo que falta en el modelo que se abrió, o nil. kind: own (de este archivo, sigue a la guía que tiene) · changed (igual,
     # pero ningún mueble mide lo mismo o alguno cambió) · older (de este archivo, pero la guía se guardó después) · other
-    # (los mismos muebles en otro archivo: AutoSave_, recuperado, copia). Solo «own» vuelve sin preguntar.
+    # (los mismos muebles en otro archivo: AutoSave_, recuperado, copia) · absent (0.8.72: de este archivo, que no tiene ninguno de
+    # sus muebles: solo se avisa). Solo «own» vuelve sin preguntar.
     def find(key:,path:,roots:,sizes:,revision:)
       adopt(key,sizes) if path.empty?
       guide=read(key,'guia')
@@ -82,23 +86,32 @@ module PlanosSanto
         write(edits,key,'anterior') unless edits['used']
         remove(key,'cambios');edits=nil
       end
+      # Los muebles pueden haber vuelto a medir lo mismo.
+      if !edits && !guide && (prior=read(key,'anterior')) && prior['changed'] && revision<=prior['revision']
+        edits=prior.reject { |name,_| name=='changed' };write(edits,key,'cambios');remove(key,'anterior')
+      end
       mine=[guide,edits].compact
       if (own=offer(mine,'own',roots))
         write(whole(mine),key,'resto') if own['missing']>0
-        return own['furniture'].all? { |f| mine.any? { |copy| measures?(f,copy,sizes) } } ? own : own.merge('kind'=>'changed')
+        return own if own['furniture'].all? { |f| mine.any? { |copy| measures?(f,copy,sizes) } }
+        write(whole(mine).merge('changed'=>true),key,'anterior');%w[cambios guia].each { |slot| remove(key,slot) }
+        return own.merge('kind'=>'changed')
       end
-      older=(prior=read(key,'anterior')) && offer([prior],'older',roots) and return older
+      # 0.8.72: ninguno de sus muebles está acá (el SKP es de antes de dibujarlos): esperan al autoguardado.
+      # 'parts' dice qué copias son las del aviso: «Descartar» no toca lo que se edite después.
+      write(whole(mine).merge('parts'=>mine.map { |copy| copy['at'] }),key,'resto') unless mine.empty?
+      older=(prior=read(key,'anterior')) && offer([prior],prior['changed'] ? 'changed' : 'older',roots) and return older
       found=all.select do |copy|
-        copy['key']!=key && copy['slot']!='anterior' && !copy['used'] && !(copy['slot']=='guia' && copy['session']==@token) && revision<=copy['revision'] &&
+        copy['key']!=key && (copy['slot']!='anterior' || copy['changed']) && !copy['used'] && !(copy['slot']=='guia' && copy['session']==@token) && revision<=copy['revision'] &&
           !Array(copy['declined']).include?(key) && related?(copy['path'],path) && same?(copy,sizes)
       end
-      best=found.max_by { |copy| copy['at'] } or return nil
-      offer(%w[resto guia cambios].map { |slot| found.find { |copy| copy['key']==best['key'] && copy['slot']==slot } }.compact,'other',roots)
+      best=found.max_by { |copy| copy['at'] } or return absent(mine)
+      offer(%w[resto anterior guia cambios].map { |slot| found.find { |copy| copy['key']==best['key'] && copy['slot']==slot } }.compact,'other',roots)
     end
 
     # «Recuperar» en la ventana. La de otro archivo queda para el suyo y no se ofrece en ningún otro.
     def take(from,kind,key,path,name)
-      return (remove(key,'anterior') if kind=='older') if from==key
+      return (remove(key,'anterior') if %w[older changed].include?(kind)) if from==key
       copies=SLOTS.map { |slot| [slot,read(from,slot)] }.select(&:last)
       return if copies.empty?
       return move(from,key,path,name) if copies.first.last['path'].empty?
@@ -108,7 +121,11 @@ module PlanosSanto
     def decline(from,kind,key)
       if from!=key
         SLOTS.each { |slot| (copy=read(from,slot)) && write(copy.merge('declined'=>(Array(copy['declined'])+[key]).uniq.last(20)),from,slot) }
-      elsif kind=='older' then remove(key,'anterior')
+      elsif %w[older changed].include?(kind) then remove(key,'anterior')
+      elsif kind=='absent'
+        parts=Array((read(key,'resto') || {})['parts'])
+        %w[cambios guia].each { |slot| (copy=read(key,slot)) && parts.include?(copy['at']) && remove(key,slot) }
+        remove(key,'resto')
       else drop(key)
       end
       true
@@ -176,6 +193,11 @@ module PlanosSanto
       last=whole(copies);furniture=last['furniture'].select { |f| roots.include?(f['id']) }
       return nil if furniture.empty?
       last.slice('path','name','at','workCode','revision').merge('from'=>last['key'],'kind'=>kind,'furniture'=>furniture,'missing'=>last['furniture'].length-furniture.length)
+    end
+
+    def absent(copies)
+      return nil if copies.empty?
+      last=whole(copies);last.slice('path','name','at','workCode','revision').merge('from'=>last['key'],'kind'=>'absent','furniture'=>[],'missing'=>last['furniture'].length)
     end
 
     def prune(now)

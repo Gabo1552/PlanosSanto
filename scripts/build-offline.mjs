@@ -20,6 +20,9 @@ const bundle=await build({absWorkingDir:root,entryPoints:['sketchup_offline/ui/i
 const palette=await build({absWorkingDir:root,entryPoints:['sketchup_offline/ui/palette.tsx'],outfile:resolve(out,'planos_santo/ui/palette.js'),bundle:true,
   platform:'browser',format:'iife',target:BROWSER_TARGET,jsx:'automatic',minify:true,metafile:true,legalComments:'eof',
   define:{'process.env.NODE_ENV':'"production"'},loader:{'.ttf':'base64','.png':'base64','.svg':'base64'}});
+// 0.8.72: la página de la autoprueba: solo las cuentas, sin pantalla.
+const check=await build({absWorkingDir:root,entryPoints:['sketchup_offline/ui/check.ts'],outfile:resolve(out,'planos_santo/ui/check.js'),bundle:true,
+  platform:'browser',format:'iife',target:BROWSER_TARGET,minify:true,metafile:true,legalComments:'eof',define:{'process.env.NODE_ENV':'"production"'}});
 const copies={
   'planos_santo.rb':'sketchup_offline/planos_santo.rb',
   'planos_santo/bootstrap.rb':'sketchup_offline/bootstrap.rb',
@@ -73,6 +76,7 @@ const copies={
   'planos_santo/guide_store.rb':'sketchup_offline/guide_store.rb',
   'planos_santo/exporter.rb':'sketchup/planos_santo/exporter.rb',
   'planos_santo/ui/palette.html':'sketchup_offline/ui/palette.html',
+  'planos_santo/ui/check.html':'sketchup_offline/ui/check.html',
   'planos_santo/ui/index.html':'sketchup_offline/ui/index.html',
   'planos_santo/icon-24.png':'sketchup/planos_santo/icon-24.png',
   'planos_santo/icon-32.png':'sketchup/planos_santo/icon-32.png',
@@ -94,7 +98,7 @@ for(const [target,source] of Object.entries(copies)){
   }else await copyFile(resolve(root,source),resolve(out,target));
 }
 const packages=new Set();
-for(const input of [...Object.keys(bundle.metafile.inputs),...Object.keys(palette.metafile.inputs)]){
+for(const input of [...Object.keys(bundle.metafile.inputs),...Object.keys(palette.metafile.inputs),...Object.keys(check.metafile.inputs)]){
   const match=input.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/);if(match)packages.add(match[1]);
 }
 let licenses=`Planos Santo ${version} — dependencias distribuidas localmente\n\n`;
@@ -111,7 +115,7 @@ for(const name of [...packages].sort()){
 licenses+='DejaVu Sans / DejaVu Sans Mono\n'+await readFile(resolve(root,'sketchup_offline/assets/FONT-LICENSE.txt'),'utf8');
 await writeFile(resolve(out,'planos_santo/THIRD_PARTY_LICENSES.txt'),licenses);
 const contents={};
-for(const path of [...Object.keys(copies),'planos_santo/ui/app.js','planos_santo/ui/app.css','planos_santo/ui/palette.js','planos_santo/ui/palette.css','planos_santo/THIRD_PARTY_LICENSES.txt'].sort()){
+for(const path of [...Object.keys(copies),'planos_santo/ui/app.js','planos_santo/ui/app.css','planos_santo/ui/palette.js','planos_santo/ui/palette.css','planos_santo/ui/check.js','planos_santo/THIRD_PARTY_LICENSES.txt'].sort()){
   contents[path]=createHash('sha256').update(await readFile(resolve(out,path))).digest('hex');
 }
 await writeFile(resolve(out,'planos_santo/manifest.json'),JSON.stringify({name:'Planos Santo',version,target:SKETCHUP_TARGET,

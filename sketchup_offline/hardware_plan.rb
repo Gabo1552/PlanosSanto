@@ -152,6 +152,12 @@ module PlanosSanto
       issues << "la caja mide #{text(box[:length])} mm de largo y la oculta de #{length} pide una de #{length}" if length && (box[:length]>length+2 || box[:length]<length-12)
       issues
     end
+    # 0.8.72: las dos correderas arrancan a la par (runnerShift de la ventana): [desde dónde, avisos]; nil, cada una desde su frente.
+    def runner_shift(type,inner,fronts)
+      low,high=fronts.minmax.map { |front| [front,inner].min };gap=high-low;return [nil,[]] if gap<=3
+      return [high,["un lateral está #{text(gap)} mm más atrás que el otro y la oculta arranca en el frente: emparejalos"]] if type=='hidden'
+      [low,["un lateral está #{text(gap)} mm más atrás que el otro: las dos correderas arrancan ahí, y en la caja también van #{text(gap)} más atrás"]]
+    end
     def sentence(issue);issue && "#{issue[0].upcase}#{issue[1..-1]}.";end
     def piston_at?(value,door)
       value.is_a?(Array) && value.length==2 && value.all? { |n| n.is_a?(Integer) || (n.is_a?(Float) && n.finite?) } && value[1]>=PISTON[:edge] &&
@@ -343,12 +349,14 @@ module PlanosSanto
       count=hinge_count(height);exact=hinge_heights(height,count);low,high=hinge_limits(height)
       # Lo escrito con la herramienta manda sobre la guía; [] es «automáticas» dicho a propósito.
       fits=lambda { |list| list.is_a?(Array) && list.length==count && list.all? { |h| h.is_a?(Numeric) && h>=low && h<=high } }
-      setup=setup.reject { |key,value| key=='heights' && value!=[] && !fits.call(value) }
-      written=setup['heights'] || (saved && saved['heights']);custom=fits.call(written)
+      lapsed=setup['heights'] && setup['heights']!=[] && !fits.call(setup['heights'])
+      setup=setup.reject { |key,_| key=='heights' && lapsed }
+      written=setup['heights'] || (saved && saved['heights']);custom=fits.call(written);lapsed||=written && written!=[] && !custom
       heights=custom ? written.sort : exact
       left=side=='left';x=scale(axes[:ancho],left ? 1 : -1);y=scale(axes[:profundidad],-1);z=scale(axes[:alto],left ? 1 : -1)
       note=if saved_side && wanted && wanted!=saved_side then "En la guía quedó guardada a la #{SIDE_NAMES[saved_side]}: se cambia en Herrajes."
            elsif !held[side] then "A la #{SIDE_NAMES[side]} no hay un lateral donde atornillar."
+           elsif lapsed then "Cambió la puerta y las alturas escritas ya no sirven; van las #{custom ? 'de la guía' : 'automáticas'}."
            end
       codo=setup['codo'] || (held[side] && held[side][:codo])
       {held:held.values.any?,side:side,count:count,note:note,codo:codo,setup:setup,heights:heights.map { |h| round(h,1) },custom:custom,limits:[low,high],
@@ -363,24 +371,28 @@ module PlanosSanto
     # 0.8.65: una rebatible: las bisagras en el canto de arriba, según el ancho, y los pistones contra los laterales.
     def lift(lead,parts,front,members,axes,names,setup)
       top=front[:alto][1];inner=front[:profundidad][0];tall=size(front[:alto]);wide=size(front[:ancho])
-      roofs=members.reject { |id,r| parts.include?(id) || size(r[:alto])>SIDE_PANEL_MAX || (r[:alto][1]-top).abs>HINGE_REACH+SIDE_PANEL_MAX || r[:profundidad][1]<inner-HINGE_SETBACK || overlap(r[:ancho],front[:ancho])<wide/2 }.values
+      roofs=members.reject { |id,r| parts.include?(id) || size(r[:alto])>SIDE_PANEL_MAX || (r[:alto][1]-top).abs>HINGE_REACH+SIDE_PANEL_MAX || r[:profundidad][1]<inner-HINGE_SETBACK || overlap(r[:ancho],front[:ancho])<wide/4 }.values
+      # El que tapa la mitad o más; si no, los que juntos la tapan (roofBoards de la ventana).
+      halves=roofs.select { |r| overlap(r[:ancho],front[:ancho])>=wide/2 }
+      roofs=halves unless halves.empty? && roofs.sum { |r| overlap(r[:ancho],front[:ancho]) }>=wide/2
       roof=roofs.empty? ? nil : top-roofs.map { |r| r[:alto][0] }.min;fits=roof && elbow_for(roof,roofs.any? { |r| r[:profundidad][1]>inner+1 });codo=setup['codo'] || fits
       at=piston_at(tall,setup['pistonAt'],roof) or raise ExportError,"La puerta mide #{text(tall)} mm de alto: no entra un pistón."
-      custom=piston_at?(setup['pistonAt'],tall);setup=setup.reject { |key,_| key=='pistonAt' && !custom }
+      custom=piston_at?(setup['pistonAt'],tall);lapsed=setup['pistonAt'] && !custom ? ['cambió la puerta y el lugar elegido para el pistón ya no sirve; va en el automático'] : [];setup=setup.reject { |key,_| key=='pistonAt' && !custom }
       sides=setup['pistons']=='both' ? %w[left right] : [setup['pistons']]
       faces=lift_faces(front,panels(members,parts,names).values,top-at[0]);return nil unless sides.all? { |side| faces[side] }
       load=piston_load([tall,wide,size(front[:profundidad])],sides.length,setup['force'],custom);strength=load[:force] ? " de #{load[:force]} N" : ''
       count=hinge_count(wide);x=scale(axes[:alto],-1);y=scale(axes[:profundidad],-1)
       hinges=hinge_heights(wide,count).map { |w| placement(lead,'hinge','top',nil,matrix(x,y,axes[:ancho],point(axes,top,front[:ancho][0]+w,inner)),codo:turned(codo)) }
       rise=at[0]-at[1]
+      # 0.8.72: «del frente», desde un solo plano: el de los tableros que llegan más adelante o, en una inserta, la cara de la puerta.
+      plane=[inner,*[(faces.values.compact+roofs.select { |r| r[:profundidad][1]<=inner+1 }).map { |r| r[:profundidad][1] }.max].compact].min
       struts=sides.map do |side|
-        # La base va desde el frente del lateral; en una puerta inserta, desde la cara de adentro de la puerta.
         panel=faces[side];across=side=='left' ? panel[:ancho][1]+PISTON[:inset] : panel[:ancho][0]-PISTON[:inset]
-        depth=[inner,panel[:profundidad][1]].min-PISTON[:side_back];out=inner-PISTON[:door_back]-depth;length=Math.sqrt(rise**2+out**2)
+        depth=plane-PISTON[:side_back];out=inner-PISTON[:door_back]-depth;length=Math.sqrt(rise**2+out**2)
         dir=(0..2).map { |i| (axes[:alto][i]*rise+axes[:profundidad][i]*out)/length }
         placement(lead,'piston',side,round(length,0),matrix(dir,axes[:ancho],cross(dir,axes[:ancho]),point(axes,top-at[0],across,depth)),spec:spec(setup['pistons'],*at,'a',PISTON[:side_back]))
       end
-      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,codo:codo,load:load,note:roof ? sentence((load[:issues]+piston_issues(tall,fits)).first) : NO_TOP,
+      {held:true,count:count,setup:setup,pistonAt:at,custom:custom,tall:tall,codo:codo,load:load,note:roof ? sentence((load[:issues]+lapsed+piston_issues(tall,fits)).first) : NO_TOP,
        text:"#{struts.length==1 ? "1 pistón#{strength} a la #{SIDE_NAMES[sides[0]]}" : "2 pistones#{strength}"} y #{count} bisagras #{"codo #{codo} " if codo}arriba",
        tip:"#{struts.length==1 ? '1 pistón' : '2 pistones'} y #{count} bisagras arriba",drill:[load[:force] && "#{struts.length==1 ? 'Pistón' : 'Pistones'} de #{load[:force]} N#{load[:kg] ? " (puerta de unos #{text((load[:kg]*10-1e-6).ceil/10.0)} kg)" : ''}",codo && "Bisagras codo #{codo}"].compact.join(' · ').then { |line| line.empty? ? nil : line },detail:"Pistón: a #{text(at[0])} de arriba y #{PISTON[:side_back]} del frente en el lateral; a #{text(at[1])} en la puerta",placements:hinges+struts}
     end
@@ -398,6 +410,7 @@ module PlanosSanto
     def drawer(lead,parts,front,members,axes,names,scope,setup={})
       type=RUNNER_TYPES.key?(setup['runner']) ? setup['runner'] : 'telescopic';rule=RUNNER_TYPES[type]
       low,high=runner_limits(size(front[:alto]),type);written=setup['height'];custom=written.is_a?(Numeric) && written.between?(low,high)
+      lapsed=written && !custom ? ['cambió el frente y la altura escrita ya no sirve; va en la automática'] : []
       setup=setup.reject { |key,_| key=='height' && !custom }
       inner=front[:profundidad][0]
       nested=scope && lead.rpartition('/').first!=scope
@@ -405,7 +418,9 @@ module PlanosSanto
       found=drawer_box(lead,front,members,names,nested);box=found && found[:length]
       under=type=='hidden' && found ? round([[found[:left],found[:right]].map { |side| side[:alto][0] }.min-HIDDEN[:below]-front[:alto][0],0].max,1) : rule[:above]
       above=custom ? written.to_f : [under,high].min.to_f
-      faces=runner_faces(behind(front,panels(members,parts,names)),front,lead)[0]
+      # 0.8.72: los costados de la caja no son laterales, salvo en un cajón suelto, sin mueble.
+      list=panels(members,parts,names);bodies=found ? list.reject { |_,r| r==found[:left] || r==found[:right] } : list
+      faces=runner_faces(behind(front,bodies.empty? ? list : bodies),front,lead)[0]
       return nil unless faces
       sides=[faces[0][:ancho][1],faces[1][:ancho][0]]
       depth=size(union(members.values)[:profundidad]);room=body_room(parts,front,members,names)
@@ -416,19 +431,19 @@ module PlanosSanto
         raise ExportError,"Detrás del frente quedan #{text(room || depth)} mm: no entra una corredera de #{RUNNERS.first}."
       end
       x=scale(axes[:profundidad],-1);y=scale(axes[:ancho],-1);half=rule[:thickness]/2;hidden=type=='hidden'
-      issues=box_issues(type,found,faces,length)
+      start,uneven=runner_shift(type,inner,faces.map { |r| r[:profundidad][1] });issues=lapsed+box_issues(type,found,faces,length)+uneven
       # Desde el canto de abajo del lateral, que es de donde se mide para agujerear; si los dos no coinciden, no se dice.
       level=faces.map { |r| r[:alto][0] };drill="Tornillos en el lateral: a #{text(front[:alto][0]+above+HIDDEN[:screw_up]-level[0])} de abajo, el primero a #{HIDDEN[:screw_back]} del frente (Häfele Dynapro)" if hidden && (level[0]-level[1]).abs<=0.5
       {held:true,length:length,note:sentence(issues.first),issues:issues,count:1,setup:setup,runner:type,height:round(above,1),custom:custom,limits:[low,high],
        text:"Par de correderas #{rule[:many]} de #{length} mm#{', cierre suave' if setup['close']=='soft'}",detail:"A #{text(above)} mm del canto de abajo del frente",drill:drill,
-       placements:[['left',sides[0]+half,faces[0]],['right',sides[1]-half,faces[1]]].map { |side,face,panel| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,front[:alto][0]+above,face,hidden ? [inner,panel[:profundidad][1]].min-HIDDEN[:setback] : inner)),type:hidden ? type : nil,spec:spec(type,above,*(hidden ? ['a',HIDDEN[:setback]] : []))) }}
+       placements:[['left',sides[0]+half,faces[0]],['right',sides[1]-half,faces[1]]].map { |side,face,panel| placement(lead,'runner',side,length,matrix(x,y,axes[:alto],point(axes,front[:alto][0]+above,face,hidden ? (start || [inner,panel[:profundidad][1]].min)-HIDDEN[:setback] : start || inner)),type:hidden ? type : nil,spec:spec(type,above,*(hidden ? ['a',HIDDEN[:setback]] : []))) }}
     end
     # La altura de siempre: dice qué laterales sirven, aunque después la corredera vaya a otra.
     def runner_bottom(front);[front[:alto][0],[front[:alto][0]+RUNNER_ABOVE,front[:alto][1]-RUNNER_HEIGHT].min].max;end
-    # Los tableros detrás del frente que cubren la altura de la corredera.
+    # Los tableros que siguen detrás del frente y cubren la altura de la corredera; 0.8.72: también si salen por delante de él.
     def behind(front,list)
       inner=front[:profundidad][0];bottom=runner_bottom(front)
-      list.select { |_,p| p[:profundidad][1]<=inner+2 && p[:profundidad][1]>=inner-100 && p[:alto][0]<=bottom && p[:alto][1]>=bottom+RUNNER_HEIGHT }
+      list.select { |_,p| p[:profundidad][0]<inner-100 && p[:profundidad][1]>=inner-100 && p[:alto][0]<=bottom && p[:alto][1]>=bottom+RUNNER_HEIGHT }
     end
     # Los laterales donde van las correderas y si las del grupo del frente son la caja del cajón: las de afuera quedan a la
     # distancia de una corredera de cada lado. Igual que runnerFaces de la ventana.

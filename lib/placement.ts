@@ -76,11 +76,16 @@ function measure(f:Furniture,away:boolean):Places{
   const boards=body.filter(r=>flat(r)&&slab(r.p));
   return {pieces,drawers,raised:boards.length>0&&low(boards,'up')-base>=RAISED,hangingDoors:low(rows,'up')<base-FLUSH};
 }
+/** «Lateral izq», «Piso», «Estante 2»; no «Lateral cajón». */
+const CARCASS_PIECE=/^\s*(?:lateral(?:es)?|costados?|divisor(?:es)?|pisos?|bases?|techos?|tapas?|estantes?|z[oó]calos?|banquinas?)(?![\p{L}\p{N}])(?!.*(?<![\p{L}])caj)/iu;
 /** Pieces of a drawer box: it hangs from its runners, so the height of its boards is not an assembly measure. */
 function drawerPieces(f:Furniture,orientation:Parameters<typeof nameSuggestions>[1]):Set<string>{
   const parent=(id:string)=>id.includes('/')?id.slice(0,id.lastIndexOf('/')):'',found=new Set<string>();
   for(const row of nameSuggestions({...f,groupIdentical:false,naming:undefined},orientation,true))if(/^(Lateral|Fondo|Trasera|Delantera|Divisor) cajón$/.test(row.proposed||''))for(const id of row.ids)found.add(id);
-  const groups=new Set([...found].map(parent).filter(id=>id&&id!==f.id&&parent(id)!==''));
+  // 0.8.72: un módulo con las piezas de un cajón sueltas adentro no es un cajón: tiene tableros del cuerpo, más largos que esas piezas.
+  const longest=(id:string)=>Math.max(...f.pieces.filter(p=>found.has(p.id)&&parent(p.id)===id).map(p=>p.dimensions[0]));
+  const holds=(id:string)=>f.pieces.some(p=>parent(p.id)===id&&!found.has(p.id)&&CARCASS_PIECE.test(p.name)&&p.dimensions[0]>longest(id)+20);
+  const groups=new Set([...found].map(parent).filter(id=>id&&id!==f.id&&parent(id)!==''&&!holds(id)));
   for(const p of f.pieces)if(groups.has(parent(p.id)))found.add(p.id);
   return found;
 }

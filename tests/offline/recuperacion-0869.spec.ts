@@ -15,10 +15,11 @@ let child:ChildProcessWithoutNullStreams|undefined,pending=new Map<string,(reply
 const raw=(message:string):Promise<Reply>=>new Promise(done=>{const msg=JSON.parse(message);if(!child||child.stdin.writableEnded){done({version:1,id:msg.id,result:null,error:'SketchUp cerrado.'});return;}calls.push(msg.action);pending.set(msg.id,done);child.stdin.write(message+'\n');});
 const send=async<T=unknown>(action:string,data:unknown={})=>{const reply=await raw(JSON.stringify({version:1,id:randomUUID(),action,data}));if(reply.error)throw Error(reply.error);return reply.result as T;};
 /** Un SketchUp nuevo con ese archivo. */
-async function open(context:BrowserContext,folder:string,file='bajo.skp'):Promise<Page>{
+async function open(context:BrowserContext,folder:string,file='bajo.skp',model:'uno'|'tres'='uno',before?:()=>Promise<unknown>):Promise<Page>{
  await crash();await mkdir(folder,{recursive:true});pending=new Map();calls=[];
- child=spawn(ruby,['sketchup_offline/test/control_bridge_driver.rb',folder,'uno'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'datos'),PLANOS_SANTO_MODEL_FILE:resolve(folder,file)}});
+ child=spawn(ruby,['sketchup_offline/test/control_bridge_driver.rb',folder,model],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'datos'),PLANOS_SANTO_MODEL_FILE:resolve(folder,file)}});
  child.stderr.on('data',()=>{});const waiting=pending;createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line) as Reply;waiting.get(reply.id)?.(reply);waiting.delete(reply.id);});
+ await before?.();
  const page=await context.newPage();await page.setViewportSize({width:1280,height:800});await page.exposeFunction('nativeRequest69',raw);
  await page.addInitScript({content:'window.sketchup={request(raw){window.nativeRequest69(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
@@ -87,4 +88,35 @@ test('«Está bien» sigue valiendo después de guardar el SKP y volver a abrirl
  await name(page).fill('Lateral corto');await name(page).blur();await page.getByRole('button',{name:'Guardar guía',exact:true}).first().click();await expect(page.getByText('Guía y archivo SketchUp guardados.')).toBeVisible();await idle(page);
  await expect(issues(page)).toHaveCount(0);await crash(page);
  page=await open(context,info.outputDir);await generate(page);await expect(page.getByRole('region',{name:'Medidas del taller'})).toBeVisible();await expect(issues(page)).toHaveCount(0);
+});
+
+// 0.8.72 · Los tres casos de la revisión.
+const only=async(page:Page,names:string[])=>{for(const own of ['Bajo M01','Alacena M02','Torre M03'])await page.getByRole('checkbox',{name:new RegExp(`^${own} `)}).setChecked(names.includes(own));};
+const kept=async(folder:string,slot:string)=>{const data=resolve(folder,'datos','recuperacion'),{readdir}=await import('node:fs/promises'),file=(await readdir(data)).find(item=>item.endsWith(`-${slot}.json`));return file?JSON.parse(JSON.parse(await readFile(resolve(data,file),'utf8')).body).furniture.map((f:{id:string})=>f.id) as string[]:[];};
+
+test('un archivo de antes de dibujar el mueble avisa y no pisa la copia; el autoguardado la recupera',async({context},info)=>{
+ let page=await open(context,info.outputDir,'bajo.skp','tres');await only(page,['Alacena M02']);await generate(page);await rename(page,'Lateral corto');const typed=await name(page).inputValue();await crash(page);
+ page=await open(context,info.outputDir);await expect(notice(page)).toContainText('1 mueble que no está en este archivo: sigue en la copia. Probá abrir el autoguardado de SketchUp.');
+ await expect(notice(page).getByRole('button',{name:'Recuperar'})).toHaveCount(0);expect(await axe(page,'.model-missing')).toEqual([]);await page.screenshot({path:info.outputPath('no-esta.png')});
+ await generate(page);await rename(page,'Otra cosa');await notice(page).getByRole('button',{name:'Entendido'}).click();await expect(notice(page)).toHaveCount(0);await crash(page);
+ page=await open(context,info.outputDir,'AutoSave_bajo.skp','tres');await expect(notice(page)).toContainText('con estos mismos muebles.');await notice(page).getByRole('button',{name:'Recuperar',exact:true}).click();await idle(page);
+ await page.getByRole('tab',{name:/Alacena M02/}).or(page.getByRole('button',{name:/^Alacena M02/})).first().click();await expect(name(page)).toHaveValue(typed);
+});
+
+test('con «cambiaron de medidas» sin contestar, lo nuevo se copia y guardar la guía no lo da por contestado',async({context},info)=>{
+ const pieces=['Lateral izq','Lateral der','Piso','Estante','Fondo','Puerta izq','Puerta der'];
+ const smaller=async()=>{const id=(await send<Record<string,string>>('__ids'))['Bajo M01'];for(const [i,piece] of pieces.entries())await send('__resize',{id,name:piece,dims:[300+i,200,18]});};
+ let page=await open(context,info.outputDir);await generate(page);await rename(page,'Lateral corto');await crash(page);
+ page=await open(context,info.outputDir,'bajo.skp','uno',smaller);await expect(notice(page)).toContainText('pero los muebles cambiaron de medidas después.');
+ await generate(page);await rename(page,'Recién escrito');await crash(page);
+ page=await open(context,info.outputDir,'bajo.skp','uno',smaller);await expect(name(page)).toHaveValue('Recién escrito');await idle(page);
+ await page.getByRole('button',{name:'Guardar guía',exact:true}).first().click();await idle(page);await crash(page);
+ page=await open(context,info.outputDir,'bajo.skp','uno',smaller);await expect(notice(page)).toContainText('pero los muebles cambiaron de medidas después.');
+});
+
+test('un mueble borrado del modelo sigue en la copia mientras el archivo lo tenga',async({context},info)=>{
+ let page=await open(context,info.outputDir,'bajo.skp','tres');await only(page,['Bajo M01','Alacena M02']);await generate(page);await rename(page,'Lateral corto');const typed=await name(page).inputValue(),ids=await send<Record<string,string>>('__ids');
+ await send('__delete',{id:ids['Bajo M01']});await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));await expect(page.getByText(/ya no está en el modelo/).first()).toBeVisible();await idle(page);
+ await rename(page,'De la alacena');await page.waitForTimeout(1500);expect((await kept(info.outputDir,'cambios')).sort()).toEqual([ids['Alacena M02'],ids['Bajo M01']].sort());await crash(page);
+ page=await open(context,info.outputDir,'bajo.skp','tres');await expect(notice(page)).toContainText('Volvió lo que no se había guardado');await idle(page);await page.getByRole('navigation',{name:'Guías por mueble'}).getByRole('button').filter({hasText:'Bajo M01'}).click();await expect(name(page)).toHaveValue(typed);
 });

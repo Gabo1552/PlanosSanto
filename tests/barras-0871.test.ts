@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {Matrix4} from 'three';
 import type {Furniture,RawNode} from '../lib/model';
 import {furnitureHardware,pieceRows} from '../sketchup_offline/ui/a4Hardware';
-import {BAR_RULES,barFicha,barLength,barName,barOf,barText,cutBars,legFicha,legOf} from '../sketchup_offline/ui/bars';
+import {barFicha,barLength,barName,barOf,barText,cutBars,legFicha,legOf} from '../sketchup_offline/ui/bars';
 import {computeHardware,type HardwareCatalogItem,type HardwareRoles} from '../sketchup_offline/ui/hardwareModel';
 import {cutlistCsv} from '../sketchup_offline/ui/cutlistModel';
 import {shoppingCsv,shoppingList} from '../sketchup_offline/ui/hardwareShopping';
@@ -52,7 +52,7 @@ describe('reparto en barras',()=>{
   });
   it('busca la menor cantidad, no la primera que sale',()=>{
     // De mayor a menor en el primer lugar da 3; en 2 entra justo.
-    const {bars}=cutBars([1400,1200,1000,900,800,650].map(v=>v-BAR_RULES.kerfMm));
+    const {bars}=cutBars([1400,1200,1000,900,800,650].map(v=>v-4));
     expect(bars).toHaveLength(2);expect(bars.flat().sort((a,b)=>a-b)).toEqual([646,796,896,996,1196,1396]);
   });
   it('uno más largo que la barra va empalmado, sin perder medida',()=>{

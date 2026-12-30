@@ -6,7 +6,7 @@ import {degrees,rgb,type PDFPage} from 'pdf-lib';
 import {plainMm,type Furniture} from '../../lib/model';
 import {printedName} from '../../lib/pieceGroups';
 import {pieceRows,type A4HardwareSource} from './a4Hardware';
-import {PLACEMENT_RULES,doorPosition,pistonIssues,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide} from './hardwarePlacement';
+import {PLACEMENT_RULES,doorPosition,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide} from './hardwarePlacement';
 import {line,text,type Fonts,type Metrics} from './pdf';
 import {BLUE,BOARD,FONT,FRONT,FRONT_ROOM,GRAY,INK,LEADING,TITLE,VALUE,drawHolePage,holePages,spread,where,type HoleBox,type HolePage} from './pdfShelfHoles';
 
@@ -56,8 +56,9 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   const lost=(f.hingeHoles||[]).filter(h=>h.heights&&!plan.lifts.some(d=>(d.parts||[d.pieceId]).includes(h.pieceId))&&f.pieces.some(p=>p.id===h.pieceId)&&!doors.some(d=>d.pieceId===h.pieceId));
   if(lost.length)notices.push(`${[...new Set(lost.map(h=>code(h.pieceId)))].join(', ')}: tiene alturas de bisagras escritas y hoy no lleva bisagras. Revisala en Herrajes.`);
   const listed=(items:readonly {pieceId:string}[])=>[...new Set(items.map(d=>code(d.pieceId)))].join(', '),{lifts,drawers}=plan;
-  for(const d of lifts)for(const issue of pistonIssues(d.heightMm,d.codoAuto))notices.push(`${code(d.pieceId)}: ${issue}.`);
-  const unheld=lifts.filter(d=>!d.holes.pistons.length),open=lifts.filter(d=>!d.holes.roof),loose=drawers.filter(d=>!d.bases.length);
+  // 0.8.72: también lo que el pistón elegido no sostiene y lo que la corredera no cumple.
+  for(const d of [...lifts,...drawers])for(const issue of d.issues)notices.push(`${code(d.pieceId)}: ${issue}.`);
+  const unheld=lifts.filter(d=>!d.holes.pistons.length),open=lifts.filter(d=>!d.holes.roofs.length),loose=drawers.filter(d=>!d.bases.length);
   if(unheld.length)notices.push(`${listed(unheld)}: sin los agujeros de los pistones; revisala en Herrajes.`);
   if(open.length)notices.push(`${listed(open)}: no encontré el techo donde van las bases de las bisagras.`);
   if(loose.length)notices.push(`${listed(loose)}: sin correderas en esta hoja; revisalo en Herrajes.`);
@@ -70,8 +71,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     holes:[...d.holes.cups.map((height):Hole=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm,kind:'cup'})),...(d.at?d.holes.ends.map((height):Hole=>({height,front:d.at![1],kind:'piston',door:'pistón'})):[])].sort((a,b)=>a.height-b.height)}));
   // El techo, desde abajo: con la punta izquierda abajo, el frente queda a la izquierda.
   const roofs=new Map<string,Board>();
-  for(const d of lifts){
-    const roof=d.holes.roof;if(!roof)continue;
+  for(const d of lifts)for(const roof of d.holes.roofs){
     let board=roofs.get(roof.panelId);
     if(!board)roofs.set(roof.panelId,board={kind:'roof',id:roof.panelId,side:'left',width:roof.depth,height:roof.width,edge:'FRENTE',edgeLeft:true,diameter:PLACEMENT_RULES.cupDiameterMm/3,holes:[]});
     board.holes.push(...roof.at.map((height):Hole=>({height,front:roof.front,kind:'base',door:code(d.pieceId)})));

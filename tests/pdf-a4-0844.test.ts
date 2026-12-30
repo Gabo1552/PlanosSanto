@@ -1,3 +1,4 @@
+import {AMOUNT_DEFAULTS} from '../sketchup_offline/ui/amounts';
 import {describe,expect,it} from 'vitest';
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -57,7 +58,7 @@ describe('FUN-07 · herrajes en la hoja A4 de cada mueble',()=>{
   (globalThis as {window?:unknown}).window??={}; // bridge.ts se registra en window al importarse
   const {loadA4Hardware}=await import('../sketchup_offline/ui/hardwareState');
   const failing=await loadA4Hardware(()=>Promise.reject(new Error('falla sintética')),()=>Promise.reject(new Error('sin biblioteca')));
-  expect(failing).toEqual({roles:{},catalog:[],setups:{},sides:{}});
+  expect(failing).toEqual({roles:{},catalog:[],setups:{},sides:{},amounts:AMOUNT_DEFAULTS});
   expect(furnitureHardware(placard(),failing)).toEqual(furnitureHardware(placard()));
   const read=await loadA4Hardware(async()=>({status:[],roles:{'202/3':'none'}}),async()=>[item('h1','Bisagra cazoleta codo 0')]);
   expect(furnitureHardware(placard(),read).map(l=>[l.name,l.quantity])).toEqual([['Bisagra cazoleta codo 0',5],['Tirador',1]]);

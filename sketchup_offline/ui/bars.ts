@@ -1,7 +1,8 @@
 // 0.8.71: lo que se compra por barra (barrales, perfiles y golas de aluminio) y las patas dibujadas. Cada pieza es un tramo; las
 // barras salen de repartir los de toda la obra. Lógica pura, sin depender de los demás herrajes. Nada se guarda.
-/** Criterio del taller: barras de 3 m. `kerfMm`: lo que come el disco entre dos tramos (supuesto). */
-export const BAR_RULES={lengthMm:3000,kerfMm:4,/** Más alta que esto, la pata es del mueble y no se compra, salvo que diga «regulable». */legMaxMm:200,legSectionMm:80,/** Algo más ancho es un tablero que menciona el perfil. */sectionMaxMm:120} as const;
+import {AMOUNT_DEFAULTS} from './amounts';
+/** 0.8.72: el largo de la barra y lo que come el disco están en amounts.ts. */
+export const BAR_RULES={/** Más alta que esto, la pata es del mueble y no se compra, salvo que diga «regulable». */legMaxMm:200,legSectionMm:80,/** Algo más ancho es un tablero que menciona el perfil. */sectionMaxMm:120} as const;
 /** Partes del mueble: mandan sobre lo que venga después («Lateral con gola», «Estante barral»). */
 export const CARCASS_WORDS='lateral(?:es)?|costados?|pisos?|bases?|techos?|tapas?|estantes?|repisas?|travesa[nñ]os?|list[oó]n(?:es)?|divisor(?:es|ias?)?|divisi[oó]n(?:es)?|parantes?|fajas?|fondos?|traser[oa]s?|respaldos?|banquinas?|z[oó]calos?|refuerzos?|cenefas?';
 const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
@@ -42,7 +43,7 @@ export function barOf(name:string,dims:Dims,round=false):{article:string;section
 }
 /** La sección que dice una ficha: «30 x 15», «Ø25» o, en un barral, «25 mm» a secas (solo la medida mayor). */
 export function barSection(ficha:string):number[]|null{
-  const text=fold(ficha),pair=/(?<![\d.,])(\d{1,3}(?:[.,]\d)?)\s*(?:mm\s*)?[x×*]\s*(\d{1,3}(?:[.,]\d)?)(?![\d.,])/.exec(text),round=/(?:ø|⌀|diam[a-z.]*)\s*(\d{1,3})(?!\d)/.exec(text);
+  const text=fold(ficha),pair=/(?<![\d.,])(\d{1,3}(?:[.,]\d)?)\s*(?:mm\s*)?[x×*]\s*(\d{1,3}(?:[.,]\d)?)(?![\d.,]|\s*(?:m|mts?|metros?)(?![a-z0-9]))/.exec(text),round=/(?:ø|⌀|diam[a-z.]*)\s*(\d{1,3})(?!\d)/.exec(text);
   if(pair)return [pair[1],pair[2]].map(v=>Number(v.replace(',','.'))).sort((a,b)=>b-a);
   if(round)return [Number(round[1]),Number(round[1])];
   const alone=barName(ficha)==='Barral'&&/(?<![\d.,a-z])([1-6]\d)(?![\d.,]|\s*(?:cm|m|mts?|metros?)(?![a-z0-9]))/.exec(text);
@@ -54,10 +55,26 @@ export function barFicha(ficha:string,name:string,section:readonly [number,numbe
   const said=barSection(ficha);
   return !said||said.every((v,i)=>Math.abs(v-section[i])<=2);
 }
-/** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, 3000. */
-export function barLength(ficha?:{name:string;lengthMm?:number|null}|null):number{
-  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name)),said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:0);
-  return said>=1000&&said<=7000?said:BAR_RULES.lengthMm;
+/** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, el del taller. */
+export function barLength(ficha?:{name:string;lengthMm?:number|null}|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
+  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name));
+  // 0.8.72: «Perfil J 6000mm»: un solo número de cuatro cifras.
+  const plain=[...new Set(ficha&&!metres?fold(ficha.name).match(/(?<![\d.,a-z])[1-7]\d{3}(?!\d|[.,]\d)(?=\s*(?:mm)?(?![a-z0-9]))/g)||[]:[])],said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:plain.length===1?Number(plain[0]):0);
+  return said>=1000&&said<=7000?said:usual;
+}
+
+/** 0.8.72: rieles de una hoja corrediza, del ancho de la hoja: el de arriba y el de abajo son perfiles distintos. */
+export type RailPlace='superior'|'inferior';
+export const RAIL_PLACES:readonly RailPlace[]=['superior','inferior'];
+export const railArticle=(place:RailPlace)=>`Riel ${place} de corrediza`;
+const RAIL=whole('riel(?:es)?|carril(?:es)?'),NOT_RAIL=whole('telescopic[oa]s?|ocult[oa]s?|caj(?:on(?:es)?)?|cortinas?|leds?|alacenas?|colgar|colgador(?:es)?|colgantes?|din|barral(?:es)?|cuadros?|luces|iluminacion|kits?|sistemas?');
+/** El nombre es el de un riel de puerta corrediza, no el de una corredera ni el de una cortina. */
+export const railName=(name:string)=>{const text=fold(name);return !!noun(text,RAIL)&&!NOT_RAIL.test(text);};
+/** Una ficha que puede ser ese riel: si dice si va arriba o abajo, tiene que ser el mismo. */
+export function railFicha(ficha:string,place:RailPlace):boolean{
+  if(!railName(ficha))return false;
+  const text=fold(ficha),up=whole('sup(?:erior(?:es)?)?|arriba').test(text),down=whole('inf(?:erior(?:es)?)?|abajo|piso').test(text);
+  return up===down||(place==='superior')===up;
 }
 
 /** El nombre es el de una pata: «Pata», «Pata regulable». */
@@ -80,7 +97,7 @@ export function legFicha(ficha:string,heightMm:number):boolean{
 }
 
 /** Los tramos de cada barra, de mayor a menor. Uno más largo que la barra va empalmado: sale de barras enteras y un resto. */
-export function cutBars(lengths:readonly number[],bar:number=BAR_RULES.lengthMm,kerf:number=BAR_RULES.kerfMm):{bars:number[][];joined:number[]}{
+export function cutBars(lengths:readonly number[],bar:number=AMOUNT_DEFAULTS.barMm,kerf:number=AMOUNT_DEFAULTS.kerfMm):{bars:number[][];joined:number[]}{
   const joined=lengths.filter(l=>l>bar+.5),pieces=lengths.flatMap(l=>{const own:number[]=[];let left=l;while(left>bar+.5){own.push(bar);left-=bar;}return [...own,Math.round(left*10)/10];}).sort((a,b)=>b-a);
   const room=bar+kerf+.5,least=Math.ceil(pieces.reduce((sum,l)=>sum+l+kerf,0)/room-1e-9);
   // El primer lugar donde entra, de mayor a menor.
@@ -104,6 +121,6 @@ export function cutBars(lengths:readonly number[],bar:number=BAR_RULES.lengthMm,
   return {bars:best,joined};
 }
 /** Lo que sobra de una barra, sin los cortes. */
-export const barRest=(cuts:readonly number[],bar:number)=>Math.max(0,Math.round(bar-cuts.reduce((sum,l)=>sum+l,0)-BAR_RULES.kerfMm*cuts.length));
+export const barRest=(cuts:readonly number[],bar:number,kerf:number=AMOUNT_DEFAULTS.kerfMm)=>Math.max(0,Math.round(bar-cuts.reduce((sum,l)=>sum+l,0)-kerf*cuts.length));
 /** «682 · 682 · 900 (sobran 724)». */
-export const barText=(cuts:readonly number[],bar:number)=>`${cuts.map(plain).join(' · ')}${barRest(cuts,bar)?` (sobran ${barRest(cuts,bar)})`:''}`;
+export const barText=(cuts:readonly number[],bar:number,kerf:number=AMOUNT_DEFAULTS.kerfMm)=>`${cuts.map(plain).join(' · ')}${barRest(cuts,bar,kerf)?` (sobran ${barRest(cuts,bar,kerf)})`:''}`;

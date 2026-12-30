@@ -6,7 +6,8 @@ import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,bounds,plainMm,type Fur
 import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
 import {SUPPORTS_PER_SHELF} from '../../lib/shelfHoles';
-import {barFicha,barName,barOf,legFicha,legName,legOf} from './bars';
+import {AMOUNT_DEFAULTS} from './amounts';
+import {RAIL_PLACES,barFicha,barName,barOf,legFicha,legName,legOf,railArticle,railFicha} from './bars';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 
 /** Reglas del taller (a confirmar en uso real). Bisagras: hasta `upTo` mm de alto, `count` bisagras.
@@ -98,7 +99,8 @@ export type HardwareRoles=Record<string,HardwareChoice|`part:${string}`>;
 export const PART_OF='part:';
 export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par';lengthMm:number|null;quantity:number;
   ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[];
-  /** 0.8.71: de un tramo, la barra de donde sale. El nombre de la línea y el de su ficha dicen también el largo del tramo. */bar?:{article:string;material:string|null}};
+  /** 0.8.72: pistones de una fuerza elegida a mano que no sostienen alguna de sus puertas. */weak?:true;
+  /** 0.8.71: de un tramo, la barra de donde sale. El nombre de la línea y el de su ficha dicen también el largo del tramo. */bar?:{article:string;material:string|null;/** 0.8.72: un riel de corrediza: su ficha es una sola barra aunque no diga la sección. */rail?:true}};
 /** `withoutHandle` (0.8.55): puertas y frentes a los que se les sacó solo el tirador (Furniture.withoutHandle). */
 export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[]};
 
@@ -334,10 +336,17 @@ export function roofOf(door:Ranges,others:readonly Ranges[]):{cover:number;codo:
   const cover=top-Math.min(...roofs.map(p=>p.alto[0]));
   return {cover,codo:elbowFor(cover,roofs.some(p=>p.profundidad[1]>inner+1))};
 }
-/** Los tableros del techo detrás del canto de arriba de esa puerta. */
+const across=(door:Ranges,p:Ranges)=>Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0]);
+/** Los tableros del techo detrás del canto de arriba de esa puerta: el que tapa la mitad o más. 0.8.72: o los que juntos la tapan. */
 export function roofBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]{
-  const top=door.alto[1],inner=door.profundidad[0],wide=door.ancho[1]-door.ancho[0],thin=HARDWARE_RULES.boxSideMaxMm;
-  return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&Math.min(p.ancho[1],door.ancho[1])-Math.max(p.ancho[0],door.ancho[0])>=wide/2);
+  const wide=door.ancho[1]-door.ancho[0],near=topBoards(door,others),whole=near.filter(p=>across(door,p)>=wide/2);if(whole.length)return whole;
+  const parts=near.filter(p=>across(door,p)>=wide/4);
+  return parts.reduce((sum,p)=>sum+across(door,p),0)>=wide/2?parts:[];
+}
+/** Todo lo que hay acostado a la altura de ese canto, de cualquier ancho. */
+export function topBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]{
+  const top=door.alto[1],inner=door.profundidad[0],thin=HARDWARE_RULES.boxSideMaxMm;
+  return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&across(door,p)>0);
 }
 /** Hacia dónde mira un tablero: al frente marcado o a su contrario (`front`), a un costado o en diagonal. */
 function facing(f:Furniture,id:string):'front'|'side'|'oblique'{
@@ -491,9 +500,9 @@ function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;warning
 /**
  * Herrajes de las filas del listado (ya filtradas por mueble). `furniture`: los muebles generados, para medir el alto
  * de cada puerta y la profundidad de cada mueble; sin ellos se usa el lado más largo de la puerta y la corredera
- * queda sin largo. `sides` (0.8.66): el lado elegido de las bisagras de cada puerta, que decide el codo.
+ * queda sin largo. `sides` (0.8.66): el lado elegido de las bisagras de cada puerta, que decide el codo. `rails` (0.8.72): rieles por hoja corrediza.
  */
-export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={},setups:HardwareSetups={},sides:Readonly<Record<string,'left'|'right'>>={}):HardwareResult{
+export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={},setups:HardwareSetups={},sides:Readonly<Record<string,'left'|'right'>>={},rails:number=AMOUNT_DEFAULTS.rails):HardwareResult{
   const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[],bare:HardwareSource[]=[];
   const measurers=new Map<string,RangesOf>(),rangesOf=(f:Furniture)=>{if(!measurers.has(f.id))measurers.set(f.id,measurer(f));return measurers.get(f.id)!;};
   // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza que no es una «Del Caj»
@@ -536,6 +545,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     const same=line.sources.find(source=>source.piece===piece&&source.perPiece===perPiece);
     if(same){same.quantity+=perPiece*ids.length;same.ids.push(...ids);if(same.parts||partsOf(ids).parts)same.parts={...same.parts,...partsOf(ids).parts};}
     else line.sources.push({piece,ids:[...ids],perPiece,quantity:perPiece*ids.length,...(kind==='runner'?{}:partsOf(ids))});
+    return line;
   };
   // 0.8.55: sin tirador (uñero, push): lleva sus bisagras o correderas igual.
   const addHandles=(piece:CutlistPiece,ids:string[])=>{
@@ -554,7 +564,20 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     }
     const f=byId.get(piece.furnitureId);
     const sliding=doors.filter(id=>(sets.get(id)?.ids||[id]).some(part=>roles[part]==='sliding'||slidingDoor(names.get(part)!))||(hardwareRole(piece.name)!=='door'&&slidingShape(f,id))),hinged=doors.filter(id=>!sliding.includes(id));
-    if(sliding.length)notes.push(`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
+    if(sliding.length){
+      // 0.8.72: cada hoja lleva sus rieles, de su ancho, como los dibuja la herramienta Herrajes. Se compran por barra.
+      const widths=new Map<number,string[]>(),used=RAIL_PLACES.slice(0,rails);
+      for(const id of sliding){const range=f&&(sets.get(id)?.range||rangesOf(f)(id));if(range){const width=Math.round((range.ancho[1]-range.ancho[0])*10)/10;widths.set(width,[...(widths.get(width)||[]),id]);}}
+      for(const place of used)for(const [lengthMm,ids] of widths){
+        const key=`rail:${place}:${lengthMm}`;let line=lines.get(key);
+        if(!line){
+          const article=railArticle(place),cut=`, tramo de ${plainMm(lengthMm)} mm`,match=oneFicha(catalog.filter(item=>item.kind==='hardware'&&railFicha(item.name,place)));
+          lines.set(key,line={key,kind:'bar',name:article+cut,unit:'u',lengthMm,quantity:0,...match,...(match.ficha?{ficha:{...match.ficha,name:match.ficha.name+cut}}:{}),sources:[],bar:{article,material:null,rail:true}});
+        }
+        line.quantity+=ids.length;line.sources.push({piece,ids,perPiece:1,quantity:ids.length,...partsOf(ids)});
+      }
+      notes.push(used.length&&widths.size?`${piece.furnitureName}: las corredizas llevan sus rieles en la cuenta; agregá a mano los carros, las guías y los topes.`:`${piece.furnitureName}: las puertas corredizas van sin bisagras; agregá a mano el sistema corredizo.`);
+    }
     if(hinged.length){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.
       const panels=f?bodyPanels(f,id=>names.get(id)??f.pieces.find(p=>p.id===id)?.name??'',rangesOf(f)):[],box=f?furnitureEnvelope(f):null,middleMm=box?(box.min.ancho+box.max.ancho)/2:0;
@@ -565,21 +588,21 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
         const found=own.lift?roofOf(range,f.pieces.flatMap(p=>{const r=parts.includes(p.id)?null:rangesOf(f)(p.id);return r?[r]:[];})):hingeSideOf(range,panels,middleMm,saved?.side,sides[id]);
         return found?.codo??undefined;
       };
-      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;ids:string[]}>();
+      const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;weak:boolean;ids:string[]}>();
       for(const id of hinged){
         const set=sets.get(id),whole=set?.range,extent=whole?{alto:whole.alto[1]-whole.alto[0],ancho:whole.ancho[1]-whole.ancho[0]}:f?pieceExtent(f,id):null,own=setupOf(setups,id,set?.ids);
         // 0.8.65: una rebatible lleva las bisagras arriba (según su ancho) y sus pistones.
         const height=extent?own.lift?extent.ancho:extent.alto:piece.lengthMm,count=hingeCount(height),close=own.lift?undefined:own.close,codo=elbowOf(id,own),key=`${count}:${codo??''}:${close||''}`;
         counts.set(key,{count,close,codo,ids:[...(counts.get(key)?.ids||[]),id]});
         if(own.lift){
-          const pistons=own.pistons==='left'||own.pistons==='right'?1:2,range=whole||(f&&rangesOf(f)(id)),force=range?pistonLoad(leafSize(range),pistons,own.force).force:own.force??null,key=`${pistons}:${force}`;
-          lifts.set(key,{count:pistons,force,ids:[...(lifts.get(key)?.ids||[]),id]});
+          const pistons=own.pistons==='left'||own.pistons==='right'?1:2,range=whole||(f&&rangesOf(f)(id)),load=range&&pistonLoad(leafSize(range),pistons,own.force),force=load?load.force:own.force??null,key=`${pistons}:${force}`;
+          lifts.set(key,{count:pistons,force,weak:lifts.get(key)?.weak||!!load&&load.kg!=null&&load.holdsKg!=null&&load.holdsKg<load.kg,ids:[...(lifts.get(key)?.ids||[]),id]});
         }
         else if(extent&&extent.ancho>extent.alto+1)notes.push(`${set?doorOf(set.ids):piece.name} (${piece.furnitureName}) es más ancha que alta: si es rebatible, elegí «Arriba» en Bisagras.`);
       }
       if(!f)notes.push(`${piece.name} (${piece.furnitureName}): sin el mueble generado, las bisagras se cuentan por el lado más largo.`);
       for(const {count,close,codo,ids} of counts.values())add('hinge',null,piece,count,ids,false,{close,codo});
-      for(const {count,force,ids} of lifts.values())add('piston',null,piece,count,ids,false,{force});
+      for(const {count,force,weak,ids} of lifts.values()){const line=add('piston',null,piece,count,ids,false,{force});if(weak)line.weak=true;}
     }
     if(doors.length)addHandles(piece,doors);
     if(drawers.length){
@@ -709,12 +732,12 @@ export function slidingSuspects(f:Furniture,lines:readonly HardwareLine[]):Hardw
   const leaves=new Set(nameSuggestions(f,orientation,true).filter(s=>slidingDoor(s.proposed||s.base)).flatMap(s=>s.ids));
   return hinged.flatMap(source=>{const ids=source.ids.filter(id=>(source.parts?.[id]||[id]).some(part=>leaves.has(part)));return ids.length?[{...source,ids,quantity:source.perPiece*ids.length}]:[];});
 }
-/** «P01 y P02 parecen corredizas: si lo son, sacá las bisagras.» */
+/** «P01 y P02 parecen corredizas.» */
 export function slidingText(sources:readonly HardwareSource[]):string{
   const count=sources.reduce((sum,source)=>sum+source.ids.length,0);
   const labels=[...new Set(sources.flatMap(({piece,ids})=>ids.map(id=>piece.idCodes?.[piece.ids.indexOf(id)]||(piece.ids.length===1&&piece.code)||piece.name)))],last=labels[labels.length-1];
   const who=labels.length>1?`${labels.slice(0,-1).join(', ')} y ${last}`:count>1?`${last} ×${count}`:last;
-  return count===1?`${who} parece corrediza: si lo es, sacá las bisagras.`:`${who} parecen corredizas: si lo son, sacá las bisagras.`;
+  return count===1?`${who} parece corrediza.`:`${who} parecen corredizas.`;
 }
 
 // --- Herrajes agregados a mano (0.8.41) ------------------------------------------------------------------------

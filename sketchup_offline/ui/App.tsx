@@ -38,7 +38,7 @@ import type {CutlistData,CutlistPiece} from './cutlistModel';
 import {frontFromPick,proposeOrientation,type NameSuggestion,type NamingOrientation} from '../../lib/nameSuggestions';
 import {applyProposals,dismissRows,finalName,issueTexts,proposalIssues,recalculate,rowSuggestions,SOURCE_TEXT,startProposals,withRow,type InlineProposals} from './inlineNames';
 import {FULL_NAME_LIMIT} from './names';
-import {discardKept,forgetReturned,goneText,isGoneNotice,rememberLost,unsavedLostText,withKept,withReturned,type Lost} from './lostFurniture';
+import {discardKept,forgetReturned,goneText,isGoneNotice,lostEdits,rememberLost,unsavedLostText,withKept,withReturned,type Lost} from './lostFurniture';
 import {outsideModel} from './modelControl';
 import {MissingFurniture} from './PieceControlView';
 import MeasuresPanel,{MeasuresNotice,useMeasures} from './MeasuresPanel';
@@ -627,13 +627,13 @@ export default function App(){
   }
   // 0.8.69 «No perder trabajo». Cada cambio sin guardar se copia en esta computadora un segundo después; descartarlo borra la
   // copia y guardarlo la reemplaza Ruby. No escribe en el modelo ni agrega pasos a Deshacer. Escribiendo sin parar, cada cinco.
-  const heldCopy=!!recovery&&!recovery.done&&['own','changed'].includes(recovery.copy.kind); // Todavía no volvió: no se la pisa.
+  const heldCopy=!!recovery&&!recovery.done&&recovery.copy.kind==='own'; // Todavía no volvió: no se la pisa.
   useEffect(()=>{
     if(dirty&&userEdited.current&&project&&!busy){
       if(heldCopy)return;
       copyDue.current||=Date.now()+5000;
       const timer=setTimeout(()=>{copyDue.current=0;
-        const data={furniture:editsFor(project,orphans,renumbered),revision,workCode},text=JSON.stringify([data,fingerprint]);if(text===copySent.current)return;const turn=copyTurn.current;
+        const now=editsFor(project,orphans,renumbered),data={furniture:[...now,...lostEdits(lost.current).filter(f=>!now.some(own=>own.id===f.id))],revision,workCode},text=JSON.stringify([data,fingerprint]);if(text===copySent.current)return;const turn=copyTurn.current;
         request<{at:string}>('recovery_keep',data).then(result=>{if(turn!==copyTurn.current)return;copySent.current=text;copyWarned.current=false;setCopiedAt(result.at);},(error:unknown)=>{
           if(copyWarned.current)return;copyWarned.current=true;setMessage(`No se pudo guardar la copia de recuperación. Guardá la guía seguido. ${error instanceof Error?error.message:''}`.trim(),undefined,'warning');});
       },Math.max(0,Math.min(1000,copyDue.current-Date.now())));
@@ -641,7 +641,7 @@ export default function App(){
     }
     copyDue.current=0;
     // Una guía recién generada cuenta como sin guardar, pero ya no tiene nada escrito a mano.
-    if(!busy&&copySent.current&&!(dirty&&userEdited.current)){copySent.current='';setCopiedAt('');void request('recovery_drop').catch(()=>{});}
+    if(!busy&&copySent.current&&!(dirty&&userEdited.current)&&!lostEdits(lost.current).length){copySent.current='';setCopiedAt('');void request('recovery_drop').catch(()=>{});}
   },[dirty,project,orphans,renumbered,revision,workCode,fingerprint,busy,heldCopy,setMessage]);
   async function recover(copy:RecoveryCopy){
     // Lo que ya está abierto sigue abierto, salvo que contenga (o esté dentro de) un mueble de la copia.

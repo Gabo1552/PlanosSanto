@@ -164,7 +164,7 @@ export async function checkBuild(root,dir=resolve(root,'sketchup_offline/build/p
     const version=Number(/^chrome(\d+)$/.exec(target||'')?.[1]);
     if(!(version<=FLOOR))findings.push({file:'scripts/build-offline.mjs',level:'error',chrome:version||0,what:`esbuild target ${target} is above chrome${FLOOR} (SketchUp 2022)`,at:target});
   }
-  for(const name of ['app.js','palette.js']){
+  for(const name of ['app.js','palette.js','check.js']){
     const path=resolve(dir,name);
     if(!existsSync(path)){findings.push({file:name,level:'error',chrome:FLOOR,what:'bundle missing: run npm run build:offline',at:path});continue;}
     const text=await readFile(path,'utf8');

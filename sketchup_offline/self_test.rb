@@ -13,6 +13,8 @@ require_relative 'smart_paint_tool'
 require_relative 'draw_component_tool'
 require_relative 'piece_grain'
 require_relative 'hardware_model'
+require_relative 'hardware_brush_tool'
+require_relative 'recovery_store'
 require_relative 'model_watch'
 
 module PlanosSanto
@@ -38,6 +40,29 @@ module PlanosSanto
     # El mueble de prueba queda lejos del origen, donde las plantillas ponen la figura de escala.
     ORIGIN=[5000.0,5000.0,0.0].freeze
     FURNITURE='Mueble de prueba'
+    # 0.8.72: dos muebles para lo nuevo desde la 0.8.67. [clave, nombre, medidas, posición], en mm.
+    LIFT_FURNITURE='Alacena de prueba'
+    LIFT_PIECES=[
+      ['pata1','Pata 100 mm',[40.0,40.0,100.0],[40.0,40.0,0.0]],['pata2','Pata 100 mm',[40.0,40.0,100.0],[820.0,40.0,0.0]],
+      ['pata3','Pata 100 mm',[40.0,40.0,100.0],[40.0,480.0,0.0]],['pata4','Pata 100 mm',[40.0,40.0,100.0],[820.0,480.0,0.0]],
+      ['piso','Piso',[900.0,560.0,18.0],[0.0,0.0,100.0]],['techo','Techo',[900.0,560.0,18.0],[0.0,0.0,802.0]],
+      ['izq','Lateral',[18.0,560.0,684.0],[0.0,0.0,118.0]],['der','Lateral',[18.0,560.0,684.0],[882.0,0.0,118.0]],
+      ['barral','Barral',[864.0,25.0,25.0],[18.0,268.0,300.0]],['puerta','Puerta',[896.0,18.0,400.0],[2.0,-18.0,418.0]]
+    ].freeze
+    SLIDING_FURNITURE='Placard de prueba'
+    SLIDING_PIECES=[
+      ['piso2','Piso',[900.0,560.0,18.0],[0.0,0.0,0.0]],['techo2','Techo',[900.0,560.0,18.0],[0.0,0.0,718.0]],
+      ['izq2','Lateral',[18.0,560.0,700.0],[0.0,0.0,18.0]],['der2','Lateral',[18.0,560.0,700.0],[882.0,0.0,18.0]],
+      ['estante2','Estante',[864.0,500.0,18.0],[18.0,60.0,350.0]],
+      ['hoja1','Puerta corrediza',[460.0,18.0,696.0],[18.0,2.0,20.0]],['hoja2','Puerta corrediza',[460.0,18.0,696.0],[422.0,24.0,20.0]]
+    ].freeze
+    # Contado a mano sobre esos dos muebles, con las cantidades de fábrica. De 50: 2 por unión en 4 uniones de la alacena y 6 del
+    # placard. De 15: 4 por cada una de las 2 bisagras y los 2 pistones.
+    EXPECTED_SCREWS={'50'=>20,'15'=>16}.freeze
+    EXPECTED_BARS={'Barral 25 × 25 mm'=>[[864]],'Riel superior de corrediza'=>[[460,460]],'Riel inferior de corrediza'=>[[460,460]]}.freeze
+    EXPECTED_FORCE=120
+    # Abrir la ventana por primera vez puede tardar bastante más que un aviso de SketchUp.
+    WINDOW_PATIENCE=20.0
     # id => [nombre, medidas de la caja en x, y, z (mm), posición dentro del mueble]. Los dos laterales son copias.
     PIECES={
       'left'=>['Lateral',[18.0,560.0,720.0],[0.0,0.0,0.0]],
@@ -166,7 +191,7 @@ module PlanosSanto
       return record('pass',nil) unless current
       if current.call==:again
         @waiting_since||=clock
-        raise Failure,(@expected || 'SketchUp no respondió a tiempo.') if clock-@waiting_since>PATIENCE
+        raise Failure,(@expected || 'SketchUp no respondió a tiempo.') if clock-@waiting_since>(@check.id=='window' ? WINDOW_PATIENCE : PATIENCE)
       else
         @steps.shift;@waiting_since=nil;@expected=nil
       end
@@ -262,6 +287,7 @@ module PlanosSanto
     # Después de cada comprobación: cierra el grupo abierto, suelta la herramienta y borra lo que se dibujó.
     def clear
       @watch&.detach;@watch=nil
+      close_window
       @model.active_path=nil if @model.respond_to?(:active_path=) && !@model.active_path.to_a.empty?
       @model.select_tool(nil) if @tool
       @tool=nil
@@ -287,7 +313,7 @@ module PlanosSanto
     end
 
     def close
-      @watch&.detach
+      @watch&.detach;close_window
       return unless same_model?
       clear
       materials=@model.materials.to_a-@first_materials
@@ -330,6 +356,9 @@ module PlanosSanto
         Check.new('grain','Girar la veta de una pieza y Deshacer','materials',grain_steps),
         Check.new('txt','Análisis y TXT de la maderera','materials',[method(:paint_furniture),method(:check_txt)]),
         Check.new('hardware','Colocar y quitar herrajes y Deshacer',nil,hardware_steps),
+        Check.new('lift','Pistones: fuerza, lugar y Deshacer',nil,lift_steps),
+        Check.new('window','Cuentas de la ventana: tornillos, barras, rieles, patas y medidas',nil,window_steps),
+        Check.new('recovery','Copia por si se cierra SketchUp',nil,recovery_steps),
         Check.new('watch','Avisos de cambio del modelo (actualizar solo)',nil,watch_steps)
       ]
     end
@@ -765,6 +794,114 @@ module PlanosSanto
       ]
     end
 
+    # 0.8.72: la herramienta Herrajes sobre una puerta que abre hacia arriba, con las piezas medidas por SketchUp.
+    def lift_steps
+      plan=nil
+      [
+        lambda do
+          lift_furniture;@before=state;plan=put_pistons
+          verify(plan[:load][:force]==EXPECTED_FORCE,"Eligió pistones de #{plan[:load][:force] || '?'} N; tenían que ser de #{EXPECTED_FORCE}.");nil
+        end,
+        lambda do
+          row=HardwareModel.status(@model).first || {}
+          verify(row.values_at('hinges','pistons')==[2,2],"Quedaron #{row['hinges'].to_i} bisagras y #{row['pistons'].to_i} pistones; tenían que ser 2 y 2.")
+          verify(HardwareModel.setups(@model).dig(@ids['puerta'],'lift')==true,'No quedó guardado que la puerta abre hacia arriba.')
+          top=ORIGIN[2]+818.0;want=plan[:pistonAt].map { |at| top-at }
+          centers=pistons.map do |group,item|
+            low,high=world_box(item,group.transformation)
+            # Las puntas van en diagonal: la caja del dibujo pasa cada una en menos de lo que mide su radio.
+            verify(near?(low[2],want[0],10) && near?(high[2],want[1],10),"Un pistón va de #{number(low[2])} a #{number(high[2])} mm de alto; tenía que ir de #{number(want[0])} a #{number(want[1])}.")
+            (low[0]+high[0])/2-ORIGIN[0]
+          end
+          verify(centers.sort.zip([30.0,870.0]).all? { |a,b| near?(a,b,1) },"Los pistones quedaron a #{centers.sort.map { |x| number(x) }.join(' y ')} mm del costado; tenían que quedar a 30 y 870.");nil
+        end,
+        undo_step,undone('Un solo Deshacer no quitó los pistones.')
+      ]
+    end
+    def put_pistons
+      tool=HardwareBrushTool.new(@model,on_event:lambda { |_| },guard:lambda {},options:{'kind'=>'piston'})
+      plan=tool.send(:plan_for,tool.send(:target_of,@ids['puerta']))
+      verify(plan[:placements],"No calculó los pistones: #{plan[:error] || plan[:neutral]}")
+      tool.send(:put_on,plan);plan
+    end
+    def pistons
+      HardwareModel.groups(@model).flat_map { |group| HardwareModel.items(group).map { |item| [group,item] } }.select { |_group,item| item.get_attribute(HardwareModel::DICTIONARY,'kind')=='piston' }
+    end
+
+    # 0.8.72: tornillos, barras y medidas las calcula la ventana, no Ruby: se abre una página chica del RBZ con las mismas cuentas.
+    def window_steps
+      reply=nil
+      [
+        lambda do
+          raise Skip,'Esta versión de SketchUp no tiene ventanas HtmlDialog.' unless defined?(UI::HtmlDialog)
+          raise Skip,'No es una instalación desde el RBZ (falta ui/check.js).' unless File.file?(File.join(@folder,'ui','check.js'))
+          lift_furniture;sliding_furniture;put_pistons;reply=nil;@page_ready=false
+          @page=UI::HtmlDialog.new(dialog_title:TITLE,scrollable:false,resizable:false,width:420,height:160,style:UI::HtmlDialog::STYLE_DIALOG)
+          @page.set_file(File.join(@folder,'ui','check.html'))
+          @page.add_action_callback('ready') { |_context| @page_ready=true }
+          @page.add_action_callback('result') { |_context,raw| reply=JSON.parse(raw.to_s) }
+          @opened=clock;@page.show;nil
+        end,
+        eventually('La ventana no terminó de abrir.') { @page_ready },
+        lambda do
+          note("La ventana abrió en #{number((clock-@opened).round(1))} s.")
+          session=NativeSession.new(@model);session.scan;session.generate([root_id,@sliding.persistent_id.to_s])
+          input=JSON.generate('document'=>session.document,'roles'=>HardwareModel.roles(@model),'setups'=>HardwareModel.setups(@model))
+          @page.execute_script("window.PlanosSantoCheck(JSON.parse(#{JSON.generate(input)}))");nil
+        end,
+        eventually('La ventana no devolvió las cuentas.') { !reply.nil? },
+        lambda { close_window;check_window(reply);nil }
+      ]
+    end
+    def close_window
+      page=@page;@page=nil
+      page.close if page && page.visible?
+    end
+    def check_window(reply)
+      verify(!reply['error'],"La ventana no pudo hacer las cuentas: #{reply['error']}")
+      bought=reply.fetch('shopping');quantity=lambda { |name| bought.select { |item| item['name'].include?(name) }.sum { |item| item['quantity'] } }
+      note("Chromium #{reply['browser']}. Compra: #{bought.map { |item| "#{item['quantity']} #{item['name']}" }.join(' · ')}.")
+      note('En esta computadora las «Cantidades del taller» están cambiadas; la prueba usa las de fábrica.') if reply['ownAmounts']
+      screws=reply.fetch('screws')
+      verify(screws==EXPECTED_SCREWS,"Contó tornillos #{screws.map { |mm,n| "#{n} de #{mm}" }.join(' y ')}; tenían que ser #{EXPECTED_SCREWS.map { |mm,n| "#{n} de #{mm}" }.join(' y ')}.")
+      EXPECTED_BARS.each do |name,cuts|
+        item=bought.find { |row| row['name']==name }
+        verify(item && item['quantity']==cuts.length && item['bars']==cuts,"«#{name}» salió #{item ? "#{item['quantity']} con cortes #{item['bars'].inspect}" : 'sin contar'}; tenía que ser #{cuts.length} con cortes #{cuts.inspect}.")
+      end
+      verify(quantity.call('Pata')==4,"Contó #{quantity.call('Pata')} patas; tenían que ser 4.")
+      verify(quantity.call('Pistón')==2,"Contó #{quantity.call('Pistón')} pistones; tenían que ser 2.")
+      measures=reply.fetch('measures')
+      verify(measures.length==1 && measures.first.include?('864'),"Medidas del taller avisó #{measures.empty? ? 'nada' : measures.join(' | ')}; tenía que avisar solo los 864 de luz del estante.")
+    end
+
+    # 0.8.72: guarda la copia en la carpeta temporal y la lee como otro SketchUp que abre el mismo archivo.
+    def recovery_steps
+      path=nil;edited=nil
+      store=lambda { |token| RecoveryStore.new(directory:@library,token:token) }
+      find=lambda { |scope,where=path| store.call('despues').find(key:where,path:where,roots:scope[:roots],sizes:scope[:sizes],revision:scope[:revision]) }
+      [
+        lambda do
+          path=File.join(@directory,'Cocina Ñandú.skp')
+          furniture;session=analyze;scope=session.recovery_scope;@before=state
+          edited=[{'id'=>root_id,'explosion'=>0,'zoom'=>1,'pieces'=>nodes(session).map { |node| {'id'=>node['id'],'name'=>"Editada #{node['name']}",'code'=>'P01'} },'notes'=>[]}]
+          store.call('antes').keep(key:path,path:path,name:'Cocina Ñandú.skp',revision:scope[:revision],furniture:edited,sizes:scope[:sizes])
+          verify(state==@before,'Guardar la copia cambió el modelo.');nil
+        end,
+        lambda do
+          scope=analyze.recovery_scope;found=find.call(scope)
+          verify(found && found['kind']=='own',"Al reabrir el archivo la copia #{found ? "volvió como «#{found['kind']}»" : 'no apareció'}.")
+          verify(found['furniture']==edited,'La copia volvió distinta de como se guardó.')
+          other=find.call(scope,File.join(@directory,'Placard.skp'));verify(other.nil?,'La copia se ofreció en un archivo que no tiene nada que ver.');nil
+        end,
+        lambda do
+          scope=analyze.recovery_scope;moved=scope.merge(sizes:scope[:sizes].transform_values { |size| size.map { |n| n+100 } })
+          found=find.call(moved);verify(found && found['kind']=='changed','Con el mueble de otra medida, la copia no pide confirmación.')
+          back=find.call(scope);verify(back && back['kind']=='own','Con las medidas de antes, la copia ya no vuelve sola.')
+          store.call('despues').saved(path);verify(find.call(scope).nil?,'Después de guardar, la copia sigue apareciendo.');nil
+        end
+      ]
+    end
+
     def watch_steps
       seen=nil
       hear=lambda { |kind,what| eventually("SketchUp no avisó #{what}.") { seen.include?(kind) } }
@@ -794,6 +931,15 @@ module PlanosSanto
       @ids=@ids.transform_values { |id| "#{root_id}/#{id}" }
       nil
     end
+    def group_of(name,rows,at)
+      operation do
+        group=@model.entities.add_group;group.name=name;made={}
+        @ids=(@ids || {}).merge(rows.to_h { |key,label,size,spot| made[[label,size]]=piece=box(group.entities,label,size,spot,made[[label,size]]&.definition);[key,piece.persistent_id.to_s] }.transform_values { |id| "#{group.persistent_id}/#{id}" })
+        group.transformation=placed(at);group
+      end
+    end
+    def lift_furniture;@furniture=group_of(LIFT_FURNITURE,LIFT_PIECES,ORIGIN);nil;end
+    def sliding_furniture;@sliding=group_of(SLIDING_FURNITURE,SLIDING_PIECES,[ORIGIN[0]+1500,ORIGIN[1],ORIGIN[2]]);nil;end
     def root_id;@furniture.persistent_id.to_s;end
 
     def box(entities,name,size,at,definition=nil)
@@ -836,9 +982,20 @@ module PlanosSanto
     # Caja en mm en el modelo; `parent`: la transformación del grupo que la contiene, ya cerrado.
     def world_box(piece,parent=nil)
       world=parent ? parent*piece.transformation : piece.transformation
-      points=piece.definition.entities.grep(Sketchup::Face).flat_map { |face| face.vertices.map { |vertex| (world*vertex.position).to_a.map { |value| value/MM } } }
+      points=world_points(piece.definition.entities,world)
       raise Failure,'La pieza no tiene geometría.' if points.empty?
       [points.transpose.map(&:min),points.transpose.map(&:max)]
+    end
+
+    # Con lo que haya en grupos de adentro (los herrajes dibujados son así).
+    def world_points(entities,world)
+      entities.to_a.flat_map do |item|
+        case item
+        when Sketchup::Face then item.vertices.map { |vertex| (world*vertex.position).to_a.map { |value| value/MM } }
+        when Sketchup::ComponentInstance,Sketchup::Group then world_points(item.definition.entities,world*item.transformation)
+        else []
+        end
+      end
     end
 
     # --- Deshacer ---

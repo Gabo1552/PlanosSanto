@@ -43,6 +43,8 @@ export function withKept(back:readonly string[],lost:Lost,win:{source?:Project;o
     orphans:{...win.orphans,...Object.fromEntries(items.map(item=>[item.id,item.kept.orphans]))},names:{...win.names,...Object.fromEntries(items.map(item=>[item.id,item.kept.names]))},
     renumbered:new Set([...win.renumbered,...items.filter(item=>item.kept.renumbered).map(item=>item.id)])};
 }
+/** 0.8.72: lo editado y sin guardar de los que faltan, para la copia de recuperación: el archivo puede tenerlos todavía. */
+export const lostEdits=(lost:Lost):GuideFurniture[]=>[...lost].flatMap(([id,{unsaved,told,kept}])=>unsaved&&!told&&kept?editsFor(kept.source,{[id]:kept.orphans},new Set(kept.renumbered?[id]:[])):[]);
 /** Descartar lo que no se guardó también descarta lo de los muebles que faltan. */
 export function discardKept(lost:Lost):void{for(const [id,{kept:_kept,...item}] of lost){void _kept;lost.set(id,{...item,unsaved:false});}}
 
