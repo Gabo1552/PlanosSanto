@@ -39,6 +39,6 @@ Base: 0.8.66. Estado de esta candidata: **pendiente de comprobar en SketchUp**. 
 
 ## Pruebas
 
-- Resultado local: @V@ pruebas unitarias, 456 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1115 pruebas unitarias, 456 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - La ventana y la herramienta dan la misma fuerza y los mismos avisos en una grilla de casi 600 puertas.
 - Se probó con dobles de SketchUp y muebles sintéticos, no dentro de SketchUp.
