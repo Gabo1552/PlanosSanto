@@ -121,6 +121,7 @@
 .hardware-card .hinge-heights-edit p{margin:0}
 .hardware-card .hinge-heights-actions button{min-height:32px;padding:4px 12px;font-size:12px}
 .hardware-card .hinge-issues{flex:1 1 100%;order:4;margin:4px 0 0;padding:6px 10px;list-style:none;border-radius:6px;background:var(--cl-warn-bg);color:var(--cl-warn-ink)}
+.hardware-card>.hinge-sheet{margin:4px 10px 8px}
 .hardware-card .hinge-sheet{clear:both;display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px}
 /* 0.8.65: cierre, tipo de corredera y pistones. */
 .hardware-card .hinge-door.is-lift>.hinge-heights{flex:1 1 100%} /* 0.8.67: con tres listas, lo del pistón va en su renglón */
@@ -131,3 +132,6 @@
 .hardware-close-all{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:8px 10px 0;padding-top:8px;border-top:1px solid var(--cl-line);font-size:12px}
 /* 0.8.62: «Colocar tocando» prendido, como la vista elegida. */
 .hardware .cutlist-actions button[aria-pressed=true],.hardware .cutlist-actions .cutlist-generate[aria-pressed=true]:hover:not(:disabled){background:var(--info-bg);color:var(--info-ink);font-weight:600}
+
+/* 0.8.70 */
+.hardware-card>.hardware-screws{margin:8px 10px;font-size:12px;color:var(--cl-muted)}

@@ -148,8 +148,13 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
           {(opened||sheet)&&<Issues list={door.issues} label={`Avisos de las bisagras de ${label}`}/>}
         </div>
       </div>;})}
-    {onChange&&doors.length>0&&<label className="hinge-sheet"><input type="checkbox" checked={sheet} disabled={disabled||custom} onChange={event=>save(event.target.checked?hingeRows(doors):[])}/>Sumar a la guía la hoja de agujeros{custom&&<small> (con alturas cambiadas va siempre)</small>}</label>}
   </fieldset>;
+}
+/** 0.8.70: la hoja de agujeros es una sola para bisagras, correderas y pistones. Pedirla guarda una fila en la guía: las de las puertas
+ * o, sin puertas de costado, una de otra pieza, que solo dice que se pidió. */
+export function HoleSheet({doors,lifts,drawers,saved,disabled,onChange}:{doors:readonly DoorHinges[];lifts:readonly LiftDoor[];drawers:readonly DrawerRunner[];saved?:HingeHoles[];disabled:boolean;onChange:(rows:HingeHoles[])=>void}){
+  const custom=doors.some(d=>d.custom),marker=drawers[0]?.pieceId??lifts[0]?.holes.pistons[0]?.panelId??lifts[0]?.pieceId;
+  return <label className="hinge-sheet"><input type="checkbox" checked={!!saved?.length||custom} disabled={disabled||custom} onChange={event=>onChange(!event.target.checked?[]:doors.length?hingeRows(doors):[{pieceId:marker!,side:'left'}])}/>Sumar a la guía la hoja de agujeros{custom&&<small> (con alturas cambiadas va siempre)</small>}</label>;
 }
 
 const PISTON_NAMES:Record<PistonSides,string>={both:'Dos',left:'Uno, a la izquierda',right:'Uno, a la derecha'};

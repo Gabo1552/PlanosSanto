@@ -4,7 +4,9 @@
 import {csvCell} from './cutlistModel';
 import {NO_FICHA,NO_FORCE,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
-export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[]};
+import {screwFicha,screwName,type ScrewPlan} from './screws';
+
+export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[];/** 0.8.70: tornillos del mueble, por largo. */screws?:ScrewPlan['totals']};
 export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
   /** Lo que falta para poder pedirlo: «Sin ficha», «Definir largo», «Elegir ficha»… Vacío si está todo. */
   pending:string[];furniture:{id:string;name:string;quantity:number}[]};
@@ -44,6 +46,12 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     const known=line.catalogId?[]:named.get(`${line.unit}:${same(line.name)}`)||[],length=line.unit==='par'?lengthIn(line.name):null;
     add(card,known.length===1?known[0]:`${line.catalogId?`archivada:${line.catalogId}`:'nombre'}:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:length,sku:null,supplier:null,catalogId:null,
       pending:[...(line.unit==='par'&&length==null?['Definir largo']:[]),line.catalogId?'Ficha no disponible':'Sin ficha']}));
+  }
+  // 0.8.70: los tornillos, al final. Con una ficha de ese largo en la biblioteca es ese artículo, sumado a lo agregado a mano.
+  for(const card of cards)for(const {lengthMm,quantity} of card.screws||[]){
+    const ficha=screwFicha(catalog,lengthMm),name=screwName(lengthMm);
+    if(ficha)fromFicha(card,{id:ficha.id,name:ficha.name,sku:ficha.sku||null},'u',quantity,byId.get(ficha.id)?.lengthMm??null);
+    else add(card,`nombre:u:${same(name)}`,quantity,()=>({name,unit:'u',lengthMm,sku:null,supplier:null,catalogId:null,pending:['Sin ficha']}));
   }
   // Los muebles de cada renglón, en el orden de las tarjetas.
   const place=new Map(cards.map((card,index)=>[card.id,index]));
