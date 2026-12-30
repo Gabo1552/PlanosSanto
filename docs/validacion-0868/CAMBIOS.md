@@ -40,6 +40,6 @@ Compara cada mueble dibujado con los límites del taller, antes de cortar. **Sol
 
 ## Pruebas
 
-- Resultado local: @V@ pruebas unitarias, @P@ de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1132 pruebas unitarias, 459 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Los avisos son los mismos con el mueble corrido, girado o espejado.
 - Se probó con dobles de SketchUp y muebles sintéticos, no dentro de SketchUp.
