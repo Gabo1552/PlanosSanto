@@ -12,7 +12,7 @@ import { layoutWarnings, markedFront, type View } from '../../lib/scene';
 import { request } from './bridge';
 import {isQuickIntent,moduleShortcuts,noticeActionFor,shortcutFor,type QuickIntent} from './quickActions';
 import {ensureRuntime,fitWindowOnce,setWindowFolded} from './runtime';
-import { loadA4Hardware, scopeSessionSides, useA4Hardware } from './hardwareState';
+import { loadA4Hardware, scopeSessionSides, useA4Hardware, useHardwareChoices } from './hardwareState';
 import { countPieces, editsFor, guideIssues, guideNotices, keepWindowEdits, longNameNote, mergeGuide,movedNotesNotice, modelGuidOf, scopeFold, readNames, withoutCodeHistory, type ReadNames, type RenamedPiece, type Generated, type Guide, type GuideFurniture } from './guide';
 import { A4FitError, a4Furniture, createOfflinePdfPages, decode64, encode64, previewFileName, printedGroups, type OrderReferences, type PartialReferences } from './pdf';
 import ExportOpenActions from './ExportOpenActions';
@@ -322,7 +322,7 @@ export default function App(){
   const modelKey=scan?.path?scan.path.toLowerCase():modelGuidOf(project);
   scopeFold(modelKey);
   // 0.8.68: lo dibujado contra los límites del taller, en Muebles y antes de cortar en Maderera.
-  const measures=useMeasures(project?.furniture,modelKey,destination==='furniture'||destination==='order');
+  const measuring=destination==='furniture'||destination==='order',measures=useMeasures(project?.furniture,modelKey,measuring,useHardwareChoices(measuring,project?`${fingerprint}|${modelReads}`:''),`modelo-${modelTurn.current}`);
   const furnitureNode=project?.importedDocument?.furniture.find(root=>root.id===furniture?.id)?.metadata,longFurniture=longNameNote(furnitureNode?.originalName||furnitureNode?.definitionName,furniture?.name||'');
   const selectionChanged=!!project&&JSON.stringify([...ids].sort())!==JSON.stringify(project.furniture.map(f=>f.id).sort());
   useEffect(()=>{if(noteId&&!picking)noteInput.current?.focus();},[noteId,picking]);

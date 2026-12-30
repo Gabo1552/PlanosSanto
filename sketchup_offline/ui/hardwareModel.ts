@@ -7,12 +7,16 @@ import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
 import {SUPPORTS_PER_SHELF} from '../../lib/shelfHoles';
 import {AMOUNT_DEFAULTS} from './amounts';
-import {RAIL_PLACES,barFicha,barName,barOf,legFicha,legName,legOf,railArticle,railFicha} from './bars';
+import {RAIL_PLACES,barFicha,barName,barOf,legFicha,legName,legOf,railArticle,railFicha,roundSection} from './bars';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 
 /** Reglas del taller (a confirmar en uso real). Bisagras: hasta `upTo` mm de alto, `count` bisagras.
  * Correderas: el largo comercial más grande que entra en la profundidad del mueble menos `runnerMarginMm`
  * (frente y fondo) y que no supera el largo de la caja del cajón, si se puede medir (0.8.50). */
+/** Los vértices de una pieza larga, en las dos medidas de su sección. */
+const sectionPoints=({mesh}:Furniture['pieces'][number]):[number,number][]=>{
+  const sizes=[0,1,2].map(i=>{const list=mesh.vertices.map(v=>v[i]);return Math.max(...list)-Math.min(...list);}),long=sizes.indexOf(Math.max(...sizes)),[u,v]=[0,1,2].filter(i=>i!==long);return mesh.vertices.map(p=>[p[u],p[v]]);
+};
 export const HARDWARE_RULES={
   // 0.8.61: criterio del taller: 3 hasta 1600. En las de más de 2000, 5, como indica el fabricante.
   hinges:[{upTo:900,count:2},{upTo:1600,count:3},{upTo:2000,count:4},{upTo:Infinity,count:5}],
@@ -84,6 +88,11 @@ export type HardwareSetup={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerT
 export type HardwareSetups=Record<string,HardwareSetup>;
 /** Lo elegido para una puerta: por la pieza que la representa o, si no, por otra de las que la forman. */
 export const setupOf=(setups:HardwareSetups,id:string,parts?:readonly string[]):HardwareSetup=>setups[id]||(parts||[]).map(part=>setups[part]).find(Boolean)||{};
+/** 0.9.1: el cambio de una puerta de varias piezas, guardado entero en la que la representa; lo que tenían las otras se saca. */
+export function movedSetup(setups:HardwareSetups,id:string,parts:readonly string[]=[],change:{[K in keyof HardwareSetup]?:HardwareSetup[K]|null}={}):Record<string,{[K in keyof HardwareSetup]?:HardwareSetup[K]|null}>{
+  const empty=(part:string)=>Object.fromEntries(Object.keys(setups[part]).map(field=>[field,null])) as {[K in keyof HardwareSetup]?:null};
+  return {...Object.fromEntries(parts.filter(part=>part!==id&&setups[part]).map(part=>[part,empty(part)])),[id]:{...(setups[id]?{}:setupOf(setups,id,parts)),...change}};
+}
 export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
 export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean};
@@ -446,10 +455,17 @@ export function saysElbow(name:string):HingeElbow|undefined{
   if(/(?<![a-z0-9])(?:insert[ao]s?|embutid[ao]s?|interior(?:es)?|super\s*codo)(?![a-z0-9])/.test(text))return 18;
   return /(?<![a-z0-9])(?:solapad[ao]s?|superposicion\s+total)(?![a-z0-9])/.test(text)?0:undefined;
 }
-const pistonName=(name:string)=>names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
-/** 0.8.67: los newtons que dice el nombre de un pistón; en kilos («10 kg») son diez veces más. */
+/** 0.9.1: uno de fuerza inversa (de tracción) hace lo contrario: no levanta la puerta. */
+const PULLS=/(?<![a-z0-9])(?:invers[oa]s?|traccion|retraccion)(?![a-z0-9])/;
+const pistonName=(name:string)=>!PULLS.test(fold(name))&&names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
+/** 0.9.1: cuántos pistones trae una ficha que es un juego («Kit 2 pistones», «Par de pistones», «Pistón 60 N x 2 u»); 1 si no lo dice. */
+export function pistonPack(name:string):number{
+  const text=fold(name),said=/(?<![a-z0-9.,])(\d{1,2})\s*(?:pistones|amortiguadores|resortes|brazos)(?![a-z0-9])/.exec(text)??/(?:x|por)\s*(\d{1,2})\s*(?:u|un|unid(?:ades)?|unidades|piezas)(?![a-z0-9])/.exec(text);
+  return said?Math.max(1,Number(said[1])):/(?<![a-z0-9])(?:par|pares|juego)(?![a-z0-9])/.test(text)?2:1;
+}
+/** 0.8.67: los newtons que dice el nombre de un pistón; en kilos («10 kg») son diez veces más. 0.9.1: los kilos de la puerta no son su fuerza. */
 export function saysForce(name:string):number|undefined{
-  const text=fold(name),newtons=/(?<![\d.,])(\d{2,4})\s*(?:n|nw|newtons?)(?![a-z0-9])/.exec(text),kilos=/(?<![\d.,])(\d{1,3})\s*(?:kgf?|kilos?)(?![a-z0-9])/.exec(text);
+  const text=fold(name),newtons=/(?<![\d.,])(\d{2,4})\s*(?:n|nw|newtons?)(?![a-z0-9])/.exec(text),kilos=/(?<![\d.,])(\d{1,3})\s*(?:kgf?|kilos?)(?![a-z0-9])/.exec(text.replace(/(?<![a-z0-9])(?:puertas?|tapas?|hojas?|frentes?|hasta|soportan?|sostienen?|pesos?|cargas?)(?![a-z0-9])[^,;()]*?\d[\d.,]*\s*(?:kgf?|kilos?)(?![a-z0-9])/g,' '));
   return newtons?Number(newtons[1]):kilos?Number(kilos[1])*10:undefined;
 }
 /** Aviso de un pistón sin fuerza: no se sabe cuál comprar. */
@@ -479,7 +495,10 @@ export function matchFicha(items:HardwareCatalogItem[],kind:Exclude<HardwareKind
   if(kind==='piston'&&variant.force!=null&&found.length){
     const same=found.filter(item=>saysForce(item.name)===variant.force),silent=found.find(item=>saysForce(item.name)===undefined);
     if(!same.length&&silent)return {ficha:null,warning:`La ficha «${silent.name}» no dice la fuerza: agregala al nombre`};
-    found=same;
+    // 0.9.1: un juego de dos no es un pistón: contado de a uno se compraría el doble.
+    const packs=same.filter(item=>pistonPack(item.name)>1);
+    if(packs.length&&packs.length===same.length)return {ficha:null,warning:`La ficha «${packs[0].name}» trae ${pistonPack(packs[0].name)}: hacé una por pistón, o agregala a mano`};
+    found=same.filter(item=>!packs.includes(item));
   }
   // Un soporte de otro diámetro no entra en el agujero: la ficha tiene que decir el suyo.
   if(kind==='support'&&diameterMm!=null&&found.length){
@@ -647,7 +666,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     const f=byId.get(piece.furnitureId),byKey=new Map<string,{line:()=>HardwareLine;ids:string[]}>();
     if(hardwareRole(piece.name)||(!barName(piece.name)&&!legName(piece.name)))continue;
     for(const id of piece.ids)if(!roles[id]){
-      const own=f?.pieces.find(p=>p.id===id),dims=own?.dimensions||[piece.lengthMm,piece.widthMm,piece.thicknessMm],leg=legOf(piece.name,dims),bar=barOf(piece.name,dims,(own?.mesh.triangles.length||0)>=24);
+      const own=f?.pieces.find(p=>p.id===id),dims=own?.dimensions||[piece.lengthMm,piece.widthMm,piece.thicknessMm],leg=legOf(piece.name,dims),bar=barOf(piece.name,dims,!!own&&roundSection(sectionPoints(own)));
       const hardware=catalog.filter(item=>item.kind==='hardware'),painted=piece.material?.catalogId?hardware.filter(item=>item.id===piece.material!.catalogId):[],
         // Pintadas con fichas distintas son artículos distintos, aunque midan lo mismo.
         chosen=painted.length?`:${painted[0].id}`:'';

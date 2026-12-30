@@ -1,23 +1,31 @@
 // 0.8.68 «Medidas del taller»: en Muebles, lo que se pasa de los límites del mueble a la vista; en Maderera, el resumen de la obra
 // antes de cortar. El cálculo está en measureRules.ts.
-import {useEffect,useId,useMemo,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import type {Furniture} from '../../lib/model';
 import HelpPopover from './HelpPopover';
-import {MEASURE_DEFAULTS,MEASURE_RANGES,acceptedId,measureIssues,measureSubject,measureText,readLimit,saveAccepted,saveLimits,savedAccepted,savedLimits,writeLimit,type MeasureField,type MeasureIssue,type MeasureLimits} from './measureRules';
+import {MEASURE_DEFAULTS,MEASURE_RANGES,acceptedId,acceptedScope,measureIssues,measureSubject,measureText,readLimit,saveAccepted,saveLimits,savedAccepted,savedLimits,writeLimit,type MeasureChoices,type MeasureField,type MeasureIssue,type MeasureLimits} from './measureRules';
 import './measures.css';
 
 const FIELDS:Record<MeasureField,string>={span:'Luz de un estante',bay:'Ancho sin división',module:'Ancho del módulo',door:'Ancho de una puerta',gap:'Luz entre frentes',thicknesses:'Espesores de placa'};
 const ORDER=Object.keys(FIELDS) as MeasureField[],SHOWN=5,CODES=6;
 export type FurnitureMeasures={id:string;name:string;open:MeasureIssue[];accepted:MeasureIssue[]};
 /** Los límites de este equipo, los avisos dados por buenos y los de cada mueble. Con `active` en falso no calcula nada. */
-export function useMeasures(furniture:readonly Furniture[]|undefined,modelGuid:string|undefined,active:boolean){
+export function useMeasures(furniture:readonly Furniture[]|undefined,modelGuid:string|undefined,active:boolean,choices?:MeasureChoices,/** El modelo abierto: cambia solo al pasar a otro. */model=''){
   const [limits,setLimits]=useState(savedLimits),[accepted,setAccepted]=useState<string[]>(savedAccepted);
   const all=useMemo(()=>{
     if(!active||!furniture)return [];
     const done=new Set(accepted);
-    return furniture.map((f):FurnitureMeasures=>{const issues=measureIssues(f,limits),ok=(issue:MeasureIssue)=>done.has(acceptedId(modelGuid,f.id,issue));return {id:f.id,name:f.name.trim()||'(sin nombre)',open:issues.filter(i=>!ok(i)),accepted:issues.filter(ok)};});
-  },[furniture,modelGuid,active,limits,accepted]);
+    return furniture.map((f):FurnitureMeasures=>{const issues=measureIssues(f,limits,choices),ok=(issue:MeasureIssue)=>done.has(acceptedId(modelGuid,f.id,issue));return {id:f.id,name:f.name.trim()||'(sin nombre)',open:issues.filter(i=>!ok(i)),accepted:issues.filter(ok)};});
+  },[furniture,modelGuid,active,limits,accepted,choices]);
   const keep=(next:string[])=>{setAccepted(next);saveAccepted(next);};
+  // 0.9.1: al guardar por primera vez un modelo nuevo (o con otro nombre) cambia la clave: lo dado por bueno va con él.
+  const known=useRef({model,key:modelGuid});
+  useEffect(()=>{
+    const last=known.current;if(last.model!==model){known.current={model,key:modelGuid};return;}
+    if(!modelGuid||last.key===modelGuid)return;known.current={model,key:modelGuid};if(!last.key)return;
+    const from=acceptedScope(last.key),to=acceptedScope(modelGuid);
+    setAccepted(old=>{const moved=old.filter(id=>id.startsWith(from)).map(id=>to+id.slice(from.length)).filter(id=>!old.includes(id));if(!moved.length)return old;const next=[...old,...moved];saveAccepted(next);return next;});
+  },[model,modelGuid]);
   return {all,limits,
     change:(next:MeasureLimits)=>{setLimits(next);saveLimits(next);},
     accept:(id:string,issue:MeasureIssue)=>{const key=acceptedId(modelGuid,id,issue);keep([...accepted.filter(k=>k!==key),key]);},

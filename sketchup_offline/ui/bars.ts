@@ -29,6 +29,12 @@ export function barName(name:string):string|null{
   const letter=/(?<![a-z0-9])perfil(?:es)?\s+(?:en\s+|tipo\s+)?([a-z])(?![a-z0-9])/.exec(text)?.[1];
   return letter?`Perfil ${letter.toUpperCase()}`:'Perfil';
 }
+/** 0.9.1: la sección es redonda si nada llega a las esquinas de su caja; un perfil U o un tubo cuadrado, sí. `points`: del largo de la pieza, sus otras dos medidas. */
+export function roundSection(points:readonly (readonly [number,number])[]):boolean{
+  const [us,vs]=[0,1].map(i=>points.map(p=>p[i])),middle=(list:number[])=>(Math.min(...list)+Math.max(...list))/2,half=(list:number[])=>(Math.max(...list)-Math.min(...list))/2;
+  if(points.length<12)return false;
+  const [cu,cv,hu,hv]=[middle(us),middle(vs),half(us),half(vs)];return hu>0&&hv>0&&points.every(([u,v])=>Math.hypot((u-cu)/hu,(v-cv)/hv)<=1.2);
+}
 type Dims=readonly number[];
 /** Una gola de 18 es una tira de melamina: se corta de la placa. De aluminio, solo si el nombre lo dice o no tiene ese espesor. */
 const melamineGola=(name:string,dims:Dims)=>!whole('perfil(?:es)?|alum[a-z]*').test(own(name))&&dims[2]>=14.5&&dims[2]<=19.5;
@@ -44,7 +50,8 @@ export function barOf(name:string,dims:Dims,round=false):{article:string;section
 /** La sección que dice una ficha: «30 x 15», «Ø25» o, en un barral, «25 mm» a secas (solo la medida mayor). */
 export function barSection(ficha:string):number[]|null{
   const text=fold(ficha),pair=/(?<![\d.,])(\d{1,3}(?:[.,]\d)?)\s*(?:mm\s*)?[x×*]\s*(\d{1,3}(?:[.,]\d)?)(?![\d.,]|\s*(?:m|mts?|metros?)(?![a-z0-9]))/.exec(text),round=/(?:ø|⌀|diam[a-z.]*)\s*(\d{1,3})(?!\d)/.exec(text);
-  if(pair)return [pair[1],pair[2]].map(v=>Number(v.replace(',','.'))).sort((a,b)=>b-a);
+  // 0.9.1: «25 x 0,8 mm» es el diámetro y la pared del caño: no dice la otra medida de la sección.
+  if(pair){const sides=[pair[1],pair[2]].map(v=>Number(v.replace(',','.'))).sort((a,b)=>b-a);return sides[1]<3?[sides[0]]:sides;}
   if(round)return [Number(round[1]),Number(round[1])];
   const alone=barName(ficha)==='Barral'&&/(?<![\d.,a-z])([1-6]\d)(?![\d.,]|\s*(?:cm|m|mts?|metros?)(?![a-z0-9]))/.exec(text);
   return alone?[Number(alone[1])]:null;
@@ -92,7 +99,8 @@ export function legOf(name:string,dims:Dims):{article:string;heightMm:number}|nu
 /** Una ficha que puede ser esa pata: dice «pata» y, si dice un alto o un rango («100-150»), entra en él. */
 export function legFicha(ficha:string,heightMm:number):boolean{
   if(!legName(ficha))return false;
-  const said=[...fold(ficha).matchAll(/(?<![\d.,a-z])(\d{1,3})(?![\d.,])\s*(cm(?![a-z]))?/g)].map(m=>Number(m[1])*(m[2]?10:1)).filter(n=>n>=60&&n<=400);
+  // 0.9.1: «10 a 15 cm»: la unidad vale para los dos.
+  const said=[...fold(ficha).replace(/(\d{1,3})(\s*(?:a|al|-|–|\/|y|hasta)\s*\d{1,3}\s*cm(?![a-z]))/g,'$1 cm$2').matchAll(/(?<![\d.,a-z])(\d{1,3})(?![\d.,])\s*(cm(?![a-z]))?/g)].map(m=>Number(m[1])*(m[2]?10:1)).filter(n=>n>=60&&n<=400);
   return !said.length||(heightMm>=Math.min(...said)-10&&heightMm<=Math.max(...said)+10);
 }
 

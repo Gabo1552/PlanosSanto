@@ -64,7 +64,8 @@ module PlanosSanto
     def recovery_scope
       return nil unless @snapshot
       ids=[];Exporter.each_node(@snapshot.fetch('roots')) { |node| ids << node['id'] }
-      { roots:ids, sizes:RecoveryStore.sizes(@snapshot.fetch('roots')), revision:@store.read['revision'] }
+      guide=@store.read
+      { roots:ids, sizes:RecoveryStore.sizes(@snapshot.fetch('roots')), revision:guide['revision'], stamp:RecoveryStore.stamp(guide) }
     end
 
     def generate(ids)

@@ -4,7 +4,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
-import {ELBOWS,PISTON_FORCES,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
+import {ELBOWS,PISTON_FORCES,movedSetup,setupOf,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
 import {HIDDEN,PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
@@ -118,10 +118,12 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
   /** Hacia dónde abre: a un lado (con el lado guardado en la guía si suma la hoja) o hacia arriba, con pistones. */
   const lift=(id:string)=>onSetup?.({[id]:{lift:true,pistons:'both',heights:null,close:null,codo:null}});
   const drop=(door:LiftDoor,side:HingeSide)=>{onSide(door.pieceId,side);if(saved?.some(row=>row.pieceId===door.pieceId))onChange?.(saved.map(row=>row.pieceId===door.pieceId?{...row,side}:row));onSetup?.(Object.fromEntries((door.parts||[door.pieceId]).map(id=>[id,{lift:null,pistons:null,pistonAt:null,force:null,codo:null}])));};
+  // 0.9.1: en una puerta de varias piezas, lo elegido puede estar guardado en otra: se lee de ahí y, al cambiar algo, pasa entero.
+  const ownOf=(door:{pieceId:string;parts?:string[]})=>setupOf(setups,door.pieceId,door.parts),writeTo=(door:{pieceId:string;parts?:string[]}):SetupProps['onSetup']|undefined=>onSetup&&(changes=>onSetup(movedSetup(setups,door.pieceId,door.parts,changes[door.pieceId])));
   const automatic=({heights:_heights,...row}:HingeHoles):HingeHoles=>{void _heights;return row;};
   return <fieldset className="cutlist-hinge-sides"><legend>Bisagras</legend>
     {items.sort((a,b)=>place(a.pieceId)-place(b.pieceId)).map(door=>{
-      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} codo={setups[door.pieceId]?.codo} force={setups[door.pieceId]?.force} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={onSetup}/>;
+      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} codo={ownOf(door).codo} force={ownOf(door).force} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={writeTo(door)}/>;
       const same=doors.filter(d=>d.name===door.name&&d.code===door.code),label=`${door.name}${door.code?` ${door.code}`:''}${same.length>1?` ${doorPosition(door,same)}`:''}`,id=door.pieceId,opened=open===id&&!!onChange,panel=`${uid}-heights-${id}`,[low,high]=hingeLimits(door.heightMm);
       const twins=doors.filter(d=>d!==door&&d.hinges===door.hinges&&Math.abs(d.heightMm-door.heightMm)<.1),behind=twins.filter(d=>String(sortedHeights(d.heights))!==String(sortedHeights(door.heights)));
       return <div key={id} className="hinge-door" data-door={id}>
@@ -130,8 +132,8 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
           {(['left','right'] as const).map(side=><label key={side}><input type="radio" name={`${uid}-side-${id}`} checked={door.side===side} disabled={disabled} onChange={()=>{onSide(id,side);if(sheet)change([id],row=>({...row,side}));}}/>{side==='left'?'Izquierda':'Derecha'}{door.suggested===side&&<small> (sugerida)</small>}</label>)}
           {onSetup&&<label title="Rebatible: bisagras arriba y pistones a los costados"><input type="radio" name={`${uid}-side-${id}`} checked={false} disabled={disabled} onChange={()=>lift(id)}/>Arriba</label>}
         </div>
-        {onSetup&&<CloseSelect value={setups[id]?.close} label={`Cierre de las bisagras de ${label}`} disabled={disabled} onChange={close=>onSetup({[id]:{close}})}/>}
-        {onSetup&&<ElbowSelect value={setups[id]?.codo} automatic={door.codoAuto} label={`Codo de las bisagras de ${label}`} disabled={disabled} onChange={codo=>onSetup({[id]:{codo}})}/>}
+        {onSetup&&<CloseSelect value={ownOf(door).close} label={`Cierre de las bisagras de ${label}`} disabled={disabled} onChange={close=>writeTo(door)?.({[id]:{close}})}/>}
+        {onSetup&&<ElbowSelect value={ownOf(door).codo} automatic={door.codoAuto} label={`Codo de las bisagras de ${label}`} disabled={disabled} onChange={codo=>writeTo(door)?.({[id]:{codo}})}/>}
         <div className="hinge-heights">
           {opened?<span>Alturas, de abajo hacia arriba</span>:<span>Alturas: {sortedHeights(door.heights).map(formatMm).join(' · ')} mm{door.custom?'':<small> (automáticas)</small>}</span>}
           {onChange&&<button type="button" className="cutlist-link-button" aria-expanded={opened} aria-controls={opened?panel:undefined} aria-label={opened?`Cerrar las alturas de ${label}`:`Cambiar las alturas de ${label}`} disabled={disabled} onClick={()=>setOpen(opened?null:id)}>{opened?'Cerrar':'Cambiar'}</button>}

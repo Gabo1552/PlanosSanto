@@ -878,13 +878,13 @@ module PlanosSanto
     def recovery_steps
       path=nil;edited=nil
       store=lambda { |token| RecoveryStore.new(directory:@library,token:token) }
-      find=lambda { |scope,where=path| store.call('despues').find(key:where,path:where,roots:scope[:roots],sizes:scope[:sizes],revision:scope[:revision]) }
+      find=lambda { |scope,where=path| store.call('despues').find(key:where,path:where,roots:scope[:roots],sizes:scope[:sizes],revision:scope[:revision],stamp:scope[:stamp]) }
       [
         lambda do
           path=File.join(@directory,'Cocina Ñandú.skp')
           furniture;session=analyze;scope=session.recovery_scope;@before=state
           edited=[{'id'=>root_id,'explosion'=>0,'zoom'=>1,'pieces'=>nodes(session).map { |node| {'id'=>node['id'],'name'=>"Editada #{node['name']}",'code'=>'P01'} },'notes'=>[]}]
-          store.call('antes').keep(key:path,path:path,name:'Cocina Ñandú.skp',revision:scope[:revision],furniture:edited,sizes:scope[:sizes])
+          store.call('antes').keep(key:path,path:path,name:'Cocina Ñandú.skp',revision:scope[:revision],furniture:edited,sizes:scope[:sizes],base:scope[:stamp])
           verify(state==@before,'Guardar la copia cambió el modelo.');nil
         end,
         lambda do

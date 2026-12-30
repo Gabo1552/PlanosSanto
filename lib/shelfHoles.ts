@@ -40,8 +40,8 @@ const size=(r:Range)=>r[1]-r[0],mm=(value:number)=>Number(value.toFixed(1)),prin
 const thick=(p:Piece)=>p.dimensions[2],near=(a:number,b:number)=>Math.abs(a-b)<=SQUARE;
 const overlap=(a:Range,b:Range)=>Math.min(a[1],b[1])-Math.max(a[0],b[0]);
 const FIXED=/^(?:pisos?|techos?|tapas?|mesadas?|bases?|travesa[ñn]os?|listones|list[oó]n|list|refuerzos?|fajas?)(?![\p{L}\p{N}])/iu,NAMED=/(?<![\p{L}\p{N}])(?:regulables?|m[oó]vil(?:es)?|ajustables?)(?![\p{L}\p{N}])/iu;
-/** The base name, without obra and module: «VF M01 Piso» is a piso. */
-const baseName=(f:Furniture,p:Piece)=>(f.naming?.bases.find(b=>b.id===p.id)?.base??p.name).trim();
+/** The base name, without obra and module: «VF M01 Piso» is a piso, also when the guide has no naming yet (0.9.1). */
+const baseName=(f:Furniture,p:Piece)=>{const name=(f.naming?.bases.find(b=>b.id===p.id)?.base??p.name).trim();return /^.*(?<![\p{L}\p{N}])m\d+(?![\p{L}\p{N}])[\s_·.–-]*(\p{L}.*)$/iu.exec(name)?.[1]??name;};
 
 export function measured(f:Furniture):Map<string,Row>|undefined{
   const envelope=furnitureEnvelope(f);if(!envelope)return undefined;

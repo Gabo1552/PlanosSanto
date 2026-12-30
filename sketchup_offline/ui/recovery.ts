@@ -19,13 +19,16 @@ export function copySource(result:Generated,copy:RecoveryCopy):CopySource{
 }
 const when=(at:string)=>{const date=new Date(at);return Number.isNaN(date.getTime())?'':`${String(date.getDate()).padStart(2,'0')}/${String(date.getMonth()+1).padStart(2,'0')} a las ${copyTime(at)}`;};
 export const copyTime=(at:string)=>{const date=new Date(at);return Number.isNaN(date.getTime())?'':`${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;};
+/** Los que este archivo no tiene siguen en la copia. */
+const missingText=(missing:number)=>missing?` ${missing===1?'1 mueble no está en este archivo: sigue en la copia':`${missing} muebles no están en este archivo: siguen en la copia`}. Probá abrir el autoguardado de SketchUp.`:'';
 export function recoveredText(copy:RecoveryCopy):string{
-  const {missing}=copy;
-  return `Volvió lo que no se había guardado${when(copy.at)&&` el ${when(copy.at)}`}. Guardá la guía para que quede en el archivo.${missing?` ${missing===1?'1 mueble no está en este archivo: sigue en la copia':`${missing} muebles no están en este archivo: siguen en la copia`}. Probá abrir el autoguardado de SketchUp.`:''}`;
+  return `Volvió lo que no se había guardado${when(copy.at)&&` el ${when(copy.at)}`}. Guardá la guía para que quede en el archivo.${missingText(copy.missing)}`;
 }
 export function offerText(copy:RecoveryCopy):string{
   const from=when(copy.at)&&` del ${when(copy.at)}`;
   if(copy.kind==='absent')return `Hay cambios sin guardar${from} de ${copy.missing===1?'1 mueble que no está en este archivo: sigue en la copia':`${copy.missing} muebles que no están en este archivo: siguen en la copia`}. Probá abrir el autoguardado de SketchUp.`;
+  // 0.9.1: la de este archivo vuelve sola; si no se pudo traer, se dice eso y no que hay una guía más nueva.
+  if(copy.kind==='own')return `Hay cambios sin guardar${from} que no se pudieron traer. Probá «Recuperar» de nuevo.`;
   return copy.kind==='other'?`Hay cambios sin guardar${from} de ${copy.name?`«${copy.name}»`:'un modelo sin nombre'}, con estos mismos muebles.`
-    :copy.kind==='changed'?`Hay cambios sin guardar${from}, pero los muebles cambiaron de medidas después.`:`Hay cambios sin guardar${from}, pero la guía de este archivo se guardó después.`;
+    :copy.kind==='changed'?`Hay cambios sin guardar${from}, pero los muebles cambiaron de medidas después.${missingText(copy.missing)}`:`Hay cambios sin guardar${from}, pero la guía de este archivo se guardó después o en otra computadora.${missingText(copy.missing)}`;
 }

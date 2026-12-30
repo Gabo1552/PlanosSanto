@@ -27,7 +27,7 @@ export function assemblyPages(f:Furniture,fonts:Metrics,code:(id:string)=>string
   const codes=(ids:readonly string[])=>[...new Set(ids.map(code))].join(', '),notices=[
     ...(plan.oblique.length?[`${codes(plan.oblique)}: no está a escuadra del mueble; no se calculan sus uniones.`]:[]),
     ...(plan.thick.length?[`${codes(plan.thick)}: es de más de 18 mm; el tornillo de ${SCREW_RULES.assembly} casi no entra en la otra pieza. Usá uno más largo.`]:[]),
-    ...(plan.thin.length?[`${plan.thin.map(pair=>pair.map(code).join(' con ')).join(', ')}: dos placas finas pegadas; el tornillo de ${SCREW_RULES.sideBySide} atraviesa y no se contó. Usá uno más corto.`]:[]),
+    ...(plan.thin.length?[`${[...new Set(plan.thin.map(pair=>pair.map(code).join(' con ')))].join(', ')}: dos placas finas pegadas; el tornillo de ${SCREW_RULES.sideBySide} atraviesa y no se contó. Usá uno más corto.`]:[]),
     ...(plan.skipped.length?[`${codes(plan.skipped)}: sin contar, por su nombre (mesada, vidrio y similares).`]:[])];
   if(!plan.joints.length)return {pages:[],notices:['Hoja de armado: no se encontraron uniones entre tableros. Revisá que las piezas se toquen en el modelo.',...notices]};
   // Un bloque por tablero que recibe los tornillos; dos laterales con las mismas uniones van juntos.

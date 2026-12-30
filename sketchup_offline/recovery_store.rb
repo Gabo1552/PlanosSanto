@@ -25,6 +25,9 @@ module PlanosSanto
     # Identifica este SketchUp: lo guardado en el modelo y todavía no en el archivo sigue vivo mientras no se cierre.
     TOKEN=SecureRandom.hex(8)
 
+    # 0.9.1: qué guía es, además de su número: en dos computadoras puede haber dos guías distintas con el mismo.
+    def self.stamp(guide);Digest::SHA256.hexdigest(JSON.generate([guide['workCode'],guide['furniture']]))[0,32];end
+
     # id de cada pieza => medidas en décimas de mm. Los ids se repiten entre modelos: con las medidas se reconoce el mueble.
     def self.sizes(roots)
       sizes={}
@@ -39,14 +42,16 @@ module PlanosSanto
       @folder=File.join(LocalFiles.utf8(directory),FOLDER);@token=token
     end
 
-    # Devuelve cuándo se escribió.
-    def keep(key:,path:,name:,revision:,furniture:,sizes:,work_code: nil,slot: 'cambios',now: Time.now)
+    # Devuelve cuándo se escribió. `base` (0.9.1): la guía del modelo en ese momento (stamp).
+    def keep(key:,path:,name:,revision:,furniture:,sizes:,work_code: nil,slot: 'cambios',base: nil,now: Time.now)
       raise ExportError,'La copia no tiene muebles.' unless revision.is_a?(Integer) && revision>=0 && entries?(furniture)
       old=read(key,slot);ids=furniture.flat_map { |f| f['pieces'].map { |piece| piece['id'] } }
       # 0.8.72: lo editado en un mueble que salió del modelo sigue en la copia, con las medidas que tenía.
       sizes=old['sizes'].merge(sizes) if old
       copy={'key'=>key,'path'=>path,'name'=>name.to_s[0,200],'at'=>now.iso8601,'revision'=>revision,'session'=>@token,'workCode'=>work_code,
-            'furniture'=>furniture,'sizes'=>sizes.slice(*ids),'declined'=>old ? Array(old['declined']) : []}
+            'furniture'=>furniture,'sizes'=>sizes.slice(*ids),
+            # 0.9.1: «No son de este archivo» se contestó por lo que había; lo que se edite después se vuelve a ofrecer.
+            'base'=>base,'declined'=>old && old['furniture']==furniture ? Array(old['declined']) : []}
       write(copy,key,slot);prune(now)
       copy['at']
     end
@@ -74,17 +79,20 @@ module PlanosSanto
     # pero ningún mueble mide lo mismo o alguno cambió) · older (de este archivo, pero la guía se guardó después) · other
     # (los mismos muebles en otro archivo: AutoSave_, recuperado, copia) · absent (0.8.72: de este archivo, que no tiene ninguno de
     # sus muebles: solo se avisa). Solo «own» vuelve sin preguntar.
-    def find(key:,path:,roots:,sizes:,revision:)
+    # 0.9.1: `stamp`, la guía que tiene el archivo. Sin él (o en una copia de antes) decide solo el número.
+    def find(key:,path:,roots:,sizes:,revision:,stamp: nil)
       adopt(key,sizes) if path.empty?
       guide=read(key,'guia')
       if guide && guide['session']==@token then guide=nil
-      elsif guide && revision>=guide['revision'] # Llegó al archivo.
+      elsif guide && revision>=guide['revision'] && !another?(guide,stamp) # Llegó al archivo.
         remove(key,'guia');guide=nil
       end
       edits=read(key,'cambios')
-      if edits && !guide && revision>edits['revision']
-        write(edits,key,'anterior') unless edits['used']
-        remove(key,'cambios');edits=nil
+      # 0.9.1: el archivo tiene otra guía con ese número o uno mayor (se guardó en otra computadora): se pregunta.
+      lost=guide && revision>=guide['revision']
+      if lost || (edits && !guide && (revision>edits['revision'] || (revision==edits['revision'] && another?(edits,stamp))))
+        prior=[guide,edits].compact.reject { |copy| copy['used'] };write(whole(prior),key,'anterior') unless prior.empty?
+        %w[cambios guia].each { |slot| remove(key,slot) if slot=='cambios' || lost };guide=edits=nil
       end
       # Los muebles pueden haber vuelto a medir lo mismo.
       if !edits && !guide && (prior=read(key,'anterior')) && prior['changed'] && revision<=prior['revision']
@@ -110,18 +118,19 @@ module PlanosSanto
     end
 
     # «Recuperar» en la ventana. La de otro archivo queda para el suyo y no se ofrece en ningún otro.
-    def take(from,kind,key,path,name)
-      return (remove(key,'anterior') if %w[older changed].include?(kind)) if from==key
+    # `roots` (0.9.1): lo que hay en este modelo.
+    def take(from,kind,key,path,name,roots=nil)
+      return (answered(key,roots) if %w[older changed].include?(kind)) if from==key
       copies=SLOTS.map { |slot| [slot,read(from,slot)] }.select(&:last)
       return if copies.empty?
       return move(from,key,path,name) if copies.first.last['path'].empty?
       copies.each { |slot,copy| slot=='resto' ? remove(from,slot) : write(copy.merge('used'=>true),from,slot) }
     end
     # «Descartar» o «No son de este archivo» sin haberla traído.
-    def decline(from,kind,key)
+    def decline(from,kind,key,roots=nil)
       if from!=key
         SLOTS.each { |slot| (copy=read(from,slot)) && write(copy.merge('declined'=>(Array(copy['declined'])+[key]).uniq.last(20)),from,slot) }
-      elsif %w[older changed].include?(kind) then remove(key,'anterior')
+      elsif %w[older changed].include?(kind) then answered(key,roots)
       elsif kind=='absent'
         parts=Array((read(key,'resto') || {})['parts'])
         %w[cambios guia].each { |slot| (copy=read(key,slot)) && parts.include?(copy['at']) && remove(key,slot) }
@@ -133,6 +142,15 @@ module PlanosSanto
 
     private
 
+    def another?(copy,stamp);!!(copy['base'] && stamp && copy['base']!=stamp);end
+    # 0.9.1: contestado el aviso, los muebles que este archivo no tiene siguen esperando al autoguardado.
+    def answered(key,roots)
+      prior=read(key,'anterior');remove(key,'anterior')
+      left=prior && roots ? prior['furniture'].reject { |f| roots.include?(f['id']) } : []
+      return if left.empty?
+      left=prior.reject { |name,_| name=='changed' }.merge('furniture'=>left,'sizes'=>prior['sizes'].slice(*left.flat_map { |f| f['pieces'].map { |piece| piece['id'] } }))
+      write(whole([read(key,'resto'),left].compact.sort_by { |copy| copy['at'] }),key,'resto')
+    end
     def file(key,slot);File.join(@folder,"#{Digest::SHA256.hexdigest(key)[0,32]}-#{slot}.json");end
     def files;Dir.children(@folder).select { |name| name.end_with?('.json') }.map { |name| File.join(@folder,name) };rescue SystemCallError;[];end
     def all;files.map { |target| (copy=parse(target)) && copy.merge('slot'=>File.basename(target,'.json').split('-').last) }.compact;end
