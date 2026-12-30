@@ -106,7 +106,7 @@ describe('hoja de agujeros de bisagras',()=>{
     expect(body(own.text[0])).toBe(body(plain.text[0]));
     expect(own.text[1]).toContain('AGUJEROS PARA BISAGRAS');
     // Las dos puertas y los dos laterales, con sus alturas y las distancias al canto.
-    for(const part of ['150','500','110','606','152','502','112','608','22','37','BISAGRAS','FRENTE','Bisagras a la izquierda','Bisagras a la derecha'])expect(own.text[1]).toContain(part);
+    for(const part of ['150','500','110','606','152','502','112','608','22','37','BISAGRAS','FRENTE','Bisagras codo 0 a la izquierda','Bisagras codo 0 a la derecha'])expect(own.text[1]).toContain(part);
     expect(own.text[1]).not.toContain('PARA REVISAR');
   });
   it('va después de la de estantes regulables',async()=>{

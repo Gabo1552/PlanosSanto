@@ -741,7 +741,7 @@ module PlanosSanto
 
     # 0.8.65: una corredera oculta y un pistón, con la misma ubicación: acá importa que SketchUp dibuje las formas nuevas.
     def new_shapes
-      [{'kind'=>'runner','lengthMm'=>450,'type'=>'hidden','spec'=>'hidden 10'},{'kind'=>'piston','lengthMm'=>164,'spec'=>'both 250 90'}].map { |shape| hinge.merge(shape) }
+      [{'kind'=>'runner','lengthMm'=>450,'type'=>'hidden','spec'=>'hidden 10 a 4'},{'kind'=>'piston','lengthMm'=>174,'spec'=>'both 254 80 a 25'}].map { |shape| hinge.merge(shape) }
     end
 
     def hardware_steps

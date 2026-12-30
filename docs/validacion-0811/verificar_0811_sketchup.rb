@@ -12,7 +12,7 @@ require 'json'
 require 'digest'
 
 module PlanosSantoValidacion0811
-  VERSION = '0.8.65'
+  VERSION = '0.8.66'
   # Módulos que tiene que traer una candidata con los Hitos 1, 2, 3, 5, 6 y 7.
   MODULOS = %w[paint_materials.rb ocl_attributes.rb model_watch.rb bounded_zip.rb skm_import.rb
                smart_paint_tool.rb piece_highlight_tool.rb material_library.rb photo_material.rb

@@ -12,7 +12,7 @@ import type {A4HardwareSource} from './a4Hardware';
 /** Un pedido de colocar: todo lo de ese mueble. */
 export type PlaceRequest={id:string;placements:HardwarePlacement[]};
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.66: codo con que se dibujaron las bisagras de cada puerta, si no es 0. */codos?:Record<string,number>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles;setups?:HardwareSetups};
 /** 0.8.65: lo que cambia por pieza; null saca ese dato (vuelve lo automático o «sin definir»). */
 export type SetupChanges=Record<string,{[K in keyof HardwareSetup]?:HardwareSetup[K]|null}>;
@@ -45,7 +45,7 @@ export function placedIn(status:readonly HardwareStatus[],furnitureId:string):Ha
   if(rows.length<2&&rows[0]?.furnitureId===furnitureId)return rows[0];
   if(!rows.length)return undefined;
   const sum=(key:'hinges'|'runners'|'rails'|'pistons')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails'),pistons=sum('pistons');
-  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),heights:Object.assign({},...rows.map(row=>row.heights))};
+  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),codos:Object.assign({},...rows.map(row=>row.codos)),heights:Object.assign({},...rows.map(row=>row.heights))};
 }
 
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
@@ -133,8 +133,9 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
  * leer lo elegido, los herrajes salen por el nombre de cada pieza, como el CSV; sin fichas, con el nombre genérico.
  * Nunca falla. */
 export async function loadA4Hardware(hardwareStatus:()=>Promise<HardwareStatusReply>=defaultHardwareStatus,loadCatalog:()=>Promise<HardwareCatalogItem[]>=defaultLoadCatalog):Promise<A4HardwareSource>{
-  const [{roles,setups},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{}}),()=>({roles:{},setups:{}})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
-  return {roles,catalog,setups};
+  // El lado dibujado y, sobre ese, el elegido en esta sesión: los mismos que usa Herrajes.
+  const [{roles,setups,sides},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{},sides:{...drawnSides(reply.status),...sessionSides}}),()=>({roles:{},setups:{},sides:{...sessionSides}})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
+  return {roles,catalog,setups,sides};
 }
 /** Lo mismo para la vista previa de la hoja: se lee al mostrarla y otra vez si Deshacer o Rehacer cambian lo elegido. */
 export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=loadA4Hardware){

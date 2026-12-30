@@ -20,7 +20,7 @@ module PlanosSanto
     HEIGHT_OPTIONS=[['heights:auto','Automática'],['heights:hand','A mano']].freeze
     CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand]}.freeze
     HINTS={'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
-           'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja. Confirmá las medidas con su ficha.',
+           'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la Häfele Dynapro.',
            'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
            'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.'}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',
@@ -259,12 +259,12 @@ module PlanosSanto
       @triangles=triangles;@outline=edges;@normal_line=[]
     end
     def hover_color(alpha);rgba(neutral? ? NEUTRAL : blocked? ? [220,30,30] : ORANGE,alpha);end
-    SHAPES={'hinge'=>[HardwareModel::HINGE_ARM,HardwareModel::HINGE_PLATE,[[4.5,-12.0,-17.5],[39.5,0.0,17.5]]].freeze}.freeze
+    CUP=[[4.5,-12.0,-17.5],[39.5,0.0,17.5]].freeze
     BOX_EDGES=[[0,1],[1,3],[3,2],[2,0],[4,5],[5,7],[7,6],[6,4],[0,4],[1,5],[2,6],[3,7]].freeze
     # Las aristas de las formas que va a dibujar HardwareModel, en su lugar del modelo.
     def ghost_lines(placement)
       m=placement['matrix'];m=m[0,12]+m[12,3].map { |n| n/MM }+[1.0]
-      boxes=SHAPES[placement['kind']] || HardwareModel.solids(placement['kind'],placement['lengthMm'],placement['type'])
+      boxes=placement['kind']=='hinge' ? HardwareModel.hinge_boxes(placement['codo'])+[CUP] : HardwareModel.solids(placement['kind'],placement['lengthMm'],placement['type'])
       boxes.flat_map do |low,high|
         corners=[0,1].product([0,1],[0,1]).map { |x,y,z| world_point([[low,high][x][0],[low,high][y][1],[low,high][z][2]].map { |n| n/MM },m) }
         BOX_EDGES.flat_map { |a,b| [corners[a],corners[b]] }
@@ -311,8 +311,8 @@ module PlanosSanto
       lines=[tip_row([[name,:strong],[" · #{KIND_NAMES[@kind]}#{depth ? " (#{depth['index']+1} de #{depth['count']} · ↑/↓)" : ''}",:muted]],colors,:plain)]
       return lines << [plan[:error],colors[:bad],{role: :bad}] if plan[:error]
       return lines << [plan[:neutral],colors[:plain],{role: :plain}] if plan[:neutral]
-      lines << tip_row([["→ #{plan[:text]}",:good]],colors)
-      lines << [plan[:detail],colors[:muted],{role: :muted}] if plan[:detail]
+      lines << tip_row([["→ #{plan[:tip] || plan[:text]}",:good]],colors)
+      [plan[:detail],plan[:drill]].compact.each { |text| lines << [text,colors[:muted],{role: :muted}] }
       lines << tip_row([[plan[:note],:note]],colors,:note) if plan[:note]
       lines << tip_row([['Ya tiene: el clic los rehace',:muted]],colors,:muted) if plan[:placed].to_i>0
       lines

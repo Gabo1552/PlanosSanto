@@ -13,7 +13,7 @@ export const HINGE_HOLES_TITLE='AGUJEROS PARA BISAGRAS';
 const MM=72/25.4,PAGE_H=210*MM;
 /** `edge`: el canto desde donde se mide, y de qué lado queda en el dibujo. `front`: distancia de ese canto al centro. */
 type Hole={height:number;front:number;door?:string};
-type Board={kind:'door'|'panel';id:string;side:HingeSide;width:number;height:number;edge:'BISAGRAS'|'FRENTE';edgeLeft:boolean;diameter:number;holes:Hole[]};
+type Board={kind:'door'|'panel';id:string;side:HingeSide;width:number;height:number;edge:'BISAGRAS'|'FRENTE';edgeLeft:boolean;diameter:number;holes:Hole[];/** 0.8.66: el codo de sus bisagras. */codo?:number|null};
 export type HingeGroup={board:Board;also:Board[];part?:string};
 /** Alturas que se leen al lado de un dibujo aunque la hoja lleve todos los avisos que entran. */
 const PER_DRAWING=16;
@@ -23,7 +23,7 @@ export type HingeHolePage=HolePage<HingeGroup>;
 function grouped(boards:Board[],code:(id:string)=>string):HingeGroup[]{
   const groups=new Map<string,HingeGroup>();
   for(const board of boards){
-    const key=JSON.stringify([board.kind,board.width,board.height,board.holes.map(h=>[h.height,h.front,board.kind==='panel'?h.door:'']),board.kind==='door'?'':code(board.id)]),same=groups.get(key);
+    const key=JSON.stringify([board.kind,board.width,board.height,board.holes.map(h=>[h.height,h.front,board.kind==='panel'?h.door:'']),board.kind==='door'?board.codo??'':code(board.id)]),same=groups.get(key);
     if(same)same.also.push(board);else groups.set(key,{board,also:[]});
   }
   return [...groups.values()];
@@ -35,11 +35,11 @@ function split(group:HingeGroup):HingeGroup[]{
 }
 const sideText=(side:HingeSide)=>side==='left'?'a la izquierda':'a la derecha';
 /** Hojas de bisagras de un mueble, sin dibujarlas; ninguna si no se pidió ni se cambió nada. `code`: el que se imprime. */
-export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={},setups={}}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[]}{
+export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={},setups={},sides:chosen={}}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[]}{
   // 0.8.65: también si las alturas se escribieron con la herramienta Herrajes.
   if(!f.hingeHoles?.length&&!f.pieces.some(p=>setups[p.id]?.heights?.length&&!setups[p.id].lift))return {pages:[],notices:[]};
   let plan:ReturnType<typeof planFurniture>;
-  try{plan=planFurniture(f,pieceRows(f),{},roles,code,setups);}
+  try{plan=planFurniture(f,pieceRows(f),chosen,roles,code,setups);}
   catch{return {pages:[],notices:['No se pudo calcular la hoja de agujeros de las bisagras. Revisá las puertas en Herrajes.']};}
   const {doors}=plan,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   // Dos puertas con el mismo código se distinguen por dónde están.
@@ -53,7 +53,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   if(lost.length)notices.push(`${[...new Set(lost.map(h=>code(h.pieceId)))].join(', ')}: tiene alturas de bisagras escritas y hoy no lleva bisagras. Revisala en Herrajes.`);
   if(plan.lifts.length)notices.push(`${[...new Set(plan.lifts.map(d=>code(d.pieceId)))].join(', ')}: abre hacia arriba, con las bisagras arriba. No está en esta hoja.`);
   if(!doors.length)return {pages:[],notices:notices.length?notices:['Se pidió la hoja de agujeros de bisagras y el mueble no tiene puertas con bisagras.']};
-  const cups=doors.map((d):Board=>({kind:'door',id:d.pieceId,side:d.side,width:d.widthMm,height:d.heightMm,edge:'BISAGRAS',
+  const cups=doors.map((d):Board=>({kind:'door',id:d.pieceId,side:d.side,codo:d.codo,width:d.widthMm,height:d.heightMm,edge:'BISAGRAS',
     // Vista por adentro: las bisagras de la izquierda quedan a la derecha del dibujo.
     edgeLeft:d.side==='right',diameter:PLACEMENT_RULES.cupDiameterMm,holes:sortedHeights(d.heights).map(height=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm}))}));
   const panels=new Map<string,Board&{across:number}>();
@@ -74,7 +74,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     return drawn.length>1||all.length>2&&new Set(all.map(b=>b.side)).size>1;
   };
   const pages=holePages<HingeGroup>([...doorGroups,...grouped(sides,code)].flatMap(split),intro,notices,'Herrajes',fonts,({board,also,part},lines)=>{
-    const own=(b:Board)=>b.kind==='door'?`bisagras ${sideText(b.side)}, mirando de frente`:where(f,{panelId:b.id,face:b.side});
+    const own=(b:Board)=>b.kind==='door'?`bisagras ${b.codo==null?'':`codo ${b.codo} `}${sideText(b.side)}, mirando de frente`:where(f,{panelId:b.id,face:b.side});
     const door=doors.find(d=>d.pieceId===board.id);
     const same=(mirrored:boolean)=>{
       const list=also.filter(b=>(b.side!==board.side)===mirrored);if(!list.length)return [];

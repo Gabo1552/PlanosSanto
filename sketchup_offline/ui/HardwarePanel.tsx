@@ -125,7 +125,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     if(!data)return [];
     return data.furniture.map(entry=>{
       const f=generated.get(entry.id),rows=data.pieces.filter(piece=>piece.furnitureId===entry.id);
-      const computed=computeHardware({pieces:rows},f?[f]:[],catalog,roles,setups);
+      const computed=computeHardware({pieces:rows},f?[f]:[],catalog,roles,setups,sides);
       const shape=f?shapeSuggestions([f],rows,roles):{suggestions:[],unconfirmed:[] as string[]};
       // 0.8.63: lo elegido que dice lo mismo que el nombre no se lista; tampoco los costados de una puerta que ya se cuenta entera.
       const whole=new Set(computed.lines.flatMap(line=>line.sources.flatMap(source=>Object.values(source.parts||{}).flat())));
@@ -282,7 +282,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
         {/* 0.8.63: tocar es la forma habitual; «Colocar» sirve para hacer todo el mueble de una vez. */}
         {!shopping&&<button type="button" className="cutlist-generate" aria-pressed={picking} disabled={busy} title="Elegí Puerta, Cajón, Corrediza o Pistón en la vista de SketchUp y tocá cada pieza" onClick={()=>void togglePick()}>Poner tocando</button>}
         {shopping?<button type="button" className="cutlist-generate" disabled={busy||loading||!rolesState.ready||!items.length} title="Guarda la lista de toda la obra en un CSV para Excel" onClick={()=>void exportShopping()}>Exportar lista</button>
-        :<button ref={mainButton} type="button" disabled={!canPlace} title="Bisagras codo 0 y correderas en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar':'Colocar en el modelo'}</button>}
+        :<button ref={mainButton} type="button" disabled={!canPlace} title="Bisagras, correderas y pistones en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar':'Colocar en el modelo'}</button>}
         {/* 0.8.63: solo cuando hay algo dibujado; antes era un menú con su única opción apagada. */}
         {!shopping&&placedHere.length>0&&<ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading,onSelect:()=>void removeFromModel()}]}/>}
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente de cajón» (o «Fte») lleva un par de correderas y tirador; una «Puerta corrediza», solo tirador; una puerta o un frente «fijo», «falso» o «ciego», nada. Un estante marcado «Regulable» en Planos A4 suma 4 soportes. Una puerta hecha de varias piezas cuenta una sola vez. La × junto a una pieza la deja sin herrajes; se vuelve atrás en «Elegidos por pieza». Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
@@ -304,7 +304,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       {unsaved&&<p className="hardware-unsaved" role="note">{furniture?.some(f=>f.hardware)?'Herrajes agregados':'Herrajes'} sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {!shopping&&sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
       {!shopping&&heightsChanged&&<p className="cutlist-warning" role="note">Cambió la altura de alguna bisagra: volvé a colocar.</p>}
-      {!shopping&&runnersChanged&&<p className="cutlist-warning" role="note">Cambió una corredera o un pistón: volvé a colocar.</p>}
+      {!shopping&&runnersChanged&&!sidesChanged&&<p className="cutlist-warning" role="note">Cambió un codo, una corredera o un pistón: volvé a colocar.</p>}
       {!shopping&&unconfirmed.length>0&&<p className="hardware-hint" role="note">Para sugerir por la forma, confirmá el frente en Muebles: {shortList(unconfirmed)}.</p>}
       {!shopping&&withoutFicha.length>0&&<p className="hardware-hint hardware-no-ficha-note" role="note"><Warn/><span>{NO_FICHA}: {listed(withoutFicha)}.</span>
         {onEditMaterial&&<button type="button" className="cutlist-link-button" onClick={()=>onEditMaterial('')}>Cargar en Materiales</button>}</p>}

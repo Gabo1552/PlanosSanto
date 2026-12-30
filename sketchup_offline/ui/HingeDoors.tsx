@@ -4,8 +4,8 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
-import type {HardwareClose,HardwareSetups,PistonSides,RunnerType} from './hardwareModel';
-import {PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
+import {ELBOWS,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonSides,type RunnerType} from './hardwareModel';
+import {HIDDEN,PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
 const written=(value:number)=>String(value).replace('.',',');
@@ -21,12 +21,14 @@ export function hingesMoved(row:Pick<HardwareStatus,'sides'|'heights'>,door:Pick
 }
 
 /** 0.8.65: lo dibujado de ese mueble tiene otro tipo de corredera u otra altura, o la puerta pasó a abrir hacia arriba (o dejó de hacerlo). */
-export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'>,plan:Pick<FurniturePlan,'placements'|'doors'|'drawers'|'lifts'>):boolean{
+export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,plan:Pick<FurniturePlan,'placements'|'doors'|'drawers'|'lifts'>):boolean{
   const specOf=(id:string)=>plan.placements.find(p=>p.pieceId===id&&p.spec)?.spec,drawn=(id:string)=>row.specs?.[id];
   // Lo dibujado antes de 0.8.65 no dice cómo es: telescópicas a la altura de siempre.
   return plan.drawers.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return was!==undefined&&!!now&&(was===''?d.type!=='telescopic'||d.height!==d.automatic:was!==now);})
     ||plan.lifts.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return !!now&&(was===undefined?!!row.sides[d.pieceId]:was!==now);})
-    ||plan.doors.some(d=>drawn(d.pieceId)!==undefined);
+    ||plan.doors.some(d=>drawn(d.pieceId)!==undefined)
+    // 0.8.66: bisagras dibujadas con otro codo (antes de esta versión, siempre 0).
+    ||[...plan.doors,...plan.lifts].some(d=>(!!row.sides[d.pieceId]||drawn(d.pieceId)!==undefined)&&(row.codos?.[d.pieceId]??0)!==(d.codo??0));
 }
 const measure=(value:string)=>{const text=value.trim().replace(',','.');return /^\d{1,4}(\.\d+)?$/.test(text)?Math.round(Number(text)*10)/10:null;};
 /** Una medida que se guarda en el modelo: recién al salir o con Enter, así cada cambio es un solo Ctrl+Z. Lo que no sirve no se guarda. */
@@ -43,6 +45,14 @@ function CloseSelect({value,label,disabled,mixed,onChange}:{value:HardwareClose|
   return <label className="hardware-option">Cierre<select aria-label={label} value={mixed?'mixed':value||''} disabled={disabled} onChange={event=>{if(event.target.value!=='mixed')onChange((event.target.value||null) as HardwareClose|null);}}>
     {mixed&&<option value="mixed">Varios</option>}<option value="">Sin definir</option>{(['common','soft'] as const).map(close=><option key={close} value={close}>{CLOSE_NAMES[close]}</option>)}</select></label>;
 }
+const ELBOW_NAMES:Record<HingeElbow,string>={0:'solapada',9:'media solapa',18:'inserta'};
+/** 0.8.66: el codo de las bisagras: el que sale de cómo tapa la puerta o el elegido. */
+function ElbowSelect({value,automatic,label,disabled,onChange}:{value:HingeElbow|undefined;automatic:HingeElbow|null;label:string;disabled:boolean;onChange:(value:HingeElbow|null)=>void}){
+  return <label className="hardware-option">Codo<select aria-label={label} value={value??''} disabled={disabled} onChange={event=>onChange(event.target.value===''?null:Number(event.target.value) as HingeElbow)}>
+    <option value="">{automatic==null?'Sin definir':`Automático (${automatic})`}</option>{ELBOWS.map(codo=><option key={codo} value={codo}>{codo} · {ELBOW_NAMES[codo]}</option>)}</select></label>;
+}
+/** Avisos de un renglón, con la primera letra en mayúscula. */
+const Issues=({list,label}:{list:readonly string[];label:string})=>list.length?<ul className="hinge-issues" aria-label={label}>{list.map(issue=><li key={issue}>{issue[0].toLocaleUpperCase('es')+issue.slice(1)}.</li>)}</ul>:null;
 /** El cierre de todas las puertas y cajones del mueble, de una vez. */
 export function CloseAll({ids,setups,name,disabled,onSetup}:{ids:string[];name:string;disabled:boolean}&Required<SetupProps>){
   const values=new Set(ids.map(id=>setups[id]?.close)),mixed=values.size>1;
@@ -77,6 +87,8 @@ export function DrawerRunners({drawers,setups,disabled,onSetup}:{drawers:DrawerR
               {others.length>0&&<button type="button" disabled={disabled} onClick={copy}>{others.length===1?'Dejar igual el otro cajón':`Dejar iguales los otros ${others.length} cajones`}</button>}
             </span>}
           </div>}
+          {drawer.screwsMm!=null&&<small className="hardware-drill">Tornillos en el lateral: a {formatMm(drawer.screwsMm)} mm de su canto de abajo, el primero a {HIDDEN.screwBack} del frente (Häfele Dynapro; en otro modelo cambia)</small>}
+          <Issues list={drawer.issues} label={`Avisos de las correderas de ${label}`}/>
         </div>
       </div>;})}
   </fieldset>;
@@ -104,12 +116,12 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
   for(const {pieceId} of items)if(!seen.current.includes(pieceId))seen.current.push(pieceId);
   const place=(id:string)=>seen.current.indexOf(id);
   /** Hacia dónde abre: a un lado (con el lado guardado en la guía si suma la hoja) o hacia arriba, con pistones. */
-  const lift=(id:string)=>onSetup?.({[id]:{lift:true,pistons:'both',heights:null,close:null}});
-  const drop=(door:LiftDoor,side:HingeSide)=>{onSide(door.pieceId,side);if(saved?.some(row=>row.pieceId===door.pieceId))onChange?.(saved.map(row=>row.pieceId===door.pieceId?{...row,side}:row));onSetup?.(Object.fromEntries((door.parts||[door.pieceId]).map(id=>[id,{lift:null,pistons:null,pistonAt:null}])));};
+  const lift=(id:string)=>onSetup?.({[id]:{lift:true,pistons:'both',heights:null,close:null,codo:null}});
+  const drop=(door:LiftDoor,side:HingeSide)=>{onSide(door.pieceId,side);if(saved?.some(row=>row.pieceId===door.pieceId))onChange?.(saved.map(row=>row.pieceId===door.pieceId?{...row,side}:row));onSetup?.(Object.fromEntries((door.parts||[door.pieceId]).map(id=>[id,{lift:null,pistons:null,pistonAt:null,codo:null}])));};
   const automatic=({heights:_heights,...row}:HingeHoles):HingeHoles=>{void _heights;return row;};
   return <fieldset className="cutlist-hinge-sides"><legend>Bisagras</legend>
     {items.sort((a,b)=>place(a.pieceId)-place(b.pieceId)).map(door=>{
-      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={onSetup}/>;
+      if('pistons' in door)return <LiftRow key={door.pieceId} door={door} codo={setups[door.pieceId]?.codo} label={labelOf(door,items)} group={`${uid}-side-${door.pieceId}`} disabled={disabled} onSide={side=>drop(door,side)} onSetup={onSetup}/>;
       const same=doors.filter(d=>d.name===door.name&&d.code===door.code),label=`${door.name}${door.code?` ${door.code}`:''}${same.length>1?` ${doorPosition(door,same)}`:''}`,id=door.pieceId,opened=open===id&&!!onChange,panel=`${uid}-heights-${id}`,[low,high]=hingeLimits(door.heightMm);
       const twins=doors.filter(d=>d!==door&&d.hinges===door.hinges&&Math.abs(d.heightMm-door.heightMm)<.1),behind=twins.filter(d=>String(sortedHeights(d.heights))!==String(sortedHeights(door.heights)));
       return <div key={id} className="hinge-door" data-door={id}>
@@ -119,6 +131,7 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
           {onSetup&&<label title="Rebatible: bisagras arriba y pistones a los costados"><input type="radio" name={`${uid}-side-${id}`} checked={false} disabled={disabled} onChange={()=>lift(id)}/>Arriba</label>}
         </div>
         {onSetup&&<CloseSelect value={setups[id]?.close} label={`Cierre de las bisagras de ${label}`} disabled={disabled} onChange={close=>onSetup({[id]:{close}})}/>}
+        {onSetup&&<ElbowSelect value={setups[id]?.codo} automatic={door.codoAuto} label={`Codo de las bisagras de ${label}`} disabled={disabled} onChange={codo=>onSetup({[id]:{codo}})}/>}
         <div className="hinge-heights">
           {opened?<span>Alturas, de abajo hacia arriba</span>:<span>Alturas: {sortedHeights(door.heights).map(formatMm).join(' · ')} mm{door.custom?'':<small> (automáticas)</small>}</span>}
           {onChange&&<button type="button" className="cutlist-link-button" aria-expanded={opened} aria-controls={opened?panel:undefined} aria-label={opened?`Cerrar las alturas de ${label}`:`Cambiar las alturas de ${label}`} disabled={disabled} onClick={()=>setOpen(opened?null:id)}>{opened?'Cerrar':'Cambiar'}</button>}
@@ -132,7 +145,7 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
               {behind.length>0&&<button type="button" disabled={disabled} onClick={()=>change(twins.map(d=>d.pieceId),row=>door.custom?{...row,heights:sortedHeights(door.heights)}:automatic(row))}>{twins.length===1?'Usar en la otra puerta igual de alta':`Usar en las otras ${twins.length} puertas igual de altas`}</button>}
             </span>}
           </div>}
-          {(opened||sheet)&&door.issues.length>0&&<ul className="hinge-issues" aria-label={`Avisos de las bisagras de ${label}`}>{door.issues.map(issue=><li key={issue}>{issue[0].toLocaleUpperCase('es')+issue.slice(1)}.</li>)}</ul>}
+          {(opened||sheet)&&<Issues list={door.issues} label={`Avisos de las bisagras de ${label}`}/>}
         </div>
       </div>;})}
     {onChange&&doors.length>0&&<label className="hinge-sheet"><input type="checkbox" checked={sheet} disabled={disabled||custom} onChange={event=>save(event.target.checked?hingeRows(doors):[])}/>Sumar a la guía la hoja de agujeros{custom&&<small> (con alturas cambiadas va siempre)</small>}</label>}
@@ -141,7 +154,7 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
 
 const PISTON_NAMES:Record<PistonSides,string>={both:'Dos',left:'Uno, a la izquierda',right:'Uno, a la derecha'};
 /** 0.8.65: una puerta que abre hacia arriba: cuántos pistones y dónde se atornillan. */
-function LiftRow({door,label,group,disabled,onSide,onSetup}:{door:LiftDoor;label:string;group:string;disabled:boolean;onSide:(side:HingeSide)=>void;onSetup?:SetupProps['onSetup']}){
+function LiftRow({door,codo,label,group,disabled,onSide,onSetup}:{door:LiftDoor;codo?:HingeElbow;label:string;group:string;disabled:boolean;onSide:(side:HingeSide)=>void;onSetup?:SetupProps['onSetup']}){
   const [open,setOpen]=useState(false),id=door.pieceId,at=door.at,opened=open&&!!onSetup&&!!at,panel=`${group}-pistons`;
   const [draft,setDraft]=useState<[string,string]|null>(null),shown=draft||(at?[written(at[0]),written(at[1])] as [string,string]:['','']);
   const values=shown.map(measure),good=values.every(value=>value!==null)&&pistonFits(values as number[],door.heightMm);
@@ -154,15 +167,18 @@ function LiftRow({door,label,group,disabled,onSide,onSetup}:{door:LiftDoor;label
       <label title="Rebatible: bisagras arriba y pistones a los costados"><input type="radio" name={group} checked readOnly disabled={disabled}/>Arriba</label>
     </div>
     <label className="hardware-option">Pistones<select aria-label={`Pistones de ${label}`} value={door.pistons} disabled={disabled||!onSetup} onChange={event=>onSetup?.({[id]:{pistons:event.target.value as PistonSides}})}>{(['both','left','right'] as const).map(value=><option key={value} value={value}>{PISTON_NAMES[value]}</option>)}</select></label>
+    <ElbowSelect value={codo} automatic={door.codoAuto} label={`Codo de las bisagras de ${label}`} disabled={disabled||!onSetup} onChange={next=>onSetup?.({[id]:{codo:next}})}/>
     {at&&<div className="hinge-heights">
       {opened?<span>Puntas del pistón, desde el canto de arriba</span>:<span>Pistón: a {formatMm(at[0])} mm en el lateral y {formatMm(at[1])} en la puerta{door.custom?'':<small> (automático)</small>}</span>}
       {onSetup&&<button type="button" className="cutlist-link-button" aria-expanded={opened} aria-controls={opened?panel:undefined} aria-label={opened?`Cerrar los pistones de ${label}`:`Cambiar los pistones de ${label}`} disabled={disabled} onClick={()=>{setDraft(null);setOpen(!opened);}}>{opened?'Cerrar':'Cambiar'}</button>}
       {opened&&<div id={panel} className="hinge-heights-edit" role="group" aria-label={`Puntas del pistón de ${label}`}>
         <span className="hinge-height-fields">{(['En el lateral','En la puerta'] as const).map((name,index)=><label key={name} className="hardware-option">{name}<input type="text" className="hinge-height" inputMode="decimal" value={shown[index]} aria-invalid={!good||undefined} disabled={disabled}
           onChange={event=>setDraft(index?[shown[0],event.target.value]:[event.target.value,shown[1]])} onBlur={commit} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/></label>)}<small>mm</small></span>
-        <p className="hardware-hint">El lateral va por lo menos {PISTON.apart} mm más abajo que la puerta. Confirmalo con la plantilla del pistón: cambia con el peso y el alto de la puerta.</p>
+        <p className="hardware-hint">El lateral va por lo menos {PISTON.apart} mm más abajo que la puerta. Las automáticas son de la ficha de Häfele para abrir a 90°; con otro pistón, usá su plantilla.</p>
         {(door.custom||draft)&&<span className="hinge-heights-actions"><button type="button" disabled={disabled} onClick={()=>{setDraft(null);if(door.custom)onSetup?.({[id]:{pistonAt:null}});}}>Automático</button></span>}
       </div>}
+      <small className="hardware-drill">En el lateral, a {PISTON.sideBack} mm de su frente (ficha Häfele)</small>
+      <Issues list={door.issues} label={`Avisos de los pistones de ${label}`}/>
     </div>}
   </div>;
 }
