@@ -48,6 +48,6 @@ Base: 0.8.65. Estado de esta candidata: **pendiente de comprobar en SketchUp**. 
 
 ## Pruebas
 
-- Resultado local: batería final en curso.
+- Resultado local: 1107 pruebas unitarias, 456 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - La ventana y la herramienta calculan lo mismo en los muebles de prueba, también girados y espejados.
 - Se probó con dobles de SketchUp y muebles sintéticos, no dentro de SketchUp.
