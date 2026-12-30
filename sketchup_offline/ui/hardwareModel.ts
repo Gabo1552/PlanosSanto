@@ -625,11 +625,13 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(hardwareRole(piece.name)||(!barName(piece.name)&&!legName(piece.name)))continue;
     for(const id of piece.ids)if(!roles[id]){
       const own=f?.pieces.find(p=>p.id===id),dims=own?.dimensions||[piece.lengthMm,piece.widthMm,piece.thicknessMm],leg=legOf(piece.name,dims),bar=barOf(piece.name,dims,(own?.mesh.triangles.length||0)>=24);
-      const hardware=catalog.filter(item=>item.kind==='hardware'),painted=piece.material?.catalogId?hardware.filter(item=>item.id===piece.material!.catalogId):[];
-      if(leg)byKey.set(`leg:${leg.article}`,{ids:[...(byKey.get(`leg:${leg.article}`)?.ids||[]),id],
-        line:()=>({key:`leg:${leg.article}`,kind:'leg',name:leg.article,unit:'u',lengthMm:null,quantity:0,...oneFicha(painted.length?painted:hardware.filter(item=>legFicha(item.name,leg.heightMm))),sources:[]})});
+      const hardware=catalog.filter(item=>item.kind==='hardware'),painted=piece.material?.catalogId?hardware.filter(item=>item.id===piece.material!.catalogId):[],
+        // Pintadas con fichas distintas son artículos distintos, aunque midan lo mismo.
+        chosen=painted.length?`:${painted[0].id}`:'';
+      if(leg){const key=`leg:${leg.article}${chosen}`;byKey.set(key,{ids:[...(byKey.get(key)?.ids||[]),id],
+        line:()=>({key,kind:'leg',name:leg.article,unit:'u',lengthMm:null,quantity:0,...oneFicha(painted.length?painted:hardware.filter(item=>legFicha(item.name,leg.heightMm))),sources:[]})});}
       else if(bar){
-        const material=piece.material?.name?.trim()||null,key=`bar:${bar.article}:${material||''}:${bar.lengthMm}`;
+        const material=piece.material?.name?.trim()||null,key=`bar:${bar.article}:${material||''}:${bar.lengthMm}${chosen}`;
         byKey.set(key,{ids:[...(byKey.get(key)?.ids||[]),id],line:()=>{
           const match=oneFicha(painted.length?painted:hardware.filter(item=>barFicha(item.name,piece.name,bar.section))),cut=`, tramo de ${plainMm(bar.lengthMm)} mm`;
           return {key,kind:'bar',name:bar.article+cut,unit:'u',lengthMm:bar.lengthMm,quantity:0,...match,...(match.ficha?{ficha:{...match.ficha,name:match.ficha.name+cut}}:{}),sources:[],bar:{article:bar.article,material:painted.length?null:material}};

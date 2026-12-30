@@ -86,6 +86,14 @@ describe('patas',()=>{
     expect(named(f)).toEqual([['Pata 100 mm',4]]);expect(named(f,[],{'BM/pata0':'none'})).toEqual([['Pata 100 mm',3]]);
     expect(shoppingList([card(f,catalog)],catalog)).toMatchObject([{name:'Pata regulable 100-150',quantity:4,sku:'PT',unit:'u',pending:[]}]);
   });
+  it('dos patas iguales pintadas con fichas distintas son dos artículos, y dos barrales también',()=>{
+    const catalog=[item('pl','Pata plástica',{sku:'PL'}),item('me','Pata metálica',{sku:'ME'}),item('b1','Barral cromado',{sku:'B1'}),item('b2','Barral negro',{sku:'B2'})];
+    const f=furnitureOf('M','Mueble',[...[0,1,2].map(i=>board(`M/p${i}`,'Pata',[50,50,100],[i*100,0,0])),...[0,1].map(i=>board(`M/b${i}`,'Barral',[900,25,25],[0,300+i*100,0]))]);
+    const paint:Record<string,string>={'M/p0':'pl','M/p1':'me','M/p2':'me','M/b0':'b1','M/b1':'b2'};
+    const rows=pieceRows(f).map(row=>({...row,material:{source:'catalog' as const,name:'Herraje',catalogId:paint[row.id]}}));
+    const items=shoppingList([{id:'M',name:'Mueble',lines:computeHardware({pieces:rows},[f],catalog).lines,manual:[]}],catalog);
+    expect(items.map(i=>[i.sku,i.quantity]).sort()).toEqual([['B1',1],['B2',1],['ME',2],['PL',1]]);
+  });
 });
 
 describe('compra por barra',()=>{
