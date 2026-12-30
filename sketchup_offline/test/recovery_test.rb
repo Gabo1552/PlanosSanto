@@ -77,6 +77,18 @@ class RecoveryStoreTest < Minitest::Test
     @store.saved(KEY);assert_equal [M2],autosave.call['furniture'];assert_nil find(revision:3)
     @store.drop(KEY);keep(furniture:[M2]);find;@store.decline(KEY,'absent',KEY);assert_empty files
   end
+  # 0.8.72: el aviso puede quedar abierto mientras se edita otro mueble: descartarlo no se lleva lo nuevo.
+  def test_discarding_the_absent_copy_keeps_what_was_edited_after_the_notice
+    old=Time.new(2026,12,30,14,5);later=old+60
+    keep(slot:'guia',furniture:[M2],now:old);keep(furniture:[M2],now:old+1);reopened=other
+    assert_equal 'absent',find(reopened,revision:1)['kind']
+    keep(reopened,now:later);keep(reopened,slot:'guia',now:later);reopened.decline(KEY,'absent',KEY)
+    assert_equal ['own',[M1],0],find(other('otra'),revision:1).values_at('kind','furniture','missing')
+    assert_equal 2,files.length
+    # Sin nada nuevo se va todo.
+    reopened.drop(KEY);reopened.saved(KEY);keep(slot:'guia',furniture:[M2],now:old);keep(furniture:[M2],now:old+1)
+    find(reopened,revision:1);reopened.decline(KEY,'absent',KEY);assert_empty files
+  end
   # 0.8.72: un mueble borrado del modelo sigue en la copia con las medidas que tenía: el archivo todavía lo tiene.
   def test_furniture_deleted_from_the_model_keeps_its_sizes_in_the_copy
     keep(furniture:[M1,M2]);keep(furniture:[M1,M2],sizes:ONLY1)

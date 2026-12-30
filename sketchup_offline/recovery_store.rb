@@ -98,7 +98,8 @@ module PlanosSanto
         return own.merge('kind'=>'changed')
       end
       # 0.8.72: ninguno de sus muebles está acá (el SKP es de antes de dibujarlos): esperan al autoguardado.
-      write(whole(mine),key,'resto') unless mine.empty?
+      # 'parts' dice qué copias son las del aviso: «Descartar» no toca lo que se edite después.
+      write(whole(mine).merge('parts'=>mine.map { |copy| copy['at'] }),key,'resto') unless mine.empty?
       older=(prior=read(key,'anterior')) && offer([prior],prior['changed'] ? 'changed' : 'older',roots) and return older
       found=all.select do |copy|
         copy['key']!=key && (copy['slot']!='anterior' || copy['changed']) && !copy['used'] && !(copy['slot']=='guia' && copy['session']==@token) && revision<=copy['revision'] &&
@@ -121,7 +122,10 @@ module PlanosSanto
       if from!=key
         SLOTS.each { |slot| (copy=read(from,slot)) && write(copy.merge('declined'=>(Array(copy['declined'])+[key]).uniq.last(20)),from,slot) }
       elsif %w[older changed].include?(kind) then remove(key,'anterior')
-      elsif kind=='absent' then %w[cambios guia resto].each { |slot| remove(key,slot) }
+      elsif kind=='absent'
+        parts=Array((read(key,'resto') || {})['parts'])
+        %w[cambios guia].each { |slot| (copy=read(key,slot)) && parts.include?(copy['at']) && remove(key,slot) }
+        remove(key,'resto')
       else drop(key)
       end
       true

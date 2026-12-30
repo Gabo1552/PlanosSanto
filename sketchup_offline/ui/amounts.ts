@@ -19,15 +19,15 @@ export const writeAmount=(value:number)=>String(value).replace('.',',');
 
 const KEY='planos-santo.hardware.amounts.v1';
 export const AMOUNTS_CHANGED='planos-santo-amounts-changed';
-// Sin almacenamiento, lo elegido vale hasta cerrar.
+// Lo que no se pudo guardar (sin almacenamiento o lleno) vale hasta cerrar y manda sobre lo guardado antes.
 let session:Amounts|undefined;
 export function savedAmounts():Amounts{
+  if(session)return session;
   let own:Record<string,unknown>={};
-  try{const value:unknown=JSON.parse(globalThis.localStorage?.getItem(KEY)||'null');if(value&&typeof value==='object')own=value as Record<string,unknown>;else if(session)return session;}catch{if(session)return session;}
+  try{const value:unknown=JSON.parse(globalThis.localStorage?.getItem(KEY)||'null');if(value&&typeof value==='object')own=value as Record<string,unknown>;}catch{/* sin almacenamiento o roto: los de fábrica */}
   return Object.fromEntries(AMOUNT_FIELDS.map(field=>[field,(typeof own[field]==='number'?readAmount(field,String(own[field])):undefined)??AMOUNT_DEFAULTS[field]])) as Amounts;
 }
 export function saveAmounts(amounts:Amounts){
-  session=amounts;
-  try{globalThis.localStorage?.setItem(KEY,JSON.stringify(amounts));}catch{/* sin almacenamiento */}
+  try{globalThis.localStorage.setItem(KEY,JSON.stringify(amounts));session=undefined;}catch{session=amounts;}
   globalThis.window?.dispatchEvent(new Event(AMOUNTS_CHANGED));
 }

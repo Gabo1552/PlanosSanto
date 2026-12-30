@@ -58,6 +58,14 @@ describe('cantidades del taller',()=>{
     box.set([...box.keys()][0],JSON.stringify({hinge:-4,runner:'12',barMm:6000,otra:1}));expect(savedAmounts()).toEqual({...AMOUNT_DEFAULTS,barMm:6000});
     box.set([...box.keys()][0],'{');expect(Object.keys(savedAmounts())).toEqual(Object.keys(AMOUNT_DEFAULTS));
   });
+  it('si no se puede guardar, lo elegido vale hasta cerrar aunque haya algo guardado de antes',()=>{
+    let full=false;const box=new Map<string,string>(),own=(hinge:number)=>({...AMOUNT_DEFAULTS,hinge});
+    vi.stubGlobal('localStorage',{getItem:(k:string)=>box.get(k)??null,setItem:(k:string,v:string)=>{if(full)throw Error('QuotaExceededError');box.set(k,v);}});
+    saveAmounts(own(2));full=true;saveAmounts(own(8));expect(savedAmounts()).toEqual(own(8));
+    full=false;saveAmounts(own(6));expect(savedAmounts()).toEqual(own(6));expect([...box.values()]).toEqual([JSON.stringify(own(6))]);
+    vi.stubGlobal('localStorage',undefined);saveAmounts(own(3));expect(savedAmounts()).toEqual(own(3));
+    vi.stubGlobal('localStorage',{getItem:(k:string)=>box.get(k)??null,setItem:(k:string,v:string)=>void box.set(k,v)});saveAmounts(own(4));
+  });
   it('cambian los tornillos de los herrajes, del frente de cajón y entre módulos; en 0 no se cuentan',()=>{
     const box=furnitureOf('C','Cajonera',[board('C/c0/li','Lateral cajón',[18,450,150],[40,20,40]),board('C/c0/ld','Lateral cajón',[18,450,150],[542,20,40]),board('C/c0/cf','Contrafrente',[484,18,150],[58,20,40]),board('C/c0/ct','Trasera',[484,18,150],[58,452,40]),
       board('C/c0/fr','Frente cajón',[596,18,200],[2,2,15]),board('C/li','Lateral',[18,500,700],[0,20,0]),board('C/ld','Lateral',[18,500,700],[582,20,0])]),own=computeHardware({pieces:pieceRows(box)},[box]).lines;
