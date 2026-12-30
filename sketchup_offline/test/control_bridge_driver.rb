@@ -2,6 +2,7 @@
 # 0.8.53: controlador Ruby real con un modelo sintético para el control de piezas (tests/offline/control-0853.spec.ts).
 # Agrupar, borrar, copiar y Deshacer cambian las listas de entidades en memoria. NO es SketchUp y no abre ni escribe un SKP.
 # ARGV: carpeta de salida y modelo («uno», «tres», «cuarenta» o «cambio»).
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 DIR=ARGV.fetch(0);MODEL=ARGV.fetch(1)
 $LOADED_FEATURES << 'sketchup.rb'
 module Kernel; def file_loaded?(_file); true; end; end
@@ -81,6 +82,16 @@ class ControlStdioController < PlanosSanto::OfflineController
   def publish_analysis_state; STDOUT.puts(JSON.generate({'event'=>'planos-santo-analysis-state','detail'=>analysis_state}));STDOUT.flush; end
 end
 controller=ControlStdioController.new;UNDO=[]
+# 0.8.69: con PLANOS_SANTO_MODEL_FILE el modelo tiene ruta y «guardar el SKP» escribe sus atributos ahí; al volver a
+# arrancar el proceso (como si SketchUp se hubiera cerrado) el modelo abre con lo que ese archivo tenía.
+if (file=ENV['PLANOS_SANTO_MODEL_FILE'])
+  $current=file
+  MODEL_DOUBLE.define_singleton_method(:path) { $current }
+  # Model#guid cambia al guardar un modelo con cambios.
+  MODEL_DOUBLE.define_singleton_method(:guid) { "sintetico-#{File.size?(file).to_i}-#{attributes.hash}" }
+  MODEL_DOUBLE.define_singleton_method(:save) { |path| $current=path;File.binwrite(path,Marshal.dump(attributes));true }
+  MODEL_DOUBLE.instance_variable_set(:@attributes,Marshal.load(File.binread(file))) if File.size?(file)
+end
 root=lambda { |id| MODEL_DOUBLE.entities.find { |e| e.persistent_id.to_s==id.to_s } or raise "No está #{id}" }
 change=lambda { |&work| UNDO << MODEL_DOUBLE.entities.dup;work.call }
 STDIN.each_line do |line|

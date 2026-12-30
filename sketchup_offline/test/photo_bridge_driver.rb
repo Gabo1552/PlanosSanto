@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 # Linux browser integration ONLY: real controller/photo/paint services, synthetic
 # model and public API doubles. No SketchUp or customer image/SKM is executed.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require 'fileutils'
 require_relative 'names_double'
 require_relative 'ocl_read_double'

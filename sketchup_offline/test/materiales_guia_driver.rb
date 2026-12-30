@@ -2,6 +2,7 @@
 # Synthetic-only driver, not packaged; never opens or writes a SKP.
 # 0.8.49: un mueble con cantos pintados con un material sin tipo («Blanco pintado a mano»), la placa ya vinculada y los
 # avisos que Ruby manda a la ventana (análisis vencido). El resto es names_bridge_driver.rb.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con sus copias de recuperación.
 require 'zlib'
 require_relative 'names_double'
 require_relative 'grain_double'

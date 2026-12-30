@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 # Browser/native-controller regression doubles only. No real SKP is written.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require_relative 'names_double'
 module NamesFixture
   def self.model

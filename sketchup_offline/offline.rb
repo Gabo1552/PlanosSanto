@@ -31,6 +31,7 @@ require_relative 'hardware_model'
 require_relative 'hardware_brush_tool'
 require_relative 'texture_images'
 require_relative 'self_test'
+require_relative 'recovery_store'
 
 module PlanosSanto
   if defined?(Sketchup::AppObserver)
@@ -116,7 +117,7 @@ module PlanosSanto
       return @model_watch if @model_watch && @model_watch.model.equal?(@model) && @model_watch.attached?
       unwatch_model!
       return nil unless @model
-      @model_watch=ModelWatch.new(@model,on_change:lambda { |kinds| model_watch_changed(kinds) }).attach
+      @model_watch=ModelWatch.new(@model,on_change:lambda { |kinds| model_watch_changed(kinds) },on_save:lambda { recovery_file_saved }).attach
     rescue StandardError => error
       warn("Planos Santo: no se pudo observar el modelo: #{error.class}")
       @model_watch=nil
@@ -127,6 +128,93 @@ module PlanosSanto
       watch&.detach
     rescue StandardError => error
       warn("Planos Santo: no se pudo dejar de observar el modelo: #{error.class}")
+    end
+
+    # 0.8.69 «No perder trabajo» (recovery_store.rb). Solo escribe en la carpeta de datos: no toca el modelo, no espera a
+    # la operación en curso y un fallo nunca frena la ventana ni el guardado.
+    RECOVERY_ACTIONS=%w[recovery_keep recovery_drop recovery_find recovery_take recovery_decline].freeze
+    def recovery_store;RecoveryStore.new(directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory);end
+    # Mientras el modelo activo es otro, lo editado sigue siendo del archivo de la guía.
+    def recovery_path;!@context_invalid && @model && Sketchup.active_model.equal?(@model) ? guide_path(@model) : (@guide_model || {}).fetch('path','');end
+    # Un modelo sin guardar no tiene ruta: cada uno lleva su clave, para que dos no se pisen.
+    def recovery_key(path=recovery_path);path.empty? ? "sin-archivo:#{RecoveryStore::TOKEN}:#{@recovery_untitled ||= SecureRandom.hex(4)}" : path;end
+    def recovery_name
+      LocalFiles.utf8(@model.path.to_s).split(%r{[\\/]}).last.to_s
+    rescue StandardError # Un modelo ya cerrado no contesta su ruta.
+      (@recovery || {}).fetch(:name,'')
+    end
+    # Pintar o vincular un material deja la sesión sin analizar: sirven las medidas de la última lectura.
+    # De un modelo que ya no es el activo no se lee nada.
+    def recovery_scope
+      live=@session.recovery_scope if @session && !@context_invalid && @model && Sketchup.active_model.equal?(@model)
+      @recovery_scope=live || @recovery_scope
+    end
+    def recovery_keep(furniture,revision,work_code,slot='cambios')
+      scope=recovery_scope
+      raise ExportError,'Primero generá las guías.' unless @model && scope
+      path=recovery_path;key=recovery_key(path);name=recovery_name
+      at=recovery_store.keep(key:key,path:path,name:name,revision:revision,furniture:furniture,work_code:work_code,sizes:scope[:sizes],slot:slot)
+      {key:key,name:name,at:at,model:@model}
+    end
+    def recovery_request(action,data)
+      store=recovery_store
+      case action
+      when 'recovery_keep'
+        @recovery=recovery_keep(data.fetch('furniture'),data.fetch('revision'),data['workCode'])
+        {'at'=>@recovery[:at]}
+      when 'recovery_drop'
+        # Al pasar a otro modelo descartando, la copia que sobra es la del anterior.
+        store.drop(@recovery ? @recovery[:key] : recovery_key);@recovery=nil
+        {'dropped'=>true}
+      when 'recovery_find'
+        active!
+        scope=recovery_scope;path=recovery_path
+        {'copy'=>scope && store.find(key:recovery_key(path),path:path,**scope)}
+      when 'recovery_take' then store.take(data.fetch('from').to_s,data['kind'],recovery_key,recovery_path,recovery_name);{'taken'=>true}
+      when 'recovery_decline' then {'declined'=>store.decline(data.fetch('from').to_s,data['kind'],recovery_key)}
+      end
+    end
+    # Después de «Guardar guía»: en el archivo ya no hace falta copia; solo en el modelo abierto, sí hasta que se guarde el SKP.
+    def recovery_after_save(data,guide,before,saved)
+      store=recovery_store;now=recovery_key
+      if saved
+        [before,now].uniq.each { |key| store.saved(key) };@recovery_guide=nil
+      else
+        mine=data.fetch('furniture');ids=mine.map { |f| f['id'] }
+        kept=recovery_keep(mine+guide.fetch('furniture').reject { |f| ids.include?(f['id']) },guide.fetch('revision'),guide['workCode'],'guia')
+        store.remove(now,'cambios');@recovery_guide=kept.merge(stamp:recovery_stamp)
+      end
+      @recovery=nil
+    rescue StandardError => error
+      warn("Planos Santo: guía guardada; no se pudo actualizar la copia de recuperación: #{error.class}")
+    end
+    # Cuándo se escribió el SKP: el autoguardado escribe en otro archivo.
+    def recovery_stamp
+      File.mtime(LocalFiles.utf8(@model.path.to_s)).to_f
+    rescue SystemCallError
+      nil
+    end
+    # Ctrl+S o «Guardar como» en SketchUp. El autoguardado también avisa: deja el modelo con cambios y el archivo como estaba.
+    def recovery_file_saved
+      return unless @model && !@context_invalid && Sketchup.active_model.equal?(@model)
+      return if @model.respond_to?(:modified?) && @model.modified?
+      now=recovery_key;store=recovery_store
+      if @recovery_guide && @recovery_guide[:model].equal?(@model) && (now!=@recovery_guide[:key] || recovery_stamp!=@recovery_guide[:stamp])
+        store.remove(@recovery_guide[:key],'guia');@recovery_guide=nil
+      end
+      return unless @recovery && @recovery[:model].equal?(@model) && now!=@recovery[:key]
+      store.move(@recovery[:key],now,recovery_path,recovery_name);@recovery=@recovery.merge(key:now,name:recovery_name)
+    end
+    # Otro modelo en la ventana, o la ventana cerrada: lo pendiente queda en el disco y ya no sigue a este modelo.
+    # `closing` no: descartar lo del modelo anterior llega después de leer el nuevo.
+    def forget_recovery!(closing:false)
+      @recovery_guide=nil;@recovery_untitled=nil;@recovery_scope=nil
+      @recovery=closing ? nil : @recovery&.merge(model:nil)
+    end
+    def close_question
+      return 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' if @workshop_dirty
+      return 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?' unless @recovery
+      "Hay cambios de la guía sin guardar en el modelo.\n\nEn esta computadora queda una copia de las #{Time.iso8601(@recovery[:at]).strftime('%H:%M:%S')}, que vuelve al abrir la ventana con este archivo. ¿Cerrar?"
     end
 
     # Transactions opened while serving a window request belong to Planos Santo.
@@ -414,6 +502,7 @@ module PlanosSanto
       @dialog.set_on_closed do
         @dialog=nil;@ui_ready=false;@quick_intent=nil
         @dirty=false;@workshop_dirty=false
+        forget_recovery!(closing:true)
         unless @palette_dialog
           @skm_import=nil;@skm_preview_active=false;@model_material_catalog=nil;@photo_material=nil;@photo_preview_active=false
           # 0.8.17 (cortes): the brush of the toolbar does not depend on this window.
@@ -432,7 +521,7 @@ module PlanosSanto
     # ventana quedaría sin poder cerrarse. Desde esa versión, después de un «no» el bloque se registra de nuevo.
     def guard_close(dialog)
       dialog.set_can_close do
-        close=(!@dirty && !@workshop_dirty) || UI.messagebox(@workshop_dirty ? 'Hay cambios de la biblioteca sin guardar. ¿Cerrar igualmente?' : 'Hay cambios de la guía sin guardar. ¿Cerrar igualmente?', MB_YESNO) == IDYES
+        close=(!@dirty && !@workshop_dirty) || UI.messagebox(close_question,MB_YESNO) == IDYES
         UI.start_timer(0,false) { guard_close(dialog) if dialog.equal?(@dialog) } if !close && remembers_no?
         close
       end
@@ -812,6 +901,10 @@ module PlanosSanto
       if msg['action'] == 'dirty' || msg['action'] == 'workshop_dirty'
         if msg['action']=='dirty';@dirty=data['value']==true;else;@workshop_dirty=data['value']==true;end
         reply(id, result: true)
+        return
+      end
+      if RECOVERY_ACTIONS.include?(msg['action'])
+        reply(id,result:recovery_request(msg['action'],data))
         return
       end
       # RB-03: UI.start_timer can re-enter handle while a native panel (savepanel…) is open. A repeat of
@@ -1211,7 +1304,9 @@ module PlanosSanto
         # 0.8.54: seguir con lo pendiente de la guía exige que el modelo abierto sea el suyo; si no, no se toca nada.
         returned=data['resume']==true
         raise ExportError,'El modelo abierto no es el de la guía. Volvé a abrir ese archivo para seguir con lo que no guardaste.' if returned && !guide_model?(Sketchup.active_model)
-        @guide_model=nil unless returned || (@model.equal?(Sketchup.active_model) && !@context_invalid)
+        unless returned || (@model.equal?(Sketchup.active_model) && !@context_invalid)
+          @guide_model=nil;forget_recovery!
+        end
         # 0.8.17 (cortes): App.tsx reanalyzes by itself 1.2 s after each click of
         # the brush. That scan used to stop the brush: painting «se detenía de vez
         # en cuando». A brush painting this same model keeps working.
@@ -1735,6 +1830,7 @@ module PlanosSanto
         generated
       when 'save'
         active!
+        before=recovery_key
         guide = @session.save(data.fetch('furniture'), data.fetch('revision'), sync_names: data['syncNames']==true, work_code: data['workCode'])
         @dirty = false
         saved = false
@@ -1752,6 +1848,7 @@ module PlanosSanto
         end
         rebaseline_analysis!
         refresh_guide_path!
+        recovery_after_save(data,guide,before,saved==true)
         { 'guide' => guide, 'modelSaved' => saved == true, 'path' => @model.path.to_s, 'fingerprint' => @session.fingerprint, 'document' => @session.document, 'skippedNames' => @session.skipped_names || [], 'definitionNotes' => (@session.respond_to?(:definition_notes) && @session.definition_notes) || [], 'closeAfterSave' => data['closeAfterSave']==true && (data['saveFile']!=true || saved==true) }
       when 'pdf'
         active!

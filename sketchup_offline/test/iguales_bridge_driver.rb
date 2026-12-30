@@ -3,6 +3,7 @@
 # Placard sintético: dos laterales iguales de definiciones distintas, un divisor que es otra instancia de la
 # definición del lateral izquierdo (instancia compartida), piso y tapa de una misma definición y dos estantes
 # que son instancias de una misma definición. Todas las instancias sin nombre propio.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require_relative 'names_double'
 require_relative 'iguales_bridge_driver_fixture'
 module NamesFixture

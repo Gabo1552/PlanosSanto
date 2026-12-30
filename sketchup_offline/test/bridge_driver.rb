@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 # Stdio harness, excluded from RBZ. Uses synthetic geometry and a SketchUp API double.
+ENV['PLANOS_SANTO_DATA_DIR']||=File.join(ARGV.fetch(0),'datos') # 0.8.69: cada prueba con su biblioteca y sus copias de recuperación.
 require_relative 'names_double'
 require_relative 'ocl_read_double'
 $LOADED_FEATURES << 'sketchup.rb'

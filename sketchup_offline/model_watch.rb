@@ -34,6 +34,8 @@ module PlanosSanto
       def onTransactionCommit(*_args);@watch.note('model');end
       def onTransactionUndo(*_args);@watch.note('model');@watch.note('undo');end
       def onTransactionRedo(*_args);@watch.note('model');@watch.note('undo');end
+      # 0.8.69: también lo dispara el autoguardado de SketchUp; quien escucha mira si el modelo quedó sin cambios.
+      def onPostSaveModel(*_args);@watch.file_saved;end
     end
 
     class SelectionObserver
@@ -63,8 +65,9 @@ module PlanosSanto
 
     attr_reader :model, :delay, :generation
 
-    def initialize(model, on_change:, timers: UI, delay: DELAY)
+    def initialize(model, on_change:, on_save: nil, timers: UI, delay: DELAY)
       @model = model
+      @on_save = on_save
       @on_change = on_change
       @timers = timers
       @base_delay = delay
@@ -136,6 +139,14 @@ module PlanosSanto
     def acknowledge
       @pending.clear
       cancel_timer
+      nil
+    end
+
+    def file_saved
+      @on_save&.call if attached?
+      nil
+    rescue StandardError => e
+      warn("Planos Santo: no se pudo revisar la copia de recuperación (#{e.class})")
       nil
     end
 
