@@ -44,5 +44,5 @@ En `%LOCALAPPDATA%\PlanosSanto\recuperacion`: hasta cuatro archivos por modelo y
 
 ## Pruebas
 
-- Resultado local: @V@ pruebas unitarias, @P@ de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1137 pruebas unitarias, 464 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - El cierre de golpe se simuló matando el proceso de Ruby y abriendo otro con lo que tenía el archivo. **No es SketchUp:** falta comprobarlo ahí.
