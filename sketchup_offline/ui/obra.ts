@@ -43,8 +43,9 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
         medidas:roundVec([piece.lengthMm,piece.widthMm,piece.thicknessMm]),
         caja:{min:roundVec(box.min.toArray()),max:roundVec(box.max.toArray())},transform:roundMatrix(p.transform)};
     });
+    // 0.8.71: un tramo de barra va sin SKU: el de la ficha es el de la barra entera.
     const herrajes=computeHardware({pieces:data.pieces.filter(piece=>piece.furnitureId===entry.id)},[f],catalog,roles,setups,sides).lines.map((line):ObraHerraje=>({
-      nombre:line.ficha?.name||line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
+      nombre:line.ficha?.name||line.name,sku:line.bar?null:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
     // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.
     for(const line of manualLines(f.hardware,catalog))herrajes.push({nombre:line.name,sku:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:null,piezas:[],origen:'manual'});

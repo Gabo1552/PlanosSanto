@@ -1,6 +1,7 @@
 // Lista de compra de herrajes de toda la obra (0.8.55): un renglón por artículo (ficha, largo y unidad), con lo calculado
 // y lo agregado a mano de todos los muebles. Lógica pura sobre las mismas líneas que muestra cada tarjeta de Herrajes:
 // cada unidad de una tarjeta va en un renglón y en uno solo.
+import {barLength,barSection,barText,cutBars} from './bars';
 import {csvCell} from './cutlistModel';
 import {NO_FICHA,NO_FORCE,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
@@ -9,20 +10,21 @@ import {screwFicha,screwName,type ScrewPlan} from './screws';
 export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[];/** 0.8.70: tornillos del mueble, por largo. */screws?:ScrewPlan['totals']};
 export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
   /** Lo que falta para poder pedirlo: «Sin ficha», «Definir largo», «Elegir ficha»… Vacío si está todo. */
-  pending:string[];furniture:{id:string;name:string;quantity:number}[]};
+  pending:string[];/** En una barra, `quantity` son tramos. */furniture:{id:string;name:string;quantity:number}[];
+  /** 0.8.71: lo que se compra por barra: qué tramos salen de cada una. */bars?:{lengthMm:number;cuts:number[][]}};
 
 /** El único largo escrito en el nombre («Corredera telescópica 450 mm»); null si no hay o hay varios. */
 function lengthIn(name:string):number|null{
   const found=[...new Set((name.match(/(?<![\d.,])\d{3,4}(?![\d.,]*\d)/g)||[]).map(Number))];
   return found.length===1?found[0]:null;
 }
-const ORDER:HardwareKind[]=['hinge','runner','piston','handle','support'];
+const ORDER:HardwareKind[]=['hinge','runner','piston','handle','support','leg','bar'];
 
 export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[]):ShoppingItem[]{
   const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind}>();
   // El largo de una ficha: el de sus renglones calculados; si no hay uno solo, el de la ficha o el de su nombre.
   const computed=new Map<string,Set<number>>();
-  for(const line of cards.flatMap(card=>card.lines))if(line.ficha&&line.lengthMm!=null)computed.set(line.ficha.id,(computed.get(line.ficha.id)||new Set()).add(line.lengthMm));
+  for(const line of cards.flatMap(card=>card.lines))if(line.ficha&&!line.bar&&line.lengthMm!=null)computed.set(line.ficha.id,(computed.get(line.ficha.id)||new Set()).add(line.lengthMm));
   const lengthOf=(id:string,name:string)=>{const own=computed.get(id);return own?.size===1?[...own][0]:byId.get(id)?.lengthMm??(runnerName(name)?lengthIn(name):null);};
   const add=(card:ShoppingFurniture,key:string,quantity:number,make:()=>Omit<ShoppingItem,'key'|'quantity'|'furniture'>&{kind?:HardwareKind})=>{
     let item=items.get(key);
@@ -35,17 +37,34 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     add(card,`ficha:${ficha.id}:${unit}:${length??''}`,quantity,()=>({name:ficha.name,unit,lengthMm:length,sku:ficha.sku,supplier:byId.get(ficha.id)?.supplier?.trim()||null,catalogId:ficha.id,
       pending:unit==='par'&&length==null?['Definir largo']:[],kind}));
   // Primero lo calculado de todos los muebles: da el orden del renglón y lo que falta definir, esté donde esté lo de a mano.
-  for(const card of cards)for(const line of card.lines)if(line.ficha)fromFicha(card,line.ficha,line.unit,line.quantity,line.lengthMm??lengthOf(line.ficha.id,line.ficha.name),line.kind);
+  for(const card of cards)for(const line of card.lines)if(line.ficha&&!line.bar)fromFicha(card,line.ficha,line.unit,line.quantity,line.lengthMm??lengthOf(line.ficha.id,line.ficha.name),line.kind);
   for(const card of cards)for(const line of card.manual)if(line.ficha)fromFicha(card,line.ficha,line.unit,line.quantity,lengthOf(line.ficha.id,line.ficha.name));
   // Un nombre escrito igual que una sola ficha es ese artículo, como en el renglón de la tarjeta (sameHardware).
   const named=new Map<string,string[]>();
   for(const item of items.values()){const key=`${item.unit}:${same(item.name)}`;named.set(key,[...(named.get(key)||[]),item.key]);}
-  for(const card of cards)for(const line of card.lines)if(!line.ficha)add(card,`nombre:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:line.lengthMm,sku:null,supplier:null,catalogId:null,kind:line.kind,
+  for(const card of cards)for(const line of card.lines)if(!line.ficha&&!line.bar)add(card,`nombre:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:line.lengthMm,sku:null,supplier:null,catalogId:null,kind:line.kind,
     pending:line.unit==='par'&&line.lengthMm==null?['Definir largo']:[line.warning===NO_FORCE?'Definir fuerza':line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
   for(const card of cards)for(const line of card.manual)if(!line.ficha){
     const known=line.catalogId?[]:named.get(`${line.unit}:${same(line.name)}`)||[],length=line.unit==='par'?lengthIn(line.name):null;
     add(card,known.length===1?known[0]:`${line.catalogId?`archivada:${line.catalogId}`:'nombre'}:${line.unit}:${same(line.name)}`,line.quantity,()=>({name:line.name,unit:line.unit,lengthMm:length,sku:null,supplier:null,catalogId:null,
       pending:[...(line.unit==='par'&&length==null?['Definir largo']:[]),line.catalogId?'Ficha no disponible':'Sin ficha']}));
+  }
+  // 0.8.71: los tramos de toda la obra de una misma barra, repartidos. Van aparte de una barra agregada a mano.
+  const runs=new Map<string,number[]>(),opened=new Map<string,Map<string,string>>();
+  for(const card of cards)for(const line of card.lines)if(line.bar){
+    const ficha=line.ficha&&byId.get(line.ficha.id),{article,material}=line.bar;
+    // Una ficha que no dice su sección puede ser de dos perfiles distintos, que no salen de la misma barra.
+    const open=ficha&&!barSection(ficha.name),key=`barra:${ficha?`${ficha.id}${open?`:${article}`:''}`:`${article}:${material||''}`}`;
+    if(open)opened.set(ficha.id,(opened.get(ficha.id)||new Map()).set(key,article));
+    add(card,key,line.quantity,()=>({name:ficha?ficha.name:`${article}${material?`, ${material}`:''}`,unit:'u',lengthMm:barLength(ficha),sku:ficha?.sku||null,supplier:ficha?.supplier?.trim()||null,catalogId:ficha?.id||null,kind:'bar',
+      pending:ficha?[]:[line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
+    runs.set(key,[...(runs.get(key)||[]),...Array.from({length:line.quantity},()=>line.lengthMm!)]);
+  }
+  for(const own of opened.values())if(own.size>1)for(const [key,article] of own)items.get(key)!.name+=` (${article})`;
+  for(const [key,lengths] of runs){
+    const item=items.get(key)!,{bars,joined}=cutBars(lengths,item.lengthMm!);
+    item.quantity=bars.length;item.bars={lengthMm:item.lengthMm!,cuts:bars};
+    if(joined.length)item.pending.push(`${joined.length===1?'Un tramo':`${joined.length} tramos`} de más de ${item.lengthMm} mm: va${joined.length===1?'':'n'} empalmado${joined.length===1?'':'s'}`);
   }
   // 0.8.70: los tornillos, al final. Con una ficha de ese largo en la biblioteca es ese artículo, sumado a lo agregado a mano.
   for(const card of cards)for(const {lengthMm,quantity} of card.screws||[]){
@@ -62,6 +81,11 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
 }
 
 export const SHOPPING_HEADER=['Herraje','Cant.','Unidad','Largo (mm)','SKU','Proveedor','Muebles','A definir'];
-/** La lista en CSV, con el mismo formato que el de Piezas (`;`, coma decimal, celdas protegidas). */
-export const shoppingCsv=(items:readonly ShoppingItem[])=>[SHOPPING_HEADER,...items.map(item=>[item.name,item.quantity,item.unit,item.lengthMm,item.sku,item.supplier,
-  item.furniture.map(row=>`${row.name} (${row.quantity})`).join(' / '),item.pending.join(', ')])].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n';
+/** La lista en CSV, con el mismo formato que el de Piezas (`;`, coma decimal, celdas protegidas). 0.8.71: con algo que va por
+ * barra, una columna más dice los cortes. */
+export function shoppingCsv(items:readonly ShoppingItem[]):string{
+  const cuts=items.some(item=>item.bars),runs=(n:number)=>` ${n===1?'tramo':'tramos'}`;
+  return [[...SHOPPING_HEADER,...(cuts?['Cortes']:[])],...items.map(({bars,...item})=>[item.name,item.quantity,item.unit,item.lengthMm,item.sku,item.supplier,
+    item.furniture.map(row=>`${row.name} (${row.quantity}${bars?runs(row.quantity):''})`).join(' / '),item.pending.join(', '),
+    ...(cuts?[bars?bars.cuts.map((own,i)=>`Barra ${i+1}: ${barText(own,bars.lengthMm)}`).join(' / '):null]:[])])].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n';
+}

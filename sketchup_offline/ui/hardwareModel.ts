@@ -6,6 +6,7 @@ import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,bounds,plainMm,type Fur
 import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
 import {SUPPORTS_PER_SHELF} from '../../lib/shelfHoles';
+import {barFicha,barName,barOf,legFicha,legName,legOf} from './bars';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 
 /** Reglas del taller (a confirmar en uso real). Bisagras: hasta `upTo` mm de alto, `count` bisagras.
@@ -33,8 +34,9 @@ export const HARDWARE_RULES={
 } as const;
 
 /** `support` (0.8.57): los soportes de los estantes marcados como regulables en Planos A4 (Furniture.shelfHoles). */
+/** `leg` y `bar` (0.8.71): patas dibujadas y tramos de barrales, perfiles y golas (bars.ts); en la compra, los tramos son barras. */
 /** `piston` (0.8.65): los pistones a gas de una puerta rebatible. */
-export type HardwareKind='hinge'|'runner'|'piston'|'handle'|'support';
+export type HardwareKind='hinge'|'runner'|'piston'|'handle'|'support'|'leg'|'bar';
 export type HardwareClose='common'|'soft';
 export type RunnerType='telescopic'|'hidden';
 export type PistonSides='both'|'left'|'right';
@@ -95,7 +97,8 @@ export type HardwareChoice=HardwareRole|'sliding'|'none';
 export type HardwareRoles=Record<string,HardwareChoice|`part:${string}`>;
 export const PART_OF='part:';
 export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par';lengthMm:number|null;quantity:number;
-  ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[]};
+  ficha:HardwareFicha|null;warning:string|null;sources:HardwareSource[];
+  /** 0.8.71: de un tramo, la barra de donde sale. El nombre de la línea y el de su ficha dicen también el largo del tramo. */bar?:{article:string;material:string|null}};
 /** `withoutHandle` (0.8.55): puertas y frentes a los que se les sacó solo el tirador (Furniture.withoutHandle). */
 export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[]};
 
@@ -145,7 +148,8 @@ export function neverOpens(name:string):boolean{
   });
 }
 const isFront=(name:string)=>FRONT.test(plain(name))&&!FRONT_MENTION.test(plain(name))&&!neverOpens(name);
-const isInner=(name:string)=>INNER.test(plain(name));
+/** «Del Caj»: la delantera de la caja, detrás del frente. */
+export const isInner=(name:string)=>INNER.test(plain(name));
 
 /** Puerta o frente de cajón según el nombre de la pieza (con o sin obra y módulo delante). */
 export function hardwareRole(name:string):HardwareRole|null{
@@ -384,7 +388,7 @@ const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCa
 export type HardwareVariant={close?:HardwareClose;codo?:HingeElbow;runner?:RunnerType;force?:PistonForce|null};
 const closeText=(close?:HardwareClose)=>close?`, cierre ${close==='soft'?'suave':'común'}`:'';
 const pair=(variant:HardwareVariant)=>`Par de correderas ${variant.runner==='hidden'?'ocultas':'telescópicas'}`;
-const NAMES:Record<HardwareKind,(length:number|null,variant?:HardwareVariant)=>string>={
+const NAMES:Record<Exclude<HardwareKind,'leg'|'bar'>,(length:number|null,variant?:HardwareVariant)=>string>={
   hinge:(_length,variant={})=>`Bisagra cazoleta 35 mm${variant.codo==null?'':` codo ${variant.codo}`}${closeText(variant.close)}`,
   runner:(length,variant={})=>`${pair(variant)} ${length?`${length} mm`:'(largo a definir)'}${closeText(variant.close)}`,
   piston:(_length,{force}={})=>`Pistón a gas ${force?`${force} N `:''}para rebatible${force===null?' (fuerza a definir)':''}`,
@@ -444,7 +448,7 @@ export const NO_FORCE='Sin fuerza de pistón';
 /** Aviso de un herraje que no tiene ficha de donde sacar nombre y SKU. */
 export const NO_FICHA='Sin ficha en la biblioteca';
 /** Ficha de herraje de la biblioteca: por palabra del nombre (y largo en correderas). Con varias, la favorita. */
-export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthMm:number|null,diameterMm:number|null=null,variant:HardwareVariant={}):{ficha:HardwareFicha|null;warning:string|null}{
+export function matchFicha(items:HardwareCatalogItem[],kind:Exclude<HardwareKind,'leg'|'bar'>,lengthMm:number|null,diameterMm:number|null=null,variant:HardwareVariant={}):{ficha:HardwareFicha|null;warning:string|null}{
   const named={hinge:hingeName,runner:runnerName,piston:pistonName,handle:handleName,support:supportName}[kind];
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
@@ -474,6 +478,10 @@ export function matchFicha(items:HardwareCatalogItem[],kind:HardwareKind,lengthM
     if(!same.length&&silent)return {ficha:null,warning:`La ficha «${silent.name}» no dice el diámetro: agregalo al nombre`};
     found=same;
   }
+  return oneFicha(found);
+}
+/** La ficha que queda: la única o, con varias, la favorita. */
+function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;warning:string|null}{
   if(found.length>1){const favorites=found.filter(item=>item.favorite);if(favorites.length===1)found=favorites;}
   if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:found[0].sku||null},warning:null};
   if(!found.length)return {ficha:null,warning:NO_FICHA};
@@ -520,7 +528,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     if(!leaves.has(f.id))leaves.set(f.id,new Set(nameSuggestions(f,orientation,true).filter(s=>slidingDoor(s.proposed||s.base)).flatMap(s=>s.ids)));
     return leaves.get(f.id)!.has(id);
   };
-  const add=(kind:HardwareKind,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false,variant:HardwareVariant={})=>{
+  const add=(kind:Exclude<HardwareKind,'leg'|'bar'>,lengthMm:number|null,piece:CutlistPiece,perPiece:number,ids:string[],short=false,variant:HardwareVariant={})=>{
     const key=`${kind}:${short?'corta':lengthMm??''}${variant.runner==='hidden'?':oculta':''}${variant.codo==null?'':`:codo${variant.codo}`}${variant.close?`:${variant.close==='soft'?'suave':'comun'}`:''}${variant.force===undefined?'':`:${variant.force??'sin'}n`}`;
     let line=lines.get(key);
     if(!line){const match=matchFicha(catalog,kind,lengthMm,null,variant);line={key,kind,name:short?shortRunner(variant):NAMES[kind](lengthMm,variant),unit:kind==='runner'?'par':'u',lengthMm,quantity:0,...match,sources:[]};lines.set(key,line);}
@@ -611,17 +619,41 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
       line.quantity+=quantity;line.sources.push({piece,ids,perPiece:SUPPORTS_PER_SHELF,quantity});
     }
   }
-  const order:HardwareKind[]=['hinge','runner','piston','handle','support'];
+  // 0.8.71: patas y tramos de barra, por el nombre y las medidas de cada pieza. Lo elegido para una pieza («no lleva herrajes») manda.
+  for(const piece of data.pieces){
+    const f=byId.get(piece.furnitureId),byKey=new Map<string,{line:()=>HardwareLine;ids:string[]}>();
+    if(hardwareRole(piece.name)||(!barName(piece.name)&&!legName(piece.name)))continue;
+    for(const id of piece.ids)if(!roles[id]){
+      const own=f?.pieces.find(p=>p.id===id),dims=own?.dimensions||[piece.lengthMm,piece.widthMm,piece.thicknessMm],leg=legOf(piece.name,dims),bar=barOf(piece.name,dims,(own?.mesh.triangles.length||0)>=24);
+      const hardware=catalog.filter(item=>item.kind==='hardware'),painted=piece.material?.catalogId?hardware.filter(item=>item.id===piece.material!.catalogId):[],
+        // Pintadas con fichas distintas son artículos distintos, aunque midan lo mismo.
+        chosen=painted.length?`:${painted[0].id}`:'';
+      if(leg){const key=`leg:${leg.article}${chosen}`;byKey.set(key,{ids:[...(byKey.get(key)?.ids||[]),id],
+        line:()=>({key,kind:'leg',name:leg.article,unit:'u',lengthMm:null,quantity:0,...oneFicha(painted.length?painted:hardware.filter(item=>legFicha(item.name,leg.heightMm))),sources:[]})});}
+      else if(bar){
+        const material=piece.material?.name?.trim()||null,key=`bar:${bar.article}:${material||''}:${bar.lengthMm}${chosen}`;
+        byKey.set(key,{ids:[...(byKey.get(key)?.ids||[]),id],line:()=>{
+          const match=oneFicha(painted.length?painted:hardware.filter(item=>barFicha(item.name,piece.name,bar.section))),cut=`, tramo de ${plainMm(bar.lengthMm)} mm`;
+          return {key,kind:'bar',name:bar.article+cut,unit:'u',lengthMm:bar.lengthMm,quantity:0,...match,...(match.ficha?{ficha:{...match.ficha,name:match.ficha.name+cut}}:{}),sources:[],bar:{article:bar.article,material:painted.length?null:material}};
+        }});
+      }
+    }
+    for(const [key,{line:make,ids}] of byKey){
+      let line=lines.get(key);if(!line)lines.set(key,line=make());
+      line.quantity+=ids.length;line.sources.push({piece,ids,perPiece:1,quantity:ids.length});
+    }
+  }
+  const order:HardwareKind[]=['hinge','runner','piston','handle','support','leg','bar'];
   return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{})};
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano
  * suma a su clase si es el mismo herraje que uno calculado o una corredera; lo demás va junto, también por unidades (0.8.51). */
 export function hardwareTotals(lines:Pick<HardwareLine,'kind'|'quantity'|'name'|'ficha'>[],manual:Pick<ManualLine,'name'|'quantity'|'unit'>[]):string[]{
-  const kinds=new Map(lines.map(line=>[sameName(line.ficha?.name||line.name),line.kind])),total={hinge:0,runner:0,piston:0,handle:0,support:0,other:0};
+  const kinds=new Map(lines.map(line=>[sameName(line.ficha?.name||line.name),line.kind])),total={hinge:0,runner:0,piston:0,handle:0,support:0,leg:0,bar:0,other:0};
   for(const line of lines)total[line.kind]+=line.quantity;
   for(const line of manual){const kind=line.unit==='par'?'runner':kinds.get(sameName(line.name));if(kind)total[kind]+=line.quantity;else total.other+=line.quantity;}
-  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.piston,'pistón','pistones'],[total.handle,'tirador','tiradores'],[total.support,'soporte de estante','soportes de estante'],[total.other,'agregado a mano','agregados a mano']] as const)
+  return ([[total.hinge,'bisagra','bisagras'],[total.runner,'par de correderas','pares de correderas'],[total.piston,'pistón','pistones'],[total.handle,'tirador','tiradores'],[total.support,'soporte de estante','soportes de estante'],[total.leg,'pata','patas'],[total.bar,'tramo de barra','tramos de barra'],[total.other,'agregado a mano','agregados a mano']] as const)
     .filter(([count])=>count>0).map(([count,one,many])=>`${count.toLocaleString('es-AR')} ${count===1?one:many}`);
 }
 

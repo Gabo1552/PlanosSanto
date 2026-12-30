@@ -1,0 +1,109 @@
+// 0.8.71: lo que se compra por barra (barrales, perfiles y golas de aluminio) y las patas dibujadas. Cada pieza es un tramo; las
+// barras salen de repartir los de toda la obra. Lógica pura, sin depender de los demás herrajes. Nada se guarda.
+/** Criterio del taller: barras de 3 m. `kerfMm`: lo que come el disco entre dos tramos (supuesto). */
+export const BAR_RULES={lengthMm:3000,kerfMm:4,/** Más alta que esto, la pata es del mueble y no se compra, salvo que diga «regulable». */legMaxMm:200,legSectionMm:80,/** Algo más ancho es un tablero que menciona el perfil. */sectionMaxMm:120} as const;
+/** Partes del mueble: mandan sobre lo que venga después («Lateral con gola», «Estante barral»). */
+export const CARCASS_WORDS='lateral(?:es)?|costados?|pisos?|bases?|techos?|tapas?|estantes?|repisas?|travesa[nñ]os?|list[oó]n(?:es)?|divisor(?:es|ias?)?|divisi[oó]n(?:es)?|parantes?|fajas?|fondos?|traser[oa]s?|respaldos?|banquinas?|z[oó]calos?|refuerzos?|cenefas?';
+const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const whole=(words:string)=>new RegExp(`(?<![a-z0-9])(?:${words})(?![a-z0-9])`);
+/** Antes del nombre, dicen que la pieza es otra cosa: «Soporte barral», «Puerta perfil aluminio», «Vidrio para perfil». */
+const BEFORE=whole(`${CARCASS_WORDS}|puertas?|hojas?|frentes?|cajon(?:es)?|panel(?:es)?|vidrios?|espejos?|para|p|soportes?|tornillos?|topes?|tapitas?|terminal(?:es)?|union(?:es)?|escuadras?|esquineros?|conector(?:es)?|clips?|fijacion(?:es)?|grampas?|mechas?|juntas?|burletes?|porta[a-z]*|ganchos?|perchas?|mesadas?|kits?|lat|trav|div|est|contra[\\s-]*frentes?|rosetas?|bridas?|sop`);
+const BAR=whole('barral(?:es)?|perfil(?:es)?|golas?'),LEG=whole('patas?'),ADJUSTABLE=whole('regulables?|niveladoras?|ajustables?|plasticas?|metalicas?');
+/** El nombre de la pieza sin lo que va antes del código del módulo, que es el mueble («Vestidor con barral M01 Lateral»). Si después
+ * del código solo queda un lado o un número, vale el nombre entero («Barral M1 izq»). */
+const SIDE=/(?<![\p{L}\p{N}])(?:izq\p{L}*|der\p{L}*|sup\p{L}*|inf\p{L}*|central|medio|del?|la|el)(?![\p{L}\p{N}])/giu;
+export function pieceName(name:string):string{
+  const rest=/^.*(?<![\p{L}\p{N}])m\d+(?![\p{L}\p{N}])(.*)$/iu.exec(name)?.[1];
+  return rest&&/\p{L}/u.test(rest.replace(SIDE,''))?rest.replace(/^[\s_·.–-]+/,''):name;
+}
+const own=(name:string)=>fold(pieceName(name));
+const noun=(text:string,word:RegExp)=>{const match=word.exec(text);return match&&!BEFORE.test(text.slice(0,match.index))?match[0]:null;};
+
+/** «Barral», «Perfil», «Perfil J», «Perfil gola» o «Perfil LED»; null si el nombre es de otra cosa. */
+export function barName(name:string):string|null{
+  const text=own(name),found=noun(text,BAR);if(!found)return null;
+  if(found.startsWith('barral'))return 'Barral';
+  if(whole('golas?').test(text))return 'Perfil gola';
+  if(whole('leds?').test(text))return 'Perfil LED';
+  const letter=/(?<![a-z0-9])perfil(?:es)?\s+(?:en\s+|tipo\s+)?([a-z])(?![a-z0-9])/.exec(text)?.[1];
+  return letter?`Perfil ${letter.toUpperCase()}`:'Perfil';
+}
+type Dims=readonly number[];
+/** Una gola de 18 es una tira de melamina: se corta de la placa. De aluminio, solo si el nombre lo dice o no tiene ese espesor. */
+const melamineGola=(name:string,dims:Dims)=>!whole('perfil(?:es)?|alum[a-z]*').test(own(name))&&dims[2]>=14.5&&dims[2]<=19.5;
+const plain=(value:number)=>String(Math.round(value*10)/10).replace('.',',');
+/** La pieza como tramo de barra. `dims`: de mayor a menor. `round`: su sección es redonda. */
+export function barOf(name:string,dims:Dims,round=false):{article:string;section:[number,number];lengthMm:number}|null{
+  const kind=barName(name);
+  // Algo casi tan ancho como largo no es un tramo de barra.
+  if(!kind||dims[0]<2*dims[1]||dims[1]>BAR_RULES.sectionMaxMm||(kind==='Perfil gola'&&melamineGola(name,dims)))return null;
+  const section:[number,number]=[Math.round(dims[1]),Math.round(dims[2])];
+  return {article:`${kind} ${round&&section[0]===section[1]?`Ø${section[0]}`:`${section[0]} × ${section[1]}`} mm`,section,lengthMm:Math.round(dims[0]*10)/10};
+}
+/** La sección que dice una ficha: «30 x 15», «Ø25» o, en un barral, «25 mm» a secas (solo la medida mayor). */
+export function barSection(ficha:string):number[]|null{
+  const text=fold(ficha),pair=/(?<![\d.,])(\d{1,3}(?:[.,]\d)?)\s*(?:mm\s*)?[x×*]\s*(\d{1,3}(?:[.,]\d)?)(?![\d.,])/.exec(text),round=/(?:ø|⌀|diam[a-z.]*)\s*(\d{1,3})(?!\d)/.exec(text);
+  if(pair)return [pair[1],pair[2]].map(v=>Number(v.replace(',','.'))).sort((a,b)=>b-a);
+  if(round)return [Number(round[1]),Number(round[1])];
+  const alone=barName(ficha)==='Barral'&&/(?<![\d.,a-z])([1-6]\d)(?![\d.,]|\s*(?:cm|m|mts?|metros?)(?![a-z0-9]))/.exec(text);
+  return alone?[Number(alone[1])]:null;
+}
+/** Una ficha que puede ser ese tramo: el mismo tipo y, si dice su sección, la misma. */
+export function barFicha(ficha:string,name:string,section:readonly [number,number]):boolean{
+  const kind=barName(ficha),wanted=barName(name);if(!kind||!wanted||(kind!==wanted&&!(kind==='Perfil'&&wanted.startsWith('Perfil '))&&!(wanted==='Perfil'&&kind.startsWith('Perfil '))))return false;
+  const said=barSection(ficha);
+  return !said||said.every((v,i)=>Math.abs(v-section[i])<=2);
+}
+/** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, 3000. */
+export function barLength(ficha?:{name:string;lengthMm?:number|null}|null):number{
+  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name)),said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:0);
+  return said>=1000&&said<=7000?said:BAR_RULES.lengthMm;
+}
+
+/** El nombre es el de una pata: «Pata», «Pata regulable». */
+export const legName=(name:string)=>!!noun(own(name),LEG);
+/** Una pata que se compra, con su alto; null si es un tablero o parte del mueble. */
+export function legOf(name:string,dims:Dims):{article:string;heightMm:number}|null{
+  if(!legName(name))return null;
+  const adjustable=ADJUSTABLE.test(own(name));
+  if(!adjustable&&(dims[0]>BAR_RULES.legMaxMm||dims[1]>BAR_RULES.legSectionMm||dims[2]<=20))return null;
+  // Una base ancha y baja: el alto es la medida distinta.
+  const height=dims[0]-dims[1]<=2&&dims[1]-dims[2]>2?dims[2]:dims[0];
+  return {article:`Pata${adjustable&&/regul|nivel|ajust/.test(own(name))?' regulable':''} ${plain(height)} mm`,heightMm:height};
+}
+
+/** Una ficha que puede ser esa pata: dice «pata» y, si dice un alto o un rango («100-150»), entra en él. */
+export function legFicha(ficha:string,heightMm:number):boolean{
+  if(!legName(ficha))return false;
+  const said=[...fold(ficha).matchAll(/(?<![\d.,a-z])(\d{1,3})(?![\d.,])\s*(cm(?![a-z]))?/g)].map(m=>Number(m[1])*(m[2]?10:1)).filter(n=>n>=60&&n<=400);
+  return !said.length||(heightMm>=Math.min(...said)-10&&heightMm<=Math.max(...said)+10);
+}
+
+/** Los tramos de cada barra, de mayor a menor. Uno más largo que la barra va empalmado: sale de barras enteras y un resto. */
+export function cutBars(lengths:readonly number[],bar:number=BAR_RULES.lengthMm,kerf:number=BAR_RULES.kerfMm):{bars:number[][];joined:number[]}{
+  const joined=lengths.filter(l=>l>bar+.5),pieces=lengths.flatMap(l=>{const own:number[]=[];let left=l;while(left>bar+.5){own.push(bar);left-=bar;}return [...own,Math.round(left*10)/10];}).sort((a,b)=>b-a);
+  const room=bar+kerf+.5,least=Math.ceil(pieces.reduce((sum,l)=>sum+l+kerf,0)/room-1e-9);
+  // El primer lugar donde entra, de mayor a menor.
+  const first:{used:number;own:number[]}[]=[];
+  for(const l of pieces){const place=first.find(b=>b.used+l+kerf<=room);if(place){place.used+=l+kerf;place.own.push(l);}else first.push({used:l+kerf,own:[l]});}
+  let best=first.map(b=>b.own),steps=0;
+  // Si podría entrar en menos, se prueba (con un tope: con muchos tramos, vale lo anterior).
+  const used:number[]=[],own:number[][]=[];
+  const place=(index:number):boolean=>{
+    if(index===pieces.length){best=own.map(b=>[...b]);return best.length<=least;}
+    if(++steps>20000||own.length>=best.length)return steps>20000;
+    const l=pieces[index]+kerf,tried=new Set<number>();
+    for(let b=0;b<own.length;b++){
+      if(used[b]+l>room||tried.has(used[b]))continue;tried.add(used[b]);
+      used[b]+=l;own[b].push(pieces[index]);if(place(index+1))return true;used[b]-=l;own[b].pop();
+    }
+    if(own.length+1<best.length){used.push(l);own.push([pieces[index]]);if(place(index+1))return true;used.pop();own.pop();}
+    return false;
+  };
+  if(best.length>least)place(0);
+  return {bars:best,joined};
+}
+/** Lo que sobra de una barra, sin los cortes. */
+export const barRest=(cuts:readonly number[],bar:number)=>Math.max(0,Math.round(bar-cuts.reduce((sum,l)=>sum+l,0)-BAR_RULES.kerfMm*cuts.length));
+/** «682 · 682 · 900 (sobran 724)». */
+export const barText=(cuts:readonly number[],bar:number)=>`${cuts.map(plain).join(' · ')}${barRest(cuts,bar)?` (sobran ${barRest(cuts,bar)})`:''}`;

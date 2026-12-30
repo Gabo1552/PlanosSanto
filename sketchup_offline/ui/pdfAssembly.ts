@@ -18,7 +18,7 @@ type Block={title:string[];sub:string[];lines:Line[];height:number;more?:boolean
 export type AssemblyPage={intro:string[];columns:Block[][];notices:string[]};
 
 const tenth=(value:number)=>Number(value.toFixed(1));
-const detailOf=(j:ScrewJoint)=>j.kind==='plinth'?'desde adentro, por el piso':j.kind==='modules'?'repartidos':j.margin===SCREW_RULES.margin?'':`a ${plainMm(j.margin!)} de cada punta`;
+const detailOf=(j:ScrewJoint)=>j.kind==='plinth'?'desde adentro, por el piso':j.kind==='modules'?'repartidos':j.kind==='front'?'desde adentro del cajón, repartidos':j.kind==='desk'?j.count>SCREW_RULES.deskLong?`regrosado: ${SCREW_RULES.deskShort} por lado corto y ${SCREW_RULES.deskLong} por lado largo, con PUR y clavos`:'regrosado, con PUR y clavos':j.margin===SCREW_RULES.margin?'':`a ${plainMm(j.margin!)} de cada punta`;
 /** Hojas de armado de un mueble, sin dibujarlas; ninguna si no se pidió. `code`: el que se imprime. */
 export function assemblyPages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{assembly=false,roles={},catalog=[],setups={},sides={}}:A4HardwareSource={}):{pages:AssemblyPage[];notices:string[]}{
   if(!assembly)return {pages:[],notices:[]};
@@ -26,7 +26,7 @@ export function assemblyPages(f:Furniture,fonts:Metrics,code:(id:string)=>string
   const codes=(ids:readonly string[])=>[...new Set(ids.map(code))].join(', '),notices=[
     ...(plan.oblique.length?[`${codes(plan.oblique)}: no está a escuadra del mueble; no se calculan sus uniones.`]:[]),
     ...(plan.thick.length?[`${codes(plan.thick)}: es de más de 18 mm; el tornillo de ${SCREW_RULES.assembly} casi no entra en la otra pieza. Usá uno más largo.`]:[]),
-    ...(plan.thin.length?[`${plan.thin.map(pair=>pair.map(code).join(' con ')).join(', ')}: módulos pegados de placa fina; el tornillo de ${SCREW_RULES.sideBySide} atraviesa y no se contó. Usá uno más corto.`]:[]),
+    ...(plan.thin.length?[`${plan.thin.map(pair=>pair.map(code).join(' con ')).join(', ')}: dos placas finas pegadas; el tornillo de ${SCREW_RULES.sideBySide} atraviesa y no se contó. Usá uno más corto.`]:[]),
     ...(plan.skipped.length?[`${codes(plan.skipped)}: sin contar, por su nombre (mesada, vidrio y similares).`]:[])];
   if(!plan.joints.length)return {pages:[],notices:['Hoja de armado: no se encontraron uniones entre tableros. Revisá que las piezas se toquen en el modelo.',...notices]};
   // Un bloque por tablero que recibe los tornillos; dos laterales con las mismas uniones van juntos.

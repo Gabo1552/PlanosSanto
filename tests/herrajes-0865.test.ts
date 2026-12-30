@@ -31,9 +31,9 @@ describe('compra: el tipo y el cierre son artículos distintos',()=>{
     expect(named(cajon(440),{'C/f0':{runner:'hidden',close:'soft'},'C/f1':{close:'common'}})).toEqual([['Par de correderas telescópicas 400 mm, cierre común',1],['Par de correderas ocultas 450 mm, cierre suave',1]]);
   });
   it('las bisagras se parten por cierre; sin elegir, el nombre de siempre',()=>{
-    const f=confirmed(bajo());
-    expect(named(f)).toEqual([['Bisagra cazoleta 35 mm codo 0',4]]);
-    expect(named(f,{'BM/p1':{close:'soft'},'BM/p2':{close:'common'}})).toEqual([['Bisagra cazoleta 35 mm codo 0, cierre suave',2],['Bisagra cazoleta 35 mm codo 0, cierre común',2]]);
+    const f=confirmed(bajo()),patas=['Pata 100 mm',4];
+    expect(named(f)).toEqual([['Bisagra cazoleta 35 mm codo 0',4],patas]);
+    expect(named(f,{'BM/p1':{close:'soft'},'BM/p2':{close:'common'}})).toEqual([['Bisagra cazoleta 35 mm codo 0, cierre suave',2],['Bisagra cazoleta 35 mm codo 0, cierre común',2],patas]);
   });
   it('la ficha tiene que ser del mismo tipo y cierre',()=>{
     const catalog=[item('t','Corredera telescópica 450',450),item('o','Corredera oculta 450 cierre suave',450),item('b','Bisagra codo 0'),item('s','Bisagra codo 0 soft close'),item('p','Pistón a gas 100 N'),item('x','Soporte para pistón')];
