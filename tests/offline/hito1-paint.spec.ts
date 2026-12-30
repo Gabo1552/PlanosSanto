@@ -23,8 +23,11 @@ async function boot(page:Page,folder:string){
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected resource');await route.fulfill({body:await readFile(resolve(installation,'planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});});
  await page.context().setOffline(true);await page.setViewportSize({width:1280,height:720});await page.goto('https://planos-santo.test/index.html');
- await expect(page.getByRole('navigation',{name:'Módulos de Planos Santo'})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Módulos de Planos Santo'})).toBeVisible();await read(page);
 }
+// 0.9.1: al abrir, la ventana lee el modelo; un clic justo en ese momento contesta «Esperá a que termine la operación actual».
+const read=async(page:Page)=>{await expect.poll(()=>calls.some(call=>call.action==='scan')).toBe(true);await expect(page.locator('.ux-busy')).toHaveCount(0);};
+async function reload(page:Page){calls=[];await page.reload();await read(page);}
 async function rpc(page:Page,action:string,data:Record<string,unknown>={}){
  const reply=await page.evaluate(async({action,data})=>{
   const bridge=window as unknown as {photoNativeRequest:(raw:string)=>Promise<Reply>};
@@ -53,7 +56,7 @@ test.afterEach(async({page})=>{const seen=[...(errors||[])];await page.close();c
 
 test('Hito 1: elegir una melamina guardada en otro modelo la instala y deja el pincel listo',async({page},info)=>{
  await boot(page,info.outputDir);await savePhotoWithoutPainting(page);
- await rpc(page,'__photo_new_model',{deleteOriginal:true});await page.reload();
+ await rpc(page,'__photo_new_model',{deleteOriginal:true});await reload(page);
  const palette=await openQuickPalette(page);
  const tile=palette.getByRole('button',{name:/Foto QA ámbar/});
  await expect(tile).toContainText('Se instala al elegir');
@@ -70,7 +73,7 @@ test('Hito 1: elegir una melamina guardada en otro modelo la instala y deja el p
 });
 
 test('Hito 1: ficha comercial sin visual muestra la causa real y "Asignar color" la deja pintable',async({page},info)=>{
- await boot(page,info.outputDir);await rpc(page,'__photo_new_model');await page.reload();
+ await boot(page,info.outputDir);await rpc(page,'__photo_new_model');await reload(page);
  const palette=await openQuickPalette(page);
  const attention=palette.getByRole('region',{name:'Materiales que necesitan atención'});
  await expect(attention).toContainText('Placa QA sintética');
@@ -90,7 +93,7 @@ test('Hito 1: ficha comercial sin visual muestra la causa real y "Asignar color"
 });
 
 test('Hito 1: "Asignar foto" sobre una ficha comercial conserva SKU y aprobación y la deja pintable',async({page},info)=>{
- await boot(page,info.outputDir);await rpc(page,'__photo_new_model');await page.reload();
+ await boot(page,info.outputDir);await rpc(page,'__photo_new_model');await reload(page);
  const palette=await openQuickPalette(page);
  const attention=palette.getByRole('region',{name:'Materiales que necesitan atención'});
  await attention.getByRole('listitem').filter({hasText:'Placa QA sintética'}).getByRole('button',{name:'Asignar foto a Placa QA sintética',exact:true}).click();
@@ -109,7 +112,7 @@ test('Hito 1: "Asignar foto" sobre una ficha comercial conserva SKU y aprobació
 
 test('Hito 1: Biblioteca → "Abrir paleta de pintura" con un material no instalado lo instala y arma el pincel',async({page},info)=>{
  await boot(page,info.outputDir);await savePhotoWithoutPainting(page);
- await rpc(page,'__photo_new_model');await page.reload();
+ await rpc(page,'__photo_new_model');await reload(page);
  await page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name:'Materiales',exact:true}).click();
  const card=page.getByRole('article',{name:'Material Foto QA ámbar',exact:true});await card.getByRole('button').first().click();
  await page.getByRole('dialog',{name:'Propiedades del material «Foto QA ámbar»',exact:true}).getByRole('tab',{name:'Textura',exact:true}).click();
