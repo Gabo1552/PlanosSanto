@@ -10,12 +10,6 @@
 
 ---
 
-# Entrega 0.8.70 — tornillos, agujeros y hojas anchas, PENDIENTE DE VALIDACIÓN REAL
-
-**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.70-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.69: cuenta los tornillos de cada unión y los suma a la compra y a una hoja de armado; la hoja de agujeros trae también correderas, pistones y puertas que abren hacia arriba; y el aviso de puerta ancha propone en cuántas hojas partirla. Las medidas de la corredera oculta y del pistón son de Häfele: compararlas con la ficha antes de agujerear. Validar con `docs/validacion-0870/VALIDACION_LOCAL.md`.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.69 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.70 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
