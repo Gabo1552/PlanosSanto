@@ -46,5 +46,5 @@ Se cuentan las patas dibujadas en cada mueble y se suman a la compra, con la fic
 
 ## Pruebas
 
-- Resultado local: @U pruebas unitarias, @O de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1214 pruebas unitarias, 466 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.

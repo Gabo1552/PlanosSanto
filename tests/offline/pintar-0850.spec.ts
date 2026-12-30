@@ -223,6 +223,8 @@ test('0.8.63: al terminar el cuentagotas la paleta ya no pide tomar un material'
  // Mientras toma, los atajos de pintar no van: solo Esc.
  await expect(page.locator('.immediate-keys')).toHaveText('Esc termina');
  await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');
+ // «Pintar» aparece donde estaba «Terminar», debajo del mouse: se corre para mirar su color y no el de «cursor encima».
+ await page.mouse.move(0,0);
  await expect(page.getByText(/Tomá un material|tomar su material/)).toHaveCount(0);await expect(current(page)).toContainText('Roble Kendal 18');await expect.poll(()=>dark(page)).toEqual(['Pintar']);
 });
 test('0.8.63: «Recientes» nunca queda sin ninguno al lado',async({page},info)=>{
