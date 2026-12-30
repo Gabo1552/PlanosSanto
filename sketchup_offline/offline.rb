@@ -53,6 +53,7 @@ module PlanosSanto
     end
 
     def context_changed(model,replaced:false)
+      (@recovery_openings ||= {}).delete(model.object_id) if replaced
       return unless @model
       if @model.equal?(model) && !replaced && !@context_invalid
         # Back on the analyzed model: observe it again and catch what changed meanwhile.
@@ -133,7 +134,10 @@ module PlanosSanto
     # 0.8.69 «No perder trabajo» (recovery_store.rb). Solo escribe en la carpeta de datos: no toca el modelo, no espera a
     # la operación en curso y un fallo nunca frena la ventana ni el guardado.
     RECOVERY_ACTIONS=%w[recovery_keep recovery_drop recovery_find recovery_take recovery_decline].freeze
-    def recovery_store;RecoveryStore.new(directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory);end
+    def recovery_store(token=recovery_opening);RecoveryStore.new(directory:ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory,token:token);end
+    # 0.9.1: cada vez que se abre un archivo es otra: cerrarlo sin guardar y volver a abrirlo pierde lo que estaba solo en el modelo.
+    # En Windows el objeto del modelo puede ser el mismo.
+    def recovery_opening;@model ? (@recovery_openings ||= {})[@model.object_id] ||= SecureRandom.hex(8) : RecoveryStore::TOKEN;end
     # Mientras el modelo activo es otro, lo editado sigue siendo del archivo de la guía.
     def recovery_path;!@context_invalid && @model && Sketchup.active_model.equal?(@model) ? guide_path(@model) : (@guide_model || {}).fetch('path','');end
     # Un modelo sin guardar no tiene ruta: cada uno lleva su clave, para que dos no se pisen.
@@ -153,8 +157,9 @@ module PlanosSanto
       scope=recovery_scope
       raise ExportError,'Primero generá las guías.' unless @model && scope
       path=recovery_path;key=recovery_key(path);name=recovery_name
-      at=recovery_store.keep(key:key,path:path,name:name,revision:revision,furniture:furniture,work_code:work_code,sizes:scope[:sizes],slot:slot)
-      {key:key,name:name,at:at,model:@model}
+      at=recovery_store.keep(key:key,path:path,name:name,revision:revision,furniture:furniture,work_code:work_code,sizes:scope[:sizes],slot:slot,
+                             base:scope[:revision]==revision ? scope[:stamp] : nil)
+      {key:key,name:name,at:at,model:@model,token:recovery_opening}
     end
     def recovery_request(action,data)
       store=recovery_store
@@ -164,14 +169,14 @@ module PlanosSanto
         {'at'=>@recovery[:at]}
       when 'recovery_drop'
         # Al pasar a otro modelo descartando, la copia que sobra es la del anterior.
-        store.drop(@recovery ? @recovery[:key] : recovery_key);@recovery=nil
+        (@recovery ? recovery_store(@recovery[:token]) : store).drop(@recovery ? @recovery[:key] : recovery_key);@recovery=nil
         {'dropped'=>true}
       when 'recovery_find'
         active!
         scope=recovery_scope;path=recovery_path
         {'copy'=>scope && store.find(key:recovery_key(path),path:path,**scope)}
-      when 'recovery_take' then store.take(data.fetch('from').to_s,data['kind'],recovery_key,recovery_path,recovery_name);{'taken'=>true}
-      when 'recovery_decline' then {'declined'=>store.decline(data.fetch('from').to_s,data['kind'],recovery_key)}
+      when 'recovery_take' then store.take(data.fetch('from').to_s,data['kind'],recovery_key,recovery_path,recovery_name,(recovery_scope || {})[:roots]);{'taken'=>true}
+      when 'recovery_decline' then {'declined'=>store.decline(data.fetch('from').to_s,data['kind'],recovery_key,(recovery_scope || {})[:roots])}
       end
     end
     # Después de «Guardar guía»: en el archivo ya no hace falta copia; solo en el modelo abierto, sí hasta que se guarde el SKP.

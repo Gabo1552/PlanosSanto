@@ -13,8 +13,8 @@ import {hardwareRole,isInner,neverOpens,type HardwareCatalogItem,type HardwareLi
  * 0.8.71: `deskShort` y `deskLong`, por cada lado corto y cada lado largo de una tapa de escritorio regrosada (criterio del taller). */
 export const SCREW_RULES={assembly:50,sideBySide:30,hardware:15,deep:600,margin:60,shortMargin:40,plinth:4,deskShort:2,deskLong:3} as const;
 /** Entre la caja y su frente puede quedar dibujada una luz chica. */
-const FRONT_GAP=3,/** Una faja de regrosado no es más ancha. */STRIP_MAX=150,RAIL_NAME=/(?<![\p{L}\p{N}])(?:trav(?:esa[nñ]os?)?|list[oó]n(?:es)?|techos?|pisos?)(?![\p{L}\p{N}])/iu,DESK=/(?<![\p{L}\p{N}])escritorios?(?![\p{L}\p{N}])/iu;
-const TOUCH=1,PLANE=.5,THIN=6.5,THICK=40,MIN_RUN=40,STEP=10,PLINTH_MAX=200,REACH=14;
+const FRONT_GAP=3,/** Una faja de regrosado no es más ancha. */STRIP_MAX=150,RAIL_NAME=/(?<![\p{L}\p{N}])(?:trav(?:esa[nñ]os?)?|list[oó]n(?:es)?|techos?|pisos?)(?![\p{L}\p{N}])/iu,/** Una tapa de escritorio está entre estas alturas. */DESK_FROM=500,DESK_TO=1100,TOP_NAME=/(?<![\p{L}\p{N}])(?:tapas?|sobres?|escritorios?|planos?)(?![\p{L}\p{N}])/iu,DESK=/(?<![\p{L}\p{N}])escritorios?(?![\p{L}\p{N}])/iu;
+const TOUCH=1,PLANE=.5,THIN=6.5,THICK=40,MIN_RUN=40,STEP=10,HOLE=20,PLINTH_MAX=200,REACH=14;
 export type ScrewJoint={
   /** `edge`: el canto de `into` contra la cara de `through`. `plinth`: el piso sobre la banquina. `modules`: dos módulos cara con cara.
    * 0.8.71: `front`: la caja del cajón contra su frente, desde adentro. `desk`: las dos placas de una tapa de escritorio regrosada. */
@@ -38,7 +38,9 @@ const CARCASS=new RegExp(`^\\s*(?:${CARCASS_WORDS})(?![\\p{L}\\p{N}])`,'iu');
 const MADE_OF=new RegExp(`${CARCASS.source}(?:\\s+\\d+)?\\s+(?:de\\s+|en\\s+)?${STONE}`,'iu');
 /** «Cajonera móvil» o «patas regulables» dicen cómo es el mueble, no la pieza. */
 const OF_UNIT=/(?<![\p{L}\p{N}])(?:(?:cajoneras?|muebles?|m[oó]dulos?|mesas?|islas?|escritorios?|carros?)\s+(?:m[oó]vil(?:es)?|suelt[oa]s?)|patas?\s+(?:regulables?|ajustables?))(?![\p{L}\p{N}])/giu;
-const notBoard=(name:string)=>CARCASS.test(name)&&!/z[oó]calos? de aluminio/iu.test(name)?MADE_OF.test(name):NOT_BOARD.test(name)||NOT_CARCASS.test(name);
+/** 0.9.1: la «Pata» de un escritorio hecha con una placa es su lateral. */
+const PANEL_LEG=150,LEG=/(?<![\p{L}\p{N}])patas?(?![\p{L}\p{N}])/giu;
+const notBoard=(name:string,wide=0)=>CARCASS.test(name)&&!/z[oó]calos? de aluminio/iu.test(name)?MADE_OF.test(name):NOT_BOARD.test(name)||NOT_CARCASS.test(wide>=PANEL_LEG?name.replace(LEG,' '):name);
 /** Un fondo de 18 se atornilla aunque el mueble no diga cuál es su frente. */
 const BACK=/(?<![\p{L}\p{N}])(?:fondos?|traser[oa]s?|respaldos?|espaldares|espaldar)(?![\p{L}\p{N}])/iu;
 const NAMED_LOOSE=/(?<![\p{L}\p{N}])(?:regulables?|m[oó]vil(?:es)?|ajustables?|sueltos?|sueltas?)(?![\p{L}\p{N}])/iu;
@@ -73,7 +75,7 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
       if((roles[id]&&roles[id]!=='none')||(hardwareRole(name)&&!inner)||neverOpens(name)||NAMED_LOOSE.test(pieceName(name).replace(OF_UNIT,''))||isAdjustable(f,id))continue;
       // Ni fondos finos (van con grampas) ni barras y patas.
       if(thickness<=THIN||thickness>THICK||wide<1.5*thickness)continue;
-      if(notBoard(pieceName(name))){skipped.push(id);continue;}
+      if(notBoard(pieceName(name),wide)){skipped.push(id);continue;}
       const sorted=AXES.map(axis=>[axis,size(row.box[axis])] as const).sort((a,b)=>a[1]-b[1]);
       if([thickness,wide,long].some((value,i)=>Math.abs(value-sorted[i][1])>PLANE)){oblique.push(id);continue;}
       boards.push({row,id,thin:sorted[0][0],thickness,parent:parentOf(id)});
@@ -85,8 +87,13 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
     const plinth=(b:Board)=>b.thin!=='up'&&size(b.row.box.up)<=PLINTH_MAX&&b.row.box.up[0]-base<=TOUCH;
     /** El piso de un mueble tiene algo de ese mueble que sube más que él; la tapa de un mueble bajo, no. */
     const isFloor=(b:Board)=>boards.some(o=>o!==b&&o.parent===b.parent&&o.row.box.up[1]>b.row.box.up[1]+TOUCH&&around(o,b));
-    // La tapa de un escritorio es su tablero horizontal más grande.
-    const area=(b:Board)=>size(b.row.box.across)*size(b.row.box.deep),widest=DESK.test(f.name)||boards.some(b=>DESK.test(b.row.p.name))?Math.max(...boards.filter(b=>b.thin==='up').map(area)):Infinity;
+    // La tapa de un escritorio es su tablero horizontal más grande. 0.9.1: o el que se llama así, a la altura de un escritorio: uno en L
+    // tiene dos, y en un placard con escritorio el más grande es otro.
+    const area=(b:Board)=>size(b.row.box.across)*size(b.row.box.deep),widest=DESK.test(f.name)||boards.some(b=>DESK.test(b.row.p.name))?Math.max(...boards.filter(b=>b.thin==='up').map(area)):Infinity,top=Math.max(...boards.map(b=>b.row.box.up[1]));
+    const isDesk=(a:Board,b:Board)=>{
+      const main=area(a)>=area(b)?a:b,at=main.row.box.up[0]-base;if(widest===Infinity||at>DESK_TO||(at<DESK_FROM&&top-base>DESK_FROM))return false;
+      return area(main)>=.9*widest||[a,b].some(x=>TOP_NAME.test(pieceName(x.row.p.name)));
+    };
     // 0.8.72: dos muebles que ya se hermanan cara con cara (apilados, una cajonera bajo la tapa) no llevan además de 50.
     const paired=new Set<string>(),pair=(p:string,q:string)=>[p,q].sort().join('|');
     for(const [i,a] of boards.entries())for(const b of boards.slice(i+1)){
@@ -97,7 +104,7 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
         const others=AXES.filter(o=>o!==axis);if(others.some(o=>overlap(a.row.box[o],b.row.box[o])<=TOUCH))continue;
         if(a.thin===axis&&b.thin===axis){
           // 0.8.71: la tapa regrosada: 2 por cada lado corto y 3 por cada lado largo; una faja suelta es uno solo de esos lados.
-          if(axis==='up'&&!drawers.has(a.id)&&Math.max(area(a),area(b))>=.9*widest){
+          if(axis==='up'&&!drawers.has(a.id)&&isDesk(a,b)){
             const main=area(a)>=area(b)?a:b,strip=main===a?b:a,[short,long]=others.map(o=>[size(main.row.box[o]),overlap(main.row.box[o],strip.row.box[o])] as const).sort((p,q)=>p[0]-q[0]);
             const {deskShort,deskLong}=SCREW_RULES,whole=a.parent===b.parent&&short[1]>=.6*short[0]&&long[1]>=.6*long[0],run=tenth(Math.max(short[1],long[1]));
             // Ni el techo ni los listones de una cajonera apoyada debajo son un regrosado.
@@ -121,12 +128,13 @@ export function screwPlan(f:Furniture,lines:readonly HardwareLine[]=[],roles:Har
         // El tornillo entra por el medio del canto: ahí tiene que haber cara del otro lado, y seguido.
         const middle=(edge.row.box[edge.thin][0]+edge.row.box[edge.thin][1])/2,range=[Math.max(a.row.box[along][0],b.row.box[along][0]),Math.min(a.row.box[along][1],b.row.box[along][1])];
         const on=(b2:Board)=>covered(b2,axis,b2===first?planes[0]:planes[1]),inFace=on(face),inEdge=on(edge),steps=Math.max(1,Math.ceil(size(range)/STEP)),width=size(range)/steps;
-        let from:number|null=null;
+        // 0.9.1: un agujero de paso (un cable, un tarugo) no parte la unión; un recorte, sí.
+        let from:number|null=null,last=0;
         for(let k=0;k<=steps;k++){
           const point={[axis]:0,[edge.thin]:middle,[along]:range[0]+(k+.5)*width} as Record<Axis,number>,hit=k<steps&&inFace(point)&&inEdge(point);
-          if(hit&&from===null)from=k;
-          if(!hit&&from!==null){
-            const run=tenth((k-from)*width);from=null;
+          if(hit){from??=k;last=k+1;}
+          if(!hit&&from!==null&&(k===steps||(k-last+1)*width>HOLE)){
+            const run=tenth((last-from)*width);from=null;
             if(run>=MIN_RUN)joints.push({kind:'edge',through:face.id,into:[edge.id],run,...jointScrews(run),screwMm:SCREW_RULES.assembly});
           }
         }

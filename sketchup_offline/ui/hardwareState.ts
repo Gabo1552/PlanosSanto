@@ -150,6 +150,18 @@ export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=
   },[active,load]);
   return value;
 }
+/** 0.9.1: lo elegido en Herrajes por pieza, para controlar las medidas. `reading` cambia con cada lectura del modelo. */
+export function useHardwareChoices(active:boolean,reading:string,load:()=>Promise<HardwareStatusReply>=defaultHardwareStatus){
+  const [value,setValue]=useState<{roles:HardwareRoles;setups:HardwareSetups}>({roles:{},setups:{}});
+  useEffect(()=>{
+    if(!active||!reading)return;
+    let live=true;
+    const read=()=>{void load().then(({roles,setups})=>{if(live)setValue({roles,setups:setups||{}});},()=>{/* queda lo último leído */});};
+    read();window.addEventListener('planos-santo-hardware-changed',read);
+    return()=>{live=false;window.removeEventListener('planos-santo-hardware-changed',read);};
+  },[active,reading,load]);
+  return value;
+}
 /** 0.8.72: las cantidades del taller, al día aunque se cambien en otra sección. */
 export function useAmounts():Amounts{
   const [value,setValue]=useState(savedAmounts);

@@ -75,7 +75,7 @@ test('si la guía se guardó después, o el archivo es otro, pregunta antes de t
  const data=resolve(info.outputDir,'datos','recuperacion'),{readdir,copyFile}=await import('node:fs/promises'),only=(await readdir(data)).find(file=>file.endsWith('-cambios.json'))!;await copyFile(resolve(data,only),resolve(info.outputDir,'copia.json'));
  const furniture=JSON.parse(JSON.parse(await readFile(resolve(data,only),'utf8')).body).furniture as {pieces:{name:string}[]}[];furniture[0].pieces[0].name='Otro nombre';
  await send('save',{furniture,revision:0,saveFile:true,syncNames:false,workCode:null});await copyFile(resolve(info.outputDir,'copia.json'),resolve(data,only));
- page=await open(context,info.outputDir);await expect(notice(page)).toContainText('pero la guía de este archivo se guardó después.');await idle(page);
+ page=await open(context,info.outputDir);await expect(notice(page)).toContainText('pero la guía de este archivo se guardó después o en otra computadora.');await idle(page);
  // Lo que se edita mientras el aviso espera se copia aparte, y recuperar pregunta antes de reemplazarlo.
  await generate(page);await rename(page,'Recién escrito');await notice(page).getByRole('button',{name:'Recuperar',exact:true}).click();
  const ask=page.getByRole('alertdialog');await expect(ask).toContainText('Recuperar y descartar lo que editaste recién');await ask.getByRole('button',{name:'Seguir editando',exact:true}).click();await expect(name(page)).toHaveValue('Recién escrito');await expect(notice(page)).toBeVisible();

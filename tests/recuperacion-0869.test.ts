@@ -36,7 +36,7 @@ describe('avisos',()=>{
  it('dicen cuándo, qué falta hacer y de qué archivo',()=>{
   expect(recoveredText(copyOf([]))).toBe('Volvió lo que no se había guardado el 30/12 a las 14:05. Guardá la guía para que quede en el archivo.');
   expect(recoveredText(copyOf([],{missing:2}))).toContain('2 muebles no están en este archivo: siguen en la copia. Probá abrir el autoguardado de SketchUp.');
-  expect(offerText(copyOf([],{kind:'older'}))).toBe('Hay cambios sin guardar del 30/12 a las 14:05, pero la guía de este archivo se guardó después.');
+  expect(offerText(copyOf([],{kind:'older'}))).toBe('Hay cambios sin guardar del 30/12 a las 14:05, pero la guía de este archivo se guardó después o en otra computadora.');
   expect(offerText(copyOf([],{kind:'changed'}))).toContain('pero los muebles cambiaron de medidas después.');
   expect(offerText(copyOf([],{kind:'other',name:''}))).toContain('de un modelo sin nombre, con estos mismos muebles.');
   expect(recoveredText(copyOf([],{at:'x'}))).toBe('Volvió lo que no se había guardado. Guardá la guía para que quede en el archivo.');

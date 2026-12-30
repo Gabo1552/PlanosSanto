@@ -386,7 +386,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
               </tr></Fragment>)}
             </tbody>
           </table></div>}
-          {!!card.screws?.totals.length&&<p className="hardware-screws">Tornillos: {screwsText(card.screws)}{card.screws.oblique.length>0&&` · sin contar ${plural(card.screws.oblique.length,'pieza inclinada','piezas inclinadas')}`}</p>}
+          {!!card.screws?.totals.length&&<p className="hardware-screws">Tornillos: {screwsText(card.screws)}{card.screws.oblique.length>0&&` · sin contar ${plural(card.screws.oblique.length,'pieza inclinada','piezas inclinadas')}`}{card.screws.skipped.length>0&&`${card.screws.oblique.length?' ni ':' · sin contar '}${plural(card.screws.skipped.length,'pieza','piezas')} por su nombre (mesada, vidrio y similares)`}</p>}
           {noticeCard===card.id&&!noticeRow&&noticeBox}
           {onChangeManual&&card.generated&&<AddManual furnitureId={card.id} furnitureName={card.name} fichas={fichas} full={(card.generated.hardware?.length||0)>=MANUAL_HARDWARE_MAX}
             onAdd={entry=>changeManual(card.id,addManual(card.generated!.hardware,entry),`${entry.name} ×${quantityText(entry.quantity,runnerName(entry.name)?'par':'u')} agregado a ${card.name}.`)}/>}

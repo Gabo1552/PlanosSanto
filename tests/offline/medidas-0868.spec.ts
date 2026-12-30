@@ -20,9 +20,9 @@ const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos 
 const idle=(page:Page)=>expect(page.locator('.ux-busy')).toHaveCount(0);
 /** Un cambio hecho en SketchUp: la ventana se entera y se actualiza sola. */
 async function inModel(page:Page,action:string,data:unknown={}){const result=await send(action,data);await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));return result;}
-async function boot(page:Page,folder:string,model:'uno'|'tres'|'cuarenta',library=true){
+async function boot(page:Page,folder:string,model:'uno'|'tres'|'cuarenta',library=true,env:Record<string,string>={}){
  await mkdir(folder,{recursive:true});pending=new Map();calls=[];errors=[];sheetFails=false;
- child=spawn(ruby,['sketchup_offline/test/control_bridge_driver.rb',folder,model],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
+ child=spawn(ruby,['sketchup_offline/test/control_bridge_driver.rb',folder,model],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data'),...env}});
  child.stderr.on('data',()=>{});createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line) as Reply;pending.get(reply.id)?.(reply);pending.delete(reply.id);});
  if(library){
   await send('scan');
@@ -88,4 +88,20 @@ test('Maderera resume antes de cortar y «Está bien» saca el aviso hasta que l
  await expect(issues(page)).toHaveText(['Frentes P06 y P07: 5 mm de luz; van 3.Está bien']);
  await panel(page).getByRole('button',{name:/^Está bien/}).click();await expect(issues(page)).toHaveCount(0);
  await panel(page).getByRole('button',{name:'Volver a mostrar',exact:true}).click();await expect(issues(page)).toHaveCount(1);
+});
+
+// 0.9.1
+test('lo elegido en Herrajes cuenta: dos puertas marcadas como corredizas no se miden entre sí',async({page},info)=>{
+ await boot(page,info.outputDir,'uno',false);await rail(page,'Muebles').click();await generate(page);await expect(issues(page)).toHaveCount(1);
+ const pieces=(await send<{document:{furniture:{children?:unknown[]}[]}}>('generate',{ids:[ids['Bajo M01']]})).document.furniture[0].children as {id:string;name:string}[],doors=pieces.filter(p=>p.name.startsWith('Puerta')).map(p=>p.id);
+ expect(doors).toHaveLength(2);await send('hardware_role',{pieceIds:doors,role:'sliding'});await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-hardware-changed')));await expect(issues(page)).toHaveCount(0);
+ await send('hardware_role',{pieceIds:doors,role:null});await page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-hardware-changed')));await expect(issues(page)).toHaveCount(1);
+});
+
+test('«Está bien» en un modelo nuevo sigue valiendo al guardarlo por primera vez',async({page},info)=>{
+ await boot(page,info.outputDir,'uno',false,{PLANOS_SANTO_MODEL_FILE:''});await rail(page,'Muebles').click();await generate(page);
+ await issues(page).getByRole('button',{name:/^Está bien/}).click();await expect(issues(page)).toHaveCount(0);
+ await page.getByLabel('Nombre P01',{exact:true}).fill('Lateral corto');await page.getByLabel('Nombre P01',{exact:true}).blur();
+ await page.getByRole('button',{name:'Guardar guía',exact:true}).first().click();await expect(page.getByText('Guía y archivo SketchUp guardados.')).toBeVisible();await idle(page);
+ await expect(panel(page)).toContainText('1 aviso dado por bueno');await expect(issues(page)).toHaveCount(0);
 });

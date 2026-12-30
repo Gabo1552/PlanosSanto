@@ -173,6 +173,15 @@ class HardwarePlanTest < Minitest::Test
     assert_match(/un lateral a la derecha/,assert_raises(PlanosSanto::ExportError) { P.build('piston','9/4',open,choice:{'pistons'=>'right'}) }.message)
     assert_match(/no entra un pistón/,refused('piston',box('9/4','Puerta',[596,18,110],[2,-18,2]),cabinet))
   end
+  # 0.9.1: lo mismo que avisa la ventana (tests/revision-091.test.ts).
+  def test_a_piston_base_on_a_shelf_and_a_runner_outside_the_box_are_said
+    cabinet=[box('9/1','Lateral',[18,300,360],[0,0,0]),box('9/2','Lateral',[18,300,360],[582,0,0]),box('9/3','Techo',[564,300,18],[18,0,342]),box('9/4','Puerta',[596,18,356],[2,-18,2])]
+    note=lambda { |z| P.build('piston','9/4',cabinet+[box('9/5','Estante',[564,280,18],[18,0,z])],choice:{'pistons'=>'both'})[:note] }
+    assert_equal 'La base del pistón de la izquierda cae sobre Estante: cambiá su altura o corré esa pieza.',note.call(95);assert_nil note.call(130)
+    drawer=[box('8/1','Lateral',[18,500,700],[0,0,0]),box('8/2','Lateral',[18,500,700],[582,0,0]),box('8/3','Frente cajón',[596,18,340],[2,-18,5]),*[30.7,554.3].each_with_index.map { |x,i| box("8/c#{i}",'Lateral cajón',[15,450,150],[x,0,100]) }]
+    assert_equal ['la corredera a 30 mm del canto de abajo del frente queda fuera de la caja: va entre 85,5 y 219,5'],P.build('drawer','8/3',drawer)[:issues]
+    assert_equal [],P.build('drawer','8/3',drawer,setups:{'8/3'=>{'height'=>90}})[:issues]
+  end
   def refused(kind,piece,others=body);assert_raises(PlanosSanto::ExportError) { P.build(kind,piece[:id],others+[piece]) }.message;end
   def test_what_cannot_have_hardware_says_why
     assert_equal P::LYING,refused('door',box('9/4','Estante',[564,500,18],[18,0,300]))

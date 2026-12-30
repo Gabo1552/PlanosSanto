@@ -20,7 +20,7 @@ export function runCheck({document:raw,roles={},setups={}}:CheckInput):CheckResu
     return {id:f.id,name:f.name,lines,manual:[]};
   });
   return {screws,shopping:shoppingList(cards,[]).map(i=>({name:i.name,quantity:i.quantity,...i.bars?{bars:i.bars.cuts}:{}})),
-    measures:furniture.flatMap(f=>measureIssues(f,MEASURE_DEFAULTS).map(issue=>issue.text)),
+    measures:furniture.flatMap(f=>measureIssues(f,MEASURE_DEFAULTS,{roles,setups}).map(issue=>issue.text)),
     ownAmounts:JSON.stringify(savedAmounts())!==JSON.stringify(AMOUNT_DEFAULTS),browser:/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1]||'?'};
 }
 type Host={ready:()=>void;result:(json:string)=>void};

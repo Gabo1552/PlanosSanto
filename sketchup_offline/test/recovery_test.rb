@@ -111,6 +111,32 @@ class RecoveryStoreTest < Minitest::Test
     keep(revision:4);@store.decline(KEY,'older',KEY);assert_equal 'own',find(revision:4)['kind'],'Descartar lo viejo deja lo nuevo'
     @store.drop(KEY);keep;find(revision:3);@store.decline(KEY,'older',KEY);assert_nil find(revision:3);assert_empty files
   end
+  # 0.9.1: «No son de este archivo» vale para lo que había, no para lo que se edite después.
+  def test_declining_an_old_copy_does_not_hide_later_work
+    autosave='c:/obra/autosave_bajo.skp';keep;find(key:autosave);@store.decline(KEY,'other',autosave);keep
+    assert_nil find(key:autosave),'Lo mismo no se vuelve a preguntar'
+    keep(furniture:[self.class.furniture('1','Nuevo')]);assert_equal 'other',find(key:autosave)['kind']
+  end
+  # 0.9.1: contestar un aviso no borra los muebles que este archivo no tiene.
+  def test_answering_a_notice_keeps_the_missing_furniture_for_the_autosave
+    %i[take decline].each do |answer|
+      keep(furniture:[M1,M2]);assert_equal ['older',1],find(revision:3).values_at('kind','missing')
+      answer==:take ? @store.take(KEY,'older',KEY,KEY,'bajo.skp',%w[1 1/11 1/12]) : @store.decline(KEY,'older',KEY,%w[1 1/11 1/12])
+      assert_nil find(revision:3)
+      saved=find(key:'c:/obra/autosave_bajo.skp',roots:%w[1 2],sizes:SIZES);assert_equal ['other',[M2]],saved.values_at('kind','furniture')
+      FileUtils.rm_f(files)
+    end
+  end
+  # 0.9.1: dos computadoras guardan cada una su guía 3 en el mismo archivo compartido.
+  def test_the_same_number_from_another_computer_is_not_the_same_guide
+    keep(slot:'guia',revision:3,base:'mía');assert_nil find(other,revision:3,stamp:'mía');assert_empty files
+    keep(slot:'guia',revision:3,base:'mía');assert_equal ['older',[M1]],find(other,revision:3,stamp:'ajena').values_at('kind','furniture')
+    FileUtils.rm_f(files);keep(revision:3,base:'mía');assert_equal 'own',find(other,revision:3,stamp:'mía')['kind']
+    assert_equal 'older',find(other,revision:3,stamp:'ajena')['kind']
+    # Lo guardado y lo editado encima se ofrecen juntos.
+    FileUtils.rm_f(files);keep(slot:'guia',revision:3,base:'mía',furniture:[M1,M2]);keep(revision:3,base:'mía',furniture:[self.class.furniture('2','Editado')])
+    both=find(other,roots:%w[1 2],sizes:SIZES,revision:4,stamp:'ajena');assert_equal ['older',%w[Editado Lateral]],[both['kind'],both['furniture'].map { |f| f['pieces'][0]['name'] }.sort]
+  end
   def test_a_saved_guide_is_only_needed_after_another_sketchup_opens_without_it
     keep(slot:'guia',revision:3)
     assert_nil find,'Con el mismo SketchUp abierto pudo ser Deshacer'
@@ -232,6 +258,12 @@ class RecoveryControllerTest < Minitest::Test
     text=File.binread(files.first);wrap=JSON.parse(text);body=JSON.generate(JSON.parse(wrap['body']).merge('session'=>'otro-sketchup'))
     File.binwrite(files.first,JSON.generate(wrap.merge('body'=>body,'hash'=>Digest::SHA256.hexdigest(body))))
     open_model;assert_equal 'own',copy['kind'];assert_equal 'Lateral corto',copy['furniture'][0]['pieces'][0]['name']
+  end
+  # 0.9.1: en el mismo SketchUp, cerrar el archivo sin guardarlo y volver a abrirlo.
+  def test_closing_without_saving_and_opening_again_offers_the_guide_that_was_only_in_the_model
+    save;assert_nil copy;attributes=@model.instance_variable_get(:@attributes);attributes.clear
+    @controller.context_changed(@model,replaced:true);ask('scan')
+    assert_equal ['own','Lateral corto'],copy.then { |found| [found['kind'],found['furniture'][0]['pieces'][0]['name']] }
   end
   def test_save_as_takes_the_pending_copy_along
     keep;@state[:path]=File.join(@dir,'Bajo v2.skp');@state[:modified]=false;@controller.recovery_file_saved
