@@ -30,7 +30,9 @@ module PlanosSanto
     PISTON = { body: 7.5, rod: 4.0, part: 0.6 }.freeze
     PISTON_LENGTHS = (100..700).freeze
     # 0.8.64: del espesor de una hoja: los rieles de dos corredizas vecinas no se pisan.
+    # 0.9.3: el alto sale del tipo de guía (HardwarePlan::RAIL_TYPES) y el ancho, de las hojas que corren en el hueco; esto es lo de antes.
     RAIL = { half: 9.0, height: 10.0 }.freeze
+    RAIL_WIDTHS = (5..400).freeze
     RAIL_MIN = 100
     RAIL_MAX = 6000
     # 0.8.39: lo elegido en Piezas por pieza física (puerta, frente de cajón o ninguno), en un atributo del modelo.
@@ -53,7 +55,8 @@ module PlanosSanto
       'lift' => ->(value) { value == true },
       'pistons' => ->(value) { HardwarePlan::PISTONS.include?(value) },
       'pistonAt' => ->(value) { value.is_a?(Array) && value.length == 2 && value.all? { |height| height?(height) } },
-      'force' => ->(value) { value.is_a?(Integer) && HardwarePlan::PISTON_FORCES.include?(value) }
+      'force' => ->(value) { value.is_a?(Integer) && HardwarePlan::PISTON_FORCES.include?(value) },
+      'rail' => ->(value) { HardwarePlan::RAIL_TYPES.key?(value) }
     }.freeze
     DAMAGED_SETUPS = 'Los tipos y alturas de herrajes guardados en este SKP están dañados o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
     DAMAGED_ROLES = 'Las funciones de herrajes guardadas en este SKP están dañadas o son de otra versión. No se sobrescribieron; conservá una copia del SKP.'
@@ -101,7 +104,7 @@ module PlanosSanto
           row['rails'] = row['rails'].to_i + 1 if kind == 'rail'
           row['pistons'] = row['pistons'].to_i + 1 if kind == 'piston'
           # 0.8.65: con qué tipo y a qué altura se dibujó, para avisar si después cambia. '' en lo dibujado antes.
-          (row['specs'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'spec').to_s if %w[runner piston].include?(kind)
+          (row['specs'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'spec').to_s if %w[runner piston rail].include?(kind)
           # 0.8.66: el codo con que se dibujó, si no es 0.
           codo = item.get_attribute(DICTIONARY, 'codo') if kind == 'hinge'
           (row['codos'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = codo if codo
@@ -128,7 +131,7 @@ module PlanosSanto
 
     # RB-17: quita lo que dibujó la extensión. Si el operador agregó algo propio al grupo, el grupo queda con eso
     # (solo se borran los herrajes marcados); si no, se borra el grupo entero, como antes. Devuelve cuántos quitó.
-    # 0.8.63 `keep`: los que se dejan (los rieles, que la ventana no calcula).
+    # 0.8.63 `keep`: los que se dejan (los rieles, si la ventana no los calculó).
     def clear(group, keep: [])
       generated = items(group) - keep
       if group.entities.select { |entity| !generated.include?(entity) && live?(entity) }.empty?
@@ -153,13 +156,15 @@ module PlanosSanto
       operation(model, 'Colocar herrajes') do
         layer = tag(model)
         plan.each do |entry|
-          # 0.8.63: colocar todo deja los rieles (los pone la herramienta Herrajes, no la ventana) y saca lo que esa
-          # herramienta haya puesto en las mismas piezas bajo otro grupo contenedor.
+          # 0.8.63: colocar todo saca lo que la herramienta Herrajes haya puesto en las mismas piezas bajo otro grupo contenedor.
+          # 0.9.3: también los rieles, que ahora calcula la ventana; si no mandó ninguno, los dibujados quedan.
+          rails = entry[:placements].any? { |placement| placement['kind'] == 'rail' }
+          keep = ->(item) { !rails && keep_rail?(item, chosen, entry[:sliding]) }
           before = groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }
           others = groups(model) - before
-          erase_items(of_pieces(entry[:pieces], others).reject { |item| keep_rail?(item, chosen, entry[:sliding]) }, others) unless entry[:only]
+          erase_items(of_pieces(entry[:pieces], others).reject(&keep), others) unless entry[:only]
           replaced = entry[:only] ? of_pieces(entry[:only], before) : []
-          before.each { |group| clear(group, keep: items(group).select { |item| keep_rail?(item, chosen, entry[:sliding]) }) } unless entry[:only]
+          before.each { |group| clear(group, keep: items(group).select(&keep)) } unless entry[:only]
           next if entry[:placements].empty?
           group = (entry[:only] && before.find { |found| in_place?(model, found) }) || add_group(model, layer, entry)
           entry[:placements].each { |placement| add_item(model, group, layer, placement) }
@@ -174,15 +179,16 @@ module PlanosSanto
     # 0.8.63 · Herramienta Herrajes: los herrajes de UNA puerta o frente (`parts`, las piezas que la forman), tocada en el
     # modelo, y qué es (`roles`), en una sola operación. Lo de las demás piezas no se toca y no hace falta haber generado
     # las guías: las piezas las midió la herramienta en este mismo clic.
-    def brush(model, id:, name:, placements:, parts:, roles:, setups: nil)
+    # 0.9.3 `rails`: las hojas del hueco de una corrediza, que comparten un par de rieles: los de todas se cambian por este.
+    def brush(model, id:, name:, placements:, parts:, roles:, setups: nil, rails: [])
       raise ExportError, 'Esa pieza no lleva herrajes.' if placements.empty?
-      placements.each { |placement| check_placement!(placement, parts) }
+      placements.each { |placement| check_placement!(placement, parts + rails) }
       updated = roles_with(model, roles, released: parts)
       kept = setups_with(model, parts.map { |part| [part, nil] }.to_h.merge(setups)) if setups
       operation(model, 'Herrajes de una pieza') do
         layer = tag(model)
         found = groups(model)
-        replaced = of_pieces(parts, found)
+        replaced = (of_pieces(parts, found) + rails_of(rails, found)).uniq
         group = found.find { |item| item.get_attribute(DICTIONARY, 'furnitureId') == id && in_place?(model, item) } || add_group(model, layer, id: id, name: name.to_s[0, 80])
         placements.each { |placement| add_item(model, group, layer, placement) }
         erase_items(replaced, found - [group])
@@ -224,6 +230,10 @@ module PlanosSanto
       found.flat_map { |group| items(group) }.select { |item| pieces.include?(item.get_attribute(DICTIONARY, 'pieceId')) }
     end
 
+    def rails_of(pieces, found)
+      of_pieces(pieces, found).select { |item| item.get_attribute(DICTIONARY, 'kind') == 'rail' }
+    end
+
     # Un riel se queda mientras su hoja siga siendo corrediza: elegida así o, sin elección, por su nombre.
     def keep_rail?(item, chosen, sliding)
       return false unless item.get_attribute(DICTIONARY, 'kind') == 'rail'
@@ -242,12 +252,12 @@ module PlanosSanto
     end
 
     def add_item(model, group, layer, placement)
-      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm'], placement['codo'] || placement['type']), transformation(placement['matrix']))
+      instance = group.entities.add_instance(definition(model, placement['kind'], placement['lengthMm'], placement['codo'] || placement['type'], placement['widthMm']), transformation(placement['matrix']))
       raise ExportError, 'SketchUp no pudo colocar un herraje.' unless instance
       instance.layer = layer
       { 'role' => 'item', 'pieceId' => placement['pieceId'], 'kind' => placement['kind'], 'side' => placement['side'],
         'lengthMm' => placement['lengthMm'], 'heightMm' => placement['heightMm'],
-        'codo' => placement['codo'], 'type' => placement['type'], 'spec' => placement['spec'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
+        'codo' => placement['codo'], 'type' => placement['type'], 'spec' => placement['spec'], 'widthMm' => placement['widthMm'] }.each { |key, value| instance.set_attribute(DICTIONARY, key, value) unless value.nil? }
     end
 
     def add_group(model, layer, entry)
@@ -393,7 +403,9 @@ module PlanosSanto
       raise ExportError, 'Lista de herrajes inválida.' unless placement.is_a?(Hash) && KINDS.include?(placement['kind']) && SIDES[placement['kind']].include?(placement['side'])
       raise ExportError, 'Esa pieza ya no está en Piezas: volvé a generar.' unless pieces.include?(placement['pieceId'])
       length = placement['lengthMm']
-      raise ExportError, 'Lista de herrajes inválida.' unless placement['type'].nil? || (placement['kind'] == 'runner' && placement['type'] == 'hidden')
+      raise ExportError, 'Lista de herrajes inválida.' unless placement['type'].nil? || (placement['kind'] == 'runner' && placement['type'] == 'hidden') || (placement['kind'] == 'rail' && HardwarePlan::RAIL_TYPES.key?(placement['type']))
+      wide = placement['widthMm']
+      raise ExportError, 'Lista de herrajes inválida.' unless wide.nil? || (placement['kind'] == 'rail' && wide.is_a?(Numeric) && wide.finite? && RAIL_WIDTHS.cover?(wide))
       raise ExportError, 'Lista de herrajes inválida.' unless placement['codo'].nil? || (placement['kind'] == 'hinge' && [9, 18].include?(placement['codo']))
       raise ExportError, 'Lista de herrajes inválida.' unless placement['spec'].nil? || (placement['spec'].is_a?(String) && placement['spec'].length <= 60)
       if placement['kind'] == 'runner'
@@ -431,21 +443,22 @@ module PlanosSanto
     end
 
     # Una definición por forma y largo, reutilizada entre muebles y colocaciones. `type`: en una bisagra, su codo.
-    def definition(model, kind, length, type = nil)
+    def definition(model, kind, length, type = nil, width = nil)
       # Los rieles de la 0.8.63 eran más anchos y las ocultas de la 0.8.65, más altas: llevan otra clave para no reutilizar su forma.
       codo = type || 0 if kind == 'hinge'
       key = codo ? "hinge-codo#{codo}" : "#{kind}-#{"#{type}-" if type}#{length.round}#{'-18' if kind == 'rail'}#{'-22' if type == 'hidden'}"
+      key = "rail-#{type}-#{[length, width || RAIL[:half] * 2].map { |n| n.to_f.round(1) }.join('x')}" if kind == 'rail' && type
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
       name = { 'rail' => 'Riel', 'piston' => 'Pistón' }.fetch(kind, type == 'hidden' ? 'Corredera oculta' : 'Corredera')
-      created = model.definitions.add(codo ? "Planos Santo · Bisagra codo #{codo}" : "Planos Santo · #{name} #{length.round} mm")
+      created = model.definitions.add(codo ? "Planos Santo · Bisagra codo #{codo}" : "Planos Santo · #{name} #{"#{HardwarePlan::RAIL_TYPES[type][:name]} " if kind == 'rail' && type}#{length.round} mm")
       created.set_attribute(DICTIONARY, 'definition', key)
       created.set_attribute(DICTIONARY, 'version', VERSION)
       if kind == 'hinge'
         cylinder(created.entities, HINGE_CUP[:center], HINGE_CUP[:radius], HINGE_CUP[:depth])
         hinge_boxes(codo).each { |low, high| box(created.entities, low, high) }
       else
-        solids(kind, length, type).each { |low, high| box(created.entities, low, high) }
+        solids(kind, length, type, width).each { |low, high| box(created.entities, low, high) }
       end
       created
     end
@@ -457,12 +470,13 @@ module PlanosSanto
     end
 
     # Las cajas de una corredera, un riel o un pistón, en sus ejes. La vista previa de la herramienta dibuja las mismas.
-    def solids(kind, length, type = nil)
+    def solids(kind, length, type = nil, width = nil)
       if kind == 'piston'
         joint = length * PISTON[:part]
         return [[PISTON[:body], 0.0, joint], [PISTON[:rod], joint, length.to_f]].map { |half, from, to| [[from, -half, -half], [to, half, half]] }
       end
       shape = kind == 'rail' ? RAIL : type == 'hidden' ? HIDDEN_RUNNER : RUNNER
+      shape = { half: (width || RAIL[:half] * 2) / 2.0, height: HardwarePlan::RAIL_TYPES[type][:height] } if kind == 'rail' && type
       [[[0.0, -shape[:half], 0.0], [length.to_f, shape[:half], shape[:height]]]]
     end
 
