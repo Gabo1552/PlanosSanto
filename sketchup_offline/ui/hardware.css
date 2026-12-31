@@ -156,7 +156,8 @@
 .handles-bar .hardware-option{display:inline-flex;align-items:center;gap:6px;font-size:13px}
 .handles-bar select{min-height:var(--control-sm);max-width:min(320px,60vw);padding:2px 6px;border:1px solid var(--border-input);border-radius:6px;background:#fff;font:inherit}
 .fronts-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;clear:both;font-size:12px}
-.hardware-card .hinge-door[data-front]>.cutlist-hinge-side{flex-basis:210px}
-.hardware-card .hinge-door[data-front]{align-items:center}
+.hardware-card .front-row{clear:both;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;padding:3px 0;font-size:12px}
+.hardware-card .front-row+.front-row{border-top:1px solid var(--cl-line-soft)}
+.hardware-card .front-row>.cutlist-hinge-side{flex-basis:210px}
 .fronts .hinge-height-fields .cutlist-link-button{min-height:24px;margin:0;padding:0}
 .fronts .fronts-lock{display:inline-flex;align-items:center;gap:5px;min-height:24px}

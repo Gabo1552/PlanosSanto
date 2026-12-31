@@ -26,10 +26,10 @@ const fold=(text:string)=>text.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCa
 const ONE_SCREW=/(?<![a-z0-9])(?:boton(?:es)?|pomos?|perillas?|(?:un|1)\s+(?:solo\s+)?(?:tornillo|agujero))(?![a-z0-9])/;
 /** La distancia entre agujeros que dice el nombre: «cc 160», «160 c/c», «128 mm»; de botón, 0. Sin nada escrito, 128. */
 export function centersOf(name:string):number{
-  const text=fold(name),valid=(n:number)=>n>=32&&n<=1200;
+  const text=fold(name),valid=(n:number)=>n>=32&&n<=1200,told=(n:number)=>n>=16&&n<=1200; // dicho con «cc», también los chicos
   if(ONE_SCREW.test(text))return 0;
   const said=/(?<![a-z0-9])(?:c\s*[/.-]?\s*c|entre\s*centros|centros)\s*[:.]?\s*(\d{2,4})(?!\d)/.exec(text)||/(?<![\d.,])(\d{2,4})\s*(?:mm)?\s*(?:c\s*[/.-]?\s*c|entre\s+centros)(?![a-z0-9])/.exec(text);
-  if(said&&valid(Number(said[1])))return Number(said[1]);
+  if(said&&told(Number(said[1])))return Number(said[1]);
   const list=[...text.matchAll(/(?<![\d.,])(\d{2,4})\s*mm(?![a-z])/g)].map(m=>Number(m[1])).filter(valid);
   // Con dos medidas en mm (el largo y los agujeros), la de los agujeros va de 32 en 32.
   return list.find(n=>n%32===0)??list[0]??[...text.matchAll(/(?<![\w.,])(\d{2,4})(?![\w.,])/g)].map(m=>Number(m[1])).find(n=>valid(n)&&n>=64&&n%32===0)??HANDLE_RULES.centers;

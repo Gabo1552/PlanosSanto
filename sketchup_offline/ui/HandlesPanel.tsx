@@ -49,10 +49,10 @@ export function FrontsOf({fronts,setups,name,on,excluded,disabled,onSetup}:{fron
       {onSetup&&<button type="button" className="cutlist-link-button" aria-expanded={open} aria-controls={open?`${uid}-list`:undefined} aria-label={`${open?'Cerrar':'Cambiar'} tiradores y cerraduras de ${name}`} disabled={disabled} onClick={()=>setOpen(!open)}>{open?'Cerrar':'Cambiar'}</button>}</div>
     <div id={`${uid}-list`}>{fronts.map(front=>{
       const {pieceId:id,handle,lock}=front,label=labelOf(front,fronts),issues=[...handle?.issues||[],...lock?.issues||[]];
-      if(!open)return issues.length?<div key={id} className="hinge-door" data-front={id}><span>{label}</span><Issues list={issues} label={`Avisos del tirador y la cerradura de ${label}`}/></div>:null;
+      if(!open)return issues.length?<div key={id} className="front-row" data-front={id}><span>{label}</span><Issues list={issues} label={`Avisos del tirador y la cerradura de ${label}`}/></div>:null;
       const out=(front.parts||[id]).some(part=>excluded.includes(part)),place=!handle?'auto':typeof handle.place==='number'?'hand':handle.place==='top'||handle.place==='bottom'?handle.place:'auto';
       const [low,high]=handle?.limits||[0,0],[lockLow,lockHigh]=lock?.limits||[0,0];
-      return <div key={id} className="hinge-door" data-front={id}>
+      return <div key={id} className="front-row" data-front={id}>
         <div className="cutlist-hinge-side"><span>{label}</span></div>
         {handle?<><label className="hardware-option">Tirador<select aria-label={`Posición del tirador de ${label}`} value={place} disabled={disabled||!onSetup} onChange={event=>{const next=event.target.value;change(front,{handle:next==='top'||next==='bottom'?next:next==='hand'?round(Math.min(Math.max(handle.y,low),high)):out?'auto':null});}}>
             {PLACES.map(([value,text])=><option key={value} value={value} disabled={value==='hand'&&low>high}>{text}</option>)}</select></label>
