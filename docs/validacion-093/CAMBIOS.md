@@ -68,5 +68,5 @@ Base: 0.9.2. Estado de esta candidata: **pendiente de comprobar en SketchUp**. D
 
 ## Pruebas
 
-- Resultado local: PENDIENTE.
+- Resultado local: 1463 pruebas unitarias, 505 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.
