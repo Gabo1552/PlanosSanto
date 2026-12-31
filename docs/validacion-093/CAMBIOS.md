@@ -61,6 +61,7 @@ Base: 0.9.2. Estado de esta candidata: **pendiente de comprobar en SketchUp**. D
 - Cuando con pasos de 64 mm las puntas no pueden caer entre 200 y 250 mm, usa la distancia más cercana (entre 193 y 257) y lo muestra. En huecos de menos de 400 mm queda solo el agujero del medio.
 - «Quitar» en una hoja corrediza saca los rieles y los tiradores de todas las hojas del hueco.
 - El color del tirador es uno para toda la obra.
+- En una isla o una península, tiradores y cerraduras van sobre la cara de afuera de cada frente. **Las bisagras de una puerta que mira para atrás, no:** al colocar desde la ventana quedan mal ubicadas y Herrajes avisa «no encontré el lateral». Para esas puertas conviene la herramienta de tocar. Ya pasaba antes.
 - Con la letra a 160 % y la ventana achicada a mano a unos 440 px, Planos A4 se pasa unos píxeles de costado. Con el tamaño en que abre, entra.
 - Si primero se despinta una placa, su canto ya no se puede quitar con el pincel; la extensión lo avisa. Lo pintado sobre el grupo entero no se toca.
 - Desmarcar un mueble a mano en «Elegí los muebles» y generar no pregunta por lo que se editó en ese mueble sin guardar. Ya pasaba antes.
