@@ -119,10 +119,15 @@ export function mergeGuide(document:RawDocument,guide:Guide,ownNames:'all'|Reado
   return {project,orphans,unsaved,renamed,movedNotes};
 }
 
+/** 0.9.3: los campos de cada forma de calcular, siempre en el mismo orden, para comparar con lo guardado. */
+function sentShelfHoles({rule,stepMm,edgeMm,diameterMm,depthMm,shelves}:ShelfHoles):ShelfHoles{
+  if(!rule)return {stepMm,edgeMm,diameterMm,depthMm,shelves:shelves.map(s=>({pieceId:s.pieceId,up:s.up,down:s.down}))};
+  return {rule,stepMm,diameterMm,depthMm,shelves:shelves.map(s=>({pieceId:s.pieceId,...(s.edgeMm===undefined?{}:{edgeMm:s.edgeMm}),...(s.heights&&s.gap?{heights:[...s.heights],gap:[...s.gap]}:{})}))};
+}
 export function editsFor(project:Project,orphans:Record<string,Note[]>,renumbered?:ReadonlySet<string>):GuideFurniture[]{
   return project.furniture.map(f=>({...(renumbered?.has(f.id)?{renumber:true as const}:{}),id:f.id,groupName:f.groupName,groupIdentical:f.groupIdentical||false,explosion:f.explosion,zoom:f.zoom,presentation:withoutLocalOptions(f.presentation||{}),naming:f.naming,hiddenDimensions:f.hiddenDimensions||[],...(f.dimensionDisplay?{dimensionDisplay:normalizeDimensionDisplay(f.dimensionDisplay)}:{}),
     pieces:f.pieces.map(p=>({id:p.id,name:p.name,code:p.code})),notes:[...f.notes,...(orphans[f.id]||[])],...(f.hardware?{hardware:f.hardware.map(h=>({id:h.id,name:h.name,quantity:h.quantity,...(h.catalogId?{catalogId:h.catalogId}:{})}))}:{}),...(f.withoutHandle?{withoutHandle:[...f.withoutHandle]}:{}),
-    ...(f.shelfHoles?{shelfHoles:{stepMm:f.shelfHoles.stepMm,edgeMm:f.shelfHoles.edgeMm,diameterMm:f.shelfHoles.diameterMm,depthMm:f.shelfHoles.depthMm,shelves:f.shelfHoles.shelves.map(s=>({pieceId:s.pieceId,up:s.up,down:s.down}))}}:{}),
+    ...(f.shelfHoles?{shelfHoles:sentShelfHoles(f.shelfHoles)}:{}),
     ...(f.hingeHoles?{hingeHoles:f.hingeHoles.map(h=>({pieceId:h.pieceId,side:h.side,...(h.heights?{heights:[...h.heights]}:{})}))}:{})}));
 }
 
