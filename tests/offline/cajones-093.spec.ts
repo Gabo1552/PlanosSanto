@@ -16,7 +16,7 @@ import {cutPiece} from '../fixtures/hardwareFixture';
 // dobles; Piezas, lo guardado y lo dibujado de estos muebles SINTÉTICOS se responden acá. No es SketchUp nativo.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:{document?:{furniture:{id:string}[]}}|null;error:string|null};
-type Placement={kind:'hinge'|'runner'|'piston'|'rail';lengthMm:number|null;spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;rails:number;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>};
+type Placement={kind:'hinge'|'runner'|'piston'|'rail'|'handle';lengthMm:number|null;spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;handles:number;handleSpecs:Record<string,string>;rails:number;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[],owner='',status:Placed[]=[],sent:Placement[]=[],setups:Record<string,Record<string,unknown>>={};
 async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];
@@ -31,8 +31,8 @@ async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown)
    return {version:1,id,error:null,result:{setups}};
   }
   if(action==='hardware_place'){
-   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,rails:0,sides:{},heights:{},specs:{}};
-   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons',rail:'rails'} as const)[p.kind]]++;if(p.spec)row.specs[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
+   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,handles:0,handleSpecs:{},rails:0,sides:{},heights:{},specs:{}};
+   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons',rail:'rails',handle:'handles'} as const)[p.kind]]++;if(p.spec)(p.kind==='handle'?row.handleSpecs:row.specs)[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
    status=[row];return {version:1,id,error:null,result:{placed:sent.length,status}};
   }
   const reply=await new Promise<Reply>(done=>{pending.set(id,done);if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');});
@@ -87,9 +87,9 @@ test('corredizas: un par de rieles por hueco, de placard o de oficina, en el mod
  const rails=view.locator('[data-rails]'),type=rails.getByRole('combobox');
  await expect(rails).toHaveCount(1);await expect(rails).toContainText('1764 mm, arriba y abajo');await expect(type).toHaveValue('closet');await expect(rails).toContainText('Arriba de la hoja quedan 10 mm y el riel mide 30: faltan 20.');
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toContainText('2 rieles');
- expect(sent.map(p=>[p.kind,p.pieceId,p.side,p.lengthMm,p.type])).toEqual([['rail','R/h1','top',1764,'closet'],['rail','R/h1','bottom',1764,'closet']]);
+ expect(sent.filter(p=>p.kind==='rail').map(p=>[p.kind,p.pieceId,p.side,p.lengthMm,p.type])).toEqual([['rail','R/h1','top',1764,'closet'],['rail','R/h1','bottom',1764,'closet']]);
  await type.selectOption('office');await expect.poll(()=>setups).toEqual({'R/h1':{rail:'office'}});await expect(view.getByText(STALE)).toBeVisible();
- await view.getByRole('button',{name:'Volver a colocar',exact:true}).click();await expect(view.getByText(STALE)).toHaveCount(0);expect(sent.map(p=>p.type)).toEqual(['office','office']);
+ await view.getByRole('button',{name:'Volver a colocar',exact:true}).click();await expect(view.getByText(STALE)).toHaveCount(0);expect(sent.filter(p=>p.kind==='rail').map(p=>p.type)).toEqual(['office','office']);
  await settled(page,info,'rieles','[data-rails]');
  await view.getByRole('button',{name:'Lista de compra',exact:true}).click();
  for(const name of ['Riel superior oficina','Riel inferior oficina'])await expect(view.locator(`tr[data-item*="${name}"] .qty`)).toHaveText('1 barra');

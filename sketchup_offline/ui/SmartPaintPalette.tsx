@@ -370,7 +370,7 @@ export default function SmartPaintPalette({onClose,onManage,onApplied,quickInten
  // El motivo de la pieza bajo el cursor ya está en el pie: no se repite como error (movería la lista con cada pieza).
  const sampling=sampleMode||tool.sampling===true,shownError=error||(tool.error&&tool.error!==tool.hover?.verdict?.reason?tool.error:'');
  // 0.8.51: sin nada para elegir ni en curso queda un solo cartel, el de la lista.
- const noMaterials=!!loaded&&!candidates.length&&!tool.active&&!sampleMode&&settings.mode!=='remove_edge';
+ const noMaterials=!!loaded&&!candidates.length&&!tool.active&&!sampleMode&&settings.mode!=='remove_edge'&&!settings.unpaint;
  const others=recentItems.filter(item=>item.id!==settings.catalogId);
  const recents=others.length>0&&<section className="immediate-recents" aria-label="Materiales usados recientemente"><span>Recientes</span>{others.map(item=><button type="button" key={item.id} title={item.name} disabled={busy} onClick={event=>once(event,()=>chooseQuick(item))}><SplitName name={item.name}/></button>)}</section>;
  // 0.9.3: «Sin material» despinta. Con el pincel andando y sin material (borrado del modelo, o una elección que falló) no pinta ni despinta: pide uno.
@@ -390,7 +390,7 @@ export default function SmartPaintPalette({onClose,onManage,onApplied,quickInten
   <div className="immediate-scroll" ref={node=>{materialList.current=node;}}>
    {materials.length>0&&projectInvite}
    {projectNote&&<p role="status" className="paint-project-note">{projectNote}</p>}
-   <section className="immediate-library" aria-label="Materiales disponibles para pintar">{loaded&&candidates.length>0&&settings.mode!=='remove_edge'&&!query.trim()&&noneCard}{loaded?sections.main.map(item=>quickCard(item,sections.marked.has(item.id))):<p role="status">Cargando materiales…</p>}{loaded&&!materials.length&&<p>{noResults||'No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».'}</p>}{projectEmpty}</section>
+   <section className="immediate-library" aria-label="Materiales disponibles para pintar">{loaded&&settings.mode!=='remove_edge'&&!query.trim()&&noneCard}{loaded?sections.main.map(item=>quickCard(item,sections.marked.has(item.id))):<p role="status">Cargando materiales…</p>}{loaded&&!materials.length&&<p>{noResults||'No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».'}</p>}{projectEmpty}</section>
    {sections.folded.length>0&&<section className="paint-others" aria-label="Otros de la biblioteca">{othersToggle}{othersOpen&&<div id="paint-others-list" className="immediate-library">{sections.folded.map(item=>quickCard(item))}</div>}{othersOpen&&<small className="paint-others-help">Al elegir uno para pintar se suma a este proyecto.</small>}</section>}
    {attention.length>0&&<section className="paint-attention" aria-label="Materiales que necesitan atención"><span>Necesitan atención</span><ul>{attention.map(attentionRow)}</ul></section>}
   </div>

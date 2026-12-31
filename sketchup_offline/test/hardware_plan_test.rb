@@ -40,6 +40,22 @@ class HardwarePlanTest < Minitest::Test
     end
   end
 
+  # 0.9.3: tiradores y cerraduras, con los muebles y lo esperado de tests/tiradores-093.test.ts.
+  FRONT_CASES=JSON.parse(File.read(File.expand_path('../../tests/fixtures/tiradores-093.json',__dir__),encoding:'UTF-8')).freeze
+  def test_handles_and_locks_go_where_the_window_puts_them
+    FRONT_CASES.each do |row|
+      setups=row['setups'];hung=P.hung?(row['furnitureName'])
+      row['placements'].group_by { |p| p['pieceId'] }.each do |id,expected|
+        kinds=expected.map { |p| p['kind'] };own=setups[id] || {}
+        choice={'handle'=>own['handle'] || 'auto','lock'=>own['lock']}.compact
+        fronts={centers:row['centers'],color:row['color'],hung:hung,handle:own['handle']!='none',with:kinds}
+        [row['furniture'],nil].each do |f|
+          assert_same expected,P.build(kinds[0],id,boxes(row),furniture:f,setups:setups,choice:choice,fronts:fronts)[:placements],"#{row['name']} #{id} #{f.inspect}"
+        end
+      end
+    end
+  end
+
   BODY=lambda { |t| [t.box('9/1','Lateral',[18,560,720],[0,0,0]),t.box('9/2','Lateral',[18,560,720],[582,0,0]),t.box('9/3','Fondo',[600,3,720],[0,560,0])] }
   def body;BODY.call(self);end
   def test_a_plain_name_is_enough_and_the_side_can_be_chosen

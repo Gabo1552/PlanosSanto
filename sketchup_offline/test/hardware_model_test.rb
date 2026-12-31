@@ -204,7 +204,7 @@ class HardwareModelTest < Minitest::Test
       'ejes espejados' => [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', 100.0).merge('matrix' => [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])] }],
       'número no finito' => [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', Float::NAN)] }],
       'mueble repetido' => [{ 'id' => '202', 'placements' => [] }, { 'id' => '202', 'placements' => [] }],
-      'demasiados' => [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', 100.0)] * 401 }],
+      'demasiados' => [{ 'id' => '202', 'placements' => [hinge_at('202/2', 'left', 100.0)] * 801 }],
       'vacío' => []
     }
     bad.each do |label, value|
@@ -453,6 +453,37 @@ class HardwareModelTest < Minitest::Test
     [hinges[0].merge('codo' => 0), hinges[0].merge('codo' => 12), rail_at('101/1', 'left').merge('codo' => 9)].each do |bad|
       assert_raises(PlanosSanto::ExportError) { H.place(@model, @document, [{ 'id' => '202', 'placements' => [bad] }]) }
     end
+  end
+
+  # 0.9.3: tiradores y cerraduras: formas propias, color con un material propio y una fila de estado que solo aparece si hay.
+  Paint = Struct.new(:name, :color, :attributes) do
+    def get_attribute(dictionary, key, default = nil); (attributes || {}).fetch([dictionary, key], default); end
+    def set_attribute(dictionary, key, value); (self.attributes ||= {})[[dictionary, key]] = value; end
+  end
+  def handle_at(piece, type, centers = 128); { 'pieceId' => piece, 'kind' => 'handle', 'side' => 'right', 'lengthMm' => centers, 'type' => type, 'spec' => "#{centers} #{type} 30 x 592", 'matrix' => IDENTITY + [30.0, -18.0, 592.0, 1] }; end
+  def lock_at(piece); { 'pieceId' => piece, 'kind' => 'lock', 'side' => 'center', 'lengthMm' => nil, 'spec' => '30 x 358', 'matrix' => IDENTITY + [30.0, -18.0, 358.0, 1] }; end
+  def test_handles_and_locks_are_drawn_with_their_own_shape_and_color
+    paints = []; paints.define_singleton_method(:add) { |name| Paint.new(name).tap { |paint| push(paint) } }
+    @model.define_singleton_method(:materials) { paints }
+    Sketchup::ComponentInstance.class_eval { attr_accessor :material } unless Sketchup::ComponentInstance.method_defined?(:material=)
+    Sketchup.const_set(:Color, Struct.new(:red, :green, :blue)) unless Sketchup.const_defined?(:Color)
+    list = [handle_at('101/1', 'negro'), handle_at('101/3', 'negro', 0), lock_at('101/1')]
+    status = H.place(@model, @document, [{ 'id' => '101', 'placements' => list }])['status'][0]
+    assert_equal [2, 1, { '101/1' => '128 negro 30 x 592', '101/3' => '0 negro 30 x 592' }, { '101/1' => '30 x 358' }], status.values_at('handles', 'locks', 'handleSpecs', 'lockSpecs')
+    assert_equal ['Planos Santo · Tirador 128 mm', 'Planos Santo · Tirador botón', 'Planos Santo · Cerradura'], @model.definitions.items.map(&:name)
+    assert_equal [3, 1, 1], @model.definitions.items.map { |item| item.entities.items.length }
+    assert_equal ['Planos Santo · Tirador negro'], paints.map(&:name)
+    H.place(@model, @document, [{ 'id' => '101', 'placements' => [handle_at('101/1', 'aluminio'), handle_at('101/3', 'negro')] }])
+    assert_equal ['Planos Santo · Tirador negro', 'Planos Santo · Tirador aluminio'], paints.map(&:name)
+    assert_equal 3, @model.definitions.items.length, 'La forma se comparte entre colores'
+    [handle_at('101/1', nil), handle_at('101/1', 'rojo'), handle_at('101/1', 'negro', nil), handle_at('101/1', 'negro', 5000), lock_at('101/1').merge('type' => 'negro')].each do |bad|
+      assert_raises(PlanosSanto::ExportError, bad.inspect) { H.place(@model, @document, [{ 'id' => '101', 'placements' => [bad] }]) }
+    end
+  end
+  def test_handle_and_lock_setups_are_validated
+    good = { 'handle' => 'bottom', 'lock' => 350.5 }
+    assert_equal({ '101/3' => good }, H.set_setups(@model, @document, { '101/3' => good })['setups'])
+    [{ 'handle' => 'medio' }, { 'handle' => -1 }, { 'handle' => true }, { 'lock' => false }, { 'lock' => 'si' }].each { |bad| assert_raises(PlanosSanto::ExportError, bad.inspect) { H.set_setups(@model, @document, { '101/3' => bad }) } }
   end
 
   def test_rails_go_away_when_the_leaf_is_no_longer_sliding

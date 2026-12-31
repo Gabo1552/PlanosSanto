@@ -22,7 +22,7 @@ export function hingesMoved(row:Pick<HardwareStatus,'sides'|'heights'>,door:Pick
 
 /** 0.8.65: lo dibujado de ese mueble tiene otro tipo de corredera u otra altura, o la puerta pasó a abrir hacia arriba (o dejó de hacerlo). */
 export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,plan:Pick<FurniturePlan,'placements'|'doors'|'drawers'|'lifts'>&Partial<Pick<FurniturePlan,'rails'>>):boolean{
-  const specOf=(id:string)=>plan.placements.find(p=>p.pieceId===id&&p.spec)?.spec,drawn=(id:string)=>row.specs?.[id];
+  const specOf=(id:string)=>plan.placements.find(p=>p.pieceId===id&&p.spec&&p.kind!=='handle'&&p.kind!=='lock')?.spec,drawn=(id:string)=>row.specs?.[id];
   // Lo dibujado antes de 0.8.65 no dice cómo es: telescópicas a la altura de siempre.
   return plan.drawers.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return was!==undefined&&!!now&&(was===''?d.type!=='telescopic'||d.height!==d.automatic:was!==now);})
     ||plan.lifts.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return !!now&&(was===undefined?!!row.sides[d.pieceId]:was!==now);})
@@ -34,7 +34,7 @@ export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,
 }
 const measure=(value:string)=>{const text=value.trim().replace(',','.');return /^\d{1,4}(\.\d+)?$/.test(text)?Math.round(Number(text)*10)/10:null;};
 /** Una medida que se guarda en el modelo: recién al salir o con Enter, así cada cambio es un solo Ctrl+Z. Lo que no sirve no se guarda. */
-function MeasureInput({value,fits,label,disabled,onCommit}:{value:number;fits:(value:number)=>boolean;label:string;disabled:boolean;onCommit:(value:number)=>void}){
+export function MeasureInput({value,fits,label,disabled,onCommit}:{value:number;fits:(value:number)=>boolean;label:string;disabled:boolean;onCommit:(value:number)=>void}){
   const [text,setText]=useState(written(value));
   useEffect(()=>setText(written(value)),[value]);
   const next=measure(text),good=next!==null&&fits(next);
@@ -54,7 +54,7 @@ function ElbowSelect({value,automatic,label,disabled,onChange}:{value:HingeElbow
     <option value="">{automatic==null?'Sin definir':`Automático (${automatic})`}</option>{ELBOWS.map(codo=><option key={codo} value={codo}>{codo} · {ELBOW_NAMES[codo]}</option>)}</select></label>;
 }
 /** Avisos de un renglón, con la primera letra en mayúscula. */
-const Issues=({list,label}:{list:readonly string[];label:string})=>list.length?<ul className="hinge-issues" aria-label={label}>{list.map(issue=><li key={issue}>{issue[0].toLocaleUpperCase('es')+issue.slice(1)}.</li>)}</ul>:null;
+export const Issues=({list,label}:{list:readonly string[];label:string})=>list.length?<ul className="hinge-issues" aria-label={label}>{list.map(issue=><li key={issue}>{issue[0].toLocaleUpperCase('es')+issue.slice(1)}.</li>)}</ul>:null;
 /** El cierre de todas las puertas y cajones del mueble, de una vez. */
 export function CloseAll({ids,setups,name,disabled,onSetup}:{ids:string[];name:string;disabled:boolean}&Required<SetupProps>){
   const values=new Set(ids.map(id=>setups[id]?.close)),mixed=values.size>1;
