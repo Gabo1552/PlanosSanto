@@ -15,7 +15,8 @@ import {bajo,board,furnitureOf,jobOf,placard,place,vestidor} from './fixtures/ar
 import {chest} from './synthetic-furniture';
 
 // 0.8.57 · Agujeros de estantes regulables. Muebles SINTÉTICOS con la cuenta hecha a mano; no es SketchUp.
-const {up,down,...shared}=SHELF_HOLES_DEFAULT;
+// 0.9.3: son las guías guardadas con el formato anterior, que siguen saliendo igual. La regla nueva está en estantes-093.test.ts.
+const up=2,down=2,shared={stepMm:32,edgeMm:37,diameterMm:5,depthMm:10};
 const marked=(f:Furniture,shelves:Record<string,[number,number]>|string[],own:Partial<ShelfHoles>={}):Furniture=>({...f,shelfHoles:{...shared,...own,
   shelves:(Array.isArray(shelves)?shelves.map(id=>[id,[up,down]] as const):Object.entries(shelves)).map(([pieceId,[u,d]])=>({pieceId,up:u,down:d}))}});
 const short=(id:string)=>id.split('/').pop()!;
@@ -104,11 +105,10 @@ describe('agujeros de un estante regulable',()=>{
     expect([named('Estante regulable'),named('Estante Móvil'),named('Est. ajustable'),named('Estante'),named('Estante fijo')]).toEqual([true,true,true,false,false]);
   });
   it('marcar y desmarcar conserva los valores del mueble y los de los otros estantes',()=>{
-    const f=bajo(),defaults={...shared,up:3,down:1},one=markShelves(f,['BM/e1'],true,defaults);
-    expect(one).toEqual({...shared,shelves:[{pieceId:'BM/e1',up:3,down:1}]});
-    const own={...f,shelfHoles:{...one,stepMm:25}},two=markShelves(own,['BM/e1','BM/e2'],true,{...defaults,up:0});
-    expect(two).toMatchObject({stepMm:25,shelves:[{pieceId:'BM/e1',up:3,down:1},{pieceId:'BM/e2',up:0,down:1}]});
-    expect(markShelves({...f,shelfHoles:two},['BM/e1','BM/e2'],false,defaults).shelves).toEqual([]);
+    const f=marked(bajo(),{'BM/e1':[3,1]},{stepMm:25}),two=markShelves(f,['BM/e1','BM/e2'],true,{diameterMm:7,depthMm:7});
+    // 0.9.3: uno más en un mueble de antes se calcula como los que ya tenía.
+    expect(two).toEqual({...shared,stepMm:25,shelves:[{pieceId:'BM/e1',up:3,down:1},{pieceId:'BM/e2',up:3,down:1}]});
+    expect(markShelves({...f,shelfHoles:two},['BM/e1','BM/e2'],false,{diameterMm:7,depthMm:7}).shelves).toEqual([]);
   });
   it('texto de las alturas',()=>{
     expect(heightsText([286,318,350,382,414],true,32)).toBe('5 alturas, de 286 a 414 cada 32');
@@ -186,12 +186,12 @@ describe('soportes, guía y medidas recordadas',()=>{
     expect(mergeGuide(document,guide(['MO/e','MO/borrado'])).project.furniture[0].shelfHoles).toEqual(sent.shelfHoles);
   });
   it('las últimas medidas quedan para el próximo mueble; un valor guardado que no vale vuelve al de fábrica',()=>{
-    const data=new Map<string,string>(),before=globalThis.localStorage;
+    const data=new Map<string,string>(),before=globalThis.localStorage,first={diameterMm:SHELF_HOLES_DEFAULT.diameterMm,depthMm:SHELF_HOLES_DEFAULT.depthMm};
     Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>void data.set(k,v)}});
     try{
-      expect(lastShelfHoles()).toEqual(SHELF_HOLES_DEFAULT);rememberShelfHoles({stepMm:25,up:3});expect(lastShelfHoles()).toEqual({...SHELF_HOLES_DEFAULT,stepMm:25,up:3});
-      data.set([...data.keys()][0],'{"stepMm":0,"edgeMm":"37","depthMm":12}');expect(lastShelfHoles()).toEqual({...SHELF_HOLES_DEFAULT,depthMm:12});
-      data.set([...data.keys()][0],'no es json');expect(lastShelfHoles()).toEqual(SHELF_HOLES_DEFAULT);
+      expect(lastShelfHoles()).toEqual(first);rememberShelfHoles({depthMm:12});expect(lastShelfHoles()).toEqual({...first,depthMm:12});
+      data.set([...data.keys()][0],'{"diameterMm":0,"depthMm":12}');expect(lastShelfHoles()).toEqual({...first,depthMm:12});
+      data.set([...data.keys()][0],'no es json');expect(lastShelfHoles()).toEqual(first);
     }finally{Object.defineProperty(globalThis,'localStorage',{configurable:true,value:before});}
     expect([shelfHoleValue('stepMm','25,4'),shelfHoleValue('up','2'),shelfHoleValue('up','2,5'),shelfHoleValue('stepMm','9'),shelfHoleValue('stepMm',''),shelfHoleValue('depthMm','1e1')]).toEqual([25.4,2,null,null,null,null]);
   });

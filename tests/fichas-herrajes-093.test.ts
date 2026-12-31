@@ -1,12 +1,13 @@
 import {describe,expect,it} from 'vitest';
 import type {Furniture} from '../lib/model';
 import {pieceRows} from '../sketchup_offline/ui/a4Hardware';
-import {barFicha,barLength,barName,barOf,barSection,railFicha,RAIL_PLACES} from '../sketchup_offline/ui/bars';
+import {barFicha,barLength,barName,barOf,barSection} from '../sketchup_offline/ui/bars';
 import {computeHardware,matchFicha,saysElbow,saysForce,type HardwareCatalogItem} from '../sketchup_offline/ui/hardwareModel';
 import {shoppingList} from '../sketchup_offline/ui/hardwareShopping';
 import {ledFicha} from '../sketchup_offline/ui/led';
 import {SUGGESTED_GROUPS,SUGGESTED_HARDWARE,inLibrary,needsConfirm,suggestedNotes,suggestedRows,type SuggestedHardware} from '../sketchup_offline/ui/suggestedHardware';
 import {board,furnitureOf} from './fixtures/armadoFixture';
+import {RAIL_CASES,placardRieles} from './fixtures/rielesFixture';
 
 // 0.9.3 · Herrajes sugeridos y golas. Muebles SINTÉTICOS; no es SketchUp.
 const asItem=(row:SuggestedHardware):HardwareCatalogItem=>({id:row.name,name:row.name,kind:'hardware',sku:row.sku||null,lengthMm:row.lengthMm??null});
@@ -66,9 +67,20 @@ describe('herrajes sugeridos',()=>{
     const force=saysForce(name) as 60;expect([60,80,100,120,150]).toContain(force);expect(matchFicha([asItem(row)],'piston',null,null,{force}).ficha?.name).toBe(name);
   });
   it.each(rows('Soportes'))('%s: soporte de Ø5',(name,row)=>expect(matchFicha([asItem(row)],'support',null,5).ficha?.name).toBe(name));
-  it.each(rows('Rieles de corredizas'))('%s: riel de arriba o de abajo, en barra de 3 m',(name,row)=>{
-    expect(RAIL_PLACES.filter(place=>railFicha(name,place))).toHaveLength(1);expect(barLength(asItem(row))).toBe(3000);
+  // Placard y oficina: cada ficha sale en los rieles de su tipo y su lugar, y en ningún otro.
+  const railNames=(row:SuggestedHardware,office:boolean)=>{
+    const f=placardRieles(RAIL_CASES[0]),catalog=[asItem(row)],own=computeHardware({pieces:pieceRows(f)},[f],catalog,{},office?{'R/h1':{rail:'office'}}:{}).lines;
+    return shoppingList([{id:f.id,name:f.name,lines:own,manual:[]}],catalog).filter(i=>i.bars&&(i.name===row.name||i.name.startsWith('Riel')));
+  };
+  it.each(rows('Rieles de corredizas'))('%s: riel de su tipo y su lugar, en barra de 3 m',(name,row)=>{
+    const office=/^Riel oficina /.test(name),place=/^Riel (superior|inferior) placard /.exec(name)?.[1];expect(office||!!place,name).toBe(true);expect(barLength(asItem(row))).toBe(3000);
+    // El de oficina es el mismo perfil arriba y abajo: dos tramos de 1764 no salen de una barra de 3000.
+    const own=railNames(row,office),mine=own.filter(i=>i.name===name);
+    expect(mine.map(i=>[i.lengthMm,i.quantity,i.pending])).toEqual([[3000,office?2:1,[]]]);
+    expect(own.filter(i=>i.name!==name).map(i=>i.name)).toEqual(office?[]:[`Riel ${place==='superior'?'inferior':'superior'} placard`]);
+    expect(railNames(row,!office).some(i=>i.name===name)).toBe(false);
   });
+  it('hay riel sugerido de placard y de oficina',()=>{const names=rows('Rieles de corredizas').map(([name])=>name);for(const says of ['Riel superior placard','Riel inferior placard','Riel oficina'])expect(names.some(name=>name.startsWith(says)),says).toBe(true);});
   it.each(rows('Golas y perfiles'))('%s: sale en su renglón y en barra de 3 m',(name,row)=>{
     const kind=barName(name)!,said=barSection(name)||[40,20];expect(kind).toMatch(/^Perfil (gola (superior|intermedia)|[CHJ])$/);
     const f=furnitureOf('M','Mueble',[board('M/a',kind,[900,said[0],said[1]],[0,0,0])]),catalog=[asItem(row)];

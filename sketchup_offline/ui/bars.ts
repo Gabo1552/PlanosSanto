@@ -1,5 +1,6 @@
 // 0.8.71: lo que se compra por barra (barrales, perfiles y golas de aluminio) y las patas dibujadas. Cada pieza es un tramo; las
 // barras salen de repartir los de toda la obra. Lógica pura, sin depender de los demás herrajes. Nada se guarda.
+import {RAIL_TYPES,type RailType} from './slidingRails';
 import {AMOUNT_DEFAULTS} from './amounts';
 /** 0.8.72: el largo de la barra y lo que come el disco están en amounts.ts. */
 export const BAR_RULES={/** Más alta que esto, la pata es del mueble y no se compra, salvo que diga «regulable». */legMaxMm:200,legSectionMm:80,/** Algo más ancho es un tablero que menciona el perfil. */sectionMaxMm:120} as const;
@@ -74,18 +75,19 @@ export function barLength(ficha?:{name:string;lengthMm?:number|null}|null,usual:
   return said>=1000&&said<=7000?said:usual;
 }
 
-/** 0.8.72: rieles de una hoja corrediza, del ancho de la hoja: el de arriba y el de abajo son perfiles distintos. */
+/** 0.8.72: rieles de las corredizas: el de arriba y el de abajo son perfiles distintos. 0.9.3: uno de cada uno por hueco, de su largo, de placard o de oficina. */
 export type RailPlace='superior'|'inferior';
 export const RAIL_PLACES:readonly RailPlace[]=['superior','inferior'];
-export const railArticle=(place:RailPlace)=>`Riel ${place} de corrediza`;
+export const railArticle=(place:RailPlace,type:RailType='closet')=>`Riel ${place} ${RAIL_TYPES[type].name}`;
 const RAIL=whole('riel(?:es)?|carril(?:es)?'),NOT_RAIL=whole('telescopic[oa]s?|ocult[oa]s?|caj(?:on(?:es)?)?|cortinas?|leds?|alacenas?|colgar|colgador(?:es)?|colgantes?|din|barral(?:es)?|cuadros?|luces|iluminacion|kits?|sistemas?');
 /** El nombre es el de un riel de puerta corrediza, no el de una corredera ni el de una cortina. */
 export const railName=(name:string)=>{const text=fold(name);return !!noun(text,RAIL)&&!NOT_RAIL.test(text);};
-/** Una ficha que puede ser ese riel: si dice si va arriba o abajo, tiene que ser el mismo. */
-export function railFicha(ficha:string,place:RailPlace):boolean{
+/** Una ficha que puede ser ese riel: si dice si va arriba o abajo, o si es de placard o de oficina, tiene que ser el mismo. */
+export function railFicha(ficha:string,place:RailPlace,type:RailType='closet'):boolean{
   if(!railName(ficha))return false;
   const text=fold(ficha),up=whole('sup(?:erior(?:es)?)?|arriba').test(text),down=whole('inf(?:erior(?:es)?)?|abajo|piso').test(text);
-  return up===down||(place==='superior')===up;
+  const closet=whole('placar(?:d|es|ds)?').test(text),office=whole('oficinas?|escritorios?').test(text);
+  return (up===down||(place==='superior')===up)&&(closet===office||(type==='closet')===closet);
 }
 
 /** El nombre es el de una pata: «Pata», «Pata regulable». */

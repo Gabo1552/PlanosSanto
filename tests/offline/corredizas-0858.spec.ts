@@ -58,7 +58,7 @@ test('dos «Puerta» que se pisan: el aviso aparece con el frente marcado, un cl
  await expect(view.locator('tr[data-hardware^="hinge:"]')).toHaveCount(0);await expect(view.locator('tr[data-hardware^="rail:"]')).toHaveCount(2);
  await page.setViewportSize({width:1366,height:768});await view.getByRole('button',{name:'Lista de compra',exact:true}).click();
  await expect(view.locator('tr[data-item*="Riel superior"] .qty')).toHaveText('1 barra');await expect(view.locator('tr[data-item*="Riel inferior"] .qty')).toHaveText('1 barra');
- const toggle=view.getByRole('button',{name:'Cantidades del taller',exact:true});await toggle.click();const rails=view.getByRole('textbox',{name:'Rieles por hoja corrediza',exact:true});
+ const toggle=view.getByRole('button',{name:'Cantidades del taller',exact:true});await toggle.click();const rails=view.getByRole('textbox',{name:'Rieles por hueco corredizo',exact:true});
  await rails.fill('0');await rails.press('Enter');await expect(view.locator('tr[data-item*="Riel"]')).toHaveCount(0);
  await rails.fill('3');await expect(rails).toHaveAttribute('aria-invalid','true');await rails.blur();await expect(rails).toHaveValue('0');
  await view.getByRole('button',{name:'Volver a los de fábrica'}).click();await expect(rails).toHaveValue('2');await expect(view.locator('tr[data-item*="Riel"]')).toHaveCount(2);

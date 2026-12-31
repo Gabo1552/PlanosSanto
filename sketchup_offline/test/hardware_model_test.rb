@@ -403,6 +403,20 @@ class HardwareModelTest < Minitest::Test
     assert_empty hardware_groups
   end
 
+  # 0.9.3: la ventana ya calcula los rieles: los que manda reemplazan a los dibujados antes, uno por hoja.
+  def test_the_rails_of_the_window_replace_the_ones_drawn_per_leaf
+    H.brush(@model, id: '101', name: 'M01', placements: [rail_at('101/1', 'top'), rail_at('101/1', 'bottom')], parts: ['101/1'], roles: { '101/1' => 'sliding' })
+    assert_equal({ '101/1' => '' }, H.status(@model)[0]['specs'], 'Los de antes no dicen cómo son')
+    long = %w[top bottom].map { |side| rail_at('101/3', side).merge('lengthMm' => 1764.5, 'type' => 'office', 'widthMm' => 40, 'spec' => 'riel office 1764,5 40') }
+    row = H.place(@model, @document, [{ 'id' => '101', 'placements' => long }])['status'][0]
+    assert_equal [2, { '101/3' => 'riel office 1764,5 40' }], row.values_at('rails', 'specs')
+    assert_equal [[[0.0, -20.0, 0.0], [1764.5, 20.0, 26.5]]], H.solids('rail', 1764.5, 'office', 40)
+    assert_equal [[[0.0, -9.0, 0.0], [564.0, 9.0, 10.0]]], H.solids('rail', 564)
+    [{ 'type' => 'otra' }, { 'widthMm' => 1 }, { 'widthMm' => '40' }].each { |bad| assert_raises(PlanosSanto::ExportError) { H.place(@model, @document, [{ 'id' => '101', 'placements' => [long[0].merge(bad)] }]) } }
+    assert_equal({ '101/3' => { 'rail' => 'office' } }, H.set_setups(@model, @document, { '101/3' => { 'rail' => 'office' } })['setups'])
+    assert_raises(PlanosSanto::ExportError) { H.set_setups(@model, @document, { '101/3' => { 'rail' => 'otra' } }) }
+  end
+
   def test_the_tool_validates_before_writing
     before = @model.operations.length
     [rail_at('101/1', 'left'), rail_at('101/9', 'top'), rail_at('101/1', 'top').merge('lengthMm' => H::RAIL_MAX + 1), hinge_at('101/1', 'bottom', 5.0),
@@ -484,6 +498,18 @@ class HardwareModelTest < Minitest::Test
     assert_equal count + 2, @model.operations.length
     assert_equal 0, H.unlight(@model, ['101/1'])['removed']; assert_equal count + 2, @model.operations.length
     [nil, [], [3]].each { |bad| assert_raises(PlanosSanto::ExportError) { H.unlight(@model, bad) } }
+  end
+
+  # Los rieles los calcula la ventana y se cambian al colocar; el LED de la misma pieza queda, también con la herramienta.
+  def test_new_rails_replace_the_old_ones_and_keep_the_led
+    light('101/1', led_at('101/1'))
+    count = -> { H.status(@model).sum { |row| row['rails'].to_i } }
+    2.times do
+      H.place(@model, @document, [{ 'id' => '101', 'placements' => [rail_at('101/1', 'top'), rail_at('101/1', 'bottom')] }])
+      assert_equal [2, 1], [count.call, leds.length]
+    end
+    H.brush(@model, id: '101', name: 'Bajo', placements: [rail_at('101/1', 'top')], parts: ['101/1'], roles: {}, rails: ['101/1', '101/2'])
+    assert_equal [1, 1], [count.call, leds.length]
   end
 
   def test_removing_the_furniture_hardware_takes_the_led_too

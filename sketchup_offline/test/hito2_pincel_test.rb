@@ -556,7 +556,9 @@ class Hito2ReviewTest < Minitest::Test
     assert @smart.apply_immediate(edge_request(@doors[0],'102',count:1))['changed'] # Solo esta still works
   end
   def test_arrow_material_goes_through_the_limiter_and_drops_the_stale_pending_hover
-    other={'catalogId'=>'otra','materialUuid'=>'otra-uuid','name'=>'Otra'}
+    other={'catalogId'=>'otra','materialUuid'=>'44444444-4444-4444-8444-444444444444','name'=>'Otra'}
+    # 0.9.3: el material tiene que estar en el modelo; si no, el pincel avisa que falta.
+    @model.materials << @sheet.dup.tap { |copy| copy.binding=JSON.generate(JSON.parse(@sheet.binding).merge('uuid'=>other['materialUuid'])) }
     @smart.define_singleton_method(:material_choices) { |_data| [other] }
     tool!(tool_options('sheet'))
     hover_on(@doors[0]);@now=0.05;hover_on(@doors[1]);assert_equal 1,hovers.length

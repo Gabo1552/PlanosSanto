@@ -88,8 +88,11 @@ export const MANUAL_HARDWARE_QUANTITY_MAX=9999;
  * 0.8.57: estantes regulables de un mueble. `shelves`: los marcados, con cuántos agujeros llevan sobre y bajo la altura a
  * la que están dibujados; el resto vale para todo el mueble. `edgeMm`: del frente y del fondo del estante a cada columna.
  * Se guarda con la guía; sin ningún estante marcado no se guarda, así la guía sigue abriendo en versiones anteriores.
+ * 0.9.3, con `rule`: las alturas salen del hueco (lib/shelfHoles), sin `up`, `down` ni el `edgeMm` del mueble. Por estante: `edgeMm`, si
+ * se cambió la distancia al borde; `heights`, las alturas puestas a mano, desde el canto de abajo del lateral que arranca más
+ * abajo, y `gap`, de dónde a dónde iba el hueco al escribirlas. Los estantes de un mismo hueco llevan las mismas.
  */
-export type ShelfHoles={stepMm:number;edgeMm:number;diameterMm:number;depthMm:number;shelves:{pieceId:string;up:number;down:number}[]};
+export type ShelfHoles={rule?:'middle';stepMm:number;edgeMm?:number;diameterMm:number;depthMm:number;shelves:{pieceId:string;up?:number;down?:number;edgeMm?:number;heights?:number[];gap?:[number,number]}[]};
 /**
  * 0.8.61: agujeros de bisagras de un mueble, una fila por puerta: el lado (mirando el mueble de frente) y, si se cambiaron,
  * las alturas del centro de cada bisagra desde el canto de abajo de la puerta (mm). Sin `heights`, las automáticas. Con

@@ -5,7 +5,7 @@ import {AMOUNT_DEFAULTS,AMOUNT_FIELDS,AMOUNT_RANGES,readAmount,writeAmount,type 
 import './measures.css';
 
 const FIELDS:Record<AmountField,readonly [string,string]>={hinge:['Tornillos de 15 por bisagra','u'],runner:['Tornillos de 15 por par de correderas','u'],piston:['Tornillos de 15 por pistón','u'],drawerFront:['Tornillos de 30 por frente de cajón','u'],
-  modules:['Tornillos de 30 entre dos módulos','u'],rails:['Rieles por hoja corrediza','u'],barMm:['Largo de la barra','mm'],kerfMm:['Lo que come cada corte','mm'],
+  modules:['Tornillos de 30 entre dos módulos','u'],rails:['Rieles por hueco corredizo','u'],barMm:['Largo de la barra','mm'],kerfMm:['Lo que come cada corte','mm'],
   // 0.9.3
   ledWattsM:['Consumo de la tira LED','W/m'],ledVolts:['Tensión de la tira LED','V'],ledRollMm:['Largo del rollo de tira LED','mm'],ledMargin:['Margen de la fuente LED','%'],ledClipsM:['Clips por metro de perfil LED','u']};
 function AmountInput({field,amounts,onChange}:{field:AmountField;amounts:Amounts;onChange:(amounts:Amounts)=>void}){

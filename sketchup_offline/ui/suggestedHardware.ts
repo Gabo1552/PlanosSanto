@@ -51,8 +51,10 @@ export const SUGGESTED_HARDWARE:readonly SuggestedHardware[]=[
     ...([[300,'herraturrherrajes.com.ar'],[350,'allsurherrajes.com.ar'],[400,'herraturrherrajes.com.ar']] as const).map(([mm,source]):Row=>({sku:`EHG0ET3D${mm}`,name:`Corredera oculta Eurohard cierre suave ${mm} mm`,lengthMm:mm,source,confirm:'el código (una sola fuente; hay otra versión sin «3D»)'})),
     {sku:'',name:'Corredera oculta Eurohard cierre suave 450 mm',lengthMm:450,source:'herrajessanmartin.com',confirm:NO_CODE}),
   ...of('Rieles de corredizas',
-    ...(['superior','inferior'] as const).map(place=>bar('',`Riel ${place} de corrediza Grupo Euro GE52`,'cab.com.ar, matfer.com.ar, bourlot.com','el código suelto: se vende en el kit GE52 de 3 m, para dos hojas')),
-    ...(['superior','inferior'] as const).map(place=>bar('',`Riel ${place} de corrediza Eurohard aluminio`,`${EH}, cab.com.ar`,'el código suelto: el par se vende como EHPAKSIP3'))),
+    ...(['superior','inferior'] as const).map(place=>bar('',`Riel ${place} placard Grupo Euro GE52`,'cab.com.ar, matfer.com.ar, bourlot.com','el código suelto: se vende en el kit GE52 de 3 m, para dos hojas')),
+    ...(['superior','inferior'] as const).map(place=>bar('',`Riel ${place} placard Eurohard aluminio`,`${EH}, cab.com.ar`,'el código suelto: el par se vende como EHPAKSIP3')),
+    // El mismo perfil va arriba y abajo.
+    bar('','Riel oficina Grupo Euro Office aluminio','Mercado Libre, herracenter.com.ar','el código (una tienda lo llama GO) y las medidas')),
   ...of('Pistones',...[60,80,100,120,150].map((force):Row=>({sku:`EHG${force}N`,name:`Pistón a gas Eurohard ${force} N`,source:`${EH}, catálogo Eurohard 2022`}))),
   ...of('Soportes',
     {sku:'EHSO56NQ',name:'Soporte de estante Eurohard Ø5/6 mm niquelado',source:EH,confirm:'cuál de los dos diámetros va en el lateral'},

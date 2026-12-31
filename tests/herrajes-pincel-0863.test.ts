@@ -6,6 +6,8 @@ import {planFurniture} from '../sketchup_offline/ui/hardwarePlacement';
 import type {HardwareStatus} from '../sketchup_offline/ui/hardwareState';
 import {cutPiece,project} from './fixtures/hardwareFixture';
 import {alacena,bajo,board,furnitureOf,place,placard} from './fixtures/armadoFixture';
+import {CASES,cajon} from './fixtures/cajonesFixture';
+import {RAIL_CASES,placardRieles} from './fixtures/rielesFixture';
 
 // bridge.ts se registra en window al importarse: acá alcanza con un objeto vacío.
 vi.hoisted(()=>{(globalThis as {window?:unknown}).window??={};});
@@ -63,12 +65,14 @@ const cases:[string,Furniture,HardwareSetups?][]=[
     [`cajones insertos ${where}`,confirmed(insertos(18,place[where])),{'IN/k/f1':{runner:'hidden'}}],[`cajones detrás de una puerta ${where}`,confirmed(insertos(60,place[where]))],
     [`lateral retirado ${where}`,confirmed(retirado(place[where])),{'RE/f1':{runner:'hidden'},'RE/p':{lift:true}}],
     [`rebatible con techo de dos tablas ${where}`,confirmed(dosTablas(place[where])),{'DT/p':{lift:true}}],
-    [`rebatible un pistón ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'left',pistonAt:[300,120]}}]]),
+    [`rebatible un pistón ${where}`,confirmed(rebatible(place[where])),{'RB/p':{lift:true,pistons:'left',pistonAt:[300,120]}}],
+    // 0.9.3: cajones armados de muchas maneras y un par de rieles por hueco.
+    ...(where==='recto'||where==='espejadoGirado'?[...CASES.map((c):typeof cases[number]=>[`${c.name} ${where}`,cajon(c,place[where])]),...RAIL_CASES.map((c):typeof cases[number]=>[`${c.name} ${where}`,placardRieles(c,place[where]),c.setups])]:[])]),
 ];
 const fixture=()=>cases.map(([name,f,setups])=>{
   const plan=planFurniture(f,rowsOf(f),{},{},undefined,setups),round=(n:number)=>Math.round(n*1e6)/1e6+0;
   return {name,furniture:f.id,...(setups?{setups}:{}),boxes:f.pieces.map(p=>{const box=bounds(p.mesh);return {id:p.id,name:p.name,min:box.min.toArray().map(round),max:box.max.toArray().map(round),matrix:p.transform.map(round)};}),
-    placements:plan.placements};
+    ...(plan.rails.length?{rails:plan.rails.map(({ids,issues})=>({ids,issues}))}:{}),...(plan.drawers.some(d=>d.issues.length)?{issues:Object.fromEntries(plan.drawers.map(d=>[d.pieceId,d.issues]))}:{}),placements:plan.placements};
 });
 
 describe('Herramienta Herrajes: el mismo cálculo que la ventana',()=>{
@@ -86,7 +90,8 @@ describe('Puerta corrediza elegida con la herramienta',()=>{
     const result=computeHardware({pieces:rows},[f],[],roles),of=(kind:string)=>result.lines.filter(line=>line.kind===kind).flatMap(line=>line.sources.flatMap(source=>source.ids));
     expect(of('hinge')).toEqual(['BM/p2']);expect(of('handle')).toEqual(['BM/p1','BM/p2']);
     expect(result.notes.join()).toContain('agregá a mano los carros, las guías y los topes');
-    expect(planFurniture(f,rows,{},roles).placements.map(item=>item.pieceId)).toEqual(['BM/p2','BM/p2']);
+    // 0.9.3: la ventana también pone los rieles.
+    expect(planFurniture(f,rows,{},roles).placements.map(item=>[item.pieceId,item.kind])).toEqual([['BM/p2','hinge'],['BM/p2','hinge'],['BM/p1','rail'],['BM/p1','rail']]);
   });
   it('vale también en una pieza sin nombre de puerta y se lee del modelo',()=>{
     const unnamed=rows.map(row=>({...row,name:'Tablero'}));

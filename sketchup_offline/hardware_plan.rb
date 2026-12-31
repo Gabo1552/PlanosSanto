@@ -53,11 +53,18 @@ module PlanosSanto
     PISTON_FORCES=PISTON_KG.keys.freeze
     LEAF={up_to:610,density:720,handle:0.2,thickest:45}.freeze
     CLOSES=%w[common soft].freeze
+    # 0.9.3: alto del dibujo de cada guía de corredizas, en mm. El pedido decía 30 y 26,5 «cm»: son milímetros. Igual que RAIL_TYPES de la ventana.
+    RAIL_TYPES={'closet'=>{height:30.0,name:'placard'},'office'=>{height:26.5,name:'oficina'}}.freeze
+    # Igual que OPENING de ui/slidingRails.ts, que dice qué es cada una.
+    OPENING={even:5,leaf:60,strip:30,apart:40,panel:40,board:60,reach:200,inset:20,least:18}.freeze
     # Lo que puede tener de espesor una puerta o un frente, con molduras y tirador.
     FRONT_DEPTH_MAX=80
     # Cuánto se mira detrás de un frente para saber de qué lado está el mueble.
     BODY_REACH=650
     DRAWER_BOX=/caj(?:[oó]n(?:es)?)?(?![\p{L}\p{N}])/i.freeze
+    # 0.9.3: «Divisor cajones», de más alto que cualquier caja, es un tablero del mueble (boxPiece de la ventana).
+    BOX_TALLEST=450
+    UPRIGHT=/(?<![\p{L}\p{N}])(?:divis(?:or(?:es)?|i[oó]n(?:es)?)|tabiques?|parantes?|montantes?)(?![\p{L}\p{N}])/i.freeze
     SLIDING=/(?<![\p{L}\p{N}])(?:corrediz[oa]s?|correderas?|deslizantes?)(?![\p{L}\p{N}])/i.freeze
     # Nombres que llevan herrajes, y los que además dicen qué parte de la hoja son («Puerta larguero»).
     NAMED=/(?<![\p{L}])(?:puertas?|ptas?|frentes?|ftes?|caj(?:[oó]n(?:es)?)?)(?![\p{L}])/i.freeze
@@ -271,6 +278,8 @@ module PlanosSanto
       names=boxes.to_h { |box| [box[:id],plain(box[:name])] }
       parts=parts_of(id,ranges,names,kind);front=union(ranges.values_at(*parts))
       others=ranges.reject { |other,_| parts.include?(other) }.values
+      # 0.9.3: la otra hoja de una corrediza, por delante o por detrás, no dice de qué lado está el mueble.
+      others=others.reject { |r| leaf_like?(r,front) } if kind=='sliding'
       sign=body_side(front,others) || (id.include?('/') && rest_side(front,others)) || (facing && dot(out,facing)<0 ? -1 : 1)
       if sign<0
         axes=axes_for(scale(out,-1.0));ranges=boxes.to_h { |box| [box[:id],range(box,axes)] };front=union(ranges.values_at(*parts))
@@ -278,9 +287,10 @@ module PlanosSanto
       raise ExportError,NOT_FLAT if size(front[:profundidad])>FRONT_DEPTH_MAX || size(front[:ancho])<80 || size(front[:alto])<(kind=='drawer' ? 60 : 100)
       lead=parts.max_by { |part| [size(ranges[part][:alto]).round,-parts.index(part)] }
       setup=setup_for(kind,setups.values_at(lead,*parts).compact.first || {},choice)
-      result=nil;list=scopes(id,furniture);inside=lambda { |scope| scope ? ranges.select { |other,_| other.start_with?("#{scope}/") } : around(front,ranges) }
+      result=nil;list=scopes(id,furniture);inside=lambda { |scope| scope ? ranges.select { |other,_| other.start_with?("#{scope}/") } : around(front,ranges,kind=='sliding') }
       # Un cajón armado en su propio grupo: los costados de la caja no son los laterales, están en el grupo de afuera.
-      if kind=='drawer' && (wide=list.find { |scope| scope && runner_faces(behind(front,panels(inside.call(scope),parts,names)),front,lead)[1] })
+      # 0.9.3: también si la caja está en otro grupo que el frente.
+      if kind=='drawer' && (wide=list.find { |scope| scope && boxed_in?(lead,parts,front,inside.call(scope),names,scope) })
         list=[wide]
       end
       list.each do |scope|
@@ -289,9 +299,11 @@ module PlanosSanto
               when 'door' then door(lead,parts,front,members,axes,names,side,(saved || {}).values_at(lead,*parts).compact.first,setup)
               when 'drawer' then drawer(lead,parts,front,members,axes,names,scope,setup)
               when 'piston' then lift(lead,parts,front,members,axes,names,setup)
-              else sliding(lead,parts,front,members,axes,names)
+              else sliding(parts,front,members,axes,names,setups,choice)
               end
         next unless found
+        # Entre el módulo de la hoja y el grupo de afuera, donde se ve más del hueco.
+        next if result && found[:seen] && found[:seen]<=result[:seen]
         result=found.merge(furniture:scope || id)
         break if found[:held]
       end
@@ -316,8 +328,9 @@ module PlanosSanto
       ids.length<2 ? [nil] : (1...ids.length).map { |count| ids.first(count).join('/') }.reverse
     end
     # Una pieza suelta en el modelo: lo que tiene pegado o detrás.
-    def around(front,ranges)
-      near={alto:50,ancho:50,profundidad:BODY_REACH}
+    # Alrededor de una corrediza, el hueco entero: es más ancho que la hoja (0.9.3).
+    def around(front,ranges,opening=false)
+      near=opening ? {alto:OPENING[:reach],ancho:HardwareModel::RAIL_MAX,profundidad:BODY_REACH} : {alto:50,ancho:50,profundidad:BODY_REACH}
       ranges.select { |_,r| AXES.all? { |axis| overlap([front[axis][0]-near[axis],front[axis][1]+near[axis]],r[axis])>0 } }
     end
 
@@ -332,9 +345,10 @@ module PlanosSanto
       row['heightMm']=height if height
       more.each { |key,value| row[key.to_s]=value unless value.nil? };row
     end
+    def box_piece?(name,r);name.match?(DRAWER_BOX) && !(size(r[:alto])>BOX_TALLEST && name.match?(UPRIGHT));end
     # Laterales y divisores del cuerpo; los de la caja del cajón quedan afuera.
     def panels(members,parts,names)
-      members.reject { |id,_| parts.include?(id) || names[id].match?(DRAWER_BOX) }
+      members.reject { |id,r| parts.include?(id) || box_piece?(names[id],r) }
              .select { |_,r| size(r[:ancho])<=SIDE_PANEL_MAX && size(r[:alto])>100 && size(r[:profundidad])>100 }
     end
 
@@ -421,19 +435,25 @@ module PlanosSanto
       {'left'=>left,'right'=>right}
     end
 
+    # En ese grupo están la caja del cajón y, a la distancia de una corredera, los laterales del mueble.
+    def boxed_in?(lead,parts,front,members,names,scope)
+      list=panels(members,parts,names);return true if runner_faces(behind(front,list),front,lead)[1]
+      box=drawer_box(lead,front,members,names,scope) or return false
+      faces=runner_faces(behind(front,list.reject { |_,r| in_box?(r,box) }),front,lead)[0]
+      !!faces && BOX_AIR.cover?(box[:left][:ancho][0]-faces[0][:ancho][1]) && BOX_AIR.cover?(faces[1][:ancho][0]-box[:right][:ancho][1])
+    end
     def drawer(lead,parts,front,members,axes,names,scope,setup={})
       type=RUNNER_TYPES.key?(setup['runner']) ? setup['runner'] : 'telescopic';rule=RUNNER_TYPES[type]
       low,high=runner_limits(size(front[:alto]),type);written=setup['height'];custom=written.is_a?(Numeric) && written.between?(low,high)
       lapsed=written && !custom ? ['cambió el frente y la altura escrita ya no sirve; va en la automática'] : []
       setup=setup.reject { |key,_| key=='height' && !custom }
       inner=front[:profundidad][0]
-      nested=scope && lead.rpartition('/').first!=scope
       # 0.8.66: una oculta va debajo de la caja: su altura sale de ahí.
-      found=drawer_box(lead,front,members,names,nested);box=found && found[:length]
+      found=drawer_box(lead,front,members,names,scope);box=found && found[:length]
       under=type=='hidden' && found ? round([[found[:left],found[:right]].map { |side| side[:alto][0] }.min-HIDDEN[:below]-front[:alto][0],0].max,1) : rule[:above]
       above=custom ? written.to_f : [under,high].min.to_f
       # 0.8.72: los costados de la caja no son laterales, salvo en un cajón suelto, sin mueble.
-      list=panels(members,parts,names);bodies=found ? list.reject { |_,r| r==found[:left] || r==found[:right] } : list
+      list=panels(members,parts,names);bodies=found ? list.reject { |_,r| in_box?(r,found) } : list
       faces=runner_faces(behind(front,bodies.empty? ? list : bodies),front,lead)[0]
       return nil unless faces
       sides=[faces[0][:ancho][1],faces[1][:ancho][0]]
@@ -473,28 +493,75 @@ module PlanosSanto
       found=boxed ? out : pick.call(mine+rest)
       [found,boxed]
     end
-    # La caja, por sus dos laterales: {length:,left:,right:} (drawerBox de la ventana).
-    def drawer_box(id,front,members,names,nested)
-      group="#{id.rpartition('/').first}/"
-      sides=members.reject { |other,_| other==id || !other.start_with?(group) }.filter_map do |other,r|
+    # La caja, por sus dos laterales: {length:,left:,right:} (drawerBox de la ventana). 0.9.3: se busca en el grupo del frente y
+    # después en los de afuera: por el nombre o por la forma, dos costados iguales con un fondo o una trasera entre los dos y el
+    # lugar de una corredera hasta el cuerpo, o solos en un grupo no más alto que el frente.
+    def drawer_box(id,front,members,names,scope)
+      root="#{scope}/";direct="#{id.rpartition('/').first}/";boards=members.reject { |other,_| other==id }
+      all=boards.filter_map do |other,r|
         next if size(r[:ancho])>BOX_SIDE_MAX || size(r[:profundidad])<100 || r[:profundidad][1]>front[:profundidad][1]+1 || r[:profundidad][1]<front[:profundidad][0]-BOX_GAP
         next if overlap(front[:alto],r[:alto])<size(r[:alto])*0.6 || r[:ancho][0]<front[:ancho][0]-BOX_SIDE_MAX || r[:ancho][1]>front[:ancho][1]+BOX_SIDE_MAX
-        {named:names[other].match?(DRAWER_BOX),left:middle(r[:ancho])<middle(front[:ancho]),length:size(r[:profundidad]),range:r}
+        {id:other,named:box_piece?(names[other],r),left:middle(r[:ancho])<middle(front[:ancho]),length:size(r[:profundidad]),range:r}
       end
       measure=lambda do |found|
-        # De cada lado, el más largo; entre iguales, el de más afuera.
+        # De cada lado, el más largo (un separador adentro del cajón es más corto); entre iguales, el de más afuera.
         left,right=[true,false].map do |side|
           own=found.select { |s| s[:left]==side };most=own.map { |s| s[:length] }.max
           own=own.select { |s| most-s[:length]<=0.5 };side ? own.min_by { |s| s[:range][:ancho][0] } : own.max_by { |s| s[:range][:ancho][1] }
         end
         left && right ? {length:[left[:length],right[:length]].min,left:left[:range],right:right[:range]} : nil
       end
-      measure.call(sides.select { |s| s[:named] }) || (nested ? measure.call(sides) : nil)
+      level=direct
+      while scope && level.length>=root.length && level.start_with?(root)
+        near=all.select { |s| s[:id].start_with?(level) }
+        found=measure.call(near.select { |s| s[:named] }) || shaped_box(near,boards,front,root,measure) || (level==direct && level.length>root.length ? measure.call(near) : nil)
+        return found if found
+        level="#{level.chomp('/').rpartition('/').first}/"
+      end
+      nil
+    end
+    # Dos costados que por su forma son los de una caja. Dos parantes debajo de un estante no lo son.
+    def shaped_box(near,boards,front,root,measure)
+      lefts,rights=near.partition { |s| s[:left] };pairs=[]
+      lefts.product(rights).each do |a,b|
+        p=a[:range];q=b[:range]
+        next unless %i[alto profundidad].all? { |axis| (0..1).all? { |i| (p[axis][i]-q[axis][i]).abs<=3 } }
+        between=[p[:ancho][1],q[:ancho][0]]
+        # Una pieza que va de un costado al otro, sin pasarse: el fondo, la trasera o el contrafrente.
+        next unless boards.any? do |id,r|
+          id!=a[:id] && id!=b[:id] && r[:ancho][0]>=p[:ancho][0]-1 && r[:ancho][1]<=q[:ancho][1]+1 && overlap(r[:ancho],between)>=size(between)*0.8 &&
+            r[:alto][0]>=p[:alto][0]-25 && r[:alto][1]<=p[:alto][1]+3 && r[:profundidad][0]>=p[:profundidad][0]-25 && r[:profundidad][1]<=p[:profundidad][1]+25
+        end
+        sure=aired?(a,-1,boards) && aired?(b,1,boards);group=shared_group(a[:id],b[:id])
+        whole=group.length>root.length && !sure ? union(boards.select { |id,_| id.start_with?(group) }.values) : nil
+        next unless sure || (whole && size(whole[:alto])<=size(front[:alto])+6)
+        pairs << [sure ? 0 : 1,-(q[:ancho][1]-p[:ancho][0]),pairs.length,a,b]
+      end
+      best=pairs.min_by { |pair| pair.first(3) };best && measure.call(best.last(2))
+    end
+    # De ese lado queda el lugar de una corredera hasta un tablero más alto que la caja.
+    def aired?(side,sign,boards)
+      own=side[:range]
+      boards.any? do |_,r|
+        air=sign<0 ? own[:ancho][0]-r[:ancho][1] : r[:ancho][0]-own[:ancho][1]
+        BOX_AIR.cover?(air) && size(r[:ancho])<=BOX_SIDE_MAX && size(r[:profundidad])>=100 && r[:alto][1]>=own[:alto][1]-1 && r[:alto][0]<=own[:alto][0]+1 &&
+          size(r[:alto])>size(own[:alto])+3 && overlap(r[:profundidad],own[:profundidad])>=side[:length]*0.5
+      end
+    end
+    def shared_group(a,b)
+      common=a.split('/').zip(b.split('/')).take_while { |x,y| x==y }.map(&:first)
+      common.pop if common.length==a.split('/').length
+      common.empty? ? '' : "#{common.join('/')}/"
+    end
+    # Un tablero de la caja o algo que está adentro de ella (un separador).
+    def in_box?(r,box)
+      r==box[:left] || r==box[:right] ||
+        (r[:ancho][0]>=box[:left][:ancho][1]-0.5 && r[:ancho][1]<=box[:right][:ancho][0]+0.5 && size(r[:alto])<=size(box[:left][:alto])+3)
     end
     # Lugar desde la cara interior del frente hasta el fondo (bodyRoom de la ventana).
     def body_room(parts,front,members,names)
       inner=front[:profundidad][0];center=middle(front[:ancho]);tall=size(front[:alto]);edge=size(front[:ancho])/2
-      body=members.reject { |id,_| parts.include?(id) || names[id].match?(DRAWER_BOX) }.values
+      body=members.reject { |id,r| parts.include?(id) || box_piece?(names[id],r) }.values
       upright=body.select { |r| size(r[:ancho])<=BOX_SIDE_MAX && overlap(front[:alto],r[:alto])>=tall*0.6 }
       side=lambda do |sign|
         near=lambda { |r| sign>0 ? r[:ancho][0]-center : center-r[:ancho][1] };far=lambda { |r| near.call(r)+size(r[:ancho]) }
@@ -515,17 +582,55 @@ module PlanosSanto
       inner-[left[1],right[1],*backs.map { |r| r[:profundidad][1] }].max
     end
 
-    # 0.8.64: un riel arriba y otro abajo de cada hoja, de su mismo ancho y en su profundidad: con dos o tres corredizas,
-    # cada una lleva los suyos. Los laterales del hueco solo dicen de qué mueble es la hoja.
-    def sliding(lead,parts,front,members,axes,names)
-      center=middle(front[:ancho]);depth=middle(front[:profundidad])
-      beside=panels(members,parts,names).values.select { |p| p[:profundidad][0]<depth && p[:profundidad][1]>depth && overlap(p[:alto],front[:alto])>=size(front[:alto])/2 }
-      held=beside.any? { |p| p[:ancho][1]<=center } && beside.any? { |p| p[:ancho][0]>=center }
-      length=round(size(front[:ancho]),0)
-      raise ExportError,"La hoja mide #{text(length)} mm de ancho: no sirve para un riel." unless length.between?(HardwareModel::RAIL_MIN,HardwareModel::RAIL_MAX)
-      x=axes[:ancho];y=scale(axes[:profundidad],-1)
-      {held:held,length:length,count:2,text:"Riel arriba y abajo de #{text(length)} mm",
-       placements:[['top',front[:alto][1]],['bottom',front[:alto][0]-HardwareModel::RAIL[:height]]].map { |side,alto| placement(lead,'rail',side,length,matrix(x,y,axes[:alto],point(axes,alto,front[:ancho][0],depth))) }}
+    # 0.9.3: un solo par de rieles por hueco, de lateral a lateral, contra el techo y sobre el piso donde corren las hojas: es
+    # el mismo se toque la hoja que se toque (railsAt de ui/slidingRails.ts). `replaces`: las piezas que corren ahí.
+    def sliding(parts,front,members,axes,names,setups,choice)
+      found=opening(front,parts,members,names);ids=[found[:lead],*found[:ids]]
+      type=choice['rail'] || ids.filter_map { |id| (setups[id] || {})['rail'] }.first;type='closet' unless RAIL_TYPES.key?(type)
+      length=round(size(found[:span]),1);height=RAIL_TYPES[type][:height]
+      raise ExportError,"El hueco mide #{text(length)} mm de ancho: no sirve para un riel." unless length.between?(HardwareModel::RAIL_MIN,HardwareModel::RAIL_MAX)
+      roof,floor,sides=found.values_at(:roof,:floor,:sides);width=round([size(found[:depth]),OPENING[:least]].max,1);issues=[]
+      issues << 'no encontré el techo: el riel de arriba va en el canto de la hoja' unless roof
+      issues << 'no encontré el piso: el riel de abajo va en el canto de la hoja' unless floor
+      issues << "no encontré #{sides[0] ? 'el lateral derecho' : sides[1] ? 'el lateral izquierdo' : 'los laterales'}: ahí el riel llega hasta la hoja" unless sides.all?
+      [['arriba',roof && roof-found[:top]],['abajo',floor && found[:bottom]-floor]].each do |where,room|
+        issues << "#{where} de la hoja quedan #{text([room,0].max)} mm y el riel mide #{text(height)}: faltan #{text(height-room)}" if room && room<height-0.05
+      end
+      x=axes[:ancho];y=scale(axes[:profundidad],-1);seen=[roof,floor,*sides].count { |part| part }
+      {held:seen==4,seen:seen,length:length,count:2,setup:{'rail'=>type},rail_lead:found[:lead],replaces:found[:ids],issues:issues,note:sentence(issues.first),
+       text:"Riel arriba y abajo de #{text(length)} mm, de #{RAIL_TYPES[type][:name]}",tip:"Riel arriba y abajo de #{text(length)} mm",detail:"De #{RAIL_TYPES[type][:name]}: #{text(height)} mm de alto",
+       placements:[['top',roof ? roof-height : found[:top]],['bottom',floor || found[:bottom]-height]].map { |side,alto| placement(found[:lead],'rail',side,length,matrix(x,y,axes[:alto],point(axes,alto,found[:span][0],middle(found[:depth]))),type:type,spec:spec('riel',type,length,width),widthMm:width) }}
+    end
+    def leaf_like?(r,front)
+      (0..1).all? { |i| (r[:alto][i]-front[:alto][i]).abs<=OPENING[:even] } && size(r[:profundidad])<=OPENING[:leaf] && size(r[:ancho])>=OPENING[:strip]
+    end
+    # El hueco de una hoja: slidingOpening de la ventana.
+    def opening(front,parts,members,names)
+      others=members.reject { |id,_| parts.include?(id) };near=others.select { |_,r| leaf_like?(r,front) }
+      join=lambda { |list| [list.map(&:first).min,list.map(&:last).max] }
+      # Las hojas vecinas, de una en otra: dos o tres, cada una en su canal.
+      depth=front[:profundidad];chain={}
+      loop do
+        following=near.select { |id,r| !chain.key?(id) && overlap(depth,r[:profundidad])>=-OPENING[:apart] };break if following.empty?
+        chain=chain.merge(following);depth=join.call([depth,*following.values.map { |r| r[:profundidad] }])
+      end
+      # Un divisor corta el hueco si llega hasta donde corren las hojas; si pasan por delante, el riel es corrido.
+      center=middle(front[:ancho]);band=depth;crossing=lambda { |r,range| overlap(r[:profundidad],range)>size(range)/2.0 }
+      walls=others.select do |id,r|
+        !chain.key?(id) && !box_piece?(names[id],r) && size(r[:ancho])<=OPENING[:panel] && size(r[:alto])>100 && size(r[:profundidad])>100 && crossing.call(r,band) && overlap(r[:alto],front[:alto])>=size(front[:alto])/2.0
+      end.values.map { |r| r[:ancho] }
+      left=walls.select { |w| middle(w)<center }.map(&:last).max;right=walls.select { |w| middle(w)>center }.map(&:first).min
+      runs=chain.select { |_,r| (left.nil? || middle(r[:ancho])>left) && (right.nil? || middle(r[:ancho])<right) };all=[front,*runs.values]
+      wide,tall,depth=%i[ancho alto profundidad].map { |axis| join.call(all.map { |r| r[axis] }) };span=[left || wide[0],right || wide[1]];bottom,top=tall
+      lying=others.select { |id,r| !runs.key?(id) && size(r[:alto])<=OPENING[:board] && crossing.call(r,depth) && overlap(r[:ancho],span)>0 }.values
+      # La cara más cercana que tapa medio hueco o más; puede ser de varias tablas al mismo nivel.
+      nearest=lambda do |faces|
+        faces=faces.select { |at,_| at.between?(-OPENING[:inset],OPENING[:reach]) }.sort_by(&:first)
+        (faces.find { |at,_| faces.select { |other,_| (other-at).abs<=1 }.sum { |_,r| overlap(r[:ancho],span) }>=size(span)/2.0 } || []).first
+      end
+      up=nearest.call(lying.map { |r| [r[:alto][0]-top,r] });down=nearest.call(lying.map { |r| [bottom-r[:alto][1],r] })
+      aligned=parts.select { |id| members[id] && leaf_like?(members[id],front) }+runs.keys
+      {ids:(parts+runs.keys).uniq.sort,lead:(aligned.empty? ? parts : aligned).min,span:span,depth:depth,top:top,bottom:bottom,roof:up && top+up,floor:down && bottom-down,sides:[!left.nil?,!right.nil?]}
     end
 
     # 0.9.3 · Un perfil LED en la cara de abajo (o de arriba) de UNA pieza acostada, de todo el ancho que queda libre: lo que toca

@@ -13,18 +13,29 @@ class HardwarePlanTest < Minitest::Test
   def box(id,name,size,at);{id:id,name:name,min:[0,0,0],max:size,matrix:I+at.map(&:to_f)+[1.0]};end
   def boxes(row);row['boxes'].map { |b| {id:b['id'],name:b['name'],min:b['min'],max:b['max'],matrix:b['matrix']} };end
   def assert_same(expected,actual,label)
-    key=->(p) { [p['kind'],%w[runner piston].include?(p['kind']) ? p['side'] : p['heightMm'] || p['matrix'][12,3].map { |n| n.round(1) }].flatten }
+    key=->(p) { [p['kind'],%w[runner piston rail].include?(p['kind']) ? p['side'] : p['heightMm'] || p['matrix'][12,3].map { |n| n.round(1) }].flatten }
     a=expected.sort_by(&key);b=actual.sort_by(&key)
-    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec') },label
+    assert_equal a.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec','widthMm') },b.map { |p| p.slice('pieceId','kind','side','lengthMm','heightMm','codo','type','spec','widthMm') },label
     a.zip(b).each { |x,y| x['matrix'].zip(y['matrix']).each { |m,n| assert_in_delta m,n,0.02,label } }
   end
   def test_every_door_and_drawer_gets_what_the_window_would_place
     CASES.each do |row|
       row['placements'].group_by { |p| p['pieceId'] }.each do |id,expected|
         setups=row['setups'] || {}
+        # 0.9.3: el mismo par se toque la hoja que se toque.
+        if expected[0]['kind']=='rail'
+          own=row['rails'].find { |rail| rail['ids'].include?(id) }
+          own['ids'].product([row['furniture'],nil]).each do |leaf,f|
+            plan=P.build('sliding',leaf,boxes(row),furniture:f,setups:setups);label="#{row['name']} #{leaf} #{f.inspect}"
+            assert_same expected,plan[:placements],label
+            assert_equal own.values_at('ids','issues'),plan.values_at(:replaces,:issues),label
+          end
+          next
+        end
         kind=expected[0]['kind']=='runner' ? 'drawer' : (setups[id] || {})['lift'] ? 'piston' : 'door'
         # Con el mueble de la guía y sin conocerlo: el frente y el lado salen solos.
         [row['furniture'],nil].each { |f| assert_same expected,P.build(kind,id,boxes(row),furniture:f,setups:setups)[:placements],"#{row['name']} #{id} #{f.inspect}" }
+        assert_equal row['issues'][id],P.build(kind,id,boxes(row),furniture:row['furniture'],setups:setups)[:issues],"#{row['name']} #{id}" if row['issues'] && kind=='drawer'
       end
     end
   end
@@ -61,37 +72,38 @@ class HardwarePlanTest < Minitest::Test
     pair=[box('9/7/1','Puerta',[297,18,716],[2,-18,2]),box('9/7/2','Puerta',[297,18,716],[299,-18,2])]
     assert_equal ['9/7/1'],P.build('door','9/7/1',body+pair)[:parts]
   end
-  def test_sliding_gets_a_rail_above_and_below_as_wide_as_the_leaf
-    leaf=box('9/4','Puerta corrediza',[300,18,680],[18,20,20])
-    plan=P.build('sliding','9/4',body+[leaf])
-    assert_equal 'Riel arriba y abajo de 300 mm',plan[:text]
-    assert_equal [['top',300,[18.0,29.0,700.0]],['bottom',300,[18.0,29.0,10.0]]],plan[:placements].map { |p| [p['side'],p['lengthMm'],p['matrix'][12,3]] }
-    # Por delante del cuerpo, igual.
+  # 0.9.3: antes, del ancho de cada hoja; ahora, un par por hueco, de lateral a lateral, contra el techo y sobre el piso.
+  ENDS=lambda { |t| [t.box('9/90','Piso',[564,560,18],[18,0,0]),t.box('9/91','Techo',[564,560,18],[18,0,702])] }
+  def test_sliding_gets_the_rails_of_the_whole_opening
+    leaf=box('9/4','Puerta corrediza',[300,18,620],[18,20,50])
+    plan=P.build('sliding','9/4',body+ENDS.call(self)+[leaf])
+    assert_equal ['Riel arriba y abajo de 564 mm, de placard',nil,{'rail'=>'closet'}],plan.values_at(:text,:note,:setup)
+    assert_equal [['top',564,[18.0,29.0,672.0]],['bottom',564,[18.0,29.0,18.0]]],plan[:placements].map { |p| [p['side'],p['lengthMm'],p['matrix'][12,3]] }
+    office=P.build('sliding','9/4',body+ENDS.call(self)+[leaf],setups:{'9/4'=>{'rail'=>'office'}})
+    assert_equal [675.5,'office'],[office[:placements][0]['matrix'][14],office[:placements][0]['type']]
+    assert_equal 'closet',P.build('sliding','9/4',body+ENDS.call(self)+[leaf],setups:{'9/4'=>{'rail'=>'office'}},choice:{'rail'=>'closet'})[:setup]['rail']
+    # Sin techo ni piso, en los cantos de la hoja y dicho; por delante del cuerpo, tampoco hay laterales.
+    bare=P.build('sliding','9/4',body+[leaf])
+    assert_equal ['No encontré el techo: el riel de arriba va en el canto de la hoja.',[670.0,20.0]],[bare[:note],bare[:placements].map { |p| p['matrix'][14] }]
     front=P.build('sliding','9/4',body+[box('9/4','Hoja',[320,18,700],[0,-25,10])])
-    assert_equal [320,0.0],[front[:length],front[:placements][0]['matrix'][12]]
+    assert_equal [320,0.0,3],[front[:length],front[:placements][0]['matrix'][12],front[:issues].length]
     assert_match(/elegí Corrediza/,assert_raises(PlanosSanto::ExportError) { P.build('door','9/4',body+[leaf]) }.message)
   end
-  # 0.8.64: dos o tres hojas, cada una con sus rieles de su ancho, sueltas o juntas en un grupo, cerradas o abiertas.
-  def test_two_or_three_sliding_leaves_get_their_own_rails
+  # 0.8.64: dos o tres hojas, sueltas o juntas en un grupo, cerradas o abiertas. 0.9.3: un solo par para todas, que las cubre.
+  def test_two_or_three_sliding_leaves_share_one_pair_of_rails
     [2,3].each do |count|
       width=(564+(count-1)*30)/count
       ['9/','9/8/'].each do |group|
         ['Puerta corrediza','Hoja'].each do |name|
           [0,18].each do |gap| # 0: las hojas se tocan
-            leaves=lambda { |step| Array.new(count) { |i| box("#{group}5#{i}",name,[width,18,680],[18+i*step,(i.odd? ? 38+gap : 20),20]) } }
-            closed=leaves.call(width-30);open_=leaves.call(40)
-            [closed,open_].each do |list|
-              rails=list.map { |leaf| P.build('sliding',leaf[:id],body+list) }
+            leaves=lambda { |step| Array.new(count) { |i| box("#{group}5#{i}",name,[width,18,620],[18+i*step,(i.odd? ? 38+gap : 20),50]) } }
+            [leaves.call(width-30),leaves.call(40)].each do |list|
+              rails=list.map { |leaf| P.build('sliding',leaf[:id],body+ENDS.call(self)+list) }
               label="#{count} hojas, #{group}#{name}, luz #{gap}"
               assert_equal [1]*count,rails.map { |r| r[:parts].length },label
-              assert_equal [width]*count,rails.map { |r| r[:length] },label
-              # Desde y hasta dónde va, sin importar de qué punta se dibuja.
-              spans=rails.map { |r| r[:placements].map { |p| [p['matrix'][12],p['matrix'][12]+p['matrix'][0]*p['lengthMm']].sort }.uniq }
-              assert_equal list.map { |leaf| [[leaf[:matrix][12],leaf[:matrix][12]+width]] },spans,label
-              assert_equal ['9'],rails.map { |r| r[:furniture] }.uniq,label
-              # El riel mide lo que la hoja de espesor: el de una hoja no pisa el de la vecina.
-              depths=rails.map { |r| r[:placements][0]['matrix'][13] }.uniq
-              assert (depths[0]-depths[1]).abs>=2*PlanosSanto::HardwareModel::RAIL[:half]-0.01,label
+              assert_equal 1,rails.map { |r| r[:placements] }.uniq.length,label
+              assert_equal [["#{group}50",564,36.0+gap]]*2,rails[0][:placements].map { |p| p.values_at('pieceId','lengthMm','widthMm') },label
+              assert_equal [['9',list.map { |leaf| leaf[:id] },[]]],rails.map { |r| r.values_at(:furniture,:replaces,:issues) }.uniq,label
             end
           end
         end
@@ -99,8 +111,8 @@ class HardwarePlanTest < Minitest::Test
     end
     # Dos placas pegadas siguen siendo una sola hoja.
     thick=[box('9/8/1','Placa',[400,18,680],[18,20,20]),box('9/8/2','Placa',[400,18,680],[18,38,20])]
-    assert_equal [2,400],P.build('sliding','9/8/1',body+thick).then { |r| [r[:parts].length,r[:length]] }
-    assert_match(/no sirve para un riel/,refused('sliding',box('9/4','Hoja',[90,18,680],[18,20,20])))
+    assert_equal [2,564,36.0],P.build('sliding','9/8/1',body+thick).then { |r| [r[:parts].length,r[:length],r[:placements][0]['widthMm']] }
+    assert_match(/no sirve para un riel/,refused('sliding',box('9/4','Hoja',[90,18,680],[18,20,20]),[box('9/2','Lateral',[18,560,720],[112,0,0])]))
   end
   # 0.8.66: codo según cuánto tapa la puerta del lateral, y según el lado elegido.
   def test_the_elbow_follows_the_overlay

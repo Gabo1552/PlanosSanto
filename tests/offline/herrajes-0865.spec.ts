@@ -66,7 +66,7 @@ const settled=async(page:Page,info:{outputPath:(name:string)=>string},name:strin
 
 test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',async({page},info)=>{
  await boot(page,info.outputDir,mueble,read);await front(page);await rail(page,'Herrajes').click();
- const view=page.locator('section.hardware'),drawers=view.locator('[data-drawer]'),first=drawers.nth(0),names=view.locator('.is-calculated .hardware-name'),stale=view.getByText('Cambió un codo, una corredera o un pistón: volvé a colocar.');
+ const view=page.locator('section.hardware'),drawers=view.locator('[data-drawer]'),first=drawers.nth(0),names=view.locator('.is-calculated .hardware-name'),stale=view.getByText('Cambió un codo, una corredera, un riel o un pistón: volvé a colocar.');
  await expect(drawers).toHaveCount(2);await expect(first).toContainText('Altura: 30 mm (automática)');
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 4 correderas');await expect(stale).toHaveCount(0);
  await first.getByLabel(/^Tipo de corredera/).selectOption('hidden');await expect(stale).toBeVisible();await expect(first).toContainText('Altura: 10 mm (automática)');
@@ -105,5 +105,5 @@ test('una puerta que abre hacia arriba lleva pistones y se puede volver atrás',
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras, 4 correderas y 1 pistón');
  expect(sent.filter(p=>p.pieceId==='MU/p').map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left']]);
  await door.getByRole('radio',{name:/^Derecha/}).check();await expect(door).toContainText('Alturas: ');await expect(door.getByRole('radio',{name:/^Derecha/})).toBeChecked();expect(setups).toEqual({});
- await expect(view.getByText('Cambió un codo, una corredera o un pistón: volvé a colocar.')).toBeVisible();
+ await expect(view.getByText('Cambió un codo, una corredera, un riel o un pistón: volvé a colocar.')).toBeVisible();
 });
