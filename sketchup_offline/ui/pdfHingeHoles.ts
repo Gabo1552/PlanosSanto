@@ -87,7 +87,8 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   }
   const marked=(id:string,place:(x:number,y:number)=>[number,number]):Pick<Board,'marks'|'notes'>=>{
     const found=own.get(id);if(!found?.notes.length)return {};
-    const at=(lock?:true)=>([x,y]:[number,number]):Mark=>{const [front,height]=place(x,y).map(v=>Number(v.toFixed(1)));return {front,height,...(lock?{lock}:{})};};
+    // Las bisagras de esa puerta están dichas mirando el mueble de frente.
+    const at=(lock?:true)=>([x,y]:[number,number]):Mark=>{const [front,height]=place(found.leaf.back?found.leaf.widthMm-x:x,y).map(v=>Number(v.toFixed(1)));return {front,height,...(lock?{lock}:{})};};
     return {marks:[...found.points.map(at()),...(found.leaf.lock?[at(true)([found.leaf.lock.x,found.leaf.lock.y])]:[])].sort((a,b)=>a.height-b.height||a.front-b.front),notes:found.notes};
   };
   const cups=doors.map((d):Board=>({kind:'door',id:d.pieceId,side:d.side,codo:d.codo,width:d.widthMm,height:d.heightMm,edge:'BISAGRAS',

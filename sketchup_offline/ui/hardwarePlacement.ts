@@ -7,7 +7,7 @@ import {bounds,plainMm,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
 import {handleHoles,handleLimits,handleSpot,hungName,lockLimits,lockSpot,type HandleChoice,type HandleColor,type HandlePlace,type HandleSpot,type Leaf,type LeafKind} from './handles';
-import {HARDWARE_RULES,bodyPanels,bodyRoom,computeHardware,doorOf,drawerBox,handleName,hingeCount,hingeSideOf,leafSize,openingOf,pistonLoad,roofBoards,roofOf,setupOf,topBoards,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
+import {HARDWARE_RULES,bodyPanels,bodyRoom,computeHardware,doorOf,drawerBox,facing,handleName,hingeCount,hingeSideOf,leafSize,openingOf,pistonLoad,roofBoards,roofOf,setupOf,topBoards,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
 import {drawerSpecs,type DrawerSpecs,type RunnerRule} from './drawerSpecs';
 import {openingRail,railsAt,type RailType} from './slidingRails';
 
@@ -69,7 +69,7 @@ export type DrawerRunner={pieceId:string;name:string;code:string;type:RunnerType
 export type LiftDoor={pieceId:string;name:string;code:string;hinges:number;pistons:PistonSides;at:[number,number]|null;custom:boolean;heightMm:number;codo:HingeElbow|null;codoAuto:HingeElbow|null;issues:string[];/** 0.8.67: lo que pesa y la fuerza que lleva cada pistón. */load:PistonLoad;/** 0.8.70: como en `DoorHinges`. */leftMm:number;bottomMm:number;holes:LiftHoles;parts?:string[]};
 /** 0.9.3: el tirador y la cerradura de una puerta o un frente, en milímetros desde su costado izquierdo y su canto de abajo, vista de frente.
  * `holes`: los agujeros del tirador. `drawn`: ya hay uno dibujado como pieza; no se pone otro. */
-export type LeafHandle={pieceId:string;name:string;code:string;leaf:LeafKind;widthMm:number;heightMm:number;leftMm:number;bottomMm:number;handle?:HandleSpot&{place:HandlePlace|undefined;holes:[number,number][];limits:[number,number]};lock?:HandleSpot&{limits:[number,number]};drawn?:true;parts?:string[]};
+export type LeafHandle={pieceId:string;name:string;code:string;leaf:LeafKind;widthMm:number;heightMm:number;leftMm:number;bottomMm:number;handle?:HandleSpot&{place:HandlePlace|undefined;holes:[number,number][];limits:[number,number]};lock?:HandleSpot&{limits:[number,number]};drawn?:true;/** Mira para atrás: su izquierda es la derecha del mueble visto de frente. */back?:true;parts?:string[]};
 /** 0.9.3: los rieles de un hueco de corredizas: `leaves`, sus hojas con código o nombre. */
 export type SlidingRails={pieceId:string;ids:string[];leaves:string[];type:RailType;lengthMm:number;issues:string[]};
 export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];drawers:DrawerRunner[];lifts:LiftDoor[];/** 0.9.3 */rails:SlidingRails[];handles:LeafHandle[];notes:string[]};
@@ -102,6 +102,32 @@ function point(envelope:Envelope,alto:number,ancho:number,profundidad:number){
   const {axes}=envelope;
   return new Vector3().addScaledVector(axes.alto,alto).addScaledVector(axes.ancho,ancho).addScaledVector(axes.profundidad,profundidad);
 }
+/** 0.9.3: el mueble mirado de atrás o de costado, con la izquierda y la derecha de quien mira de ese lado. */
+type Turn='front'|'back'|'right'|'left';
+function turned(envelope:Envelope,turn:Turn):Envelope{
+  if(turn==='front')return envelope;
+  const {axes:{alto,ancho,profundidad},min,max,size}=envelope,back=(v:Vector3)=>v.clone().negate();
+  const make=(across:'ancho'|'profundidad',flipAcross:boolean,out:'ancho'|'profundidad',flipOut:boolean):Envelope=>{
+    const span=(axis:'ancho'|'profundidad',flip:boolean)=>flip?[-max[axis],-min[axis]]:[min[axis],max[axis]],a=span(across,flipAcross),o=span(out,flipOut),own={ancho,profundidad};
+    return {axes:{alto,ancho:flipAcross?back(own[across]):own[across],profundidad:flipOut?back(own[out]):own[out]},min:{alto:min.alto,ancho:a[0],profundidad:o[0]},max:{alto:max.alto,ancho:a[1],profundidad:o[1]},size:{alto:size.alto,ancho:size[across],profundidad:size[out]}};
+  };
+  return turn==='back'?make('ancho',true,'profundidad',true):turn==='right'?make('profundidad',true,'ancho',false):make('profundidad',false,'ancho',true);
+}
+/** Hacia dónde mira una hoja: del lado contrario a donde tiene el cuerpo, como `body_side` y `rest_side` de hardware_plan.rb. null: en diagonal. */
+function turnOf(envelope:Envelope,f:Furniture,parts:readonly string[],isFront:(id:string)=>boolean):Turn|null{
+  const look=facing(f,parts[0]);if(look==='oblique')return null;
+  const [one,other]:[Turn,Turn]=look==='side'?['right','left']:['front','back'],own=turned(envelope,one),r=unionRanges(parts.map(id=>ranges(own,f,id)));if(!r)return one;
+  // Las demás puertas y frentes no dicen de qué lado está el cuerpo: en una isla están enfrente, y un cajón interior tiene la puerta adelante.
+  const body=f.pieces.flatMap(p=>parts.includes(p.id)||isFront(p.id)?[]:[ranges(own,f,p.id)!]),[inner,outer]=r.profundidad,over=(a:readonly number[],b:readonly number[])=>Math.max(Math.min(a[1],b[1])-Math.max(a[0],b[0]),0);
+  let behind=0,before=0;
+  for(const p of body){
+    const area=over([r.alto[0]-30,r.alto[1]+30],p.alto)*over([r.ancho[0]-30,r.ancho[1]+30],p.ancho);
+    behind+=area*over([inner-BODY_REACH,inner],p.profundidad);before+=area*over([outer,outer+BODY_REACH],p.profundidad);
+  }
+  if(Math.max(behind,before)<=1)behind=body.reduce((sum,p)=>sum+(inner+outer-p.profundidad[0]-p.profundidad[1])*AXES.reduce((size,axis)=>size*(p[axis][1]-p[axis][0]),1),0);
+  return behind>=before?one:other;
+}
+const BODY_REACH=650;
 function matrix(x:Vector3,y:Vector3,z:Vector3,origin:Vector3):number[]{
   return new Matrix4().makeBasis(x,y,z).setPosition(origin).toArray().map((value,index)=>round(value,index>=12&&index<=14?2:6));
 }
@@ -343,25 +369,31 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
   // Con el tirador de la obra dicho van todas las puertas y frentes, también las que no llevan nada: en la ventana se les puede sumar.
   for(const source of all)for(const id of source.ids)fronts.set(id,{row:source.piece,parts:source.parts?.[id]});
   for(const line of lines)if(line.kind==='lock'||(line.kind==='handle'&&handles))for(const source of line.sources)for(const id of source.ids)fronts.set(id,{row:source.piece,parts:source.parts?.[id],...fronts.get(id),[line.kind]:true});
+  const leafPieces=new Set([...fronts].flatMap(([id,{parts}])=>parts||[id])),isFront=(id:string)=>leafPieces.has(id),panelsFrom=(view:Envelope)=>f.pieces.flatMap(p=>isFront(p.id)?[]:[{r:ranges(view,f,p.id)!}]).filter(({r})=>r.ancho[1]-r.ancho[0]<=HARDWARE_RULES.boxSideMaxMm);
   for(const [id,{row,parts,...has}] of listed(fronts)){
-    const r=unionRanges((parts||[id]).map(part=>ranges(envelope,f,part)));if(!r)continue;
-    const setup=setupOf(setups,id,parts),name=parts?doorOf(parts):row.name,width=r.ancho[1]-r.ancho[0],height=r.alto[1]-r.alto[0],outer=r.profundidad[1];
-    const kind:LeafKind=drawers.has(id)?'drawer':!doors.has(id)?'sliding':setup.lift?'lift':'door',hinged=plan.doors.find(door=>door.pieceId===id)?.side;
+    // Una isla o una península tiene frentes que no miran al frente marcado: cada uno se mide desde su propio lado de afuera.
+    const name=parts?doorOf(parts):row.name,turn=turnOf(envelope,f,parts||[id],isFront);
+    if(!turn){if(has.handle||has.lock)plan.notes.push(`${name} (${plan.furnitureName}): está en diagonal; su tirador o su cerradura no se coloca. Ponelo con Poner tocando.`);continue;}
+    const view=turned(envelope,turn),r=unionRanges((parts||[id]).map(part=>ranges(view,f,part))),marked=unionRanges((parts||[id]).map(part=>ranges(envelope,f,part)));if(!r||!marked)continue;
+    const setup=setupOf(setups,id,parts),width=r.ancho[1]-r.ancho[0],height=r.alto[1]-r.alto[0],outer=r.profundidad[1];
+    const kind:LeafKind=drawers.has(id)?'drawer':!doors.has(id)?'sliding':setup.lift?'lift':'door',seen=plan.doors.find(door=>door.pieceId===id)?.side,middleOf=(view.min.ancho+view.max.ancho)/2;
+    // El lado de las bisagras está dicho mirando el mueble de frente: desde atrás es el otro. En un costado se busca de nuevo.
+    const hinged:HingeSide|undefined=!seen||turn==='front'?seen:turn==='back'?seen==='left'?'right':'left':hingeSideOf(r,panelsFrom(view),middleOf).side;
     // La corrediza se agarra del costado que queda hacia la punta del mueble.
-    const free:HingeSide=kind==='door'?hinged==='left'?'right':'left':(r.ancho[0]+r.ancho[1])/2>middle+1?'right':'left';
+    const free:HingeSide=kind==='door'?hinged==='left'?'right':'left':(r.ancho[0]+r.ancho[1])/2>middleOf+1?'right':'left';
     const leaf:Leaf={kind,width,height,z:r.alto[0],free,hung:hungName(plan.furnitureName)},centers=handles?.centers??0,color=handles?.color??'negro';
     // Un tirador que ya está dibujado como pieza delante de la puerta no se repite.
     const drawn=!!has.handle&&f.pieces.some(p=>{
       if((parts||[id]).includes(p.id)||!handleName(rawName(p.id)))return false;
-      const own=ranges(envelope,f,p.id)!;return Math.min(own.alto[1],r.alto[1])-Math.max(own.alto[0],r.alto[0])>1&&Math.min(own.ancho[1],r.ancho[1])-Math.max(own.ancho[0],r.ancho[0])>1&&own.profundidad[1]>r.profundidad[0]&&own.profundidad[0]<outer+60;
+      const own=ranges(view,f,p.id)!;return Math.min(own.alto[1],r.alto[1])-Math.max(own.alto[0],r.alto[0])>1&&Math.min(own.ancho[1],r.ancho[1])-Math.max(own.ancho[0],r.ancho[0])>1&&own.profundidad[1]>r.profundidad[0]&&own.profundidad[0]<outer+60;
     });
     const spot=has.handle&&!drawn?handleSpot(leaf,centers,setup.handle):undefined,lock=has.lock?lockSpot(leaf,setup.lock!,spot?{...spot,centers}:null):undefined;
     if(drawn)plan.notes.push(`${name} (${plan.furnitureName}): ya tiene un tirador dibujado; no se coloca otro.`);
-    plan.handles.push({pieceId:id,name,code:codeOf(row,id),leaf:kind,widthMm:round(width,1),heightMm:round(height,1),leftMm:round(r.ancho[0]-envelope.min.ancho,1),bottomMm:round(r.alto[0]-envelope.min.alto,1),
-      ...(spot?{handle:{...spot,place:setup.handle,holes:handleHoles(spot,centers),limits:handleLimits(leaf,centers)}}:{}),...(lock?{lock:{...lock,limits:lockLimits(height)}}:{}),...(drawn?{drawn}:{}),...(parts?{parts}:{})});
+    plan.handles.push({pieceId:id,name,code:codeOf(row,id),leaf:kind,widthMm:round(width,1),heightMm:round(height,1),leftMm:round(marked.ancho[0]-envelope.min.ancho,1),bottomMm:round(r.alto[0]-envelope.min.alto,1),
+      ...(spot?{handle:{...spot,place:setup.handle,holes:handleHoles(spot,centers),limits:handleLimits(leaf,centers)}}:{}),...(lock?{lock:{...lock,limits:lockLimits(height)}}:{}),...(drawn?{drawn}:{}),...(turn==='back'?{back:true as const}:{}),...(parts?{parts}:{})});
     const put=(kind:'handle'|'lock',at:HandleSpot,lengthMm:number|null,more:Partial<HardwarePlacement>)=>{
-      const along=kind==='handle'&&at.vertical?axes.alto:axes.ancho;
-      plan.placements.push({pieceId:id,kind,side:Math.abs(at.x-width/2)<.5?'center':at.x<width/2?'left':'right',lengthMm,matrix:matrix(along,axes.profundidad,along.clone().cross(axes.profundidad),point(envelope,r.alto[0]+at.y,r.ancho[0]+at.x,outer)),...more});
+      const {axes}=view,along=kind==='handle'&&at.vertical?axes.alto:axes.ancho;
+      plan.placements.push({pieceId:id,kind,side:Math.abs(at.x-width/2)<.5?'center':at.x<width/2?'left':'right',lengthMm,matrix:matrix(along,axes.profundidad,along.clone().cross(axes.profundidad),point(view,r.alto[0]+at.y,r.ancho[0]+at.x,outer)),...more});
     };
     if(spot)put('handle',spot,centers,{type:color,spec:spec(centers,color,spotSpec(spot))});
     if(lock)put('lock',lock,null,{spec:spec(spotSpec(lock))});

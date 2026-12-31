@@ -392,7 +392,7 @@ export function topBoards<R extends Ranges>(door:Ranges,others:readonly R[]):R[]
   return others.filter(p=>p.alto[1]-p.alto[0]<=thin&&Math.abs(p.alto[1]-top)<=HINGE_REACH+thin&&p.profundidad[1]>=inner-HINGE_SETBACK&&across(door,p)>0);
 }
 /** Hacia dónde mira un tablero: al frente marcado o a su contrario (`front`), a un costado o en diagonal. */
-function facing(f:Furniture,id:string):'front'|'side'|'oblique'{
+export function facing(f:Furniture,id:string):'front'|'side'|'oblique'{
   const envelope=furnitureEnvelope(f),piece=f.pieces.find(p=>p.id===id);if(!envelope||!piece)return 'front';
   const box=bounds(piece.mesh),{elements:e}=new Matrix4().fromArray(piece.transform),size=[box.max.x-box.min.x,box.max.y-box.min.y,box.max.z-box.min.z];
   const normal=size.map((length,i)=>new Vector3(e[i*4],e[i*4+1],e[i*4+2]).multiplyScalar(length)).sort((a,b)=>a.length()-b.length())[0];

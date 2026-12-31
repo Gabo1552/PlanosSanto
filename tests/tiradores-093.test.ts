@@ -34,11 +34,18 @@ const mixto=(transform=place.recto)=>body('MX','Mixto',0,1600,[
 const alta=(transform=place.recto)=>body('AT','Módulo de cocina',1400,700,[board('AT/p','Puerta',[596,18,696],[2,-18,1402])],transform);
 const corrediza=(transform=place.recto)=>body('CZ','Placard',0,2000,[board('CZ/p1','Puerta corrediza',[320,18,1900],[18,20,50]),board('CZ/p2','Puerta corrediza',[320,18,1900],[262,45,50])],transform);
 
+/** Isla con un cajón y una puerta de cada lado y un frente en cada costado. */
+const isla=(transform=place.recto)=>confirmed(furnitureOf('IS','Isla',[
+  board('IS/a','Lateral',[18,900,720],[0,0,0]),board('IS/b','Lateral',[18,900,720],[882,0,0]),board('IS/s','Piso',[864,900,18],[18,0,0]),board('IS/m','Mesada',[1000,1000,25],[-50,-50,720]),board('IS/d','Divisor',[864,18,684],[18,560,18]),
+  board('IS/f1','Frente cajón',[896,18,200],[2,-18,500]),board('IS/p1','Puerta',[446,18,480],[2,-18,2]),
+  board('IS/f2','Frente cajón',[896,18,200],[2,900,500]),board('IS/p2','Puerta',[446,18,480],[2,900,2]),
+  board('IS/f3','Frente cajón',[18,400,200],[900,10,300]),board('IS/f4','Frente cajón',[18,400,200],[-18,10,300])],transform));
 const cases:[string,Furniture,HandleChoice,HardwareSetups?][]=(['recto','girado','espejado','espejadoGirado'] as const).flatMap((where):[string,Furniture,HandleChoice,HardwareSetups?][]=>[
   [`bajo ${where}`,confirmed(bajo(place[where])),choice()],
   [`placard ${where}`,confirmed(placard(place[where])),choice({centers:160,color:'aluminio'})],
   [`alacena ${where}`,confirmed(alacena(place[where])),choice({centers:0})],
   [`mixto ${where}`,mixto(place[where]),choice(),{'MX/p0':{lift:true,lock:true},'MX/f0':{lock:true},'MX/f1':{lock:true},'MX/p3':{handle:'bottom',lock:true}}],
+  [`isla ${where}`,isla(place[where]),choice(),{'IS/f2':{lock:true},'IS/p2':{lock:true}}],
   [`alta por la altura ${where}`,alta(place[where]),choice()],
   [`corrediza ${where}`,corrediza(place[where]),choice(),{'CZ/p1':{lock:true},'CZ/p2':{lock:300}}],
   [`a mano ${where}`,confirmed(bajo(place[where])),choice({centers:96}),{'BM/p1':{handle:400,lock:true},'BM/p2':{handle:'bottom',lock:120}}],
@@ -49,6 +56,18 @@ const fixture=()=>cases.map(([name,f,handles,setups={}])=>{
   const round=(n:number)=>Math.round(n*1e6)/1e6+0;
   return {name,furniture:f.id,furnitureName:f.name,centers:handles.centers,color:handles.color,setups,boxes:f.pieces.map(p=>{const box=bounds(p.mesh);return {id:p.id,name:p.name,min:box.min.toArray().map(round),max:box.max.toArray().map(round),matrix:p.transform.map(round)};}),
     placements:only(['handle','lock'],f,handles,setups)};
+});
+
+describe('Tiradores: frentes que no miran al frente del mueble',()=>{
+  const put=(setups:HardwareSetups={})=>Object.fromEntries(only(['handle','lock'],isla(),choice(),setups).map(p=>[`${p.pieceId} ${p.kind}`,{at:p.matrix.slice(12,15),out:p.matrix.slice(4,7)}]));
+  it('isla y costados: sobre la cara de afuera, a la medida de quien lo mira de ese lado',()=>{
+    const all=put({'IS/f2':{lock:true}});
+    expect(all['IS/f1 handle']).toEqual({at:[450,-18,640],out:[0,-1,0]});expect(all['IS/f2 handle']).toEqual({at:[450,918,640],out:[0,1,0]});
+    expect(all['IS/f2 lock']).toMatchObject({out:[0,1,0]});expect(all['IS/f2 lock'].at[1]).toBe(918);
+    expect(all['IS/f3 handle']).toEqual({at:[918,210,440],out:[1,0,0]});expect(all['IS/f4 handle']).toEqual({at:[-18,210,440],out:[-1,0,0]});
+    // La puerta de atrás lleva las bisagras en el lateral (x 0): el tirador va del otro lado, igual que la de adelante.
+    expect(all['IS/p1 handle'].at.slice(0,2)).toEqual([418,-18]);expect(all['IS/p2 handle'].at.slice(0,2)).toEqual([418,918]);
+  });
 });
 
 describe('Tiradores: dónde van',()=>{
@@ -213,6 +232,12 @@ describe('La hoja de agujeros',()=>{
     expect(text).toContain('Tirador: agujeros a 60 y 188 del canto de arriba, a 30 del canto libre');expect(text).toMatch(/Cerradura: centro a \d+(,\d)? del canto de abajo, a 30 del canto libre/);
     // `front` va desde el canto de las bisagras: el tirador queda en la otra punta.
     expect(board.marks!.map(m=>m.front)).toEqual([board.width-30,board.width-30,board.width-30]);expect(board.marks!.filter(m=>!m.lock).map(m=>m.height)).toEqual([board.height-188,board.height-60]);
+  });
+  it('la puerta de atrás de una isla también: el tirador en la punta contraria a sus bisagras',()=>{
+    for(const id of ['IS/p1','IS/p2']){
+      const boards=sheet(isla(),id,choice()).blocks.flatMap(b=>[b.group.board,...b.group.also]),board=boards.find(b=>b.id===id)!;
+      expect(board.marks!.map(m=>m.front),id).toEqual([416,416]);
+    }
   });
   it('la que abre hacia arriba, acostada; los frentes de cajón, en un renglón',()=>{
     const result=sheet(mixto(),'MX/p2',choice(),{'MX/p0':{lift:true}}),lift=result.blocks.find(b=>b.group.board.kind==='lift')!;
