@@ -32,12 +32,9 @@ export function chosenIn(list:ChooserList,ids:readonly string[]):number{
 export type FurnitureChoice='hand'|'guide'|'default';
 export const sameBranch=(a:string,b:string)=>a===b||a.startsWith(b+'/')||b.startsWith(a+'/');
 /**
- * What opens on entering Muebles with something selected in SketchUp. Before 0.8.49 the selection replaced what was
- * chosen, and saving left the guide with fewer furniture. Now what the operator marked is respected as it is; the saved
- * guide opens whole, plus what is selected and was not in it; with nothing chosen, only the selection.
+ * What opens on entering Muebles with something selected in SketchUp: what the operator marked or the saved guide, as they
+ * are (0.9.2: a different selection is offered in a notice, it is no longer added), or else the selection.
  */
 export function furnitureToOpen(choice:FurnitureChoice,chosen:readonly string[],selected:readonly string[]):string[]{
-  if(choice==='hand')return [...chosen];
-  if(choice==='default')return [...selected];
-  return [...chosen,...selected.filter(id=>!chosen.some(other=>sameBranch(id,other)))];
+  return choice==='default'?[...selected]:[...chosen];
 }

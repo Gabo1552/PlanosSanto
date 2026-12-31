@@ -217,13 +217,10 @@ test('jerarquía compactada: elegidos arriba, el resto plegado y la selección d
  // Unchecking does not move the row (focus stays), and the guides follow the choice.
  const contract=page.getByRole('checkbox',{name:'Mueble de contrato 2 piezas',exact:true});await contract.uncheck();await expect(contract).toBeVisible();
  await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
- // «Usar selección de SketchUp» with an empty selection: a hint on top and the whole model in «Resto del modelo», folded.
+ // 0.9.2: «Usar selección de SketchUp» with an empty selection is the whole model, and it says so.
  await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
- // 0.8.50: it says so and what was chosen stays chosen (it used to leave nothing).
- await expect(page.getByText('No hay grupos o componentes seleccionados en SketchUp.',{exact:false})).toContainText('Quedaron elegidos los mismos de antes.');
- const rest=page.locator('details.tree-rest');await expect(rest).not.toHaveAttribute('open','');await expect(rest.locator(':scope > summary')).toHaveText('Resto del modelo (1)');
- await expect(page.getByRole('button',{name:'Generar guías (1)',exact:true})).toBeEnabled();
- await expect(page.locator('.tree-rest .tree-node details[open]')).toHaveCount(0);
+ await expect(page.getByText('No hay muebles seleccionados en SketchUp: se tomó todo el modelo.',{exact:true})).toBeVisible();
+ await expect(page.locator('details.tree-rest')).toHaveCount(0);await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
 });
 
 

@@ -45,7 +45,7 @@ test('Muebles: Actualizar, Marcar todos y Usar selección no cierran la guía ni
  await page.getByRole('button',{name:'Marcar todos',exact:true}).click();await expect(page.locator('.ux-busy')).toHaveCount(0);
  await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
- await expect(page.getByText('No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.',{exact:false})).toBeVisible();
+ await expect(page.getByText('No hay muebles seleccionados en SketchUp: se tomó todo el modelo.',{exact:false})).toBeVisible();
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();
  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

@@ -43,6 +43,8 @@ import {outsideModel} from './modelControl';
 import {MissingFurniture} from './PieceControlView';
 import MeasuresPanel,{MeasuresNotice,useMeasures} from './MeasuresPanel';
 import RecoveryNotice,{type RecoveryState} from './RecoveryNotice';
+import SelectionNotice from './SelectionNotice';
+import {NOTHING_PICKED,nextPicked,nodeNames,offerScopeText,othersOf,sameIds,scopeOf,scopeOffer,selectionTargets,wholeModel,type ScopeOffer} from './selectionScope';
 import {copySource,copyTime,type RecoveryCopy} from './recovery';
 import {chooserLists,chosenIn,furnitureToOpen,sameBranch,type ChooserList,type ChooserNode,type FurnitureChoice} from './chooserLists';
 import {edgeOutline,edgesByPiece} from './edgeOutline';
@@ -72,7 +74,9 @@ import './ux-layout.css';
 const {version}=release;
 
 const RECOVERING='Recuperando lo que no se guardó…';
-type Scan={tree:{roots:RawNode[];warnings:string[];modelName:string};guide:Guide;selected:string[];path:string};
+type Scan={tree:{roots:RawNode[];warnings:string[];modelName:string};guide:Guide;selected:string[];path:string;/** Los muebles de la última guía generada en este SketchUp, guardada o no. */generated?:string[]};
+/** La guía que se abre: la guardada o, si no hay, la última que se generó sin guardar. */
+const openGuide=(scan:Scan,available:ReadonlySet<string>)=>{const saved=scan.guide.selection.filter(id=>available.has(id));return saved.length?saved:(scan.generated||[]).filter(id=>available.has(id));};
 /** 0.8.47, automatic refresh: first wait, longest wait and how many times the last reading a slow model waits (ms), and
  * the failures in a row after which the banner asks for a hand. */
 const AUTO_WAIT=1200,AUTO_MAX_WAIT=15000,AUTO_COST_FACTOR=4,AUTO_TRIES=3;
@@ -87,7 +91,6 @@ const DEFERRED_SCAN_ACTIONS=new Set(['materials','order']);
 const NO_UNSAVED_CODES:string[]=[];
 function deferredIntent(loading:unknown){const intent=loading&&typeof loading==='object'?(loading as {intent?:unknown}).intent:undefined;return isQuickIntent(intent)&&DEFERRED_SCAN_ACTIONS.has(intent.action);}
 function allIds(nodes:RawNode[]):string[]{return nodes.flatMap(n=>[n.id,...allIds(n.children)]);}
-function selectedFurnitureIds(paths:string[],nodes:RawNode[]):string[]{const containers:RawNode[]=[];function visit(items:RawNode[]){for(const node of items){if(node.children.length&&countPieces(node)>0)containers.push(node);visit(node.children);}}visit(nodes);const selected=[...new Set(paths.flatMap(path=>{const node=containers.filter(node=>path===node.id||path.startsWith(node.id+'/')).sort((a,b)=>b.id.length-a.id.length)[0];return node?[node.id]:[];}))];return selected.filter(id=>!selected.some(parent=>parent!==id&&id.startsWith(parent+'/')));}
 
 function ToolIcon({tool}:{tool:string}){
   const paths:Record<string,string>={select:'M5 3l13 9-6 1-3 6-4-16z',orbit:'M19 8a8 8 0 1 0 1 7M19 3v5h-5',dimensions:'M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4'};
@@ -112,6 +115,7 @@ const NOTICE_TIMEOUT=20_000;
 const TOOL_NOTICE_TIMEOUT=6_000;
 // Rows whose name still is the SketchUp default: Planos links back to «Proponer nombres».
 const genericName=/^(?:sin nombre\b|grupo(?:#|\s|$)|group(?:#|\s|$)|componente(?:#|\s|$)|component(?:#|\s|$)|pieza\s+\d+$)/i;
+const NO_SELECTION='No hay muebles seleccionados en SketchUp: se tomó todo el modelo.';
 const searchable=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
 
 export default function App(){
@@ -121,6 +125,9 @@ export default function App(){
   const [pinned,setPinned]=useState<string[]>([]);
   // 0.8.49: who chose `ids`: the operator, the guide saved in the model or nobody (what the scan proposed).
   const choice=useRef<FurnitureChoice>('default');
+  // 0.9.2: la selección de SketchUp en vivo; con una guía armada solo ofrece volver a generar.
+  const [picked,setPicked]=useState(NOTHING_PICKED),keepScope=useCallback(()=>setPicked(old=>old.kept?old:{...old,kept:true}),[]);
+  const [scopeQueued,setScopeQueued]=useState<ScopeOffer>();
   const [pieceQuery,setPieceQuery]=useState(''),[onlySelected,setOnlySelected]=useState(false),[editingPieceId,setEditingPieceId]=useState('');
   const [highlight,setHighlight]=useState(false);
   const [tool,setTool]=useState<'select'|'orbit'|'dimensions'>('select');
@@ -325,6 +332,11 @@ export default function App(){
   const measuring=destination==='furniture'||destination==='order',measures=useMeasures(project?.furniture,modelKey,measuring,useHardwareChoices(measuring,project?`${fingerprint}|${modelReads}`:''),`modelo-${modelTurn.current}`);
   const furnitureNode=project?.importedDocument?.furniture.find(root=>root.id===furniture?.id)?.metadata,longFurniture=longNameNote(furnitureNode?.originalName||furnitureNode?.definitionName,furniture?.name||'');
   const selectionChanged=!!project&&JSON.stringify([...ids].sort())!==JSON.stringify(project.furniture.map(f=>f.id).sort());
+  // Con la guía guardada y todavía sin generar también se ofrece: es lo que se va a abrir.
+  const scopeIds=useMemo(()=>project?project.furniture.map(f=>f.id):scan&&ids.length&&ids.every(id=>scan.guide.selection.includes(id)||scan.generated?.includes(id))?ids:[],[project,scan,ids]);
+  const offer=useMemo(()=>scan&&!selectionChanged?scopeOffer(picked,scan.tree.roots,scopeIds):undefined,[scan,selectionChanged,picked,scopeIds]);
+  const pickedCount=useMemo(()=>scan?selectionTargets(picked.paths,scan.tree.roots).ids.length:0,[scan,picked]);
+  const offerShown=offer&&!contextChanged&&!recovery&&!pendingConfirm&&destination!=='materials'?offer:undefined;
   useEffect(()=>{if(noteId&&!picking)noteInput.current?.focus();},[noteId,picking]);
   useEffect(()=>{
     if(!picking)return;
@@ -358,16 +370,21 @@ export default function App(){
     heldScan.current=undefined;editSnapshot.current=undefined;userEdited.current=false;setNameWarnings({});setContextChanged(false);setGuideReturned(0);setModelAnalysisStale(false);refreshed();if(otherModel.current){otherModel.current=false;modelTurn.current++;setRecovery(undefined);lost.current.clear();setLeftOut([]);}// The obra typed for this model survives the automatic re-analysis; another model brings its own.
     const keepCode=workCodeTyped.current&&currentScan.current?.path===result.path;workCodeTyped.current=keepCode;if(!keepCode)setWorkCodeInput(result.guide.workCode||'');setPieceQuery('');setOnlySelected(false);setEditingPieceId('');setScan(result);setProject(undefined);setOrphans({});setRenumbered(new Set());setRenamedPieces({});setDirty(false);setPicking(undefined);
     const available=new Set(allIds(result.tree.roots));
-    const stored=result.guide.selection.filter(id=>available.has(id));
+    const stored=openGuide(result,available);
     forgetReturned(lost.current,available);if(!mode)rememberLost(lost.current,result.guide.selection,available,{orphans:{},edited:false,names:{},renumbered:new Set()},[]);
-    const roots=result.tree.roots.filter(n=>n.children.length>0&&countPieces(n)>0).map(n=>n.id);
-    const kept=idsNow.current.filter(id=>available.has(id));
-    const chosenIds=mode==='selected'?result.selected.length?result.selected:kept:mode==='all'?roots:stored.length?stored:result.selected.length?result.selected:roots;
+    // 0.9.2: lo seleccionado en SketchUp y, sin nada seleccionado, todo el modelo. Una guía guardada se abre como está.
+    const all=wholeModel(result.tree.roots),scope=scopeOf(result.selected,result.tree.roots,mode?idsNow.current:[]);
+    const chosenIds=mode==='all'?all:!mode&&stored.length?stored:scope;
+    const byHand=selectionTargets(result.selected,result.tree.roots).ids.length>0;
+    if(mode||!stored.length)setLeftOut(old=>mode==='all'?[]:byHand?othersOf(result.tree.roots,chosenIds):old);
+    // Recién entra quien abre la ventana u otro archivo; una lectura más del mismo, no.
+    const entered=!mode&&currentScan.current?.path!==result.path?all:undefined;
+    setPicked(old=>({...nextPicked(old,result.selected,entered),...(mode?{kept:true}:{})}));
     choice.current=mode?'hand':stored.length?'guide':'default';
-    setIds(chosenIds);setPinned([...new Set([...result.selected,...chosenIds])]);setProposals(undefined);setMarkingFront('');
+    setIds(chosenIds);setPinned([...new Set([...selectionTargets(result.selected,result.tree.roots).ids,...chosenIds])]);setProposals(undefined);setMarkingFront('');
     setRevision(result.guide.revision);
     setFilePending(!result.path&&result.guide.revision>0);
-    if(mode==='selected'&&!result.selected.length)setMessage(`No hay grupos o componentes seleccionados en SketchUp. Seleccionalos en el modelo y volvé a usar la selección.${kept.length?' Quedaron elegidos los mismos de antes.':''}`,undefined,'warning');
+    if(mode==='selected'&&!byHand)setMessage(NO_SELECTION,undefined,'warning');
   },[setMessage,refreshed]);
   function askDiscard(title:string,confirmLabel:string,run:()=>void){const count=project?.furniture.length||0;setPendingConfirm({title,confirmLabel,run,opener:document.activeElement as HTMLElement|null,detail:`Se pierden los nombres, notas, ajustes de vista y herrajes agregados que no guardaste${count?` en ${count} ${count===1?'mueble':'muebles'}`:''}. La guía guardada en el modelo no cambia.`});}
   function closeConfirm(confirmed:boolean|'keep'){const current=pendingConfirm;setPendingConfirm(undefined);if(!current)return;const opener=current.opener,heading=document.querySelector<HTMLElement>('.ux-module-heading'),target=opener&&opener.isConnected&&opener!==document.body&&!opener.closest('.ux-confirm')?opener:heading;if(confirmed){focusAfterBusy.current=target;if(confirmed==='keep'&&current.keep)current.keep.run();else current.run();}
@@ -425,7 +442,7 @@ export default function App(){
       const {chosen,back}=withReturned(markedBy==='hand'?kept:[],available,lost.current);
       if(guideGone.current&&back.length&&!otherModel.current){const waiting=new Map(lost.current);acceptScan(fresh);lost.current=waiting;await refreshGuides(chosen,fresh,null,{});choice.current='guide';guideGone.current=false;setPinned(previous=>[...new Set([...previous,...chosen])]);setModelReads(value=>value+1);setMessageText(previous=>isGoneNotice(previous)?'':previous);return;}
       acceptScan(fresh);
-      if(kept.length){choice.current=markedBy;setIds(kept);setPinned(previous=>[...new Set([...previous,...kept])]);}
+      if(kept.length&&markedBy!=='default'){choice.current=markedBy;setIds(kept);setPinned(previous=>[...new Set([...previous,...kept])]);}
     },true);
     autoCost.current=Date.now()-started;
     if(done)refreshed();else if(++autoTries.current>=AUTO_TRIES){setAutoFailed(true);setAutoPaused(true);}
@@ -513,7 +530,7 @@ export default function App(){
   },[scan,scanDeferred,consumeQuick]);
 
   function toggle(id:string){
-    choice.current='hand';
+    choice.current='hand';keepScope();
     setIds(current=>current.includes(id)?current.filter(x=>x!==id):[...current.filter(x=>!x.startsWith(id+'/')&&!id.startsWith(x+'/')),id]);
   }
   // 0.8.60: guides rebuilt from the live model end a failed reading, whichever button did it; Piezas reads its list again.
@@ -532,7 +549,7 @@ export default function App(){
         const wanted=selectedIds;selectedIds=project?withReturned(wanted,available,lost.current).chosen:wanted.filter(id=>available.has(id));forgetReturned(lost.current,available);
         if(!selectedIds.length)throw new Error('Los muebles elegidos ya no están en el modelo. Elegí otros en Muebles.');
         rememberLost(lost.current,wanted,available,{project,orphans,edited:false,names:namesRead.current,renumbered},fresh.guide.furniture);
-        setScan(fresh);setModelAnalysisStale(false);refreshed();
+        setScan(fresh);setModelAnalysisStale(false);setPicked(old=>nextPicked(old,fresh.selected));refreshed();
       }
       const result=await request<Generated>('generate',{ids:selectedIds});
       const merged=mergeGuide(result.document,result.guide);
@@ -548,6 +565,42 @@ export default function App(){
       setMessage(`Guías listas. Guardalas con Ctrl+S.${moved}${checks.length?` ${checksSummary(checks)}`:''}`,undefined,moved||checks.length?'warning':'success');
     });
   }
+  // 0.9.2 «Volver a generar»: la guía pasa a ser de lo seleccionado (o de todo el modelo) sin cambiar de sección. Lo guardado
+  // de los muebles que salen queda en el modelo; lo que no se guardó se pregunta antes.
+  function changeScope(offer:ScopeOffer){
+    choice.current='hand';keepScope();setLeftOut(offer.kind==='all'?[]:othersOf(scan?.tree.roots||[],offer.ids));setPinned(previous=>[...new Set([...offer.ids,...previous])]);
+    void generate(offer.ids,destination==='home'||destination==='materials'?'furniture':destination);
+  }
+  function askScope(offer:ScopeOffer){
+    const leaving=userEdited.current?(project?.furniture||[]).filter(f=>!offer.ids.includes(f.id)).map(f=>(f.groupName??f.name).trim()||'Mueble sin nombre'):[];
+    if(!leaving.length){changeScope(offer);return;}
+    const one=leaving.length===1;
+    setPendingConfirm({title:'Tenés cambios sin guardar',confirmLabel:'Generar sin guardar',run:()=>changeScope(offer),keep:{label:'Guardar y generar',run:()=>void save().then(saved=>{if(saved)setScopeQueued(offer);})},opener:document.activeElement as HTMLElement|null,
+      detail:`${one?`«${leaving[0]}» sale`:`${leaving.length} muebles salen`} de la guía. Sin guardar se pierde lo que editaste en ${one?'ese mueble':'esos muebles'}. Si guardás, vuelve la próxima vez que ${one?'lo':'los'} generes.`});
+  }
+  function takeSelection(){
+    if(!project||!scan||contextChanged||!userEdited.current){void analyze('selected');return;}
+    const picks=selectionTargets(picked.paths,scan.tree.roots,ids).ids;
+    askScope(picks.length?{kind:'selection',ids:picks}:{kind:'all',ids:wholeModel(scan.tree.roots)});
+  }
+  const changeScopeNow=useRef(changeScope);changeScopeNow.current=changeScope;
+  useEffect(()=>{if(!scopeQueued||busy)return;setScopeQueued(undefined);changeScopeNow.current(scopeQueued);},[scopeQueued,busy]);
+  // Con algo sin generar todavía, lo elegido sigue a la selección. Un grupo abierto para editar no es «nada seleccionado».
+  useEffect(()=>{
+    if(project||!scan||busy||contextChanged||choice.current!=='default'||(picked.inside&&!picked.paths.length))return;
+    const roots=scan.tree.roots,targets=selectionTargets(picked.paths,roots).ids;if(picked.paths.length&&!targets.length)return;
+    const next=targets.length?targets:wholeModel(roots);if(sameIds(next,ids))return;
+    setIds(next);setPinned(next);setLeftOut(targets.length?othersOf(roots,next):[]);
+  },[picked,scan,project,busy,contextChanged,ids]);
+  const pickLive=useRef<(paths:string[],inside:boolean)=>void>(()=>{});
+  pickLive.current=(paths,inside)=>{
+    setPicked(old=>nextPicked(old,paths,undefined,inside));
+    const targets=project&&scan?selectionTargets(paths,scan.tree.roots,ids).ids:[];if(targets.length)setPinned([...new Set([...targets,...ids])]);
+  };
+  useEffect(()=>{
+    function selected(event:Event){const detail=(event as CustomEvent<{paths?:unknown;inside?:unknown}>).detail;if(Array.isArray(detail?.paths)&&detail.paths.every(path=>typeof path==='string'))pickLive.current(detail.paths,detail.inside===true);}
+    window.addEventListener('planos-santo-selection',selected);return()=>window.removeEventListener('planos-santo-selection',selected);
+  },[]);
   async function generateKeeping(selectedIds:string[],target:Module,focus:string[]){
     await run('Generando guías…',async()=>{
       await ensureRuntime();
@@ -567,7 +620,7 @@ export default function App(){
       const fresh=rescan===true?await request<Scan>('scan'):rescan;available=new Set(allIds(fresh.tree.roots));
       ({chosen,back}=withReturned(selection,available,lost.current));
       if(!chosen.length)throw new Error('Los muebles de la guía ya no están en el modelo. Elegilos de nuevo en Muebles.');
-      setScan(fresh);setModelAnalysisStale(false);
+      setScan(fresh);setModelAnalysisStale(false);setPicked(old=>nextPicked(old,fresh.selected));
     }
     let result:Generated,kept:ReturnType<typeof keepWindowEdits>,joined:ReturnType<typeof withKept>;
     try{
@@ -608,15 +661,15 @@ export default function App(){
       const fresh=await request<Scan>('scan',back?{resume:true}:undefined);
       // A guide saved without saving the SKP is not in the reopened file: all of it is pending, names included.
       if(back){heldScan.current=undefined;otherModel.current=false;setContextChanged(false);setGuideReturned(0);setFilePending(false);if(unsavedFile){userEdited.current=true;namesRead.current={};}}
-      const roots=fresh.tree.roots.filter(n=>n.children.length>0&&countPieces(n)>0).map(n=>n.id);
+      const roots=wholeModel(fresh.tree.roots);
       const current=selectionChanged&&ids.length?ids:source.furniture.map(f=>f.id);
-      const wanted=mode==='selected'&&fresh.selected.length?fresh.selected:mode==='all'&&roots.length?roots:current;
+      const scope=mode==='selected'?scopeOf(fresh.selected,fresh.tree.roots,current):mode==='all'?roots:[],wanted=scope.length?scope:current;
       const edited=userEdited.current,available=new Set(allIds(fresh.tree.roots));
       // Every furniture of an untouched guide was deleted: start again from what the model has now.
       if(!edited&&!withReturned(wanted,available,lost.current).chosen.length){rememberLost(lost.current,wanted,available,{project:source,orphans,edited:false,names:namesRead.current,renumbered},fresh.guide.furniture);guideGone.current=true;acceptScan(fresh);setMessage('Los muebles de la guía ya no están en el modelo. Elegí otros en Muebles.',undefined,'warning');return;}
-      const kept=await refreshGuides(wanted,fresh,edited?source:null,edited?orphans:{});if(unsavedFile&&!kept.changed)userEdited.current=false;
-      setPinned(previous=>[...new Set([...(automatic?previous:fresh.selected),...kept.project.furniture.map(f=>f.id)])]);freshRead.current=!automatic;setModelReads(value=>value+1);
-      const notes=[mode==='selected'&&!fresh.selected.length?' No había nada seleccionado en SketchUp: se actualizaron los mismos muebles.':'',goneNotice(kept.gone),takenNotice(kept.taken),droppedNotice(kept.dropped),kept.moved].join('');
+      const kept=await refreshGuides(wanted,fresh,edited?source:null,edited?orphans:{});if(mode){keepScope();setLeftOut(mode==='selected'&&selectionTargets(fresh.selected,fresh.tree.roots).ids.length?othersOf(fresh.tree.roots,wanted):[]);}if(unsavedFile&&!kept.changed)userEdited.current=false;
+      setPinned(previous=>[...new Set([...(automatic?previous:selectionTargets(fresh.selected,fresh.tree.roots,wanted).ids),...kept.project.furniture.map(f=>f.id)])]);freshRead.current=!automatic;setModelReads(value=>value+1);
+      const notes=[mode==='selected'&&!selectionTargets(fresh.selected,fresh.tree.roots).ids.length?` ${NO_SELECTION}`:'',goneNotice(kept.gone),takenNotice(kept.taken),droppedNotice(kept.dropped),kept.moved].join('');
       if(notes||!automatic)setMessage(`Actualizado desde el modelo.${edited?' Se conservaron los cambios sin guardar.':''}${notes}`,undefined,notes?'warning':'success');
       else if(kept.back.length){const rest=goneText([...lost.current.values()]);setMessageText(previous=>isGoneNotice(previous)?rest:previous);}
     },automatic);
@@ -652,7 +705,7 @@ export default function App(){
       if(typeof copy.workCode==='string'){setWorkCodeInput(copy.workCode);workCodeNow.current=effectiveWorkCode(copy.workCode);workCodeTyped.current=true;}
       userEdited.current=true;namesRead.current={};
       const kept=await refreshGuides(wanted,modelAnalysisStale,null,{},copy);
-      choice.current='guide';setPinned(previous=>[...new Set([...previous,...wanted])]);
+      choice.current='guide';keepScope();setPinned(previous=>[...new Set([...previous,...wanted])]);
       if(copy.kind!=='own')await request('recovery_take',{from:copy.from,kind:copy.kind}).catch(()=>{});
       // Nada distinto de lo guardado: la copia ya no hace falta.
       if(!kept.changed){userEdited.current=false;void request('recovery_drop').catch(()=>{});}else copySent.current='recuperada';
@@ -686,13 +739,13 @@ export default function App(){
   // 0.8.53: «Sumarlo» agrega a la guía muebles del modelo que no incluía, con lo editado y en la misma sección.
   async function addFurniture(added:string[]){
     if(!project)return;
-    const now=selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),names=new Map(missingFurniture.map(node=>[node.id,node.name]));
+    const now=selectionChanged&&ids.length?ids:project.furniture.map(f=>f.id),roots=scan?.tree.roots||[];
     await run(added.length===1?'Sumando el mueble…':'Sumando los muebles…',async()=>{
       await ensureRuntime();
       const kept=await refreshGuides([...now,...added],modelAnalysisStale),joined=kept.project.furniture.filter(f=>added.includes(f.id)).length;
-      choice.current='hand';setPinned(previous=>[...new Set([...previous,...added])]);setModelReads(value=>value+1);
+      choice.current='hand';keepScope();setPinned(previous=>[...new Set([...previous,...added])]);setModelReads(value=>value+1);
       setDirty(true);void request('dirty',{value:true}).catch(()=>{});
-      setMessage(`${joined===1?`«${names.get(added[0])}» se sumó`:`${joined} muebles se sumaron`} a la guía.${goneNotice(kept.gone)}${kept.moved}`,undefined,kept.gone.length||kept.moved?'warning':'success');
+      setMessage(`${joined===1?`«${nodeNames(roots,added)[0]}» se sumó`:`${joined} muebles se sumaron`} a la guía.${goneNotice(kept.gone)}${kept.moved}`,undefined,kept.gone.length||kept.moved?'warning':'success');
     });
   }
   // 0.8.50: the operator prefers the names the guide had: they go back in the window and SketchUp gets them on saving.
@@ -919,7 +972,7 @@ export default function App(){
     // UX-02: a pending discard confirmation is cancelled (edits kept). UX-14: notices of the previous section go away;
     // an error about a changed model still applies, so it stays.
     setPendingConfirm(undefined);if(!contextChanged)setError('');setMessage('');setToolNotice('');setChooserOpen(false);if(next==='guides'&&draftHidden===null)setPlanosTab('sheet');setShowWorkshop(false);setShowPaint(false);setShowMaterials(false);setMarkingFront('');setFrontError('');setPicking(undefined);
-    setDestination(next);if(next==='furniture'&&scan&&!project&&!userEdited.current){const roots=selectedFurnitureIds(scan.selected,scan.tree.roots),open=roots.length?furnitureToOpen(choice.current,ids,roots):[];if(open.length)void generate(open,'furniture',false,scan.selected);}if(next==='materials')setMaterialsVisited(true);
+    setDestination(next);if(next==='furniture'&&scan&&!project&&!userEdited.current){const roots=selectionTargets(picked.paths,scan.tree.roots,ids).ids,open=roots.length?furnitureToOpen(choice.current,ids,roots):[];if(open.length)void generate(open,'furniture',false,picked.paths);}if(next==='materials')setMaterialsVisited(true);
     requestAnimationFrame(()=>{window.scrollTo(0,0);if(!document.querySelector('[aria-modal="true"]'))document.querySelector<HTMLElement>('.ux-module-heading')?.focus({preventScroll:true});});
     return true;
   }
@@ -939,6 +992,7 @@ export default function App(){
     if(refreshed)acceptPaintScan(intent.scan,intent.refreshWarning);
     else if(intent.scanRequired){setScan(undefined);setError(intent.refreshWarning||'El modelo cambió. Actualizá desde el modelo antes de continuar.',{label:'Actualizar desde el modelo',kind:'analyze'});return;}
     setError('');setMessage(intent.message||'');
+    if(intent.selectionPaths){const paths=intent.selectionPaths,all=wholeModel(((intent.scan||scan) as Scan|undefined)?.tree.roots||[]);setPicked(old=>nextPicked(old,paths,all.length?all:undefined));}
     if(['sheet','edge','remove_edge','sample'].includes(intent.action)){
       setShowWorkshop(false);setShowPaint(false);setShowMaterials(false);setQuickIntent(intent);setPaintCatalogId(undefined);setCompactPaint(true);setShowSmartPaint(true);return;
     }
@@ -953,10 +1007,10 @@ export default function App(){
     const paths=intent.selectionPaths?.length?intent.selectionPaths:liveScan?.selected||[];
     const selectedFurniture=liveProject?.furniture.find(f=>paths.some(path=>path===f.id||path.startsWith(f.id+'/')||f.id.startsWith(path+'/')));
     if(selectedFurniture){setFurnitureId(selectedFurniture.id);setPieceId(selectedFurniture.pieces.find(p=>paths.includes(p.id))?.id||'');setNoteId('');setPicking(undefined);}
-    else if(!liveProject&&liveScan){const sourceScan=liveScan;const roots=selectedFurnitureIds(paths,sourceScan.tree.roots);if(roots.length){
+    else if(!liveProject&&liveScan){const sourceScan=liveScan;const roots=selectionTargets(paths,sourceScan.tree.roots,refreshed?[]:ids).ids;if(roots.length){
       // The scan that came with the shortcut replaced the choice: what counts is the guide saved in it.
-      const available=new Set(allIds(sourceScan.tree.roots)),stored=refreshed?sourceScan.guide.selection.filter(id=>available.has(id)):choice.current==='default'?[]:ids;
-      const open=furnitureToOpen('guide',stored,roots);setIds(open);setPinned(previous=>[...new Set([...previous,...open])]);if(!dirty)void generate(open,intent.action==='furniture'?'furniture':'guides',false,paths);
+      const available=new Set(allIds(sourceScan.tree.roots)),stored=refreshed?openGuide(sourceScan,available):choice.current==='default'?[]:ids;
+      const open=stored.length?stored:roots;setIds(open);if(!stored.length)setLeftOut(othersOf(sourceScan.tree.roots,open));setPinned(previous=>[...new Set([...previous,...open])]);if(!dirty)void generate(open,intent.action==='furniture'?'furniture':'guides',false,paths);
     }}
     setMessage(intent.message||(project?'Revisá el mueble y sus piezas. No se aplicaron nombres ni se exportó ningún archivo.':'Elegí el mueble y pulsá Generar guías para revisar nombres, vistas y notas.'));
     requestAnimationFrame(()=>{const target=document.querySelector<HTMLElement>(project?(intent.action==='furniture'?'.parts-config':'.assembly-drawing'):'#furniture-chooser');target?.scrollIntoView({block:'start'});if(intent.action==='furniture'&&project)target?.querySelector<HTMLInputElement>('input[aria-label="Nombre del mueble"]')?.focus({preventScroll:true});});
@@ -1055,17 +1109,18 @@ export default function App(){
     {toolNotice&&<div role="status" className="ux-toast"><span>{toolNotice}</span><button type="button" className="ux-notice-close" aria-label="Cerrar aviso" title="Cerrar aviso" onClick={()=>setToolNotice('')}>×</button></div>}
     {materialsVisited&&<div className="ux-materials-content" hidden={destination!=='materials'}><MaterialLibraryPanel tools={<MaterialToolsMenu><button ref={workshopTrigger} disabled={!!toolsBlock} onClick={()=>openWorkshop('catalog')}>Compatibilidades y variantes</button><button ref={materialTrigger} disabled={!!toolsBlock} onClick={()=>setShowMaterials(true)}>Informe de materiales y cantos</button><button ref={paintTrigger} disabled={!!paintBlock} onClick={()=>{setPaintPieceId(piece?.id);setShowPaint(true);}}>Asignar materiales por caras</button><button ref={smartPaintTrigger} disabled={!!paintBlock} onClick={()=>openPalette(false)}>Ajustes avanzados de pintura</button></MaterialToolsMenu>} initialModelMaterialId={libraryRequest?.kind==='model'?libraryRequest.id:undefined} initialCatalogId={libraryRequest?.kind==='catalog'?libraryRequest.id:undefined} navigationRequestKey={libraryRequest?.sequence} refreshKey={catalogRefresh} onApplied={acceptPaintScan} onEdit={id=>{setCatalogFocus(id);setWorkshopTab('catalog');setShowWorkshop(true);}} onPaint={(id,autoStart)=>openPalette(true,id,autoStart)} onDirtyChange={setLibraryDirty} onChanged={text=>setMessage(text||'',undefined,text?'warning':undefined)}/></div>}
     {recovery&&!recovery.auto&&!contextChanged&&destination!=='materials'&&<RecoveryNotice state={recovery} busy={!!busy} onRecover={acceptRecovery} onDiscard={discardRecovery} onClose={()=>setRecovery(undefined)}/>}
-    {project&&!contextChanged&&['order','pieces','hardware','guides'].includes(destination)&&<MissingFurniture nodes={missingFurniture} busy={!!busy||draftHidden!==null} onAdd={ids=>void addFurniture(ids)} onLeave={ids=>setLeftOut(old=>[...old,...ids])} onChoose={()=>navigateModule('furniture')}/>}
+    {offerShown&&scan&&<SelectionNotice offer={offerShown} text={offerScopeText(offerShown,scan.tree.roots,project?project.furniture.map(f=>(f.groupName??f.name).trim()||'Sin nombre'):nodeNames(scan.tree.roots,scopeIds))} busy={!!busy||draftHidden!==null} onGenerate={()=>askScope(offerShown)} onAdd={project&&offerShown.extra?()=>void addFurniture(offerShown.ids):undefined} onKeep={keepScope}/>}
+    {project&&!offerShown&&!contextChanged&&['order','pieces','hardware','guides'].includes(destination)&&<MissingFurniture nodes={missingFurniture} busy={!!busy||draftHidden!==null} onAdd={ids=>void addFurniture(ids)} onLeave={ids=>setLeftOut(old=>[...old,...ids])} onChoose={()=>navigateModule('furniture')}/>}
     {destination==='order'&&!project&&<section className="cutlist cutlist-empty ux-order-empty" aria-labelledby="ux-order-empty-title"><span className="eyebrow">MADERERA</span><h2 id="ux-order-empty-title">{emptyTitle}</h2><p>La maderera optimiza las placas de los muebles generados.</p>{emptyActions('order')}</section>}
     {destination==='order'&&project&&!contextChanged&&<MeasuresNotice all={measures.all} busy={!!busy} onReview={id=>{if(navigateModule('furniture'))showFurniture(id);}}/>}
     {destination==='order'&&project&&<section className="ux-order-content" aria-label="Maderera"><PageHeader quiet className="ux-module-intro" title="Placas del proyecto para la maderera"/><WorkshopPanel modelReads={modelReads} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onShowPiece={pieceId=>{if(navigateModule('pieces'))setPieceTarget(previous=>({pieceId,sequence:(previous?.sequence??0)+1}));}} onGoToFurniture={()=>navigateModule('furniture')} embedded initialTab="order" onRefresh={refreshModel} model={controlModel} windowGuide={windowGuide} optimizationTarget={optimizationTarget} onOpenMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}} onDirtyChange={setWorkshopDirty} onClose={()=>{setWorkshopDirty(false);setDestination('home');}}/></section>}
     {destination==='hardware'&&<HardwarePanel ready={!!project} load={loadCutlist} onRefresh={refreshModel} furniture={project?.furniture} unsaved={dirty&&hardwareEdited} onGoToFurniture={()=>navigateModule('furniture')} onChangeManual={(id,hardware)=>{setProject(previous=>previous&&{...previous,furniture:previous.furniture.map(f=>f.id===id?{...f,hardware}:f)});setHardwareEdited(true);markDirty();}} onChangeWithoutHandle={(id,withoutHandle)=>{setProject(previous=>previous&&{...previous,furniture:previous.furniture.map(f=>f.id===id?{...f,withoutHandle}:f)});setHardwareEdited(true);markDirty();}} onChangeHingeHoles={(id,hingeHoles)=>{setProject(previous=>previous&&{...previous,furniture:previous.furniture.map(f=>f.id===id?{...f,hingeHoles}:f)});setHardwareEdited(true);markDirty();}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}}/>}
     {destination==='pieces'&&<CutlistView target={pieceTarget} onTargetShown={()=>setPieceTarget(undefined)} load={loadCutlist} outOfDate={readFailed} onRefresh={refreshModel} saveObra={saveObra} onGoToHardware={()=>navigateModule('hardware')} onOpenMaterials={openEdgeMaterial} obraFurniture={project?.furniture} onOptimizeMaterial={(catalogId,thicknessMm)=>{if(navigateModule('order'))setOptimizationTarget(previous=>({catalogId,thicknessMm,sequence:(previous?.sequence??0)+1}));}} ready={!!project} onGoToFurniture={id=>{if(navigateModule('furniture')&&id&&project?.furniture.some(f=>f.id===id)){setFurnitureId(id);setPieceId('');setNoteId('');}}} onEditMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'catalog',id,sequence:(previous?.sequence??0)+1}));}} onCreateMaterial={id=>{if(!navigateModule('materials'))return;setLibraryRequest(previous=>({kind:'model',id,sequence:(previous?.sequence??0)+1}));}}/>}
     <main hidden={destination==='materials'||destination==='order'||destination==='pieces'||destination==='hardware'} className={`editor-main ${planos?'furniture-hidden':''} ${destination==='furniture'&&project?'chooser-collapsible':''}`}>
-      <aside id="furniture-chooser" className={`left-panel${destination==='furniture'&&project?` chooser-drawer${chooserOpen?' is-open':''}`:''}`} hidden={planos} onKeyDown={event=>{if(event.key==='Escape'&&chooserOpen&&!event.defaultPrevented){event.preventDefault();setChooserOpen(false);chooserToggle.current?.focus();}}}><div className="section-heading"><h2>Elegí los muebles</h2><HelpPopover title="Elegir muebles"><p>Marcar todos propone los grupos padres que contienen piezas. Usar selección de SketchUp toma los grupos que marcaste en SketchUp, incluso dentro de otro grupo.</p><p>Arriba van los seleccionados en SketchUp y los elegidos; el resto del modelo queda plegado abajo. Grupos y piezas sueltas van en listas separadas. Abrí «Ver contenido» para elegir un mueble interno. No se incluye al mismo tiempo un grupo y su descendiente. Los ocultos quedan identificados para que los revises.</p><p>Abreviatura de la obra: dos o tres caracteres, por ejemplo VF o VFU = Vestuarios de Fútbol. El módulo se toma de M01, M02… en el nombre del grupo. Al cambiarla se recalculan los nombres propuestos.</p></HelpPopover></div><div className="naming-settings"><label>Abreviatura de la obra<input aria-label="Abreviatura de la obra" value={workCodeInput} maxLength={3} placeholder="VF" onChange={e=>setCode(e.target.value)}/></label>{namingNotices(workCodeInput).map(text=><p className="warning" role="status" key={text}>{text}</p>)}</div><div className="scope-buttons"><button disabled={!!busy} onClick={()=>void analyze('all')}>Marcar todos</button><button disabled={!!busy} onClick={()=>void analyze('selected')}>Usar selección de SketchUp</button></div>
+      <aside id="furniture-chooser" className={`left-panel${destination==='furniture'&&project?` chooser-drawer${chooserOpen?' is-open':''}`:''}`} hidden={planos} onKeyDown={event=>{if(event.key==='Escape'&&chooserOpen&&!event.defaultPrevented){event.preventDefault();setChooserOpen(false);chooserToggle.current?.focus();}}}><div className="section-heading"><h2>Elegí los muebles</h2><HelpPopover title="Elegir muebles"><p>Se trabaja con lo que está seleccionado en SketchUp, incluso dentro de otro grupo. Sin nada seleccionado, con todo el modelo. Si ya hay una guía y seleccionás otra cosa, un aviso te deja volver a generar.</p><p>Marcar todos elige los grupos padres que contienen piezas.</p><p>Arriba van los seleccionados en SketchUp y los elegidos; el resto del modelo queda plegado abajo. Grupos y piezas sueltas van en listas separadas. Abrí «Ver contenido» para elegir un mueble interno. No se incluye al mismo tiempo un grupo y su descendiente. Los ocultos quedan identificados para que los revises.</p><p>Abreviatura de la obra: dos o tres caracteres, por ejemplo VF o VFU = Vestuarios de Fútbol. El módulo se toma de M01, M02… en el nombre del grupo. Al cambiarla se recalculan los nombres propuestos.</p></HelpPopover></div><div className="naming-settings"><label>Abreviatura de la obra<input aria-label="Abreviatura de la obra" value={workCodeInput} maxLength={3} placeholder="VF" onChange={e=>setCode(e.target.value)}/></label>{namingNotices(workCodeInput).map(text=><p className="warning" role="status" key={text}>{text}</p>)}</div><div className="scope-buttons"><button disabled={!!busy} onClick={()=>void analyze('all')}>Marcar todos</button><button disabled={!!busy} onClick={takeSelection}>Usar selección de SketchUp</button></div>
         <div className="tree">{scan?scan.tree.roots.some(node=>countPieces(node)>0)?<>
-          <section className="tree-section tree-selected" aria-labelledby="tree-selected-title"><h3 id="tree-selected-title">Seleccionados</h3><p className="tree-status">{scan.selected.length?`${scan.selected.length} en la selección de SketchUp`:'Nada seleccionado en SketchUp'}</p>
-            {chooser.top.groups.length+chooser.top.loose.length?chooserList(chooser.top,'seleccionados'):<p className="hint tree-hint">Seleccioná muebles en SketchUp y tocá «Usar selección de SketchUp», o abrí el resto del modelo.</p>}
+          <section className="tree-section tree-selected" aria-labelledby="tree-selected-title"><h3 id="tree-selected-title">Seleccionados</h3><p className="tree-status">{pickedCount?`${pickedCount} en la selección de SketchUp`:`Nada seleccionado en SketchUp${!project&&sameIds(ids,wholeModel(scan.tree.roots))?': va todo el modelo':''}`}</p>
+            {chooser.top.groups.length+chooser.top.loose.length?chooserList(chooser.top,'seleccionados'):<p className="hint tree-hint">Seleccioná muebles en SketchUp o abrí el resto del modelo.</p>}
           </section>
           {chooser.restCount>0&&<details className="tree-section tree-rest"><summary>Resto del modelo ({chooser.restCount}){restChosen>0&&<small> · {plural(restChosen,'elegido','elegidos')}</small>}</summary>{chooserList(chooser.rest,'del resto del modelo')}</details>}
         </>:<p className="hint tree-empty">No encontramos grupos ni componentes con piezas en este modelo. Agrupá las placas en SketchUp: la lista se actualiza sola.</p>:busy?<p className="hint tree-empty">Analizando modelo…</p>:<button type="button" className="wide" onClick={()=>void analyze()}>Analizar el modelo</button>}</div>

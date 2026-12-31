@@ -234,6 +234,16 @@ module PlanosSanto
       notify_material_library_changed('project_materials') if kinds.include?('model') && project_materials_changed_outside?
       check_analysis(undo:kinds.include?('undo')) if kinds.include?('model') || kinds.include?('materials')
       notify_hardware_changed if kinds.include?('model')
+      notify_selection if kinds.include?('selection')
+    end
+
+    # 0.9.2: la ventana trabaja con lo seleccionado. Solo rutas: qué mueble es lo resuelve ella con el modelo analizado.
+    # `inside`: hay un grupo abierto para editar; ahí, no tener nada seleccionado no quiere decir «todo el modelo».
+    def notify_selection
+      return unless @dialog && @ui_ready
+      emit_to(@dialog,'planos-santo-selection',{'paths'=>quick_selection_paths,'inside'=>!((@model.respond_to?(:active_path) && @model.active_path) || []).empty?})
+    rescue StandardError => error
+      warn("Planos Santo: no se pudo avisar la selección: #{error.class}")
     end
 
     # 0.8.37: Deshacer o Rehacer en SketchUp cambia los herrajes dibujados sin pasar por Piezas: se avisa el estado nuevo.
@@ -1328,7 +1338,9 @@ module PlanosSanto
         @dirty = false
         watch_model!
         mark_fresh!
-        light_scan(result)
+        # 0.9.2: de qué muebles era la última guía de este archivo, aunque no se haya guardado: al volver a entrar se abre esa
+        # y, si lo seleccionado es otra cosa, la ventana lo ofrece.
+        light_scan(result).merge('generated'=>@guide_model ? @guide_model['pieces'].keys : [])
       when 'catalog_load','catalog_save','catalog_add','catalog_import','catalog_import_model','catalog_export','order_plan','order_save','order_check','order_export','order_references','order_references_partial','order_edges','order_audit','order_propose','order_confirm_bulk','order_apply','ocl_open','maderera_boards','maderera_txt'
         active!
         generated! if %w[maderera_boards maderera_txt].include?(action)

@@ -123,6 +123,13 @@ class ModelWatchTest < Minitest::Test
     @watch.flush
     assert_equal 1,@changes.length
   end
+  # 0.9.2: elegir otro mueble no lee el modelo, así que no espera lo que tardó la última huella.
+  def test_a_selection_alone_does_not_wait_for_a_large_model
+    @watch.attach;@watch.cost=0.5;waits=-> { @timers.started.values.last[0] }
+    @watch.note('selection');assert_equal 0.3,waits.call
+    @watch.note('model');assert_equal 2.0,waits.call
+    @watch.note('selection');assert_equal 2.0,waits.call
+  end
   def test_suppress_ignores_events_nests_and_restores
     @watch.attach
     @watch.suppress do

@@ -71,6 +71,30 @@ class QuickControllerTest < Minitest::Test
     assert_nil @controller.dispatch('palette_ready',{})['intent']
     assert_empty @model.operations
   end
+  # 0.9.2: la ventana sigue a la selección de SketchUp; solo rutas, sin leer el modelo ni abrir operaciones.
+  def test_the_window_hears_the_selection_once_it_is_ready
+    @controller.show;@controller.dispatch('scan',{})
+    group=@model.entities.first;selected=[group];@model.define_singleton_method(:selection) { selected }
+    heard=-> { dialog.scripts.grep(/planos-santo-selection/) }
+    @controller.send(:model_watch_changed,['selection']);assert_empty heard.call
+    @controller.dispatch('ui_ready',{})
+    @controller.send(:model_watch_changed,['selection'])
+    assert_equal 1,heard.call.length;assert_includes heard.call.last,"\\\"paths\\\":[\\\"#{group.persistent_id}\\\"],\\\"inside\\\":false"
+    # Con el grupo abierto para editar, nada seleccionado no es «todo el modelo».
+    selected.clear;@model.define_singleton_method(:active_path) { [group] }
+    @controller.send(:model_watch_changed,['selection'])
+    assert_includes heard.call.last,"\\\"paths\\\":[],\\\"inside\\\":true"
+    @controller.send(:model_watch_changed,['model']);assert_equal 2,heard.call.length
+    assert_empty @model.operations
+  end
+  # 0.9.2: la última guía generada, aunque no se haya guardado; otro archivo empieza sin ninguna.
+  def test_the_scan_remembers_the_last_generated_guide_of_the_same_file
+    assert_empty @controller.dispatch('scan',{})['generated']
+    id=@model.entities.first.persistent_id.to_s;@controller.dispatch('generate','ids'=>[id])
+    assert_equal [id],@controller.dispatch('scan',{})['generated']
+    @controller.context_changed(@model,replaced:true)
+    assert_empty @controller.dispatch('scan',{})['generated']
+  end
   def test_seven_quick_actions_never_mutate_or_export_when_navigation_is_requested
     @controller.show;ready
     before=Marshal.dump(@model.state)

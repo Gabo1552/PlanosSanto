@@ -168,12 +168,11 @@ describe('Lista de elección: seleccionados arriba, el resto plegado; grupos y p
 });
 
 describe('0.8.49: entrar a Muebles y módulo escrito a mano',()=>{
-  it('lo marcado a mano se respeta; la guía guardada abre completa y suma lo seleccionado; sin nada elegido, la selección',()=>{
+  it('lo marcado a mano y la guía guardada se respetan como están; sin nada elegido, la selección',()=>{
     expect(furnitureToOpen('hand',['1','2'],['3'])).toEqual(['1','2']);
     expect(furnitureToOpen('hand',[],['3'])).toEqual([]);
-    expect(furnitureToOpen('guide',['1','2'],['2','3'])).toEqual(['1','2','3']);
-    // Un grupo y su descendiente nunca se eligen juntos.
-    expect(furnitureToOpen('guide',['1','2/4'],['1/5','2'])).toEqual(['1','2/4']);
+    // 0.9.2: lo seleccionado de más ya no se suma solo; lo ofrece el aviso «Seleccionaste algo distinto».
+    expect(furnitureToOpen('guide',['1','2'],['2','3'])).toEqual(['1','2']);
     expect(furnitureToOpen('default',['1','2'],['2'])).toEqual(['2']);
   });
   it('el módulo escrito a mano cambia también el del nombre del mueble; sin módulo en el nombre no lo toca',()=>{
