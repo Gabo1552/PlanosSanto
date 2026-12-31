@@ -127,7 +127,7 @@ export default function App(){
   const choice=useRef<FurnitureChoice>('default');
   // 0.9.2: la selección de SketchUp en vivo; con una guía armada solo ofrece volver a generar.
   const [picked,setPicked]=useState(NOTHING_PICKED),keepScope=useCallback(()=>setPicked(old=>old.kept?old:{...old,kept:true}),[]);
-  const [scopeQueued,setScopeQueued]=useState<ScopeOffer>();
+  const [scopeQueued,setScopeQueued]=useState<ScopeOffer>(),[scopeRead,setScopeRead]=useState<{paths:string[]}>();
   const [pieceQuery,setPieceQuery]=useState(''),[onlySelected,setOnlySelected]=useState(false),[editingPieceId,setEditingPieceId]=useState('');
   const [highlight,setHighlight]=useState(false);
   const [tool,setTool]=useState<'select'|'orbit'|'dimensions'>('select');
@@ -580,11 +580,16 @@ export default function App(){
   }
   function takeSelection(){
     if(!project||!scan||contextChanged||!userEdited.current){void analyze('selected');return;}
-    const picks=selectionTargets(picked.paths,scan.tree.roots,ids).ids;
+    // Se lee en el momento: el aviso de SketchUp llega unas décimas después de seleccionar.
+    void run('Leyendo la selección…',async()=>{const now=await request<{paths:string[];inside:boolean}>('selection');pickLive.current(now.paths,now.inside);setScopeRead(now);});
+  }
+  function askRead(paths:string[]){
+    if(!scan)return;const picks=selectionTargets(paths,scan.tree.roots,ids).ids;
     askScope(picks.length?{kind:'selection',ids:picks}:{kind:'all',ids:wholeModel(scan.tree.roots)});
   }
-  const changeScopeNow=useRef(changeScope);changeScopeNow.current=changeScope;
+  const changeScopeNow=useRef(changeScope),askReadNow=useRef(askRead);changeScopeNow.current=changeScope;askReadNow.current=askRead;
   useEffect(()=>{if(!scopeQueued||busy)return;setScopeQueued(undefined);changeScopeNow.current(scopeQueued);},[scopeQueued,busy]);
+  useEffect(()=>{if(!scopeRead||busy)return;setScopeRead(undefined);askReadNow.current(scopeRead.paths);},[scopeRead,busy]);
   // Con algo sin generar todavía, lo elegido sigue a la selección. Un grupo abierto para editar no es «nada seleccionado».
   useEffect(()=>{
     if(project||!scan||busy||contextChanged||choice.current!=='default'||(picked.inside&&!picked.paths.length))return;

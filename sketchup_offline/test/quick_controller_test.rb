@@ -80,6 +80,7 @@ class QuickControllerTest < Minitest::Test
     @controller.dispatch('ui_ready',{})
     @controller.send(:model_watch_changed,['selection'])
     assert_equal 1,heard.call.length;assert_includes heard.call.last,"\\\"paths\\\":[\\\"#{group.persistent_id}\\\"],\\\"inside\\\":false"
+    assert_equal({'paths'=>[group.persistent_id.to_s],'inside'=>false},@controller.dispatch('selection',{}))
     # Con el grupo abierto para editar, nada seleccionado no es «todo el modelo».
     selected.clear;@model.define_singleton_method(:active_path) { [group] }
     @controller.send(:model_watch_changed,['selection'])

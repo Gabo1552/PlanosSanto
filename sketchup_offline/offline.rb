@@ -241,10 +241,12 @@ module PlanosSanto
     # `inside`: hay un grupo abierto para editar; ahí, no tener nada seleccionado no quiere decir «todo el modelo».
     def notify_selection
       return unless @dialog && @ui_ready
-      emit_to(@dialog,'planos-santo-selection',{'paths'=>quick_selection_paths,'inside'=>!((@model.respond_to?(:active_path) && @model.active_path) || []).empty?})
+      emit_to(@dialog,'planos-santo-selection',selection_now)
     rescue StandardError => error
       warn("Planos Santo: no se pudo avisar la selección: #{error.class}")
     end
+
+    def selection_now;{'paths'=>quick_selection_paths,'inside'=>!((@model.respond_to?(:active_path) && @model.active_path) || []).empty?};end
 
     # 0.8.37: Deshacer o Rehacer en SketchUp cambia los herrajes dibujados sin pasar por Piezas: se avisa el estado nuevo.
     # 0.8.39: también lo elegido por pieza (roles), que Deshacer puede cambiar.
@@ -966,7 +968,7 @@ module PlanosSanto
     # - los mismos archivos de la biblioteca (tamaño y fecha de cada .json de la carpeta de datos).
     # Sin observador (ventana cerrada, otro modelo) no hay caché. «Actualizar desde el modelo» manda `fresh` y relee.
     CUTLIST_CACHE_SIZE=4
-    CUTLIST_CACHE_KEEP=%w[cutlist catalog_load material_extras hardware_status material_textures cutlist_csv open_export
+    CUTLIST_CACHE_KEEP=%w[cutlist selection catalog_load material_extras hardware_status material_textures cutlist_csv open_export
       piece_highlight piece_highlight_restore ui_loading ui_ready quick_action_ack window_fit window_fold].freeze
 
     def cutlist_read(data)
@@ -1437,6 +1439,9 @@ module PlanosSanto
         PlanosSanto::ObraPackage.check(text,@session.document,names:names)
         target=with_user_dialog { export_path('Exportar paquete de obra (JSON)',PlanosSanto::ObraPackage.file_name(data['modelName']),'.obra.json',also:['.json']) }
         target ? PlanosSanto::ObraPackage.write(text,target,@session.document,names:names) : {'cancelled'=>true}
+      when 'selection'
+        active!
+        selection_now
       when 'hardware_status'
         # 0.8.37 Herrajes en 3D: lo colocado por mueble (solo lectura).
         active!

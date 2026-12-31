@@ -16,7 +16,7 @@ async function boot(page:Page,folder:string,selected:string[]=[]){
  child=spawn(ruby,['sketchup_offline/test/names_bridge_driver.rb',folder,'materials-cutlist'],{stdio:'pipe',env:{...process.env,PLANOS_SANTO_DATA_DIR:resolve(folder,'catalog-data')}});
  child.stderr.on('data',()=>{});createInterface({input:child.stdout}).on('line',line=>{const reply=JSON.parse(line);pending.get(reply.id)?.(reply);pending.delete(reply.id);});
  await page.exposeFunction('seleccionRequest',async(raw:string)=>{const msg=JSON.parse(raw);calls.push({action:msg.action,data:msg.data});
-  const reply=await native(raw);if(msg.action==='scan'&&reply.result)(reply.result as {selected:string[]}).selected=selection;return reply;});
+  const reply=await native(raw);if(msg.action==='selection')reply.result={paths:selection,inside:false};if(msg.action==='scan'&&reply.result)(reply.result as {selected:string[]}).selected=selection;return reply;});
  await page.addInitScript({content:'window.sketchup={request(raw){window.seleccionRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
@@ -87,6 +87,16 @@ test('con cambios sin guardar pregunta antes; guardando, lo editado vuelve al vo
  // Sin guardar: sale lo editado, no se guarda nada.
  await name.fill('Otra cosa');await select(page,['2']);await button(page,'Volver a generar').click();await ask.getByRole('button',{name:'Generar sin guardar',exact:true}).click();
  await expect(tabs(page)).toContainText('Otro mueble');expect(calls.filter(call=>call.action==='save')).toHaveLength(1);
+});
+
+test('«Usar selección de SketchUp» con cambios sin guardar lee la selección del momento, no la última avisada',async({page},info)=>{
+ await boot(page,info.outputDir,['1']);await rail(page,'Muebles').click();
+ await page.getByLabel('Nombre del mueble',{exact:true}).fill('Bajo pileta');
+ // Se seleccionó otro mueble y SketchUp todavía no avisó.
+ selection=['2'];await page.getByRole('button',{name:'Usar selección de SketchUp',exact:true}).click();
+ const ask=page.getByRole('alertdialog',{name:'Tenés cambios sin guardar'});await expect(ask).toContainText('«Bajo pileta» sale de la guía.');
+ await ask.getByRole('button',{name:'Generar sin guardar',exact:true}).click();await expect.poll(generated).toEqual([['1'],['2']]);
+ await expect(tabs(page)).toHaveCount(1);await expect(tabs(page)).toContainText('Otro mueble');
 });
 
 test('una guía generada y sin guardar también se recuerda al volver a entrar',async({page},info)=>{
