@@ -21,14 +21,16 @@ export function hingesMoved(row:Pick<HardwareStatus,'sides'|'heights'>,door:Pick
 }
 
 /** 0.8.65: lo dibujado de ese mueble tiene otro tipo de corredera u otra altura, o la puerta pasó a abrir hacia arriba (o dejó de hacerlo). */
-export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,plan:Pick<FurniturePlan,'placements'|'doors'|'drawers'|'lifts'>):boolean{
+export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,plan:Pick<FurniturePlan,'placements'|'doors'|'drawers'|'lifts'>&Partial<Pick<FurniturePlan,'rails'>>):boolean{
   const specOf=(id:string)=>plan.placements.find(p=>p.pieceId===id&&p.spec&&p.kind!=='handle'&&p.kind!=='lock')?.spec,drawn=(id:string)=>row.specs?.[id];
   // Lo dibujado antes de 0.8.65 no dice cómo es: telescópicas a la altura de siempre.
   return plan.drawers.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return was!==undefined&&!!now&&(was===''?d.type!=='telescopic'||d.height!==d.automatic:was!==now);})
     ||plan.lifts.some(d=>{const was=drawn(d.pieceId),now=specOf(d.pieceId);return !!now&&(was===undefined?!!row.sides[d.pieceId]:was!==now);})
-    ||plan.doors.some(d=>drawn(d.pieceId)!==undefined)
+    ||plan.doors.some(d=>drawn(d.pieceId)!==undefined&&!drawn(d.pieceId)!.startsWith('riel '))
+    // 0.9.3: rieles de otro largo o de otra guía, o los de antes, uno por hoja.
+    ||!!plan.rails?.some(rail=>rail.ids.some(id=>drawn(id)!==undefined&&(id!==rail.pieceId||drawn(id)!==specOf(id))))
     // 0.8.66: bisagras dibujadas con otro codo (antes de esta versión, siempre 0).
-    ||[...plan.doors,...plan.lifts].some(d=>(!!row.sides[d.pieceId]||drawn(d.pieceId)!==undefined)&&(row.codos?.[d.pieceId]??0)!==(d.codo??0));
+    ||[...plan.doors,...plan.lifts].some(d=>(!!row.sides[d.pieceId]||(drawn(d.pieceId)!==undefined&&!drawn(d.pieceId)!.startsWith('riel ')))&&(row.codos?.[d.pieceId]??0)!==(d.codo??0));
 }
 const measure=(value:string)=>{const text=value.trim().replace(',','.');return /^\d{1,4}(\.\d+)?$/.test(text)?Math.round(Number(text)*10)/10:null;};
 /** Una medida que se guarda en el modelo: recién al salir o con Enter, así cada cambio es un solo Ctrl+Z. Lo que no sirve no se guarda. */

@@ -1,5 +1,5 @@
 // 0.8.72 «Cantidades del taller»: lo que cada taller resuelve a su manera (tornillos por herraje, largo de la barra, lo que come el
-// disco, rieles por hoja corrediza). Son de este equipo, para todas las obras, como los límites de measureRules.ts. No van en el modelo.
+// disco, rieles por hueco corredizo). Son de este equipo, para todas las obras, como los límites de measureRules.ts. No van en el modelo.
 export type Amounts={/** Tornillos de 15 por bisagra, por par de correderas y por pistón. */hinge:number;runner:number;piston:number;
   /** Tornillos de 30 de la caja del cajón a su frente y para unir dos módulos. */drawerFront:number;modules:number;
   /** 2: arriba y abajo; 1: solo arriba; 0: el sistema ya los trae. */rails:number;barMm:number;kerfMm:number};

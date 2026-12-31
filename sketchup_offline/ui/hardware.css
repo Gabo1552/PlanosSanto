@@ -139,6 +139,18 @@
 /* 0.8.70 */
 .hardware-card>.hardware-screws{margin:8px 10px;font-size:12px;color:var(--cl-muted)}
 .hardware-amounts{margin:0 0 12px}
+/* 0.9.3: ficha de cada cajón, plegada si son muchos. */
+.hardware-card>.drawer-specs{clear:both;margin:8px 10px;padding-top:8px;border-top:1px solid var(--cl-line);font-size:12px}
+.hardware-card .drawer-specs>summary{min-height:24px;font-size:13px;font-weight:600;cursor:pointer}
+.hardware-card .drawer-specs>summary small{color:var(--cl-muted);font-weight:400}
+.hardware-card .drawer-specs strong{color:var(--cl-warn-ink)}
+.hardware-card .drawer-spec{padding:4px 0}
+.hardware-card .drawer-spec+.drawer-spec{border-top:1px solid var(--cl-line-soft)}
+.hardware-card .drawer-spec h4{margin:0;font-size:12px}
+.hardware-card .drawer-spec dl{display:flex;flex-wrap:wrap;gap:2px 18px;margin:2px 0 0}
+.hardware-card .drawer-spec dl>div{display:flex;flex-wrap:wrap;gap:0 5px}
+.hardware-card .drawer-spec dt{color:var(--cl-muted)}
+.hardware-card .drawer-spec dd{margin:0}
 /* 0.9.3: tiradores de la obra, en un renglón arriba, y los de cada mueble, plegados. */
 .handles-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .handles-bar .hardware-option{display:inline-flex;align-items:center;gap:6px;font-size:13px}

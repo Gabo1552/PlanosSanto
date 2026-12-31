@@ -299,6 +299,30 @@ class GuideStoreCoverageTest < Minitest::Test
       @model.attributes.clear
     end
   end
+  # 0.9.3: la regla del hueco, con lo cambiado a mano por estante. Las dos formas se guardan; nunca mezcladas.
+  def ruled_shelf_holes(row={},**own)
+    base={'rule'=>'middle','stepMm'=>64,'diameterMm'=>5,'depthMm'=>10,'shelves'=>[{'pieceId'=>'1/11'}.merge(row)]}
+    own.each { |key,value| base[key.to_s]=value };base
+  end
+  def test_ruled_shelf_holes_are_stored_as_sent_and_inherited
+    [{},{'edgeMm'=>37.5},{'heights'=>[300,500.5],'gap'=>[18,882]},{'edgeMm'=>63,'heights'=>[0],'gap'=>[0,10_000]}].each_with_index do |row,index|
+      f=edit;f['shelfHoles']=ruled_shelf_holes(row);saved=@store.save(@document,[f],2*index)['furniture'][0]
+      assert_equal ruled_shelf_holes(row),saved['shelfHoles'];assert_equal saved,@store.read['furniture'][0]
+      assert_equal ruled_shelf_holes(row),@store.save(@document,[edit],2*index+1)['furniture'][0]['shelfHoles']
+    end
+  end
+  def test_ruled_shelf_holes_validation_on_save_and_read
+    hand=->(heights,gap=[18,882]) { ruled_shelf_holes({'heights'=>heights,'gap'=>gap}) }
+    [[ruled_shelf_holes(rule:'otra'),/desconocido/],[ruled_shelf_holes(rule:nil),/desconocido/],[ruled_shelf_holes(edgeMm:50),/Formato incompatible/],[ruled_shelf_holes(stepMm:201),/Medida de agujeros/],
+     [ruled_shelf_holes({'up'=>2,'down'=>2}),/Formato incompatible/],[shelf_holes(shelves:[{'pieceId'=>'1/11','up'=>2,'down'=>2,'heights'=>[1],'gap'=>[0,1]}]),/Formato incompatible/],
+     [ruled_shelf_holes({'edgeMm'=>9}),/Medida de agujeros/],[ruled_shelf_holes({'edgeMm'=>'50'}),/Medida de agujeros/],[ruled_shelf_holes({'pieceId'=>'1/99'}),/regulables inválido/],
+     [hand.call([]),/Altura de estante/],[hand.call([1]*401),/Altura de estante/],[hand.call([-1]),/Altura de estante/],[hand.call([10_001]),/Altura de estante/],[hand.call(['300']),/Altura de estante/],[hand.call({}),/Altura de estante/],
+     [hand.call([300],[18]),/Altura de estante/],[hand.call([300],nil),/Altura de estante/],[ruled_shelf_holes({'heights'=>[300]}),/Altura de estante/],[ruled_shelf_holes({'gap'=>[18,882]}),/Altura de estante/]].each do |bad,message|
+      f=edit;f['shelfHoles']=bad;refuse_save([f],message)
+      stored(guide([f]));before=@model.attributes.dup;refuse_read(message);assert_equal before,@model.attributes
+      @model.attributes.clear
+    end
+  end
   # 0.8.61: agujeros de bisagras, con la misma regla que los estantes: solo lo usa la guía que los tiene.
   def test_hinge_holes_are_stored_inherited_and_cleared_without_leaving_the_field
     rows=[{'pieceId'=>'1/11','side'=>'left','heights'=>[100,350.5]},{'pieceId'=>'1/13/12','side'=>'right'}]

@@ -168,18 +168,32 @@ module PlanosSanto
     SHELF_HOLE_LIMITS = {'stepMm'=>[10,200],'edgeMm'=>[10,300],'diameterMm'=>[3,12],'depthMm'=>[3,30]}.freeze
     MAX_SHELF_HOLES_EACH_WAY = 20
     MAX_ADJUSTABLE_SHELVES = 200
+    # 0.9.3: con `rule`, las alturas salen del hueco. Por estante, si se cambiaron: la distancia al borde y las alturas (mm) con el
+    # hueco que había al escribirlas. Sin `rule`, la forma de siempre.
+    SHELF_HOLES_RULE = 'middle'
+    MAX_SHELF_HEIGHTS = 400
+    MAX_SHELF_HEIGHT = 10_000
     def validate_shelf_holes!(value, piece_ids)
-      keys!(value, SHELF_HOLE_LIMITS.keys + %w[shelves], context: 'estantes regulables')
-      SHELF_HOLE_LIMITS.each do |key, (min, max)|
-        number = value[key]
-        raise ExportError, 'Medida de agujeros de estantes inválida.' unless number.is_a?(Numeric) && !number.is_a?(Complex) && number.finite? && number.between?(min, max)
-      end
+      ruled = value.is_a?(Hash) && value.key?('rule')
+      limits = ruled ? SHELF_HOLE_LIMITS.reject { |key,_| key=='edgeMm' } : SHELF_HOLE_LIMITS
+      keys!(value, limits.keys + %w[shelves] + (ruled ? %w[rule] : []), context: 'estantes regulables')
+      raise ExportError, 'Cálculo de estantes regulables desconocido.' if ruled && value['rule'] != SHELF_HOLES_RULE
+      measure = ->(number, min, max) { number.is_a?(Numeric) && !number.is_a?(Complex) && number.finite? && number.between?(min, max) }
+      limits.each { |key, (min, max)| raise ExportError, 'Medida de agujeros de estantes inválida.' unless measure.call(value[key], min, max) }
       shelves = value['shelves']
       raise ExportError, 'Listado de estantes regulables inválido.' unless shelves.is_a?(Array) && shelves.length <= MAX_ADJUSTABLE_SHELVES
       shelves.each do |row|
-        keys!(row, %w[pieceId up down], context: 'estante regulable')
+        ruled ? keys!(row, %w[pieceId], %w[edgeMm heights gap], context: 'estante regulable') : keys!(row, %w[pieceId up down], context: 'estante regulable')
         raise ExportError, 'Listado de estantes regulables inválido.' unless piece_ids.include?(row['pieceId'])
-        raise ExportError, "Cantidad de agujeros inválida: un entero de 0 a #{MAX_SHELF_HOLES_EACH_WAY}." unless %w[up down].all? { |key| row[key].is_a?(Integer) && row[key].between?(0, MAX_SHELF_HOLES_EACH_WAY) }
+        if ruled
+          raise ExportError, 'Medida de agujeros de estantes inválida.' if row.key?('edgeMm') && !measure.call(row['edgeMm'], *SHELF_HOLE_LIMITS['edgeMm'])
+          next unless row.key?('heights') || row.key?('gap')
+          heights, gap = row.values_at('heights', 'gap')
+          valid = heights.is_a?(Array) && heights.length.between?(1, MAX_SHELF_HEIGHTS) && gap.is_a?(Array) && gap.length == 2 && (heights + gap).all? { |number| measure.call(number, 0, MAX_SHELF_HEIGHT) }
+          raise ExportError, 'Altura de estante regulable inválida.' unless valid
+        else
+          raise ExportError, "Cantidad de agujeros inválida: un entero de 0 a #{MAX_SHELF_HOLES_EACH_WAY}." unless %w[up down].all? { |key| row[key].is_a?(Integer) && row[key].between?(0, MAX_SHELF_HOLES_EACH_WAY) }
+        end
       end
       raise ExportError, 'Listado de estantes regulables inválido.' unless shelves.map { |row| row['pieceId'] }.uniq.length == shelves.length
     end

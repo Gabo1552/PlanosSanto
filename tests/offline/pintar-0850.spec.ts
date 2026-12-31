@@ -126,7 +126,7 @@ test('H6: buscar perdona acentos y espacios, dice qué no encontró y se limpia 
  await boot(page,info.outputDir);const cards=library(page).locator('.immediate-material');
  for(const [query,count] of [['nordica',2],['NÓRDICA 07',1],['madera 07',1],['  roble ',2],['kendal roble',2],['nordica 15 mm',1]] as const){await search(page).fill(query);await expect(cards,query).toHaveCount(count);}
  await search(page).fill('roble azul');await expect(library(page)).toHaveText('Nada coincide con “roble azul”.');
- await search(page).press('Escape');await expect(search(page)).toHaveValue('');await expect(cards).toHaveCount(6);
+ await search(page).press('Escape');await expect(search(page)).toHaveValue('');await expect(cards).toHaveCount(7);// 0.9.3: los 6 materiales y «Sin material».
  await search(page).fill('roble');await page.getByRole('button',{name:'Pintar canto',exact:true}).click();await expect(search(page)).toHaveValue('');await expect(card(page,'Canto Blanco 22')).toBeVisible();
 });
 

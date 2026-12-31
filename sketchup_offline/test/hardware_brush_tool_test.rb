@@ -113,7 +113,7 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;click(*door);bar('Derecha');click(*door)
     assert_equal({'hinge'=>2},kinds)
     assert_equal ['right'],drawn.map { |item| item.get_attribute(D,'side') }.uniq
-    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto','place'=>'auto','color'=>'negro'},@saved.last)
+    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto','rail'=>'closet','place'=>'auto','color'=>'negro'},@saved.last)
     # Tocar la bisagra dibujada vale por su puerta.
     hinge=drawn.first;box=@model.entities.grep(Sketchup::Group).last
     @tool.onKeyDown(39,0,0,@view)
@@ -127,9 +127,49 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;bar('Corrediza');click(*door)
     assert_equal({'rail'=>2},kinds);assert_equal({id(*door)=>'sliding'},roles)
     assert_equal 2,PlanosSanto::HardwareModel.status(@model)[0]['rails']
-    assert_equal ['Planos Santo · Riel 596 mm'],drawn.map { |item| item.definition.name }.uniq,'Del ancho de la hoja'
+    assert_equal ['Planos Santo · Riel placard 596 mm'],drawn.map { |item| item.definition.name }.uniq,'Por delante del cuerpo, sin techo ni piso: del ancho de la hoja'
     bar('Puerta');click(*door)
     assert_equal({'hinge'=>2},kinds);assert_equal({id(*door)=>'door'},roles)
+  end
+
+  # 0.9.3: un solo par de rieles por hueco, del tipo elegido en la barra, y uno de los de antes se va al volver a tocar.
+  def test_two_sliding_leaves_share_one_pair_and_the_kind_is_kept
+    closet=group(@model.entities,'Placard');inside=closet.entities;setups=lambda { PlanosSanto::HardwareModel.setups(@model) }
+    [[18,0],[1782,0]].each { |x,_| piece(inside,'Lateral',[18,600,2400],[x-(x==18 ? 18 : 0),0,0]) }
+    piece(inside,'Piso',[1764,600,18],[18,0,0]);piece(inside,'Techo',[1764,600,18],[18,0,2382])
+    one=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[18,10,48])];two=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[882,32,48])]
+    old=lambda { |side,z| {'pieceId'=>id(*two),'kind'=>'rail','side'=>side,'lengthMm'=>900,'matrix'=>[1.0,0,0,0,0,1.0,0,0,0,0,1.0,0,882.0,41.0,z,1.0]} }
+    PlanosSanto::HardwareModel.brush(@model,id:closet.persistent_id.to_s,name:'Placard',placements:[old.call('top',2348.0),old.call('bottom',38.0)],parts:[id(*two)],roles:{id(*two)=>'sliding'})
+    @tool.activate;bar('Corrediza');click(*one)
+    assert_equal({'rail'=>2},kinds);assert_equal [[id(*one),1764.0,'closet',40.0]],drawn.map { |item| %w[pieceId lengthMm type widthMm].map { |key| item.get_attribute(D,key) } }.uniq
+    assert_equal({id(*one)=>'riel closet 1764 40'},PlanosSanto::HardwareModel.status(@model)[0]['specs'])
+    before=starts;bar('Oficina');click(*two)
+    assert_equal before+1,starts,'Un clic es una operación'
+    assert_equal({'rail'=>2},kinds);assert_equal [[id(*one),'office']],drawn.map { |item| %w[pieceId type].map { |key| item.get_attribute(D,key) } }.uniq
+    assert_equal({id(*one)=>'sliding',id(*two)=>'sliding'},roles);assert_equal({id(*one)=>{'rail'=>'office'}},setups.call)
+    # Quitar desde cualquiera de las hojas: el riel es de las dos.
+    bar('Quitar');hover(*two);assert_match(/Quitar 2 rieles/,@events.last['message']);click(*two)
+    assert_empty drawn;assert_equal({id(*one)=>'none',id(*two)=>'none'},roles)
+    @model.undo!;assert_equal({'rail'=>2},kinds)
+  end
+
+  # 0.9.3: el riel es del hueco y el tirador de cada hoja: poner uno no toca al otro.
+  def test_sliding_leaves_keep_their_handles_and_their_shared_rails
+    closet=group(@model.entities,'Placard');inside=closet.entities
+    [0,1782].each { |x| piece(inside,'Lateral',[18,600,2400],[x,0,0]) }
+    piece(inside,'Piso',[1764,600,18],[18,0,0]);piece(inside,'Techo',[1764,600,18],[18,0,2382])
+    one=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[18,10,48])];two=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[882,32,48])]
+    @tool.activate;bar('Tirador');bar('Abajo');click(*one);bar('Automática');click(*two)
+    # Cada una del costado de la punta del mueble; sola, centrada en altura.
+    assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1198.0]],spots('handle')
+    bar('Corrediza');bar('Oficina');click(*two)
+    assert_equal({'handle'=>2,'rail'=>2},kinds);assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1198.0]],spots('handle').sort
+    assert_equal({id(*one)=>{'handle'=>'bottom','rail'=>'office'},id(*two)=>{'handle'=>'auto'}},setups)
+    bar('Placard');click(*one)
+    assert_equal({'handle'=>'bottom','rail'=>'closet'},setups[id(*one)]);assert_equal({'handle'=>2,'rail'=>2},kinds)
+    bar('Tirador');bar('Arriba');click(*one)
+    assert_equal({'handle'=>2,'rail'=>2},kinds);assert_equal({'handle'=>'top','rail'=>'closet'},setups[id(*one)])
+    assert_equal ['closet'],drawn.select { |item| item.get_attribute(D,'kind')=='rail' }.map { |item| item.get_attribute(D,'type') }.uniq
   end
 
   def test_remove_takes_only_that_piece_and_says_when_there_is_nothing
@@ -204,7 +244,7 @@ class HardwareBrushToolTest < Minitest::Test
     assert_nil @tool.ui_layout(narrow)[:bands][:groups]
     bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(7).map { |item| item[3] }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
-    bar('Corrediza');assert_equal 7,@tool.ui_layout(@view)[:items].length,'Sin franja'
+    bar('Corrediza');assert_equal %w[Placard Oficina],@tool.ui_layout(@view)[:items].drop(7).map { |item| item[3] }
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
   end

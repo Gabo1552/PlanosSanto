@@ -36,6 +36,8 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
   const textures=useContext(TextureContext),patternId=`tex${useId().replace(/[^A-Za-z0-9_-]/g,'')}`;
   const groups=useMemo(()=>groupedPieces(f),[f]);
   const selectedIds=useMemo(()=>new Set(f.presentation?.guide?(selected?[selected]:[]):groups.find(group=>group.some(p=>p.id===selected))?.map(p=>p.id)||[]),[groups,selected,f.presentation?.guide]);
+  // 0.9.3: un estante regulable se ve en el visor con el contorno cortado. Lo impreso no cambia.
+  const loose=useMemo(()=>new Set(print?[]:f.shelfHoles?.shelves.map(s=>s.pieceId)),[f.shelfHoles,print]);
   const focused=!print&&highlight&&!!selected;
   const visibleScene=useMemo(()=>focused?{...scene,labels:scene.labels.filter(label=>selectedIds.has(label.pieceId)),dimensions:scene.dimensions.filter(dimension=>selectedIds.has(dimension.pieceId))}:scene,[scene,focused,selectedIds]);
   const codes=new Map(groups.flatMap(group=>group.map(p=>[p.id,group[0].code] as const)));
@@ -65,7 +67,7 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
     <rect x={fitted?-10000:0} y={fitted?-10000:0} width={fitted?20000:scene.width} height={fitted?20000:scene.height} fill={print||paper?'#ffffff':'#f8f8f4'}/>
     {!print&&!paper && <g stroke="#e8e9e2" strokeWidth="1">{Array.from({length:24},(_,i)=><path key={i} d={`M ${i*40} 0 V ${scene.height} M 0 ${i*40} H ${scene.width}`}/>)}</g>}
     {/* One group per piece, in painter's order; a convex board draws its edges once, after its faces. */}
-    {pieceRuns(scene.faces).map((run,runIndex)=>{const id=run[0].pieceId,chosen=!print&&selectedIds.has(id),edge=(d:string,key?:string)=><path key={key} d={d} stroke={chosen?'#1f609d':'#756e5c'} strokeWidth={chosen?'1.8':'0.8'} fill="none" pointerEvents="none"/>,solid=run.every(face=>face.convex);
+    {pieceRuns(scene.faces).map((run,runIndex)=>{const id=run[0].pieceId,chosen=!print&&selectedIds.has(id),edge=(d:string,key?:string)=><path key={key} d={d} stroke={chosen?'#1f609d':'#756e5c'} strokeWidth={chosen?'1.8':loose.has(id)?'1.3':'0.8'} strokeDasharray={loose.has(id)?'6 3':undefined} data-adjustable={loose.has(id)||undefined} fill="none" pointerEvents="none"/>,solid=run.every(face=>face.convex);
       return <g key={run[0].key} opacity={!print&&highlight&&selected&&!selectedIds.has(id)?0.22:1}>
         {run.map((face,faceIndex)=>{
           // 0.8.40: the real texture, tiled in texture space and mapped onto the face, then the same shading as the flat fill.

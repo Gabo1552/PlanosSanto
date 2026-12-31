@@ -5,7 +5,7 @@ import {AMOUNT_DEFAULTS,AMOUNT_FIELDS,AMOUNT_RANGES,readAmount,writeAmount,type 
 import './measures.css';
 
 const FIELDS:Record<AmountField,readonly [string,'u'|'mm']>={hinge:['Tornillos de 15 por bisagra','u'],runner:['Tornillos de 15 por par de correderas','u'],piston:['Tornillos de 15 por pistón','u'],drawerFront:['Tornillos de 30 por frente de cajón','u'],
-  modules:['Tornillos de 30 entre dos módulos','u'],rails:['Rieles por hoja corrediza','u'],barMm:['Largo de la barra','mm'],kerfMm:['Lo que come cada corte','mm']};
+  modules:['Tornillos de 30 entre dos módulos','u'],rails:['Rieles por hueco corredizo','u'],barMm:['Largo de la barra','mm'],kerfMm:['Lo que come cada corte','mm']};
 function AmountInput({field,amounts,onChange}:{field:AmountField;amounts:Amounts;onChange:(amounts:Amounts)=>void}){
   const shown=writeAmount(amounts[field]),[text,setText]=useState(shown),read=readAmount(field,text),[min,max]=AMOUNT_RANGES[field],[label,unit]=FIELDS[field];
   useEffect(()=>setText(shown),[shown]);

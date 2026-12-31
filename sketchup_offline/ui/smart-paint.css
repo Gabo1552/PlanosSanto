@@ -49,6 +49,10 @@ body.standalone-paint-body{margin:0;background:var(--canvas)}
 .immediate-palette .immediate-current-swatch img,.immediate-palette .immediate-swatch img{display:block;width:100%;height:100%;object-fit:cover}
 .immediate-palette .immediate-active,.immediate-palette .immediate-idle{font-size:12px;white-space:nowrap;color:var(--success-ink)}
 .immediate-palette .immediate-idle{padding-right:5px;color:var(--text-muted)}
+/* 0.9.3: «Sin material» despinta: se distingue de pintar de un vistazo. */
+.immediate-palette .immediate-current.clearing{border-color:var(--warning-line);background:var(--warning-bg)}
+.immediate-palette .immediate-current.clearing strong,.immediate-palette .immediate-current.clearing .immediate-active{color:var(--warning-ink)}
+.immediate-palette .immediate-none .immediate-swatch{border:1px dashed var(--border-strong);background:var(--surface)}
 .immediate-palette .immediate-error{margin:0;padding:4px 8px;font-size:12px;line-height:1.4}
 /* Cantos por clic, alcance y recientes, en un renglón. */
 .immediate-palette .immediate-options{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0}

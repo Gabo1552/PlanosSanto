@@ -59,7 +59,7 @@ module PlanosSanto
     # Contado a mano sobre esos dos muebles, con las cantidades de fábrica. De 50: 2 por unión en 4 uniones de la alacena y 6 del
     # placard. De 15: 4 por cada una de las 2 bisagras y los 2 pistones.
     EXPECTED_SCREWS={'50'=>20,'15'=>16}.freeze
-    EXPECTED_BARS={'Barral 25 × 25 mm'=>[[864]],'Riel superior de corrediza'=>[[460,460]],'Riel inferior de corrediza'=>[[460,460]]}.freeze
+    EXPECTED_BARS={'Barral 25 × 25 mm'=>[[864]],'Riel superior placard'=>[[864]],'Riel inferior placard'=>[[864]]}.freeze
     EXPECTED_FORCE=120
     # Abrir la ventana por primera vez puede tardar bastante más que un aviso de SketchUp.
     WINDOW_PATIENCE=20.0
@@ -626,7 +626,14 @@ module PlanosSanto
           painted=painted_directions('shelf',material('white'))
           verify(painted==DIRECTIONS.keys.sort && back_too?('shelf',DIRECTIONS.keys),"Al repintar una pieza pintada entera cambiaron solo las caras #{painted.join(', ')}: tenían que ser las seis.");nil
         end,
-        undo_step,undone('Un solo Deshacer no devolvió la placa anterior.')
+        undo_step,undone('Un solo Deshacer no devolvió la placa anterior.'),
+        # 0.9.3: el pincel sin material despinta.
+        lambda do
+          @before=state;paint(nil,'sheet','shelf','+z','unpaint'=>true)
+          left=faces('shelf').select { |face| face.material || face.back_material }.map { |face| direction(face) }
+          verify(left.empty?,"Al despintar quedaron con material las caras #{left.join(', ')}.");nil
+        end,
+        undo_step,undone('Un solo Deshacer no devolvió la placa despintada.')
       ]
     end
 

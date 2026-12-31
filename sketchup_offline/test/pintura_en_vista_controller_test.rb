@@ -159,6 +159,40 @@ class PinturaEnVistaControllerTest < Minitest::Test
     assert_empty @prepared
   end
 
+  # ---- 0.9.3: sin material despinta, pero solo si es a propósito.
+  def quick(data);with_tool { @controller.send(:quick_paint_start,data) };end
+  def prefs;@controller.send(:smart_settings);end
+  def test_without_any_remembered_material_the_brush_starts_unpainting_and_with_one_that_is_not_ready_it_asks
+    paint('sheet');assert_equal true,tool.options['unpaint'],'nunca hubo un material: sin material despinta'
+    with_tool { @controller.send(:stop_smart_tool) }
+    write_prefs('lastMaterials'=>{'sheet'=>'nueva','edge'=>'borrada'})
+    %w[sheet edge].each do |mode|
+      paint(mode);assert_nil tool.options['unpaint'],'el recordado no está en el modelo: se pide elegir';assert_nil tool.options['catalogId']
+      with_tool { @controller.send(:stop_smart_tool) }
+    end
+    write_prefs('lastMaterials'=>{'sheet'=>'placa'});paint('sheet')
+    assert_equal ['placa',nil],tool.options.values_at('catalogId','unpaint'),'con un material recordado sigue pintando'
+  end
+  def test_the_palette_starts_unpainting_only_with_the_explicit_mark
+    @controller.dispatch('scan',{})
+    error=assert_raises(PlanosSanto::ExportError) { quick('mode'=>'sheet','catalogId'=>'','materialUuid'=>'') }
+    assert_equal 'Elegí un material de la paleta.',error.message
+    [{'catalogId'=>'placa'},{'materialUuid'=>'uuid-placa'},{'mode'=>'remove_edge'},{'unpaint'=>'si'}].each do |patch|
+      assert_raises(PlanosSanto::ExportError) { quick({'mode'=>'sheet','unpaint'=>true}.merge(patch)) }
+    end
+    assert_nil tool
+    result=quick('mode'=>'sheet','catalogId'=>'','materialUuid'=>'','unpaint'=>true)
+    assert_equal true,result['toolState']['active'];assert_equal true,tool.options['unpaint'];assert_nil tool.options['catalogId'];assert_empty @prepared
+  end
+  def test_unpainting_never_forgets_the_remembered_material
+    write_prefs('mode'=>'sheet','catalogId'=>'placa','edgeCount'=>2,'lastMaterials'=>{'sheet'=>'placa','edge'=>'canto'},'recentMaterials'=>{'sheet'=>['placa']})
+    before=prefs;@controller.dispatch('scan',{})
+    quick('mode'=>'sheet','unpaint'=>true);quick('mode'=>'sheet','unpaint'=>true);assert_equal before,prefs
+    quick('mode'=>'edge','unpaint'=>true,'edgeCount'=>4);assert_equal before.merge('edgeCount'=>4),prefs
+    with_tool { @controller.send(:stop_smart_tool) };paint('sheet')
+    assert_equal ['placa',nil],tool.options.values_at('catalogId','unpaint'),'al reabrir sigue pintando'
+  end
+
   def test_canto_from_the_toolbar_starts_edge_mode_with_the_remembered_count
     write_prefs('edgeCount'=>4)
     paint('edge')

@@ -58,7 +58,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   // 0.8.65: también si las alturas se escribieron con la herramienta Herrajes.
   if(!f.hingeHoles?.length&&!f.pieces.some(p=>setups[p.id]?.heights?.length&&!setups[p.id].lift))return {pages:[],notices:[],title};
   let plan:ReturnType<typeof planFurniture>;
-  try{plan=planFurniture(f,pieceRows(f),chosen,roles,code,setups,handles);}
+  try{plan=planFurniture(f,pieceRows(f),chosen,roles,code,setups,undefined,handles);}
   catch{return {pages:[],notices:['No se pudo calcular la hoja de agujeros de las bisagras. Revisá las puertas en Herrajes.'],title};}
   const {doors}=plan,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   // Dos puertas con el mismo código se distinguen por dónde están.

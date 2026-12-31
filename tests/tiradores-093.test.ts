@@ -43,7 +43,7 @@ const cases:[string,Furniture,HandleChoice,HardwareSetups?][]=(['recto','girado'
   [`a mano ${where}`,confirmed(bajo(place[where])),choice({centers:96}),{'BM/p1':{handle:400,lock:true},'BM/p2':{handle:'bottom',lock:120}}],
   [`a mano que ya no sirve ${where}`,confirmed(bajo(place[where])),choice(),{'BM/p1':{handle:900,lock:5000},'BM/p2':{handle:'none',lock:true}}],
 ]);
-const only=(kinds:string[],f:Furniture,handles?:HandleChoice,setups:HardwareSetups={},roles:HardwareRoles={})=>planFurniture(f,rowsOf(f),{},roles,undefined,setups,handles).placements.filter(p=>kinds.includes(p.kind));
+const only=(kinds:string[],f:Furniture,handles?:HandleChoice,setups:HardwareSetups={},roles:HardwareRoles={})=>planFurniture(f,rowsOf(f),{},roles,undefined,setups,undefined,handles).placements.filter(p=>kinds.includes(p.kind));
 const fixture=()=>cases.map(([name,f,handles,setups={}])=>{
   const round=(n:number)=>Math.round(n*1e6)/1e6+0;
   return {name,furniture:f.id,furnitureName:f.name,centers:handles.centers,color:handles.color,setups,boxes:f.pieces.map(p=>{const box=bounds(p.mesh);return {id:p.id,name:p.name,min:box.min.toArray().map(round),max:box.max.toArray().map(round),matrix:p.transform.map(round)};}),
@@ -82,15 +82,15 @@ describe('Tiradores: dónde van',()=>{
     for(const name of ['Bajo mesada','Placard','Superiores2'])expect(hungName(name),name).toBe(false);
   });
   it('en el mueble: del lado contrario a las bisagras y por fuera de la puerta',()=>{
-    const f=confirmed(bajo()),plan=planFurniture(f,rowsOf(f),{},{},undefined,{},choice());
+    const f=confirmed(bajo()),plan=planFurniture(f,rowsOf(f),{},{},undefined,{},undefined,choice());
     expect(plan.placements.filter(p=>p.kind==='handle').map(p=>[p.pieceId,p.side,p.lengthMm,p.type,p.matrix.slice(12,15)])).toEqual([['BM/p1','right',128,'negro',[568,-18,694]],['BM/p2','left',128,'negro',[632,-18,694]]]);
     expect(plan.handles[0].handle!.holes).toEqual([[566,528],[566,656]]);
     // Si se cambia el lado de las bisagras, el tirador pasa al otro.
-    expect(planFurniture(f,rowsOf(f),{'BM/p1':'right'},{},undefined,{},choice()).placements.find(p=>p.kind==='handle')!.matrix[12]).toBe(32);
+    expect(planFurniture(f,rowsOf(f),{'BM/p1':'right'},{},undefined,{},undefined,choice()).placements.find(p=>p.kind==='handle')!.matrix[12]).toBe(32);
   });
   it('no repite uno que ya está dibujado como pieza, pero lo cuenta',()=>{
     const f=body('TD','Bajo',0,720,[board('TD/p','Puerta',[596,18,716],[2,-18,2]),board('TD/tir','Tirador barra',[12,30,160],[560,-48,500])]);
-    const plan=planFurniture(f,rowsOf(f),{},{},undefined,{},choice());
+    const plan=planFurniture(f,rowsOf(f),{},{},undefined,{},undefined,choice());
     expect(plan.placements.some(p=>p.kind==='handle')).toBe(false);expect(plan.handles[0].drawn).toBe(true);expect(plan.notes.join()).toContain('ya tiene un tirador dibujado');
     expect(computeHardware({pieces:rowsOf(f)},[f],[],{},{},{},2,choice()).lines.find(l=>l.kind==='handle')!.quantity).toBe(1);
   });
@@ -169,7 +169,7 @@ describe('La misma cuenta en todos lados',()=>{
     const handles=handleChoice(prefs,catalog),lines=computeHardware({pieces:rowsOf(f)},[f],catalog,{},setups,{},2,handles).lines,pick=(rows:[string,number][])=>rows.filter(([name])=>/tirador|cerradura/i.test(name)).sort();
     const csv=shoppingCsv(shoppingList([{id:f.id,name:f.name,lines,manual:[]}],catalog)).split(/\r?\n/).map(row=>row.split(';').map(cell=>cell.replace(/"/g,'')));
     return [pick(lines.map(l=>[l.ficha?.name||l.name,l.quantity])),pick(csv.map(row=>[row[0],Number(row[1])])),
-      pick(buildObra({version:'0.9.3',exportedAt:'2026-12-23T12:00:00.000Z',data:data(),furniture:[f],catalog,setups,rails:2,handles}).muebles[0].herrajes.map(h=>[h.nombre,h.cantidad])),
+      pick(buildObra({version:'0.9.3',exportedAt:'2026-12-23T12:00:00.000Z',data:data(),furniture:[f],catalog,setups,rails:2,handles}).muebles[0].herrajes!.map(h=>[h.nombre,h.cantidad])),
       pick(furnitureHardware(f,{catalog,setups,handles}).map(l=>[l.name,l.quantity]))];
   };
   it('compra, CSV, paquete de obra y hoja A4',()=>{
@@ -177,7 +177,7 @@ describe('La misma cuenta en todos lados',()=>{
     for(const own of everywhere({on:false,catalogId:'a',color:'aluminio'}))expect(own).toEqual([['Cerradura',1]]);
   });
   it('lo dibujado con otro tirador, de otro lado o sin que la obra lleve, quedó viejo; lo que nunca se dibujó, no',()=>{
-    const plan=(handles:HandleChoice,own=setups)=>planFurniture(f,rowsOf(f),{},{},undefined,own,handles),now=plan(choice()),spec=(id:string,kind='handle')=>now.placements.find(p=>p.pieceId===id&&p.kind===kind)!.spec!;
+    const plan=(handles:HandleChoice,own=setups)=>planFurniture(f,rowsOf(f),{},{},undefined,own,undefined,handles),now=plan(choice()),spec=(id:string,kind='handle')=>now.placements.find(p=>p.pieceId===id&&p.kind===kind)!.spec!;
     const row={handleSpecs:{'BM/p1':spec('BM/p1')},lockSpecs:{'BM/p1':spec('BM/p1','lock')}};
     expect(frontsChanged(row,now)).toBe(false);expect(frontsChanged({},now)).toBe(false);
     expect(frontsChanged(row,plan(choice({color:'aluminio'})))).toBe(true);expect(frontsChanged(row,plan(choice({on:false})))).toBe(true);
@@ -186,7 +186,7 @@ describe('La misma cuenta en todos lados',()=>{
     expect(plan(choice({on:false}),{}).handles.map(h=>[h.pieceId,h.handle,h.lock])).toEqual([['BM/p1',undefined,undefined],['BM/p2',undefined,undefined]]);
   });
   it('una puerta con tirador no dice que cambió su corredera o su pistón',()=>{
-    const plan=planFurniture(f,rowsOf(f),{},{},undefined,setups,choice());
+    const plan=planFurniture(f,rowsOf(f),{},{},undefined,setups,undefined,choice());
     expect(drawingChanged({sides:Object.fromEntries(plan.doors.map(d=>[d.pieceId,d.side])),specs:{},codos:Object.fromEntries(plan.doors.map(d=>[d.pieceId,d.codo??0]))},plan)).toBe(false);
   });
 });
