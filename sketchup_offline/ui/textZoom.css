@@ -16,3 +16,4 @@
 /* Con la letra grande hay menos alto: la barra lateral deja la marca y se aprieta para que entren todas las secciones. */
 @media(max-height:680px){.ux-shell .ux-brand,.ux-shell .ux-offline{display:none}.ux-shell .ux-rail{padding-top:6px;padding-bottom:6px}.ux-shell .ux-rail button{min-height:52px;padding:4px 2px;gap:3px}.ux-shell .ux-rail-divider{margin:2px 0}}
 @media(max-height:560px){.ux-shell .ux-rail{gap:0}.ux-shell .ux-rail button{min-height:44px;padding:2px;gap:1px;line-height:1.1}.ux-shell .ux-rail button svg{width:20px;height:20px}}
+@media(max-height:600px){.ux-shell .parts-config .table-scroll{max-height:max(50vh,360px)}}

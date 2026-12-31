@@ -667,7 +667,7 @@ class PinturaEnVistaToolTest < Minitest::Test
     assert_equal [binding_of(@sheet)['catalogId'],OTHER['catalogId'],NUEVA['catalogId']],rows.map { |row| row['catalogId'] }
     assert_equal %w[ready ready installable],rows.map { |row| row['state'] }
     @tool.draw(@view)
-    # Bottom strip (0.8.20): dark band 116 px high (58 at scale 1), «Ningún material» and one wide cell per material.
+    # Bottom strip (0.8.20): dark band 116 px high (58 at scale 1), «Sin material» and one wide cell per material.
     assert_equal [[0,784],[1600,784],[1600,900],[0,900]],quads_at(784).first[1].map { |p| p.map(&:round) }
     assert_equal PlanosSanto::SmartPaintTool::BAND,quads_at(784).first[2].to_a.first(3)
     cells=layout[:items].select { |kind,| kind==:cell }
@@ -675,7 +675,7 @@ class PinturaEnVistaToolTest < Minitest::Test
     assert_equal 400,(cells[0][2][2]-cells[0][2][0]).round,'410 px por celda menos la separación'
     assert_equal 96,(cells[0][2][3]-cells[0][2][1]).round,'celdas de 48 px lógicos de alto'
     assert_equal [:none,'none'],layout[:items].find { |kind,| kind==:none }.first(2)
-    assert(@view.texts.any? { |_,text,| text=='Ningún material' })
+    assert(@view.texts.any? { |_,text,| text=='Sin material' })
     assert(@view.texts.any? { |_,text,| text=='Roble nuevo' })
     # Active cell: orange border 3 logical px (6 at scale 2, 0.8.20), drawn 3 px
     # inside the cell (pixel edges, 0.8.18); the installable one has a corner
@@ -726,7 +726,8 @@ class PinturaEnVistaToolTest < Minitest::Test
     assert_equal picks,@picker.picks;assert_match(/Pintar cantos: pinta los cantos/,@events.last['message'])
     click_ui(:tab,'edge')
     assert_equal ['edge'],@switches;assert_equal 'edge',@tool.status['mode']
-    assert_nil @tool.status['options']['materialUuid'];assert_match(/Elegí un material/,@events.last['message'])
+    # 0.9.3: nunca hubo un canto elegido: sin material, el clic lo saca.
+    assert_nil @tool.status['options']['materialUuid'];assert_match(/Pintar canto · Sin material: el clic saca el canto/,@events.last['message'])
     assert_equal ['edge'],@recent_calls.drop(1),'the strip follows the new mode'
     # Edge mode: a light band «Cantos por clic 1 2 4» under the tabs.
     assert_equal [0,80,1600,156],layout[:bands][:sub].map(&:round)
@@ -796,14 +797,15 @@ class PinturaEnVistaToolTest < Minitest::Test
     assert_operator @picker.picks,:>,picks
   end
 
-  def test_ningun_material_clears_the_brush_material_without_writing
+  def test_sin_material_clears_the_brush_material_without_writing
     build_vista(tool_options('sheet'));wide!
     click_ui(:none,'none')
     assert_nil @tool.status['options']['materialUuid'];assert_equal 'sheet',@tool.status['mode']
-    assert_match(/Sin material\. Elegí un material/,@events.last['message'])
+    assert_equal true,@tool.status['options']['unpaint'];assert_match(/Sin material: el clic despinta la pieza/,@events.last['message'])
     @view.draws2d.clear;@tool.draw(@view)
     none=item(:none,'none')[2]
-    assert(@view.draws2d.any? { |mode,points,color,width| mode==2 && width==6 && color.to_a.first(3)==PlanosSanto::SmartPaintTool::ORANGE && points.first[0]==none[0]+3 })
+    assert(@view.draws2d.any? { |mode,points,color| mode==7 && color.to_a.first(3)==PlanosSanto::SmartPaintTool::ORANGE && points.first==none.first(2) },'la celda activa va rellena')
+    assert(@view.texts.any? { |_,text,| text=='Despintando' })
     assert_empty @model.operations
   end
 
@@ -1131,7 +1133,7 @@ class PinturaEnVistaToolTest < Minitest::Test
     build_vista(tool_options('sheet'))
     @tool.onKeyDown(9,1,0,@view)
     assert_equal 'edge',@tool.status['mode'];assert_nil @tool.status['options']['materialUuid']
-    assert_match(/Elegí un material/,@events.last['message'])
+    assert_match(/Sin material: el clic saca el canto\. Para pintar, elegí un canto en la tira/,@events.last['message'])
   end
 
   def test_the_palette_brush_keeps_its_old_strip_and_tray_behaviour
@@ -1942,7 +1944,7 @@ class PavPincelEnVista0843Test < Minitest::Test
     fixture!(doors:1);brush(remove_options);hover_on(@doors[0],2)
     assert_equal 'Quitar canto · 1 canto — Clic quita el canto · Ctrl+clic en todas las iguales · Ctrl+Tab cantos por clic · Alt toma material · ↑↓ pieza de atrás · Clic derecho: más',status_bar
     brush(tool_options('sheet','catalogId'=>nil,'materialUuid'=>nil),swatches:lambda { |_mode| [] })
-    assert_match(/\APintar pieza · Sin material — Elegí un material en la tira o en la bandeja Materiales · Alt toma material/,status_bar)
+    assert_match(/\APintar pieza · Falta material — Elegí un material en la tira o en la bandeja Materiales, o «Sin material» para despintar · Alt toma material/,status_bar)
   end
 
   # ---- HER-15: el cuentagotas solo enmarca la cara, en su propio color.
@@ -2124,5 +2126,188 @@ class PavModifierKeysTest < Minitest::Test
     Sketchup.pav_version='27.0.1';edge_tool;press(9);assert_empty @switched
     Sketchup.pav_version='26.1.189';Sketchup.define_singleton_method(:platform) { :platform_osx }
     edge_tool;press(9);assert_empty @switched
+  end
+end
+
+# 0.9.3: sin material elegido a propósito («Sin material») el pincel despinta. Primero el servicio, después la herramienta.
+class PavDespintarServicioTest < Minitest::Test
+  include PavFixture
+  UNPAINT={'mode'=>'sheet','unpaint'=>true}.freeze
+  def setup;build_fixture;paint_sheet_on_board!;end
+  def request(door,face_index=0,mode:'sheet',**patch)
+    tool_options(mode,'edgeCount'=>1).reject { |key,_| %w[catalogId materialUuid].include?(key) }
+      .merge('unpaint'=>true,'targets'=>[{'pieceId'=>"1/#{door.persistent_id}",'faceIds'=>[faces_of(door)[face_index].persistent_id.to_s]}]).merge(patch.transform_keys(&:to_s))
+  end
+  def bare?(door,range=0..1);faces_of(door)[range].all? { |face| face.material.nil? && face.back_material.nil? };end
+
+  def test_takes_the_board_off_only_this_copy_in_one_undo_step
+    result=@smart.apply_immediate(request(@doors[0]))
+    assert result['changed'];assert bare?(@doors[0]);refute bare?(@doors[1]),'las otras copias quedan pintadas'
+    assert_equal 1,@model.starts.length;assert_equal 'Despintar Planos Santo',@model.starts.last[1]
+    @model.undo;refute bare?(@doors[0]);assert_same @board,@doors[0].definition
+  end
+  def test_every_copy_with_the_same_consent_as_painting
+    result=@smart.apply_immediate(request(@doors[0],'scope'=>'all','allowShared'=>true))
+    assert_equal 4,result['affectedPaths'].length;assert(@doors.all? { |door| bare?(door) });assert_equal 1,@model.starts.length
+  end
+  def test_edge_bands_and_other_materials_stay_and_the_sides_with_the_board_go
+    otro=PavMaterial.new(995,'Laca',Sketchup::Color.new(1,2,3),1,nil)
+    @board.entities[2].material=@edge;@board.entities[3].material=@sheet;@board.entities[4].material=otro
+    assert @smart.apply_immediate(request(@doors[0]))['changed']
+    faces=faces_of(@doors[0]);assert bare?(@doors[0])
+    assert_same @edge,faces[2].material,'el tapacanto queda';assert_nil faces[3].material,'el lado con la misma placa se despinta, como al pintar'
+    assert_same otro,faces[4].material
+  end
+  def test_a_board_without_ficha_is_also_taken_off
+    laca=PavMaterial.new(995,'Laca',Sketchup::Color.new(1,2,3),1,nil)
+    @board.entities.first(4).each { |face| face.material=laca;face.back_material=nil }
+    assert @smart.apply_immediate(request(@doors[0]))['changed'];assert bare?(@doors[0],0..3)
+  end
+  def test_nothing_to_take_off_writes_nothing_and_separates_nothing
+    @board.entities.first(2).each { |face| face.material=nil;face.back_material=nil }
+    result=@smart.apply_immediate(request(@doors[0]))
+    refute result['changed'];assert result['noChanges'];assert_empty @model.operations;assert_same @board,@doors[0].definition
+  end
+  def test_the_material_of_the_component_or_its_groups_is_never_touched
+    @doors[0].material=@sheet;@board.entities.first(2).each { |face| face.material=nil;face.back_material=nil }
+    refute @smart.apply_immediate(request(@doors[0]))['changed'];assert_same @sheet,@doors[0].material;assert_empty @model.operations
+  end
+  def test_a_locked_piece_is_refused_like_when_painting
+    @doors[0].locked_for_names=true
+    assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(request(@doors[0])) };assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  def test_a_failure_rolls_everything_back
+    @smart.native.define_singleton_method(:isolate_faces) { |_node,_faces| raise PlanosSanto::ExportError,'falla sintética' }
+    assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(request(@doors[0])) }
+    assert_equal :abort,@model.operations.last.first;refute bare?(@doors[0]);assert_empty @model.undo_states
+  end
+  def test_edges_without_material_do_what_quitar_canto_does
+    @board.entities[2].material=@edge
+    assert @smart.apply_immediate(request(@doors[0],2,mode:'edge'))['changed']
+    assert_same @sheet,faces_of(@doors[0])[2].material;refute bare?(@doors[0]),'la placa no se toca';assert_same @edge,faces_of(@doors[1])[2].material
+  end
+  # Que falte el material nunca alcanza: hay que pedirlo, y sin material a la vez.
+  def test_a_missing_material_is_still_an_error
+    assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(request(@doors[0]).reject { |key,_| key=='unpaint' }) }
+    assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(request(@doors[0],'unpaint'=>false)) }
+    assert_raises(PlanosSanto::ExportError) { @smart.apply_immediate(tool_options('sheet','unpaint'=>true).merge('targets'=>request(@doors[0])['targets'])) }
+    assert_raises(PlanosSanto::ExportError) { @smart.preview(request(@doors[0],'immediate'=>false,'immediatePiece'=>false)) }
+    assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  # El material de una pieza se lee de sus caras; la veta elegida es de la pieza y queda, igual que al cambiar de placa.
+  def test_attributes_of_the_piece_are_left_alone
+    dict,key=PlanosSanto::Grain::DICT,PlanosSanto::Grain::KEY
+    @doors[0].set_attribute(dict,key,'1');@doors[0].set_attribute('otra_extension','dato','x')
+    assert @smart.apply_immediate(request(@doors[0]))['changed']
+    assert_equal ['1','x'],[@doors[0].get_attribute(dict,key),@doors[0].get_attribute('otra_extension','dato')]
+  end
+end
+
+class PavDespintarHerramientaTest < PinturaEnVistaToolTest
+  T=PlanosSanto::SmartPaintTool
+  # Solo las propias: la clase madre aporta la vista y sus ayudantes.
+  def self.runnable_methods;super.reject { |name| PinturaEnVistaToolTest.method_defined?(name) };end
+  def unpainting(mode='sheet',**patch);blank(mode).merge('unpaint'=>true,'edgeCount'=>1).merge(patch.transform_keys(&:to_s));end
+  def status_bar;Sketchup.pav_status_texts.last;end
+  def lines;@tool.tooltip_lines(false).map(&:first);end
+  def bare?(door);faces_of(door).first(2).all? { |face| face.material.nil? && face.back_material.nil? };end
+  def hover;@tool.status['hover'];end
+
+  def test_everything_says_it_will_unpaint_before_the_click
+    build_vista(unpainting);wide!
+    assert_match(/Sin material: el clic despinta la pieza/,@events.last['message'])
+    hover_on(@doors[0])
+    assert_equal 'Clic para despintar esta pieza. Escape termina.',@events.last['message'];assert_nil @events.last['error']
+    assert_equal 'remove',@tool.cursor_name
+    assert_equal ['Puerta 1 · Despintar pieza · Solo esta (de 4)','Placa: Melamina Blanca','→ Despintar','Se separa de sus 3 copias · Ctrl+clic despinta las 4'],lines
+    assert_equal T.new(@model,service:@smart,options:unpainting,on_event:nil,guard:nil).tip_colors(true)[:warn],@tool.tip_accent(@tool.tooltip_lines(true)),'franja ámbar, no verde'
+    assert_match(/\APintar pieza · Sin material: despinta · Solo esta \(de 4\) — Clic despinta · Ctrl\+clic todas las iguales/,status_bar)
+    @tool.onKeyDown(17,1,0,@view)
+    assert_equal 'Clic para despintar las 4 iguales. Escape termina.',@events.last['message'];assert_match(/Clic despinta las 4 iguales · Soltá Ctrl para despintar solo esta/,status_bar)
+    @tool.onMouseMove(0,*center(:none,'none'),@view)
+    assert_equal 'Sin material: el clic despinta la pieza.',@events.last['message'];assert_empty @model.operations
+  end
+  def test_each_click_is_one_undo_step_and_the_second_has_nothing_to_do
+    build_vista(unpainting);click_on(@doors[0])
+    assert_equal 'Pieza despintada. Hacé clic en otra; Ctrl+Z deshace.',@events.last['message'];assert_equal true,@events.last['changed']
+    assert bare?(@doors[0]);refute bare?(@doors[1]);assert_equal 1,@model.starts.length
+    hover_on(@doors[0])
+    assert_equal({'ok'=>false,'reason'=>'Esta pieza ya está sin pintar.','neutral'=>true},hover['verdict']);assert_equal 'Esta pieza ya está sin pintar.',lines.last
+    click_on(@doors[0]);assert_equal 'Esta pieza ya está sin pintar.',@events.last['message'];assert_nil @events.last['error']
+    assert_equal 1,@model.starts.length,'sin nada que quitar no hay paso de Deshacer'
+    click_on(@doors[1]);assert_equal 2,@model.starts.length
+    @model.undo;assert bare?(@doors[0]);refute bare?(@doors[1]);@model.undo;refute bare?(@doors[0])
+  end
+  def test_ctrl_click_unpaints_every_copy
+    build_vista(unpainting);stack!(entry(@doors[0]));@tool.onLButtonDown(T::CTRL_MASK,400,300,@view)
+    assert(@doors.all? { |door| bare?(door) });assert_equal 'Despintadas las 4 iguales. Ctrl+Z las deshace juntas.',@events.last['message']
+    assert_equal 1,@model.starts.length;assert_equal 'unique',@tool.status['options']['scope']
+  end
+  def test_the_material_of_the_group_is_named_and_stays
+    @root.material=@edge;@doors[0].material=@sheet;build_vista(unpainting);hover_on(@doors[0])
+    assert_equal '→ Despintar · queda Melamina Blanca, heredado',lines[2]
+    click_on(@doors[0]);assert bare?(@doors[0]);assert_same @sheet,@doors[0].material
+    hover_on(@doors[0]);assert_equal 'Esta pieza toma el material de su grupo: no tiene pintura propia.',hover['verdict']['reason']
+  end
+  def test_a_locked_piece_and_a_shared_module_refuse_with_their_own_words
+    build_vista(unpainting);@doors[0].locked_for_names=true;hover_on(@doors[0])
+    assert_equal 'No se puede despintar acá.',@events.last['message'];assert_match(/bloqueado/,@events.last['error']);assert_equal 'blocked',@tool.cursor_name
+    click_on(@doors[0]);assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  def test_edges_without_material_take_the_band_off_like_quitar_canto
+    @board.entities[2].material=@edge;build_vista(unpainting('edge'));wide!;hover_on(@doors[0],2)
+    assert_equal 'Clic para quitar este canto. Escape termina.',@events.last['message'];assert_equal 'remove',@tool.cursor_name
+    assert_equal ['Puerta 1 · Quitar canto · Solo esta (de 4)','Canto: Canto Blanco','→ Vuelve a Melamina Blanca'],lines.first(3)
+    assert_match(/\APintar canto · 1 canto · Sin material: saca el canto/,status_bar);refute_nil item(:none,'none'),'la tira sigue a mano para elegir un canto'
+    hover_on(@doors[0],3);assert_equal T::NO_EDGE,hover['verdict']['reason']
+    click_on(@doors[0],2);assert_same @sheet,faces_of(@doors[0])[2].material;assert_equal 1,@model.starts.length
+    assert_match(/Canto quitado/,@events.last['message']);assert_equal 'edge',@tool.status['mode']
+    click_on(@doors[0],2);assert_equal T::NOTHING_TO_REMOVE,@events.last['message'];assert_equal 1,@model.starts.length
+  end
+
+  # ---- Que no despinte sin querer.
+  def test_without_the_explicit_choice_it_never_unpaints
+    build_vista(blank);hover_on(@doors[0])
+    assert_equal 'Falta elegir un material.',@events.last['message'];assert_equal 'blocked',@tool.cursor_name
+    assert_equal '→ Elegí un material o «Sin material»',lines[2]
+    click_on(@doors[0]);assert_equal T::NO_MATERIAL,@events.last['message'];assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  def test_a_material_deleted_from_the_model_is_an_error_not_an_unpaint
+    build_vista(tool_options('sheet'));@tray.delete(@sheet);@tool.instance_variable_set(:@generation,50);hover_on(@doors[0])
+    assert_match(/Falta material/,status_bar);assert_equal 'blocked',@tool.cursor_name;assert_equal 'El material elegido ya no está en este modelo.',@events.last['message']
+    click_on(@doors[0]);assert_match(/Elegí otro o «Sin material» para despintar\./,@events.last['error']);assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  def test_a_tray_material_that_cannot_be_used_stops_the_unpainting
+    build_vista(unpainting);@tray.observers.first.onMaterialSetCurrent(@tray,PavMaterial.new(993,'Pintura suelta',Sketchup::Color.new(1,1,1),1,nil))
+    assert_match(/no está en la biblioteca.*Elegí otro o «Sin material» para despintar\./,@events.last['error'])
+    assert_nil @tool.status['options']['unpaint'];click_on(@doors[0]);assert_empty @model.operations;refute bare?(@doors[0])
+  end
+  def test_a_swatch_or_a_sample_that_fails_stops_the_unpainting
+    build_vista(unpainting);wide!;@refuse_select=true;click_ui(:cell,0)
+    assert_match(/no está lista.*«Sin material»/,@events.last['error']);click_on(@doors[0]);assert_empty @model.operations
+    @refuse_select=false;build_vista(unpainting);@board.entities[2].material=nil
+    hover_on(@doors[0],2);menu=PavMenu.new;@tool.getMenu(menu,0,400,300,@view);menu.choose('Tomar el material de esta cara')
+    assert_match(/no tiene material para tomar.*«Sin material»/,@events.last['error']);assert_nil @tool.status['options']['unpaint']
+    build_vista(unpainting)
+    @tool.onKeyDown(18,1,0,@view);click_on(@doors[0],2);@tool.onKeyUp(18,1,0,@view)
+    assert_nil @tool.status['options']['unpaint'];click_on(@doors[0]);assert_empty @model.operations
+  end
+  def test_choosing_any_material_paints_again
+    build_vista(unpainting);wide!;click_ui(:cell,0);assert_nil @tool.status['options']['unpaint'];assert_equal binding_of(@sheet)['uuid'],@tool.status['options']['materialUuid']
+    build_vista(unpainting);@tool.onKeyDown(39,1,0,@view);assert_nil @tool.status['options']['unpaint'];refute_nil @tool.status['options']['materialUuid']
+  end
+  # Cada modo recuerda cómo quedó; un canto recordado que no está listo pide elegir, no despinta.
+  def test_each_mode_keeps_its_own_state_when_switching
+    build_vista(tool_options('sheet'));wide!;click_ui(:none,'none');@switch_to=tool_options('edge')
+    @tool.onKeyDown(9,1,0,@view);assert_nil @tool.status['options']['unpaint'];refute_nil @tool.status['options']['materialUuid']
+    @switch_to=tool_options('sheet');@tool.onKeyDown(9,1,0,@view)
+    assert_equal true,@tool.status['options']['unpaint'],'vuelve como estaba: sin material a propósito'
+    @switch_refusal=NOT_READY;build_vista(tool_options('sheet'));@tool.onKeyDown(9,1,0,@view)
+    assert_nil @tool.status['options']['unpaint'];assert_match(/no está listo en este modelo/,@events.last['message'])
+  end
+  def test_the_palette_brush_unpaints_too_and_says_so_on_start
+    build_tool(unpainting);assert_match(/Sin material: el clic despinta la pieza/,@events.last['message']);click_on(@doors[0]);assert bare?(@doors[0])
+    @tool.update_options(tool_options('sheet'));click_on(@doors[1]);refute bare?(@doors[1])
+    @tool.update_options(unpainting);assert_match(/Sin material: el clic despinta la pieza/,@events.last['message'])
   end
 end

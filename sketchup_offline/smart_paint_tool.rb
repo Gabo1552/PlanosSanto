@@ -192,6 +192,7 @@ module PlanosSanto
       @select_material=select_material;@recents_source=recents;@recents=[];@eyedropper_key=self.class.eyedropper_key!(eyedropper_key || 'alt')
       @swatches_source=swatches;@pick_material=pick_material;@native_material=native_material;@strip_rows=[]
       @fichas_source=fichas;@fichas={};@outline=[]
+      @unpaint_modes={};note_unpaint!
       @sampling=false;@depth=0;@stack_key=nil;@stack_count=1;@missing=false;@missing_state=nil;@hidden_by_tool=[]
     end
     COPY_DRAW_LIMIT=200
@@ -247,18 +248,55 @@ module PlanosSanto
     def copies_of(target)
       @occurrences.paths(target['_instances'].last.definition,@generation)
     end
+    # ---- 0.9.3 · «Sin material» despinta. Tres estados: con material, pinta; «Sin material» elegido a propósito
+    # (`unpaint`), despinta; y falta elegir (o el elegido ya no está), que no hace nada y pide uno. Que el material
+    # desaparezca solo nunca lleva a despintar. En cantos, sin material es «Quitar canto» (action_mode).
+    UNPAINT={'sheet'=>'Sin material: el clic despinta la pieza.','edge'=>'Sin material: el clic saca el canto.'}.freeze
+    ALREADY_BARE='Esta pieza ya está sin pintar.'.freeze
+    INHERITS='Esta pieza toma el material de su grupo: no tiene pintura propia.'.freeze
+    EDGE_ON_BOARD='Las caras grandes solo tienen un canto: este modo no lo saca.'.freeze
+    CHOOSE_OR_CLEAR=' Elegí otro o «Sin material» para despintar.'.freeze
+    def unpaint?;immediate? && @options['unpaint']==true && material_missing?;end
+    def needs_material?;material_missing? && !unpaint?;end
+    # El material elegido se borró del modelo (el servicio lo rechaza; esto solo lo dice antes).
+    def material_lost?
+      immediate? && %w[sheet edge].include?(@options['mode']) && !material_missing? && @model.respond_to?(:materials) && material_info.nil?
+    end
+    def action_mode;unpaint? && @options['mode']=='edge' ? 'remove_edge' : @options['mode'];end
+    def clears_sheet?;unpaint? && @options['mode']=='sheet';end
+    def note_unpaint!;@unpaint_modes[@options['mode']]=@options['unpaint']==true;end
+    # Se quiso elegir un material y no se pudo: el próximo clic no puede despintar.
+    def drop_unpaint!
+      return false unless unpaint?
+      @options.delete('unpaint');note_unpaint!;clear;true
+    end
+    def material_failed(error,fallback)
+      dropped=drop_unpaint!;text=error.is_a?(ExportError) ? error.message : fallback
+      dropped ? text+CHOOSE_OR_CLEAR : text
+    end
+    # Lo que sacaría el clic: el material propio de las caras grandes (nunca un canto) y los lados con la misma placa.
+    def unpaint_verdict(target,verdict)
+      own=verdict['faces'].flat_map { |face| [face.material,face.back_material] }.compact
+      inherited=@verdicts.inherited(target['_instances'])
+      if own.reject { |material| edge_band?(material) }.empty? && Array(verdict['sides']).empty?
+        return verdict.merge('ok'=>false,'neutral'=>true,'reason'=>own.any? ? EDGE_ON_BOARD : inherited ? INHERITS : ALREADY_BARE)
+      end
+      @remains=inherited && material_row(inherited)['name']
+      verdict
+    end
     def edge_count;@options['mode']=='sheet' ? 1 : @options.fetch('edgeCount',1);end
     def verdict_for(target)
-      @restore=nil;@finish=nil
+      @restore=nil;@finish=nil;@remains=nil
       return nil unless immediate? && @verdicts.available?
       refusal=refusal_for(target)
       return {'ok'=>false,'reason'=>refusal,'expandedFaceIds'=>[],'faces'=>[]} if refusal
-      verdict=@verdicts.for(target,mode:@options['mode'],edge_count:edge_count,generation:@generation)
-      return remove_edge_verdict(target,verdict) if @options['mode']=='remove_edge'
-      return verdict unless @options['mode']=='sheet' && verdict['ok']
+      verdict=@verdicts.for(target,mode:action_mode,edge_count:edge_count,generation:@generation)
+      return remove_edge_verdict(target,verdict) if action_mode=='remove_edge'
+      return clears_sheet? ? verdict.merge('reason'=>verdict['reason'].to_s.sub('No se puede pintar','No se puede despintar')) : verdict unless @options['mode']=='sheet' && verdict['ok']
       copies=effective_scope=='all' ? copies_of(target) : [target['_instances']]
-      sides=@verdicts.sides(target,verdict,copies:copies,generation:@generation,uuid:@options['materialUuid'])
-      sides.empty? ? verdict : verdict.merge('sides'=>sides,'expandedFaceIds'=>verdict['expandedFaceIds']+sides.map { |face| @verdicts.native.face_id(face) })
+      sides=@verdicts.sides(target,verdict,copies:copies,generation:@generation,uuid:clears_sheet? ? :none : @options['materialUuid'])
+      verdict=sides.empty? ? verdict : verdict.merge('sides'=>sides,'expandedFaceIds'=>verdict['expandedFaceIds']+sides.map { |face| @verdicts.native.face_id(face) })
+      clears_sheet? ? unpaint_verdict(target,verdict) : verdict
     end
     # ---- 0.8.43 (HER-08): «Quitar canto» says what the click does. A side
     # without edge band is a neutral «nothing to do» (blocked cursor, no
@@ -337,13 +375,13 @@ module PlanosSanto
       return nil unless shared
       # 0.8.43 (HER-03): Ctrl+clic paints the shared definition, every copy.
       unless copies_gesture?
-        return "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): hacé único el módulo para pintar solo esta."
+        return "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): hacé único el módulo para #{clears_sheet? ? 'despintar' : 'pintar'} solo esta."
       end
       total=[copies_of(target).length,shared[:count]].max
       "Está dentro de «#{shared[:name]}» (#{copies_text(shared[:count])}): #{copies_key_label}+clic #{all_verb} #{total==shared[:count] ? "las #{total}" : "las #{total} iguales"}."
     end
     # 0.8.50: «Quitar canto» never says it paints.
-    def all_verb;@options['mode']=='remove_edge' ? 'lo quita en' : 'pinta';end
+    def all_verb;action_mode=='remove_edge' ? 'lo quita en' : clears_sheet? ? 'despinta' : 'pinta';end
     def copies_text(count);count==1 ? '1 copia' : "#{count} copias";end
     def entity_name(entity)
       name=entity.name.to_s
@@ -398,7 +436,7 @@ module PlanosSanto
     end
     def in_view?;!@swatches_source.nil?;end
     def material_missing?;%w[sheet edge].include?(@options['mode']) && @options['materialUuid'].to_s.empty?;end
-    NO_MATERIAL='Elegí un material: clic en una muestra de la tira de abajo o en la bandeja Materiales de SketchUp.'.freeze
+    NO_MATERIAL='Elegí un material: clic en una muestra de la tira de abajo o en la bandeja Materiales de SketchUp. Para despintar, elegí «Sin material».'.freeze
     # 0.8.17 (cortes): choosing a material in SketchUp's Materials tray also
     # selects SketchUp's own Paint Bucket, which deactivates this Tool. The tray
     # choice is not «choosing another tool»: when it is a usable library material
@@ -421,7 +459,7 @@ module PlanosSanto
       invalidate(@model.active_view) if @model.respond_to?(:active_view)
       true
     rescue StandardError=>error
-      emit('No se cambió el material.',error:error.is_a?(ExportError) ? error.message : 'No se pudo usar el material de la bandeja.')
+      emit('No se cambió el material.',error:material_failed(error,'No se pudo usar el material de la bandeja.'))
       false
     end
     # Selects this same Tool again on the next tick (never from inside a
@@ -449,6 +487,7 @@ module PlanosSanto
       @generation+=1 # transactions while inactive were not observed
       refresh_recents!
       @active=true
+      return emit(UNPAINT[@options['mode']]+' Escape termina.') if unpaint?
       return emit(NO_MATERIAL) if immediate? && in_view? && material_missing?
       emit(immediate? ? 'Hacé clic en una pieza para pintar. Escape termina.' : 'Elegí una cara. Mayús agrega caras; Enter aplica la selección. Esc cancela.')
     end
@@ -483,10 +522,10 @@ module PlanosSanto
     end
     def resume(view);invalidate(view);end
     def update_options(options)
-      stop_sampling;@options=copy(options);clear;@last_error=nil;@missing_results=nil;refresh_recents!;emit(immediate? ? 'Material activo. Hacé clic en otra pieza; Escape termina.' : 'Configuración actualizada; elegí nuevamente las caras.')
+      stop_sampling;@options=copy(options);note_unpaint!;clear;@last_error=nil;@missing_results=nil;refresh_recents!;emit(unpaint? ? UNPAINT[@options['mode']]+' Escape termina.' : immediate? ? 'Material activo. Hacé clic en otra pieza; Escape termina.' : 'Configuración actualizada; elegí nuevamente las caras.')
     end
     def status
-      {'active'=>@active,'mode'=>@options['mode'],'hover'=>@hover && copy(@hover),'queuedCount'=>@queued_targets.sum { |target| target['faceIds'].length },'options'=>@options.slice('mode','paintScope','edgeCount','immediate','immediatePiece','catalogId','materialUuid','side','scope','axes','batch'),
+      {'active'=>@active,'mode'=>@options['mode'],'hover'=>@hover && copy(@hover),'queuedCount'=>@queued_targets.sum { |target| target['faceIds'].length },'options'=>@options.slice('mode','paintScope','edgeCount','immediate','immediatePiece','catalogId','materialUuid','side','scope','axes','batch','unpaint'),'materialLost'=>material_lost?,
        'sampling'=>@sampling==true,'missing'=>missing_summary,'transparency'=>transparency,'recents'=>copy(@recents || []),'eyedropperKey'=>@eyedropper_key}
     end
     # hover:true -> limited (F-ARQ-B): only on a new signature and >=100 ms
@@ -546,7 +585,8 @@ module PlanosSanto
       all ? "Todas las iguales (#{count})" : "Solo esta (de #{count})"
     end
     def mode_short
-      @options['mode']=='sheet' ? MODE_LABELS['sheet'] : @options['mode']=='remove_edge' ? 'Quitar canto' : edge_label(edge_count)
+      return 'Despintar pieza' if clears_sheet?
+      @options['mode']=='sheet' ? MODE_LABELS['sheet'] : action_mode=='remove_edge' ? 'Quitar canto' : edge_label(edge_count)
     end
     # Name/color of the active native material by its UUID; no catalog I/O.
     # With the library (fichas) it carries the ficha's name and «18 mm · SKU».
@@ -730,7 +770,7 @@ module PlanosSanto
       count=@hover ? @hover['sharedCount'] : @shared_count;truncated=@hover ? @hover['sharedTruncated'] : @shared_truncated
       head=[MODE_LABELS[mode].to_s]
       head << edge_label(edge_count) if edge_modes?
-      head << (info ? info['name'] : 'Sin material') unless mode=='remove_edge'
+      head << (unpaint? ? "Sin material: #{mode=='edge' ? 'saca el canto' : 'despinta'}" : info ? info['name'] : 'Falta material') unless mode=='remove_edge'
       head << scope_label(count,truncated) if effective_scope=='all' || truncated || count.to_i>1
       return "#{head.join(' · ')} · último error: #{@last_error}" if @last_error
       "#{head.join(' · ')} — #{status_hints(count,truncated).join(' · ')}"
@@ -738,15 +778,15 @@ module PlanosSanto
     def status_hints(count=nil,truncated=false)
       if @copies_held && copies_gesture? && scope!='all'
         many=count.to_i>1 ? "las #{count}#{truncated ? '+' : ''} iguales" : 'todas las iguales'
-        return ["Clic quita el canto en #{many}","Soltá #{copies_key_label} para quitarlo solo en esta"] if @options['mode']=='remove_edge'
-        return ["Clic pinta #{many}","Soltá #{copies_key_label} para pintar solo esta"]
+        return ["Clic quita el canto en #{many}","Soltá #{copies_key_label} para quitarlo solo en esta"] if action_mode=='remove_edge'
+        return ["Clic #{all_verb} #{many}","Soltá #{copies_key_label} para #{clears_sheet? ? 'despintar' : 'pintar'} solo esta"]
       end
       mode=@options['mode'];hints=[]
-      if material_missing?
-        hints << 'Elegí un material en la tira o en la bandeja Materiales'
+      if needs_material? || material_lost?
+        hints << 'Elegí un material en la tira o en la bandeja Materiales, o «Sin material» para despintar'
       else
-        hints << {'sheet'=>'Clic pinta','edge'=>'Clic pinta el canto','remove_edge'=>'Clic quita el canto'}.fetch(mode,'Clic pinta')
-        hints << "#{copies_key_label}+clic #{mode=='remove_edge' ? 'en todas las iguales' : 'todas las iguales'}" if copies_gesture? && scope!='all'
+        hints << (clears_sheet? ? 'Clic despinta' : {'sheet'=>'Clic pinta','edge'=>'Clic pinta el canto','remove_edge'=>'Clic quita el canto'}.fetch(action_mode,'Clic pinta'))
+        hints << "#{copies_key_label}+clic #{action_mode=='remove_edge' ? 'en todas las iguales' : 'todas las iguales'}" if copies_gesture? && scope!='all'
       end
       hints << 'Ctrl+Tab cantos por clic' if edge_modes?
       hints << "#{key_label} toma material" if @select_material
@@ -772,6 +812,7 @@ module PlanosSanto
     def hover_color(alpha)
       return rgba(NEUTRAL,alpha) if neutral?
       return rgba([220,30,30],alpha) if blocked?
+      return rgba([255,255,255],alpha) if clears_sheet? # 0.9.3: blanco, como queda
       info=material_info
       info && info['color'] ? rgba(info['color'],alpha) : 'orange'
     end
@@ -844,12 +885,12 @@ module PlanosSanto
       depth=@hover['depth'];depth_text=depth ? " (#{depth['index']+1} de #{depth['count']} · ↑/↓)" : '' # PINTURA-11
       lines=[tip_row([[name,:strong],[" · #{meta.join(' · ')}#{depth_text}",:muted]],colors,:plain)]
       # 0.8.51: a border painted with something else is named once, with its sample.
-      finish=@options['mode']=='remove_edge' && !sample && current && current['label']=='Borde' && (@finish || (neutral? && @hover['verdict']['reason']))
+      finish=action_mode=='remove_edge' && !sample && current && current['label']=='Borde' && (@finish || (neutral? && @hover['verdict']['reason']))
       lines << (finish ? tip_row([[finish,:plain]],colors,:plain,swatch:{'color'=>current['color'],'current'=>true}) : current_row(current,colors)) if current
       return lines if finish && neutral?
       lines << action_row(sample,current,colors)
       unless sample || blocked?
-        lines << tip_row([[SIDES_TOO,:plain]],colors,:plain) if @hover['sides'] && !material_missing?
+        lines << tip_row([[SIDES_TOO,:plain]],colors,:plain) if @hover['sides'] && !needs_material?
         note=separation_note(current)
         lines << tip_row([[note,:note]],colors,:note) if note
         warning=thickness_warning # amber, but the click still paints: the stripe stays green
@@ -873,14 +914,17 @@ module PlanosSanto
       end
       return [@hover['verdict']['reason'].to_s,colors[:plain],{role: :plain}] if neutral? # HER-08: nothing to do, not an error
       return [@hover['verdict']['reason'].to_s,colors[:bad],{role: :bad}] if blocked?
-      if @options['mode']=='remove_edge'
+      if clears_sheet?
+        return tip_row([['→ Despintar',:warn],[@remains ? " · queda #{@remains}, heredado" : '',:muted]],colors,swatch:{'empty'=>true})
+      end
+      if action_mode=='remove_edge'
         restore=@restore
         return tip_row([['→ Vuelve a la placa',:good]],colors) unless restore
         swatch=restore['color'] ? {'color'=>restore['color'],'materialUuid'=>restore['materialUuid']} : nil
         return tip_row([['→ Vuelve a ',:good],[restore['name'].to_s,:good],[restore['detail'] ? " · #{restore['detail']}" : '',:muted]],colors,swatch:swatch)
       end
       info=material_info
-      return tip_row([['→ Elegí un material en la tira',:warn]],colors) unless info
+      return tip_row([['→ Elegí un material o «Sin material»',:warn]],colors) unless info
       return tip_row([['✓ Ya tiene este material',:good]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']}) if current && current['same']
       tip_row([['→ ',:good],[info['name'],:good],[info['detail'] ? " · #{info['detail']}" : '',:muted]],colors,swatch:{'color'=>rgb_of(info['color']),'materialUuid'=>info['materialUuid']})
     end
@@ -889,7 +933,7 @@ module PlanosSanto
     # more definition in the cut list): say so, and how to paint them all.
     def separation_note(current)
       verdict=@hover['verdict']
-      return nil unless verdict && verdict['ok'] && effective_scope=='unique' && !material_missing?
+      return nil unless verdict && verdict['ok'] && effective_scope=='unique' && !needs_material?
       return nil if current && current['same'] # nothing changes: nothing separates
       count=@hover['sharedCount'].to_i;truncated=@hover['sharedTruncated']==true
       return nil unless count>1 || truncated
@@ -1034,6 +1078,8 @@ module PlanosSanto
     def cursor_name
       return 'sample' if @sampling # PINTURA-07
       return 'blocked' if blocked?
+      return 'remove' if unpaint?
+      return 'blocked' if @hover && (needs_material? || material_lost?)
       {'sheet'=>'piece','edge'=>'edge','remove_edge'=>'remove'}[@options['mode']]
     end
     def onSetCursor
@@ -1160,6 +1206,7 @@ module PlanosSanto
     def service_options(targets)
       allowed=%w[mode side scope axes catalogId materialUuid replacementKind sourceMaterialUuid paintScope edgeCount immediate immediatePiece]
       allowed << 'allowShared' if immediate?
+      allowed << 'unpaint' if unpaint?
       options=@options.select { |key,_| allowed.include?(key) }.merge('targets'=>targets)
       # HER-02: the same request the palette's «Todas las iguales» sends (one operation, one Ctrl+Z).
       options.merge!('scope'=>'all','allowShared'=>true) if immediate? && @click_all
@@ -1199,7 +1246,7 @@ module PlanosSanto
             @triangles,@normal_line,@outline=main
           end
           return emit(verdict['reason'].to_s,hover:true) if verdict['neutral']
-          emit(verdict['ok'] ? hover_message : 'No se puede pintar acá.',error:verdict['reason'],hover:true)
+          emit(verdict['ok'] ? hover_message : "No se puede #{clears_sheet? ? 'despintar' : 'pintar'} acá.",error:verdict['reason'],hover:true)
           return
         end
         if @options['mode']=='sheet'
@@ -1207,7 +1254,7 @@ module PlanosSanto
         else
           build_overlay(target);@outline=@face_outline
         end
-        emit(@options['mode']=='sheet' ? 'Clic para pintar esta pieza. Escape termina.' : 'Clic para pintar este canto. Escape termina.',hover:true)
+        emit(hover_message,hover:true)
         return
       end
       result=@service.preview(service_options([target_data(target)]))
@@ -1219,11 +1266,14 @@ module PlanosSanto
       emit((result['warnings'] || []).join(' ').empty? ? 'Cara preparada; revisá la ruta y hacé clic para aplicar.' : result['warnings'].join(' '),hover:true)
     end
     def hover_message
+      return 'Falta elegir un material.' if needs_material?
+      return 'El material elegido ya no está en este modelo.' if material_lost?
       if effective_scope=='all' && @shared_count.to_i>1
-        return "Clic para #{@options['mode']=='remove_edge' ? 'quitar el canto en' : 'pintar'} las #{@shared_count}#{@shared_truncated ? '+' : ''} iguales. Escape termina."
+        return "Clic para #{action_mode=='remove_edge' ? 'quitar el canto en' : clears_sheet? ? 'despintar' : 'pintar'} las #{@shared_count}#{@shared_truncated ? '+' : ''} iguales. Escape termina."
       end
       return 'Clic para volver este borde a su placa. Escape termina.' if @finish
-      {'sheet'=>'Clic para pintar esta pieza. Escape termina.','remove_edge'=>'Clic para quitar este canto. Escape termina.'}.fetch(@options['mode'],'Clic para pintar este canto. Escape termina.')
+      return 'Clic para despintar esta pieza. Escape termina.' if clears_sheet?
+      {'sheet'=>'Clic para pintar esta pieza. Escape termina.','remove_edge'=>'Clic para quitar este canto. Escape termina.'}.fetch(action_mode,'Clic para pintar este canto. Escape termina.')
     end
     def overlay_faces(target,faces,outline:true)
       triangles=[];normals=[];edges=[]
@@ -1320,7 +1370,7 @@ module PlanosSanto
           ui_click(item);return invalidate(view)
         end
         sampling_released!(flags)
-        if material_missing? && !(@sampling || sample_flag?(flags))
+        if needs_material? && !(@sampling || sample_flag?(flags))
           emit(NO_MATERIAL);return invalidate(view)
         end
         # The held key also travels in the click flags: a lost keyUp/keyDown never turns a sample into paint.
@@ -1361,20 +1411,23 @@ module PlanosSanto
       invalidate(view)
     rescue StandardError=>error
       timed!(false,false)
-      @service.cancel;emit('No se aplicó el pintado.',error:error.message);invalidate(view)
+      lost=immediate? && material_lost? ? CHOOSE_OR_CLEAR : ''
+      @service.cancel;emit("No se aplicó el #{clears_sheet? ? 'cambio' : 'pintado'}.",error:error.message+lost);invalidate(view)
     ensure
       @click_all=false
     end
     def click_message(applied)
       changed=applied['changed']==true
-      if @options['mode']=='remove_edge'
+      if action_mode=='remove_edge'
         return 'Borde sin esa pintura: vuelve a su placa. Ctrl+Z deshace.' if changed && @finish
         return changed ? 'Canto quitado: la pieza vuelve a su placa. Hacé clic en otro; Ctrl+Z deshace.' : NOTHING_TO_REMOVE
       end
       if effective_scope=='all'
         count=[(applied['affectedPaths'] || []).length,@shared_count.to_i].max
+        return changed ? "Despintadas las #{count} iguales. Ctrl+Z las deshace juntas." : ALREADY_BARE if clears_sheet?
         return changed ? "Pintadas las #{count} iguales. Ctrl+Z las deshace juntas." : 'Las iguales ya tienen este material. Hacé clic en otra.'
       end
+      return changed ? 'Pieza despintada. Hacé clic en otra; Ctrl+Z deshace.' : ALREADY_BARE if clears_sheet?
       changed ? 'Pieza pintada. Hacé clic en otra; Ctrl+Z deshace.' : 'La pieza ya tiene este material. Hacé clic en otra.'
     end
     def keyboard_submode(backwards=false)
@@ -1415,8 +1468,12 @@ module PlanosSanto
       destination ||= @options['mode']=='sheet' ? 'edge' : 'sheet'
       missing="Elegí #{destination=='edge' ? 'un canto' : 'una placa'} en la paleta para usar Tab."
       reason=nil
+      # 0.9.3: el modo vuelve como quedó («Sin material» a propósito). Sin ningún material recordado, sin material
+      # despinta; con uno que no está listo en este modelo (reason) se pide elegir.
       options=if destination=='remove_edge'
                 in_view? ? blank_options('remove_edge') : nil
+              elsif @unpaint_modes[destination]
+                blank_options(destination).merge('unpaint'=>true)
               else
                 begin
                   @switch_mode && @switch_mode.call(destination)
@@ -1426,9 +1483,10 @@ module PlanosSanto
                   nil
                 end
               end
-      options=blank_options(destination) if !options.is_a?(Hash) && in_view?
+      options=blank_options(destination).merge(reason ? {} : {'unpaint'=>true}) if !options.is_a?(Hash) && in_view?
       return emit(missing) unless options.is_a?(Hash)
-      clear;@last_error=nil;@options=copy(options).merge('scope'=>'unique','allowShared'=>false);refresh_recents!
+      clear;@last_error=nil;@options=copy(options).merge('scope'=>'unique','allowShared'=>false);note_unpaint!;refresh_recents!
+      return emit("#{MODE_LABELS[destination]} · #{UNPAINT[destination]}#{in_view? ? " Para pintar, elegí #{destination=='edge' ? 'un canto' : 'una placa'} en la tira." : ''}") if unpaint?
       return emit("#{MODE_LABELS[destination]}. Hacé clic en el canto de una pieza para restaurar su placa; Tab vuelve a Pintar pieza.") if destination=='remove_edge'
       if material_missing?
         return emit("#{MODE_LABELS[destination]}. #{NO_MATERIAL}#{reason ? " (El último #{destination=='edge' ? 'canto' : 'material'} usado no está listo en este modelo: #{reason})" : ''}")
@@ -1445,7 +1503,7 @@ module PlanosSanto
       chosen=choices[(index+(backwards ? -1 : 1))%choices.length]
       return emit('El material seleccionado ya está activo.') if chosen['materialUuid']==@options['materialUuid']
       clear;@last_error=nil
-      @options.merge!(chosen.slice('catalogId','materialUuid'))
+      @options.merge!(chosen.slice('catalogId','materialUuid'));@options.delete('unpaint');note_unpaint!
       @options['scope']='unique' if immediate?
       # Simplificación punto 26: the chosen scope is the authorization; a new
       # material keeps it (one Ctrl+Z per click) instead of asking again.
@@ -1646,9 +1704,11 @@ module PlanosSanto
       # The next click changes meaning (e.g. Quitar canto -> Pintar canto): say it.
       changed=previous==@options['mode'] ? '' : " Modo: #{MODE_LABELS[@options['mode']]}."
       emit("Material tomado: #{info['name']}.#{changed} #{@sampling ? "Soltá #{key_label} para pintar con él." : 'Hacé clic en una pieza para pintar.'}")
+    rescue ExportError=>error
+      raise ExportError,material_failed(error,'')
     end
     def adopt_options!(options)
-      clear;@last_error=nil;@options=copy(options).merge('scope'=>'unique','allowShared'=>false);refresh_recents!
+      clear;@last_error=nil;@options=copy(options).merge('scope'=>'unique','allowShared'=>false);note_unpaint!;refresh_recents!
     end
     # PINTURA-04: recents strip. The list is read only on activate/options/mode/material changes.
     RECENT_LIMIT=6
@@ -1739,12 +1799,12 @@ module PlanosSanto
       adopt_options!(options)
       emit("Material activo: #{row['name']}. Hacé clic en una pieza.");true
     rescue StandardError=>error
-      emit('No se cambió el material.',error:error.is_a?(ExportError) ? error.message : 'No se pudo preparar el material elegido.');true
+      emit('No se cambió el material.',error:material_failed(error,'No se pudo preparar el material elegido.'));true
     end
     # ---- Pintura en vista 0.8.17: interfaz dibujada en la vista, estilo taller.
     # Arriba, una barra oscura de pestañas (Pintar piezas · Pintar cantos · Quitar
     # canto) y, en los modos de canto, una franja clara «Cantos por clic 1 2 4».
-    # Abajo, una tira oscura de materiales: «Ningún material» y una celda ancha por
+    # Abajo, una tira oscura de materiales: «Sin material» (despinta) y una celda ancha por
     # material con su color y su nombre centrado; la activa lleva borde naranja.
     # Todo lo que cae dentro de estas bandas es interfaz: el clic y el hover se
     # resuelven ANTES que el pick del modelo y nunca eligen una pieza de abajo.
@@ -1935,7 +1995,7 @@ module PlanosSanto
       if strip_on?
         strip_h=STRIP_HEIGHT*s;top=height-strip_h;inset=STRIP_INSET*s;bands[:strip]=[0.0,top,width,height]
         none_w=[NONE_WIDTH*s,width/3].min
-        items << [:none,'none',[inset,top+inset,none_w,height-inset],'Ningún material']
+        items << [:none,'none',[inset,top+inset,none_w,height-inset],'Sin material']
         rows=@strip_rows.length;room=width-none_w-inset
         if rows>0
           cell=[[room/rows,CELL_MIN*s].max,CELL_MAX*s].min
@@ -2000,7 +2060,7 @@ module PlanosSanto
     end
     def bar_hint(key)
       return "#{edge_label(key.delete_prefix('count').to_i)} por clic (Ctrl+Tab también cambia)." if key.start_with?('count')
-      return 'Sin material: el pincel no pinta hasta que elijas uno en la tira.' if key=='none'
+      return UNPAINT.fetch(@options['mode'],'') if key=='none'
       return 'Ver más materiales.' if key=='next'
       return 'Ver los materiales anteriores.' if key=='prev'
       {'sheet'=>'Pintar piezas: pinta las dos caras grandes y los lados del mismo material (Tab cambia de modo).',
@@ -2035,13 +2095,13 @@ module PlanosSanto
     rescue StandardError=>error
       emit('No se cambió el modo.',error:error.is_a?(ExportError) ? error.message : 'No se pudo cambiar el modo.')
     end
-    # «Ningún material»: the brush keeps its mode and stops painting until a
-    # material is chosen. Tool state only; nothing is written.
+    # «Sin material»: the brush keeps its mode and its clicks take the paint off
+    # (0.9.3) until a material is chosen. Tool state only; nothing is written.
     def clear_material!
       return emit('Este modo no usa material.') unless %w[sheet edge].include?(@options['mode'])
-      return emit(NO_MATERIAL) if material_missing?
-      clear;@last_error=nil;@options=blank_options(@options['mode']).merge('scope'=>'unique','allowShared'=>false)
-      emit("Sin material. #{NO_MATERIAL}")
+      return emit(UNPAINT[@options['mode']]) if unpaint?
+      clear;@last_error=nil;@options=blank_options(@options['mode']).merge('scope'=>'unique','allowShared'=>false,'unpaint'=>true);note_unpaint!
+      emit("#{UNPAINT[@options['mode']]} Ctrl+Z deshace cada clic.")
     end
     def switch_to(destination)
       return emit("#{MODE_LABELS[destination]} ya está activo.") if destination==@options['mode']
@@ -2049,7 +2109,7 @@ module PlanosSanto
     end
     # Same options with the destination mode and no material (in-view only).
     def blank_options(mode)
-      copy(@options).reject { |key,_| %w[catalogId materialUuid].include?(key) }
+      copy(@options).reject { |key,_| %w[catalogId materialUuid unpaint].include?(key) }
         .merge('mode'=>mode,'paintScope'=>mode=='sheet' ? 'piece' : 'face','immediatePiece'=>mode=='sheet',
                'edgeCount'=>mode=='sheet' ? 1 : (EDGE_COUNTS.include?(@options['edgeCount']) ? @options['edgeCount'] : 1))
     end
@@ -2213,10 +2273,11 @@ module PlanosSanto
         outline(view,rect,active ? ORANGE : COUNT_LINE,line_px(active ? 2 : 1))
         draw_label(view,label.length>1 ? fit_text(view,label,width-2*s) : label,cx,cy,DARK_TEXT,size:label.length>1 ? TEXT_SIZE : COUNT_TEXT,bold:active)
       when :none
-        active=material_missing?
-        fill(view,rect,[250,250,250])
-        outline(view,rect,active ? ORANGE : hover ? [255,255,255] : NONE_LINE,line_px(active ? 3 : 1))
-        draw_label(view,fit_text(view,label,width-16*s),cx,cy,DARK_TEXT)
+        active=unpaint? # 0.9.3: rellena, para que se vea que el clic saca y no pinta
+        fill(view,rect,active ? ORANGE : [250,250,250])
+        outline(view,rect,active || hover ? [255,255,255] : NONE_LINE,line_px(active ? 2 : 1))
+        text=active ? (@options['mode']=='edge' ? 'Quitando cantos' : 'Despintando') : label
+        draw_label(view,fit_text(view,text,width-16*s),cx,cy,active ? [255,255,255] : DARK_TEXT,bold:active)
       when :cell
         row=@strip_rows[key];color=row['color'] || [200,200,200]
         active=!row['materialUuid'].to_s.empty? && row['materialUuid']==@options['materialUuid']

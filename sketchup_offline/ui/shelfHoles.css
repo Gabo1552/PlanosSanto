@@ -13,7 +13,7 @@
 .shelf-holes-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;overflow-wrap:anywhere}
 .shelf-holes-choice{display:inline-flex;gap:4px;margin-top:8px;padding:4px;border:1px solid var(--border);border-radius:8px;background:#F6F5F0}
 .shelf-holes-choice button{min-height:34px;padding:6px 18px;border:0;background:transparent;color:var(--color-primary)}
-.shelf-holes-fields{display:grid;grid-template-columns:repeat(var(--shelf-columns,2),minmax(0,1fr));gap:10px 12px;margin-top:10px}
+.shelf-holes-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:10px}
 .shelf-holes-field{display:grid;gap:4px;font-size:13px;min-width:0}
 .shelf-holes-input{display:flex;align-items:center;gap:6px}
 .shelf-holes-input input{width:100%;min-width:0;min-height:36px;box-sizing:border-box;padding:6px 10px;border:1px solid var(--border-input);border-radius:6px;background:#fff;color:var(--text);font:inherit}
@@ -28,3 +28,22 @@
 .shelf-holes-issues{margin:12px 0 0;padding:8px 10px;list-style:none;border-radius:6px;background:#fff1c9;font-size:13px}
 .shelf-holes-issues li+li{margin-top:6px}
 .ux-shell .shelf-holes-marked button[aria-pressed=true]:hover:not(:disabled),.ux-shell .shelf-holes-choice button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}
+.shelf-holes.is-row{margin:10px 0 0;padding:0;border:0;border-radius:0;background:transparent;cursor:default}
+.shelf-holes.is-row .shelf-holes-choice{margin-top:0}
+.shelf-holes.is-row .shelf-holes-choice+small{margin-left:8px}
+.shelf-holes-everyone{display:flex;flex-wrap:wrap;gap:0 16px}
+.shelf-holes-heights p+*,.shelf-holes-heights .shelf-heights+p,.shelf-holes-heights p+p{margin-top:6px}
+.shelf-heights ul{display:flex;flex-wrap:wrap;gap:6px;max-height:190px;overflow:auto;padding:3px}
+.shelf-heights ul button{min-height:32px;min-width:44px;padding:4px 8px;font-size:13px;background:var(--surface-hover);color:var(--color-primary);font-variant-numeric:tabular-nums}
+.shelf-heights ul button[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--text-on-primary)}
+.shelf-heights-edit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.shelf-heights-edit label{display:flex;align-items:center;gap:8px;color:var(--text)}
+.shelf-heights-edit input{width:88px}
+.shelf-heights-edit button,.shelf-holes-manual button{min-height:34px;padding:4px 12px}
+.shelf-holes-manual{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.shelf-holes-range{color:#a0322a}
+.shelf-holes-auto{align-self:end;min-height:36px;padding:4px 0;text-align:left}
+.shelf-holes-more{margin-top:10px;font-size:13px}
+.shelf-holes-more>summary{cursor:pointer;min-height:28px;color:var(--color-primary)}
+.shelf-tag{display:inline-block;margin-top:4px;font-weight:600}
+.ux-shell .shelf-heights ul button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-hover);border-color:var(--color-primary-hover);color:var(--text-on-primary)}

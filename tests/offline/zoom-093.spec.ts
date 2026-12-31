@@ -3,12 +3,14 @@ import AxeBuilder from '@axe-core/playwright';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {openWindow} from './fixtures/window-093';
+import release from '../../sketchup_offline/version.json';
 import {planosTab} from './fixtures/modules';
 
 // 0.9.3 · «Agrandar letras u opción de zoom»: A− / % / A+ agranda toda la ventana.
 let win:Awaited<ReturnType<typeof openWindow>>|undefined;
 test.beforeEach(()=>{win=undefined;});
 test.afterEach(async()=>{win?.close();expect(win?.errors??[]).toEqual([]);});
+const remembered=(value:number)=>{try{localStorage.setItem('planos-santo.text-zoom.v1',String(value));}catch{/* el marco del PDF no tiene */}};
 const group=(page:Page)=>page.getByRole('group',{name:'Tamaño de letra'}),bigger=(page:Page)=>group(page).getByRole('button',{name:'A+: agrandar letra',exact:true});
 const percent=(page:Page,value:number)=>expect(group(page)).toContainText(`${value} %`);
 const height=async(page:Page)=>(await page.locator('.ux-module-heading').boundingBox())!.height;
@@ -36,7 +38,7 @@ test('SketchUp manda el tamaño guardado al abrir',async({page},info)=>{
 });
 
 for(const [width,tall] of [[900,700],[1500,900]] as const)for(const zoom of [125,160])test(`${width}×${tall} al ${zoom} %: nada queda afuera de la ventana`,async({page},info)=>{
- await page.setViewportSize({width,height:tall});await page.addInitScript(value=>localStorage.setItem('planos-santo.text-zoom.v1',String(value)),zoom);
+ await page.setViewportSize({width,height:tall});await page.addInitScript(remembered,zoom);
  win=await openWindow(page,info.outputDir,['1','2']);await percent(page,zoom);const found:string[]=[];
  for(const name of ['Inicio','Materiales','Muebles','Piezas','Herrajes','Maderera','Planos A4']){
   await win.rail(name);
@@ -66,13 +68,13 @@ test('al 160 % los globos quedan adentro y al lado de su botón, y girar sigue a
  expect(hit).toBeTruthy();await page.mouse.click(hit!.x,hit!.y);await expect(page.locator(`[data-piece-row="${hit!.id}"]`)).toHaveAttribute('aria-selected','true');
  const help=page.locator('.parts-config .help-trigger').first();await help.click();const pop=page.locator('.help-popover');await expect(pop).toBeVisible();
  const at=(await help.boundingBox())!,box=(await pop.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(1500);expect(box.y+box.height).toBeLessThanOrEqual(900);
- expect(Math.min(Math.abs(box.y-(at.y+at.height)),Math.abs(box.y+box.height-at.y))).toBeLessThan(30);
+ expect(Math.abs(box.x-at.x)).toBeLessThan(4);
  await page.keyboard.press('Escape');
  const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(violations.map(v=>`${v.impact} ${v.id}`)).toEqual([]);
 });
 
 test('al 160 % una cota de Planos A4 se arrastra lo mismo que el mouse',async({page},info)=>{
- await page.setViewportSize({width:1500,height:900});await page.addInitScript(()=>localStorage.setItem('planos-santo.text-zoom.v1','160'));
+ await page.setViewportSize({width:1500,height:900});await page.addInitScript(remembered,160);
  win=await openWindow(page,info.outputDir,['1','2']);await win.rail('Planos A4');await planosTab(page,'Ajustar vistas');
  await page.getByRole('button',{name:'Mover cotas',exact:true}).click();
  const cota=page.getByRole('button',{name:/^Mover cota /}).first();await cota.scrollIntoViewIfNeeded();
@@ -86,7 +88,7 @@ test('ventana de pintar: toma el tamaño de SketchUp y lo cambia desde «···�
  const item=(id:string)=>({id,name:`Placa ${id}`,kind:'sheet',approved:true,sku:'',supplier:'',favorite:false,thicknessMm:18,widthMm:1200,lengthMm:2400,grain:false,compatibleIds:[],price:null,sourceHash:'0'.repeat(64),updatedAt:'2026-10-20',observed:{}});
  const tool={active:false,mode:'sheet',queuedCount:0};
  await page.exposeFunction('pintarRequest',(raw:string)=>{const {id,action,data}=JSON.parse(raw);calls.push({action,data});
-  const result=action==='palette_ready'?{ready:true,intent:{action:'paint'},toolState:tool,textZoom:125}:action==='smart_palette_load'?{catalog:{schema:1,revision:1,items:['a','b'].map(item)},visuals:{materials:[]},thumbnails:{},settings:{},toolState:tool}:action==='smart_tool_status'?{toolState:tool}:action==='text_zoom'?{percent:data.percent}:{};
+  const result=action==='diagnostic'?{extensionVersion:release.version}:action==='palette_ready'?{ready:true,intent:{action:'paint'},toolState:tool,textZoom:125}:action==='smart_palette_load'?{catalog:{schema:1,revision:1,items:['a','b'].map(item)},visuals:{materials:[]},thumbnails:{},settings:{},toolState:tool}:action==='smart_tool_status'?{toolState:tool}:action==='text_zoom'?{percent:data.percent}:{};
   return {version:1,id,result,error:null};});
  await page.addInitScript({content:'window.sketchup={request(raw){window.pintarRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  await page.route('https://pintar.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});

@@ -19,6 +19,17 @@ const GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12;
 export const SHELF_HOLES_TITLE='AGUJEROS PARA ESTANTES REGULABLES';
 
 type Part=DrillingGroup&{part?:string};
+type Shelf=Drilling['shelves'][number];
+/** 0.9.3: los estantes de un hueco comparten los agujeros: un solo renglón, «P05 y P06» o «P05 ×2». Antes de esa regla, uno por estante. */
+function together(d:Drilling):Shelf[][]{
+  const rows:Shelf[][]=[];
+  for(const shelf of d.shelves){const same=shelf.bay===undefined?undefined:rows.find(([o])=>o.bay===shelf.bay&&String(o.heights)===String(shelf.heights)&&String(o.fronts)===String(shelf.fronts));if(same)same.push(shelf);else rows.push([shelf]);}
+  return rows;
+}
+function shelvesName(shelves:readonly Shelf[],code:(id:string)=>string):string{
+  const count=new Map<string,number>();for(const s of shelves)count.set(code(s.pieceId),(count.get(code(s.pieceId))||0)+1);
+  const names=[...count].map(([name,n])=>n>1?`${name} ×${n}`:name);return names.length>1?`${names.slice(0,-1).join(', ')} y ${names[names.length-1]}`:names[0];
+}
 export type HoleBlock<G>={group:G;title:string[];sub:string[]};
 export type HolePage<G>={intro:string[];blocks:HoleBlock<G>[];notices:string[]};
 export type ShelfHolePage=HolePage<Part>;
@@ -43,9 +54,9 @@ export function where(f:Furniture,d:Pick<Drilling,'panelId'|'face'>):string{
 }
 /** A board with more shelves than can be read beside it takes several drawings, from the lowest ones up. */
 function split(group:DrillingGroup):Part[]{
-  const d=group.drilling,total=Math.ceil(d.shelves.length/PER_DRAWING);if(total<2)return [group];
+  const d=group.drilling,rows=together(d),total=Math.ceil(rows.length/PER_DRAWING);if(total<2)return [group];
   return Array.from({length:total},(_,i)=>{
-    const shelves=d.shelves.slice(i*PER_DRAWING,(i+1)*PER_DRAWING),own=new Set(shelves.map(s=>s.pieceId));
+    const shelves=rows.slice(i*PER_DRAWING,(i+1)*PER_DRAWING).flat(),own=new Set(shelves.map(s=>s.pieceId));
     return {...group,drilling:{...d,shelves,holes:d.holes.filter(h=>own.has(h.shelfId))},part:`${i+1} de ${total}`};
   });
 }
@@ -58,9 +69,13 @@ function heightsRange(heights:readonly number[],step:number):string{
 /** Pages of holes of a furniture, without drawing them; none when no shelf is marked. `code`: the printed one. */
 export function shelfHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string):{pages:ShelfHolePage[];notices:string[]}{
   const holes=f.shelfHoles;if(!holes?.shelves.length)return {pages:[],notices:[]};
-  const {drillings,issues}=shelfPlan(f,code),groups=groupDrillings(drillings,code).flatMap(split),notices=issues.map(i=>i.text);
+  const {drillings,issues,bays}=shelfPlan(f,code),groups=groupDrillings(drillings,code).flatMap(split),notices=issues.map(i=>i.text);
   const name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
-  const intro=`Alturas desde el canto de abajo de cada pieza, un agujero cada ${plainMm(holes.stepMm)} mm. Distancias desde el canto marcado FRENTE. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad.`;
+  // 0.9.3: con alturas puestas a mano, «cada 64» vale solo para las que van seguidas («286 a 414»).
+  const every=`${bays.some(b=>b.manual)?'; donde dice «a»':''}, un agujero cada ${plainMm(holes.stepMm)} mm`;
+  // La columna se mide en el lateral y la regla es desde el estante: si está metido 20 mm, 50 del estante son 70 del lateral.
+  const edges=holes.rule?[...new Set(drillings.flatMap(d=>d.shelves.map(s=>Number((s.fronts[0]-s.from).toFixed(1)))))].sort((a,b)=>b-a):[];
+  const intro=`Alturas desde el canto de abajo de cada pieza${every}. Distancias desde el canto marcado FRENTE. Agujeros de Ø${plainMm(holes.diameterMm)} y ${plainMm(holes.depthMm)} mm de profundidad${edges.length?`, a ${edges.map(plainMm).join(' o ')} mm del borde del estante`:''}.`;
   const pages=holePages<Part>(groups,intro,notices,'Planos A4',fonts,(group,lines)=>{
     const d=group.drilling,also=(mirrored:boolean)=>{const own=group.also.filter(a=>a.mirrored===mirrored);return own.length?[`${mirrored?'Igual y espejado':'Igual'}: ${own.map(a=>`${code(a.drilling.panelId)} ${where(f,a.drilling)}`).join('; ')}`]:[];};
     return {title:lines(`${code(d.panelId)} ${name.get(d.panelId)}`,TITLE),
@@ -94,16 +109,17 @@ export function drawHolePage<G>(page:PDFPage,title:string,{intro,blocks,notices}
   });
 }
 /** What is written beside the board for each shelf: its code, small, and its heights. */
-type Beside={shelf:Drilling['shelves'][number];small:string[];big:string[];size:number;height:number};
+type Beside={shelf:Shelf;small:string[];big:string[];size:number;height:number};
 function panel(page:PDFPage,d:Drilling,box:HoleBox,fonts:Fonts,code:(id:string)=>string,step:number,diameter:number){
   const font=fonts.regular,wide=(s:string,size=FONT)=>font.widthOfTextAtSize(s,size),fronts=[...new Set(d.holes.map(h=>h.front))].sort((a,b)=>a-b);
   // Shelves of different depth have their own columns: each one says its distances beside its heights, not under the board.
   const uneven=new Set(d.shelves.map(s=>s.fronts.join('|'))).size>1,under=uneven?2*MM:(fronts.length+1)*LEADING+2*MM;
   const drawTop=box.top+1*MM,room=box.bottom-under-drawTop,sideMax=box.width*.62-7*MM;
-  const range=(s:Drilling['shelves'][number])=>heightsRange(s.heights,step);
-  const write=(size:number,together:boolean)=>[...d.shelves].reverse().map((shelf):Beside=>{
-    const own=`${code(shelf.pieceId)}${uneven?`: a ${shelf.fronts.map(plainMm).join(' y ')}`:''}`;
-    const small=together?[]:linesFor(own,sideMax,font,FONT),big=linesFor(together?`${own}${uneven?' · ':': '}${range(shelf)}`:range(shelf),sideMax,font,size);
+  const range=(s:Shelf)=>heightsRange(s.heights,step);
+  const rows=together(d).reverse();
+  const write=(size:number,inline:boolean)=>rows.map((own):Beside=>{const [shelf]=own;
+    const name=`${shelvesName(own,code)}${uneven?`: a ${shelf.fronts.map(plainMm).join(' y ')}`:''}`;
+    const small=inline?[]:linesFor(name,sideMax,font,FONT),big=linesFor(inline?`${name}${uneven?' · ':': '}${range(shelf)}`:range(shelf),sideMax,font,size);
     return {shelf,small,big,size,height:small.length*LEADING+big.length*(size+2)+3};
   });
   const roomy=write(VALUE,false),beside=roomy.reduce((sum,b)=>sum+b.height,0)<=room?roomy:write(FONT,true);
@@ -128,7 +144,7 @@ function panel(page:PDFPage,d:Drilling,box:HoleBox,fonts:Fonts,code:(id:string)=
   }
   // On the side of the back, a bracket from the lowest to the highest hole of each shelf and its heights.
   const edge=frontLeft?boardX+w:boardX,out=frontLeft?1:-1,labelX=edge+out*6*MM;
-  const middle=(s:Drilling['shelves'][number])=>(Y(s.heights[0])+Y(s.heights[s.heights.length-1]))/2;
+  const middle=(s:Shelf)=>(Y(s.heights[0])+Y(s.heights[s.heights.length-1]))/2;
   const tops=spread(beside.map(b=>middle(b.shelf)-b.height/2),beside.map(b=>b.height),drawTop-2,Math.max(base+2,drawTop-2+beside.reduce((sum,b)=>sum+b.height,0)));
   let above=-Infinity,shifted=false;
   beside.forEach((b,i)=>{

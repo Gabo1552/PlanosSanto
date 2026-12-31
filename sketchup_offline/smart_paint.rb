@@ -100,6 +100,7 @@ module PlanosSanto
       face=operation[:face];front=operation[:side]=='front'
       source=(front ? face.material : face.back_material) || inherited(operation[:node])
       destination=operation[:material]
+      return nil unless destination # 0.9.3: al despintar no queda textura que ubicar
       return nil unless source&.texture || destination.texture
       raise ExportError,'No se puede comprobar el posicionamiento de textura con esta API; revisalo manualmente.' unless face.respond_to?(:texture_positioned?) && face.respond_to?(:texture_projected?)
       raise ExportError,'Textura proyectada: requiere revisión manual; no se modificó el mapeo.' if face.respond_to?(:texture_projected?) && face.texture_projected?(front)
@@ -139,6 +140,12 @@ module PlanosSanto
         raise ExportError,'El posicionamiento de textura cambió inesperadamente; se revirtió el lote.' unless actual.zip(expected).all? { |x,y| (x-y).abs<=1e-5 }
       end
     end
+    # 0.9.3: «Sin material» despinta, solo con el pincel y pedido a propósito (`unpaint`): que falte el material sigue
+    # siendo un error. En cantos es «Quitar canto»; en piezas saca la placa con el mismo alcance que pintar.
+    def unpaint_request(data)
+      raise ExportError,'Pedido para despintar inválido.' unless data['immediate']==true && %w[sheet edge].include?(data['mode']) && !sheet_explicit?(data)
+      data['mode']=='edge' ? data.reject { |key,_| key=='unpaint' }.merge('mode'=>'remove_edge') : data
+    end
     # light: only for apply_immediate, which validates and commits in the same
     # call; a preview token that is applied later keeps the full signature.
     def plan(data,light:false)
@@ -149,6 +156,8 @@ module PlanosSanto
         data=data.merge('immediate'=>true,'side'=>'both','scope'=>data['scope']=='all' && data['allowShared']==true ? 'all' : 'unique')
         data=data.merge('immediatePiece'=>true,'paintScope'=>'piece') if data['mode']=='sheet'
       end
+      data=unpaint_request(data) if data.is_a?(Hash) && data['unpaint']==true
+      clearing=data.is_a?(Hash) && data['unpaint']==true
       raise ExportError,'Solicitud de pintura inteligente inválida.' unless data.is_a?(Hash) && %w[sheet edge remove_edge replace].include?(data['mode']) && %w[front back both].include?(data['side']) && %w[all unique].include?(data['scope'])
       targets=data['targets']
       raise ExportError,'Elegí entre 1 y 500 piezas con sus caras.' unless targets.is_a?(Array) && targets.length.between?(1,500)
@@ -181,7 +190,7 @@ module PlanosSanto
               raise ExportError,'Las apariciones compartidas tienen placas de restauración distintas. Elegí una placa explícita o aislá las piezas.' unless MaterialResolver.sheet_id(candidate)==MaterialResolver.sheet_id(material)
             end
           end
-        else
+        elsif !clearing
           material,=@native.material_for(data.merge('mode'=>mode))
         end
         source=nil
@@ -193,16 +202,18 @@ module PlanosSanto
           raise ExportError,'El material de origen y el reemplazo deben ser del mismo tipo aprobado.' unless source_category(source)==mode
           sources << source_stamp(source)
         end
-        binding=MaterialResolver.read_binding(material)
+        binding=clearing ? {} : MaterialResolver.read_binding(material)
         if data['mode']=='sheet' && data['paintScope']=='piece'
           copies=data['scope']=='all' ? @native.affected_paths(node,snapshot).map { |path| snapshot[:index].fetch(path) } : [node]
-          also=@native.matching_sides(node,faces,copies.map { |copy| inherited(copy) },binding['uuid'])
+          also=@native.matching_sides(node,faces,copies.map { |copy| inherited(copy) },clearing ? :none : binding['uuid'])
         end
         sides=data['side']=='both' ? %w[front back] : [data['side']]
         sides.each do |side|
           eligible=faces.select do |face|
-            current=(side=='front' ? face.material : face.back_material) || inherited(node)
+            own=side=='front' ? face.material : face.back_material
+            current=own || inherited(node)
             sources << source_stamp(current)
+            next false if clearing && own.nil? # lo heredado es del grupo: no se toca
             next false if data['immediatePiece']==true && @native.edge_material?(current)
             if data['mode']=='remove_edge'
               # 0.8.51: the pointed border, alone and on request, may lose plain paint too (its own, never inherited).
@@ -227,7 +238,7 @@ module PlanosSanto
           end
           request={'pieceId'=>node['id'],'faceIds'=>eligible.map { |f| @native.face_id(f) },'side'=>side,'scope'=>data['scope'],
                    'mode'=>mode,'axes'=>request_data['axes'],'catalogId'=>binding['catalogId'],'materialUuid'=>binding['uuid']}
-          restored=data['mode']=='remove_edge' && !sheet_explicit?(data) ? material : nil
+          restored=clearing ? :none : data['mode']=='remove_edge' && !sheet_explicit?(data) ? material : nil
           prepared=@native.prepare_application(request,snapshot:snapshot,known:restored);proofs << prepared
           paths.concat(prepared[:affected])
           warnings.concat(prepared[:public]['warnings']) unless data['immediate']==true
@@ -326,7 +337,7 @@ module PlanosSanto
         if operations.all? { |o| unchanged?(o) }
           return public_plan(current).merge('changed'=>false,'noChanges'=>true,'message'=>'Sin cambios: no se creó una operación Undo.')
         end
-        raise ExportError,'No se pudo iniciar la operación de pintura inteligente.' unless @model.start_operation('Pintura inteligente Planos Santo',true)
+        raise ExportError,'No se pudo iniciar la operación de pintura inteligente.' unless @model.start_operation(draft[:data]['unpaint']==true ? 'Despintar Planos Santo' : 'Pintura inteligente Planos Santo',true)
         started=true
         paint(current,draft[:data]['scope'])
         raise ExportError,'No se pudo confirmar el lote de pintura.' unless @model.commit_operation
