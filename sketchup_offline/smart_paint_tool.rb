@@ -1921,6 +1921,7 @@ module PlanosSanto
     # Bands and hit items for the current viewport, mode and strip page.
     # Item: [kind,key,rect,label]; kind :tab, :count, :none, :cell (key = row
     # index in @strip_rows), :nav (key 'prev'/'next'). Rect = [left,top,right,bottom].
+    def ui_wrap_tabs?;false;end
     def ui_layout(view)
       return nil unless ui_on? && view.respond_to?(:draw2d) && view.respond_to?(:vpwidth) && view.respond_to?(:vpheight)
       s=ui_scale;width=view.vpwidth.to_f;height=view.vpheight.to_f;margin=UI_MARGIN*s
@@ -1933,7 +1934,13 @@ module PlanosSanto
       title_w=text_width(view,title,TEXT_SIZE,true)+2*margin
       hint=ui_keys;hint_w=text_width(view,hint)+2*margin
       total=widths.sum
-      if total>width-2*margin
+      # 0.9.3: en una vista angosta, una herramienta con muchas pestañas las pone en dos o tres renglones en vez de cortarles el nombre.
+      rows=1;widest=ui_wrap_tabs? ? tabs.map { |_,label| text_width(view,label)+COUNT_GAP*2*s }.max : 0
+      rows+=1 while rows<3 && (width-2*margin)/(tabs.length/rows.to_f).ceil<widest
+      per_row=(tabs.length/rows.to_f).ceil
+      if rows>1
+        widths=widths.map { (width-2*margin)/per_row };total=widths.first*per_row;title_w=0;hint_w=0
+      elsif total>width-2*margin
         widths=widths.map { (width-2*margin)/tabs.length };total=widths.sum;title_w=0;hint_w=0
       elsif total>width-title_w-hint_w
         hint_w=0
@@ -1943,9 +1950,11 @@ module PlanosSanto
       left=[left,width-hint_w-total].min if hint_w>0
       left=[left,margin].max if title_w.zero?
       tabs.each_with_index do |(mode,label),index|
-        right=left+widths[index]
-        items << [:tab,mode,[left,0.0,right,top_h],label];left=right
+        row,column=index.divmod(per_row);from=rows>1 ? left+column*widths[index] : left
+        right=from+widths[index]
+        items << [:tab,mode,[from,row*top_h,right,(row+1)*top_h],label];left=right if rows==1
       end
+      top_h*=rows;bands[:top]=[0.0,0.0,width,top_h]
       bands[:title]=title_w>0 ? title : nil;bands[:hint]=hint_w>0 ? hint : nil
       bottom=top_h
       if (row=ui_options)

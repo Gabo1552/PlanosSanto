@@ -10,7 +10,7 @@ module PlanosSanto
   # es UNA operación (Ctrl+Z); volver a tocar la pieza la rehace y «Quitar» los saca. Dónde va cada herraje lo calcula
   # HardwarePlan y lo dibuja HardwareModel. Probado con dobles de la API: se valida en SketchUp real.
   class HardwareBrushTool < SmartPaintTool
-    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['piston','Pistón'],['led','LED'],['remove','Quitar']].freeze
+    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['piston','Pistón'],['handle','Tirador'],['lock','Cerradura'],['led','LED'],['remove','Quitar']].freeze
     KIND_NAMES=KIND_TABS.to_h.freeze
     SIDE_OPTIONS=[['auto','Automático'],['left','Izquierda'],['right','Derecha']].freeze
     # 0.8.65: lo que se elige en la franja de abajo. Las claves llevan delante de qué opción son.
@@ -23,17 +23,27 @@ module PlanosSanto
     # 0.9.3 · LED: en qué cara de la pieza y cerca de qué borde.
     LED_OPTIONS=[['led:bottom','Abajo'],['led:top','Arriba']].freeze
     LED_EDGE_OPTIONS=[['ledEdge:front','Adelante'],['ledEdge:back','Atrás']].freeze
-    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand],'rail'=>HardwarePlan::RAIL_TYPES.keys,'led'=>%w[bottom top],'ledEdge'=>%w[front back]}.freeze
+    # 0.9.3: el lugar del tirador y su color, que es el de toda la obra (la ventana Herrajes lo recuerda).
+    PLACE_OPTIONS=[['place:auto','Automática'],['place:top','Arriba'],['place:bottom','Abajo'],['place:hand','A mano']].freeze
+    COLOR_OPTIONS=[['color:negro','Negro'],['color:aluminio','Aluminio']].freeze
+    FRONT_WORDS={'handle'=>'el tirador','lock'=>'la cerradura'}.freeze
+    NO_HANDLES='Esta obra va sin tiradores: poné «Sí» en Herrajes.' # 0.9.3
+    MARKED_NONE='Está marcada sin herrajes: tocala primero con Puerta, Cajón o Corrediza.'
+    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand],'rail'=>HardwarePlan::RAIL_TYPES.keys,'place'=>%w[auto top bottom hand],'color'=>HardwarePlan::HANDLE_COLORS,'led'=>%w[bottom top],'ledEdge'=>%w[front back]}.freeze
     HINTS={'rail:closet'=>'Guía de placard: 30 mm de alto.','rail:office'=>'Guía de oficina: 26,5 mm de alto.',
            'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
            'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la Häfele Dynapro.',
            'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
            'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.',
+           'place:auto'=>'Automática: arriba en bajo mesada y cajones, abajo en alacenas.','place:top'=>'Cerca del borde de arriba.','place:bottom'=>'Cerca del borde de abajo.',
+           'place:hand'=>'A mano: al tocar la pieza pregunta la altura.','color:negro'=>'Tirador negro, para toda la obra.','color:aluminio'=>'Tirador de aluminio, para toda la obra.',
            'led:bottom'=>'En la cara de abajo de la pieza.','led:top'=>'En la cara de arriba de la pieza.','ledEdge:front'=>"A #{HardwarePlan::LED[:margin]} mm del borde de adelante.",'ledEdge:back'=>"A #{HardwarePlan::LED[:margin]} mm del borde de atrás."}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',
            'drawer'=>'Tocá el frente de un cajón: le pone el par de correderas que entra.',
            'sliding'=>'Tocá una puerta corrediza: pone el riel del techo y el del piso, de lateral a lateral.',
            'piston'=>'Tocá una puerta que abre hacia arriba: le pone los pistones y las bisagras arriba.',
+           'handle'=>'Tocá una puerta o un frente: le pone el tirador.',
+           'lock'=>'Tocá una puerta o un frente: le pone la cerradura.',
            'led'=>'Tocá un estante, un techo o un piso: le pone un perfil LED de todo su ancho.',
            'remove'=>'Tocá una puerta, un frente o una pieza con LED para sacarle los herrajes.'}.freeze
     NOTHING='No tiene herrajes.'
@@ -53,8 +63,17 @@ module PlanosSanto
       @kind=KIND_NAMES.key?(options['kind']) ? options['kind'] : 'door'
       @hinge_side=SIDE_OPTIONS.to_h.key?(options['side']) ? options['side'] : 'auto'
       @choice=CHOICES.to_h { |name,values| [name,values.include?(options[name]) ? options[name] : values.first] }
+      take_handles(options)
       @furniture_for=furniture_for;@on_placed=on_placed;@ghost=[]
       super(model,service:MaterialSampleTool::ReadOnlyContext.new,options:{'mode'=>'hardware','side'=>'front','immediate'=>true},on_event:on_event,guard:guard,remember:remember,swatches:lambda { |_mode| [] })
+    end
+    # 0.9.3: el tirador que eligió la ventana: distancia entre agujeros y si la obra lleva.
+    def take_handles(options)
+      @centers=options['centers'].is_a?(Numeric) && HardwareModel::HANDLE_CENTERS.cover?(options['centers']) ? options['centers'] : HardwarePlan::HANDLE[:centers];@handles=options['handles']!=false
+    end
+    def use_handles(options)
+      take_handles(options);@choice=@choice.merge('color'=>options['color']);clear;@plan=nil
+      invalidate(@view) if @view
     end
     def status;super.merge('kind'=>@kind,'hingeSide'=>@hinge_side);end
     def activate
@@ -73,12 +92,15 @@ module PlanosSanto
     def ui_on?;in_view? && immediate?;end
     def ui_tabs;KIND_TABS;end
     def ui_title;'HERRAJES';end
+    def ui_wrap_tabs?;true;end
     def ui_options
       case @kind
       when 'door' then {label:'Lado',items:SIDE_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'drawer' then {label:'Tipo',items:RUNNER_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'piston' then {label:'Pistones',items:PISTON_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'sliding' then {label:'Guía',items:RAIL_OPTIONS}
+      when 'handle' then {label:'Posición',items:PLACE_OPTIONS+[[nil,'Color']]+COLOR_OPTIONS}
+      when 'lock' then {label:'Altura',items:HEIGHT_OPTIONS}
       when 'led' then {label:'Cara',items:LED_OPTIONS+[[nil,'Borde']]+LED_EDGE_OPTIONS}
       end
     end
@@ -139,7 +161,9 @@ module PlanosSanto
       path=picker.path_at(index);path=path.to_a if path.respond_to?(:to_a)
       return super unless path.is_a?(Array) && path.first && HardwareModel.group?(path.first)
       item=path.find { |entity| entity.respond_to?(:get_attribute) && entity.get_attribute(HardwareModel::DICTIONARY,'role')=='item' }
-      item && target_of(item.get_attribute(HardwareModel::DICTIONARY,'pieceId'))
+      target=item && target_of(item.get_attribute(HardwareModel::DICTIONARY,'pieceId'));kind=item && item.get_attribute(HardwareModel::DICTIONARY,'kind')
+      # 0.9.3: con Quitar, tocar el tirador o la cerradura saca solo eso.
+      target && @kind=='remove' && HardwarePlan::FRONTS.include?(kind) ? target.merge('_only'=>kind) : target
     end
     def target_of(piece_id)
       entities=@model.entities.to_a
@@ -156,7 +180,7 @@ module PlanosSanto
 
     # ---- La cuenta para la pieza apuntada, una vez por pieza mientras no cambie nada.
     def plan_for(target,view=nil)
-      key=[target['pieceId'],@kind,@hinge_side,@choice,@typed,@generation,open_key]
+      key=[target['pieceId'],target['_only'],@kind,@hinge_side,@choice,@typed,@generation,open_key]
       return @plan[1] if @plan && @plan[0]==key
       result=begin
         raise ExportError,GONE unless target['_instances'].all? { |entity| HardwareModel.live?(entity) }
@@ -168,12 +192,40 @@ module PlanosSanto
       @plan=[key,result];result
     end
     def placement(target,view)
+      return front_placement(target,view) if HardwarePlan::FRONTS.include?(@kind)
       known=furniture_of(target['pieceId'])
       plan=HardwarePlan.build(@kind,target['pieceId'],boxes_around(target),furniture:known && known['id'],side:@hinge_side=='auto' ? nil : @hinge_side,
                               saved:known && known['hinges'],facing:facing(view),
-                              setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons'],'rail'=>@choice['rail']}.merge(@typed || {}))
+                              fronts:fronts_for(target,known),setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons'],'rail'=>@choice['rail']}.merge(@typed || {}))
       name=(known && known['name']) || name_of(target['_instances'],plan[:furniture])
       plan.merge(name:name,placed:(drawn(plan[:parts])+rails_drawn(plan[:replaces] || [])).uniq.length)
+    end
+    # 0.9.3: el tirador o la cerradura de esa pieza. Lo demás que tenga queda como está.
+    def front_placement(target,view)
+      known=furniture_of(target['pieceId']);roles=HardwareModel.roles(@model);role=roles[target['pieceId']].to_s;setups=HardwareModel.setups(@model)
+      role=roles[role[HardwareModel::PART_OF.length..-1]].to_s if role.start_with?(HardwareModel::PART_OF)
+      raise ExportError,MARKED_NONE if role=='none'
+      raise ExportError,NO_HANDLES if @kind=='handle' && !@handles
+      ids=piece_ids(target);stored=setups.values_at(*ids).compact.first || {}
+      sliding=boxes_around(target) && HardwarePlan.plain(@boxes_names[target['pieceId']]).match?(HardwarePlan::SLIDING)
+      leaf=role=='door' ? (stored['lift'] ? 'piston' : sliding ? 'sliding' : 'door') : HardwarePlan::KINDS.include?(role) ? role : nil
+      hinge=drawn(ids).find { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind')=='hinge' }
+      choice=@kind=='lock' ? {} : {'handle'=>@choice['place']=='hand' ? 'auto' : @choice['place']}
+      plan=HardwarePlan.build(@kind,target['pieceId'],boxes_around(target),furniture:known && known['id'],side:hinge && hinge.get_attribute(HardwareModel::DICTIONARY,'side'),saved:known && known['hinges'],facing:facing(view),
+                              setups:setups,choice:choice.merge(@typed || {}),leaf:leaf,fronts:fronts_for(target,known))
+      kinds=plan[:placements].map { |row| row['kind'] }
+      plan.merge(name:(known && known['name']) || name_of(target['_instances'],plan[:furniture]),placed:drawn(plan[:parts]).count { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind')==@kind },
+                 kinds:kinds,role:plan[:kind]=='piston' ? 'door' : plan[:kind])
+    end
+    # La pieza tocada o, si lo suyo no está a su nombre, todas las que forman su puerta.
+    def piece_ids(target);drawn([target['pieceId']]).empty? ? door_parts(target) : [target['pieceId']];end
+    # Con qué se dibujan el tirador y la cerradura: lo que la pieza ya tiene se rehace en su nuevo lugar, con su mismo tirador.
+    def fronts_for(target,known)
+      ids=piece_ids(target);own=drawn(ids).map { |item| %w[kind lengthMm type].map { |field| item.get_attribute(HardwareModel::DICTIONARY,field) } };has=own.find { |kind,_,_| kind=='handle' }
+      without=known && (known['withoutHandle'] || []).any? { |id| ids.include?(id) } && !(HardwareModel.setups(@model).values_at(*ids).compact.first || {})['handle']
+      names=known ? [known['name']] : target['_instances'][0..-2].map { |entity| piece_name(entity) }
+      {centers:has && @kind!='handle' ? has[1] : @centers,color:has && @kind!='handle' ? has[2] : @choice['color'],handle:!!has || (@handles && !without),
+       with:own.map(&:first) & HardwarePlan::FRONTS,hung:HardwarePlan.hung?(*names)}
     end
     # 0.9.3 · LED en la pieza tocada.
     def lighting(target,view)
@@ -197,6 +249,12 @@ module PlanosSanto
     def removal(target)
       boxes_around(target);parts=[target['pieceId']]
       parts=door_parts(target) if drawn(parts).empty?
+      if (only=target['_only'])
+        items=drawn(parts).select { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind')==only };own=HardwareModel.setups(@model).values_at(*parts).compact.first || {}
+        # «none»: la ventana no lo vuelve a poner.
+        left=only=='handle' ? own.merge('handle'=>'none') : own.reject { |field,_| field=='lock' }
+        return {parts:parts,only:[only],setups:{target['pieceId']=>left.empty? ? nil : left},text:"Quitar #{drawn_text(items)}",items:items}
+      end
       roles=HardwareModel.roles(@model)
       # 0.9.3: los rieles son de todo el hueco: se sacan con cualquiera de sus hojas, y ninguna de ellas los lleva más.
       if (leaves=railed_leaves(target,parts,roles)).any? then parts=(parts+leaves).uniq end
@@ -230,9 +288,9 @@ module PlanosSanto
     end
     def drawn_text(items)
       count=items.group_by { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind') }.transform_values(&:length)
-      [['hinge','bisagra'],['runner','corredera'],['rail','riel'],['piston','pistón'],['led','tramo de LED']].filter_map do |kind,word|
+      [['hinge','bisagra'],['runner','corredera'],['rail','riel'],['piston','pistón'],['handle','tirador'],['lock','cerradura'],['led','tramo de LED']].filter_map do |kind,word|
         n=count[kind];next unless n
-        "#{n} #{n==1 ? word : {'rail'=>'rieles','piston'=>'pistones','led'=>'tramos de LED'}[kind] || "#{word}s"}"
+        "#{n} #{n==1 ? word : {'rail'=>'rieles','piston'=>'pistones','handle'=>'tiradores','led'=>'tramos de LED'}[kind] || "#{word}s"}"
       end.join(' y ')
     end
 
@@ -379,7 +437,7 @@ module PlanosSanto
       @on_placed.call if @on_placed
       say(text,view)
     end
-    def by_hand?;@choice['heights']=='hand' && %w[door drawer piston].include?(@kind);end
+    def by_hand?;@kind=='handle' ? @choice['place']=='hand' : @choice['heights']=='hand' && %w[door drawer piston lock].include?(@kind);end
     # 0.8.65: la altura escrita. El cuadro es modal: al volver se verifica y se mide todo otra vez.
     def place_by_hand(target,plan,view)
       typed=ask_heights(plan) or return say('No se cambió nada.',view)
@@ -397,13 +455,14 @@ module PlanosSanto
       now,labels=case @kind
                  when 'door' then [plan[:heights],plan[:heights].each_index.map { |i| "Bisagra #{i+1}, desde abajo (mm)" }]
                  when 'drawer' then [[plan[:height]],['Desde abajo del frente (mm)']]
+                 when 'handle','lock' then [[plan[:at]],['Del canto de abajo de la pieza a su centro (mm)']]
                  else [plan[:pistonAt],['En el lateral, desde arriba (mm)','En la puerta, desde arriba (mm)']]
                  end
-      title={'door'=>'Altura de las bisagras','drawer'=>'Altura de las correderas','piston'=>'Altura de los pistones'}[@kind]
+      title={'door'=>'Altura de las bisagras','drawer'=>'Altura de las correderas','piston'=>'Altura de los pistones','handle'=>'Altura del tirador','lock'=>'Altura de la cerradura'}[@kind]
       answer=UI.inputbox(labels,now.map { |n| HardwarePlan.text(n) },"#{title} (vacío: automática)")
       return nil unless answer.is_a?(Array)
       answer=answer.map { |text| text.to_s.strip }
-      return {'door'=>{'heights'=>[]},'drawer'=>{'height'=>nil},'piston'=>{'pistonAt'=>nil}}[@kind] if answer.all?(&:empty?)
+      return {'door'=>{'heights'=>[]},'drawer'=>{'height'=>nil},'piston'=>{'pistonAt'=>nil},'handle'=>{'handle'=>'auto','retyped'=>true},'lock'=>{'lock'=>true}}[@kind] if answer.all?(&:empty?)
       values=answer.map { |text| text.match?(/\A\d{1,4}(?:[.,]\d+)?\z/) ? text.tr(',','.').to_f.round(1) : raise(ExportError,"«#{text}» no es una medida en mm.") }
       if @kind=='piston'
         raise ExportError,"El pistón no entra así: en el lateral va más abajo que en la puerta, por lo menos #{HardwarePlan::PISTON[:apart]} mm, y los dos dentro de los #{HardwarePlan.text(plan[:tall])} mm de la puerta." unless HardwarePlan.piston_at?(values,plan[:tall])
@@ -412,6 +471,7 @@ module PlanosSanto
       low,high=plan[:limits];bad=values.find { |value| value<low || value>high }
       raise ExportError,"#{HardwarePlan.text(bad)} mm no sirve: va entre #{HardwarePlan.text(low)} y #{HardwarePlan.text(high)}." if bad
       return {'height'=>values[0]} if @kind=='drawer'
+      return {@kind=>values[0]} if HardwarePlan::FRONTS.include?(@kind)
       near=HardwarePlan::HINGE_APART;values=values.sort
       raise ExportError,"Dos bisagras quedan a menos de #{near} mm una de otra." if values.each_cons(2).any? { |a,b| b-a<near }
       {'heights'=>values}
@@ -427,22 +487,25 @@ module PlanosSanto
       end
       # La puerta se cuenta una vez, por su pieza más alta; las otras quedan como parte de ella y la ventana la mide entera.
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
-                          roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind=='piston' ? 'door' : @kind),
+                          roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>plan[:role] || (@kind=='piston' ? 'door' : @kind)),kinds:plan[:kinds],
                           setups:setups_of(plan),rails:plan[:replaces] || [])
       "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}. Tocá otra; Ctrl+Z deshace."
     end
     # El tipo de guía va en la pieza que lleva los rieles del hueco, que puede no ser la tocada.
     def setups_of(plan)
       return {plan[:lead]=>plan[:setup].empty? ? nil : plan[:setup]} unless (lead=plan[:rail_lead])
-      own=plan[:parts].include?(lead) ? {} : HardwareModel.setups(@model)[lead] || {}
-      {lead=>own.merge(plan[:setup])}
+      return {lead=>plan[:setup]} if plan[:parts].include?(lead)
+      # El tirador y la cerradura son de cada hoja: a la que lleva los rieles pasa solo la guía.
+      own=plan[:setup].reject { |field,_| field=='rail' }
+      {lead=>(HardwareModel.setups(@model)[lead] || {}).merge(plan[:setup].slice('rail')),plan[:lead]=>own.empty? ? nil : own}
     end
     def take_off(plan)
       if plan[:led]
         HardwareModel.unlight(@model,plan[:parts])
         return 'LED quitado. Ctrl+Z deshace.'
       end
-      removed=HardwareModel.unbrush(@model,parts:plan[:parts],roles:plan[:roles])
+      removed=HardwareModel.unbrush(@model,parts:plan[:parts],roles:plan[:roles] || {},kinds:plan[:only],setups:plan[:setups] || {})
+      return "#{plan[:only]==['handle'] ? 'Tirador quitado' : 'Cerradura quitada'}. Ctrl+Z deshace." if plan[:only]
       removed.zero? ? 'Queda sin herrajes. Ctrl+Z deshace.' : 'Herrajes quitados. Ctrl+Z deshace.'
     end
 
@@ -451,7 +514,7 @@ module PlanosSanto
       onMouseMove(nil,x,y,view) if view && x && y && @mouse!=[x,y]
       target=@target
       if target
-        if %w[door drawer piston].include?(@kind) && !by_hand?
+        if %w[door drawer piston handle lock].include?(@kind) && !by_hand?
           menu.add_item('Poner a otra altura…') do
             menu_action(view) do
               plan=plan_for(target,view)

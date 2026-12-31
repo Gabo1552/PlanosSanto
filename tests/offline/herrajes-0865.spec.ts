@@ -14,7 +14,7 @@ import {cutPiece} from '../fixtures/hardwareFixture';
 // real con dobles; Piezas, lo guardado y lo dibujado de este mueble SINTÉTICO se responden acá. No es SketchUp nativo.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:{document?:{furniture:{id:string}[]}}|null;error:string|null};
-type Placement={kind:'hinge'|'runner'|'piston';spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>};
+type Placement={kind:'hinge'|'runner'|'piston'|'handle';spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;handles:number;handleSpecs:Record<string,string>;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[],owner='',status:Placed[]=[],sent:Placement[]=[],setups:Record<string,Record<string,unknown>>={},refuse='';
 async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];status=[];sent=[];setups={};refuse='';
@@ -30,8 +30,8 @@ async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown)
    return {version:1,id,error:null,result:{setups}};
   }
   if(action==='hardware_place'){
-   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,sides:{},heights:{},specs:{}};
-   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons'} as const)[p.kind]]++;if(p.spec)row.specs[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
+   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,handles:0,handleSpecs:{},sides:{},heights:{},specs:{}};
+   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons',handle:'handles'} as const)[p.kind]]++;if(p.spec)(p.kind==='handle'?row.handleSpecs:row.specs)[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
    status=[row];return {version:1,id,error:null,result:{placed:sent.length,status}};
   }
   const reply=await new Promise<Reply>(done=>{pending.set(id,done);if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');});
@@ -68,7 +68,7 @@ test('correderas: tipo, cierre y altura cambian la compra y lo que se dibuja',as
  await boot(page,info.outputDir,mueble,read);await front(page);await rail(page,'Herrajes').click();
  const view=page.locator('section.hardware'),drawers=view.locator('[data-drawer]'),first=drawers.nth(0),names=view.locator('.is-calculated .hardware-name'),stale=view.getByText('Cambió un codo, una corredera, un riel o un pistón: volvé a colocar.');
  await expect(drawers).toHaveCount(2);await expect(first).toContainText('Altura: 30 mm (automática)');
- await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 4 correderas');await expect(stale).toHaveCount(0);
+ await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras, 4 correderas y 3 tiradores');await expect(stale).toHaveCount(0);
  await first.getByLabel(/^Tipo de corredera/).selectOption('hidden');await expect(stale).toBeVisible();await expect(first).toContainText('Altura: 10 mm (automática)');
  await expect(names.filter({hasText:'ocultas'})).toHaveCount(1);await expect(names.filter({hasText:'telescópicas'})).toHaveCount(1);
  await view.getByLabel(/^Cierre de todos/).selectOption('soft');await expect(names.filter({hasText:'cierre suave'})).toHaveCount(3);
@@ -102,8 +102,8 @@ test('una puerta que abre hacia arriba lleva pistones y se puede volver atrás',
  await door.getByRole('button',{name:/^Cambiar los pistones/}).click();const side=door.getByRole('textbox',{name:'En el lateral'}),own=door.getByRole('textbox',{name:'En la puerta'});
  await side.fill('120');await expect(side).toHaveAttribute('aria-invalid','true');await own.fill('20');await own.press('Enter');await expect.poll(()=>setups['MU/p']).toEqual({lift:true,pistons:'left',pistonAt:[120,20]});
  await settled(page,info,'pistones');
- await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras, 4 correderas y 1 pistón');
- expect(sent.filter(p=>p.pieceId==='MU/p').map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left']]);
+ await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras, 4 correderas, 1 pistón y 3 tiradores');
+ expect(sent.filter(p=>p.pieceId==='MU/p').map(p=>[p.kind,p.side])).toEqual([['hinge','top'],['hinge','top'],['piston','left'],['handle','center']]);
  await door.getByRole('radio',{name:/^Derecha/}).check();await expect(door).toContainText('Alturas: ');await expect(door.getByRole('radio',{name:/^Derecha/})).toBeChecked();expect(setups).toEqual({});
  await expect(view.getByText('Cambió un codo, una corredera, un riel o un pistón: volvé a colocar.')).toBeVisible();
 });

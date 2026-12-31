@@ -134,6 +134,22 @@ class HardwareControllerTest < Minitest::Test
     assert_equal before,@model.operations.length
   end
 
+  # 0.9.3: el tirador de la ventana vale para la herramienta, prendida o no, y el color elegido en la barra vuelve a la ventana.
+  def test_the_window_and_the_tool_share_the_handle
+    @model.define_singleton_method(:picked_tool) { @picked_tool };@model.define_singleton_method(:select_tool) { |tool| @picked_tool=tool;tool.activate if tool }
+    before=@model.operations.length;dispatch('hardware_handles','centers'=>160,'color'=>'aluminio','handles'=>true)
+    dispatch('scan');dispatch('hardware_pick_start');tool=@model.picked_tool
+    assert_equal [160,'aluminio'],[tool.instance_variable_get(:@centers),tool.instance_variable_get(:@choice)['color']]
+    dispatch('hardware_handles','centers'=>0,'color'=>'negro','handles'=>false)
+    assert_equal [0,'negro',false],[tool.instance_variable_get(:@centers),tool.instance_variable_get(:@choice)['color'],tool.instance_variable_get(:@handles)]
+    sent=[];@controller.define_singleton_method(:emit_to) { |_window,event,detail| sent << [event,detail] if event=='planos-santo-handle-color' }
+    @controller.instance_variable_set(:@dialog,Object.new) unless @controller.instance_variable_get(:@dialog)
+    tool.choose('place','top');assert_empty sent
+    tool.choose('color','aluminio');assert_equal [['planos-santo-handle-color',{'color'=>'aluminio'}]],sent
+    [{},{'centers'=>-1,'color'=>'negro','handles'=>true},{'centers'=>128,'color'=>'rojo','handles'=>true},{'centers'=>128,'color'=>'negro','handles'=>1}].each { |bad| assert_raises(PlanosSanto::ExportError) { dispatch('hardware_handles',bad) } }
+    assert_equal before,@model.operations.length
+  end
+
   def test_the_furniture_of_a_piece_comes_from_the_document_and_the_saved_guide
     dispatch('scan');assert_nil @controller.hardware_furniture('1/11')
     dispatch('generate','ids'=>%w[1 2])

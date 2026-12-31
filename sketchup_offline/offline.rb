@@ -394,8 +394,8 @@ module PlanosSanto
       ensure_paint_context!
       @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
       generation=@tool_generation || 0
-      @smart_tool=HardwareBrushTool.new(@model,options:@hardware_options || {},guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
-        on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| @hardware_options=options },
+      @smart_tool=HardwareBrushTool.new(@model,options:(@hardware_options || {}).merge(@hardware_handles || {}),guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
+        on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| hardware_options_seen!(options) },
         furniture_for:lambda { |piece_id| hardware_furniture(piece_id) },on_placed:lambda { notify_hardware_changed })
       @smart_in_view=true
       begin
@@ -414,6 +414,14 @@ module PlanosSanto
       {'error'=>message}
     end
 
+    # 0.9.3: el color del tirador es uno para toda la obra: si se cambia en la barra de la herramienta, la ventana se entera.
+    def hardware_options_seen!(options)
+      before=(@hardware_handles || {})['color'] || PlanosSanto::HardwarePlan::HANDLE_COLORS.first;@hardware_options=options
+      return if options['color']==before
+      @hardware_handles=(@hardware_handles || {}).merge('color'=>options['color'])
+      emit_to(@dialog,'planos-santo-handle-color',{'color'=>options['color']}) if @dialog
+    end
+
     # El mueble de esa pieza según lo generado o la guía guardada, con el lado y las alturas de bisagras que guarda.
     def hardware_furniture(piece_id)
       raw=@model.get_attribute(GuideStore::DICTIONARY,GuideStore::KEY);document=@session&.document
@@ -426,7 +434,7 @@ module PlanosSanto
         rows=((document && document['furniture']) || []).map { |root| {'id'=>root['id'],'name'=>root['name'].to_s} }
         saved.each do |f|
           row=rows.find { |other| other['id']==f['id'] } || {'id'=>f['id']}.tap { |added| rows << added }
-          row['hinges']=(f['hingeHoles'] || []).to_h { |hinge| [hinge['pieceId'],hinge] }
+          row['hinges']=(f['hingeHoles'] || []).to_h { |hinge| [hinge['pieceId'],hinge] };row['withoutHandle']=f['withoutHandle'] || []
         end
         @hardware_furniture=[[raw,document.object_id],rows]
       end
@@ -1478,6 +1486,13 @@ module PlanosSanto
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
         result
+      when 'hardware_handles'
+        # 0.9.3: el tirador elegido en la ventana (distancia entre agujeros, color y si la obra lleva), para la herramienta. Es de la ventana, no del modelo.
+        raise ExportError,'Tirador inválido.' unless data.is_a?(Hash) && data['centers'].is_a?(Numeric) && PlanosSanto::HardwareModel::HANDLE_CENTERS.cover?(data['centers']) &&
+          PlanosSanto::HardwarePlan::HANDLE_COLORS.include?(data['color']) && [true,false].include?(data['handles'])
+        @hardware_handles=data.slice('centers','color','handles')
+        @smart_tool.use_handles(@hardware_handles) if hardware_active?
+        {}
       when 'hardware_pick_start'
         # 0.8.63 «Poner tocando» de la pantalla Herrajes: la misma herramienta que el botón de la barra.
         active!
