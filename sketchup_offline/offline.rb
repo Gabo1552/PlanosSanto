@@ -735,13 +735,17 @@ module PlanosSanto
       if mode=='remove_edge' && data['catalogId'].to_s.empty? && !data['materialUuid'].to_s.empty?
         raise ExportError,'Elegí la placa de restauración completa o usá la detección de la pieza.'
       end
+      # 0.9.3: «Sin material» despinta (o saca el canto) solo con la marca `unpaint`; un material que falta sigue siendo un error.
+      raise ExportError,'Configuración de pintado inválida.' if data.key?('unpaint') && ![true,false].include?(data['unpaint'])
+      options['unpaint']=true if data['unpaint']==true
+      raise ExportError,'Para despintar elegí «Sin material», sin otro material.' if data['unpaint']==true && [data['catalogId'],data['materialUuid']].any? { |value| !value.to_s.empty? }
       # Validate tool options BEFORE any install, so a refused start never leaves
       # an installed material behind (0.8.8 review).
       options=validate_smart_options(options)
       prepared=nil
       # Pintura en vista (allow_empty): the brush starts without material and the
       # operator chooses it in the view or in SketchUp's Materials tray.
-      if (mode!='remove_edge' || !data['catalogId'].to_s.empty?) && !(allow_empty && data['catalogId'].to_s.empty?)
+      if (mode!='remove_edge' || !data['catalogId'].to_s.empty?) && options['unpaint']!=true && !(allow_empty && data['catalogId'].to_s.empty?)
         raise ExportError,'Elegí un material de la paleta.' if data['catalogId'].to_s.empty?
         service=paint_materials
         unless install
@@ -1945,6 +1949,12 @@ module PlanosSanto
 
     def remember_smart_settings(options)
       return unless Sketchup.respond_to?(:write_default)
+      # 0.9.3: despintar no se recuerda ni olvida el último material: al reabrir se sigue pintando. Solo quedan los cantos por clic.
+      if options['unpaint']==true
+        previous=smart_settings
+        return if options['mode']!='edge' || (previous['edgeCount'] || 1)==options['edgeCount']
+        return write_smart_settings(previous.merge('edgeCount'=>options['edgeCount']))
+      end
       settings=options.slice(*SMART_SETTING_KEYS)
       settings['scope']='unique' if settings.key?('scope') # consent for every copy never survives
       previous=smart_settings;last=previous['lastMaterials'] || {};recent=previous['recentMaterials'] || {}
@@ -1965,6 +1975,9 @@ module PlanosSanto
       end
       settings['lastMaterials']=last unless last.empty?
       settings['recentMaterials']=recent unless recent.empty?
+      write_smart_settings(settings)
+    end
+    def write_smart_settings(settings)
       bytes=JSON.generate('schema'=>2,'settings'=>settings)
       raise ExportError,'Preferencias de paleta demasiado grandes.' if bytes.bytesize>4096
       Sketchup.write_default('PlanosSanto',SMART_SETTINGS_KEY,SMART_SETTINGS_PREFIX+Base64.strict_encode64(bytes))
@@ -1985,8 +1998,11 @@ module PlanosSanto
       end
       raise ExportError,'Elegí 1, 2 opuestos o 4 cantos.' if options.key?('edgeCount') && !(options['edgeCount'].is_a?(Integer) && [1,2,4].include?(options['edgeCount']))
       raise ExportError,'Elegí pieza o cara.' if options.key?('paintScope') && !%w[piece face].include?(options['paintScope'])
-      %w[allowShared batch immediate immediatePiece].each do |key|
+      %w[allowShared batch immediate immediatePiece unpaint].each do |key|
         raise ExportError,'Configuración de pintado inválida.' if options.key?(key) && ![true,false].include?(options[key])
+      end
+      if options['unpaint']==true
+        raise ExportError,'Despintar es solo del pincel, sin material.' unless options['immediate']==true && %w[sheet edge].include?(options['mode']) && [options['catalogId'],options['materialUuid']].all? { |value| value.to_s.empty? }
       end
       JSON.parse(JSON.generate(options))
     end
@@ -2067,7 +2083,8 @@ module PlanosSanto
     end
 
     # The last material of the mode when it is ready in this model (never
-    # installs); otherwise the brush starts without material.
+    # installs); otherwise the brush starts without material: 0.9.3, unpainting
+    # when there was never one, asking to choose when the last one is not here.
     def paint_in_view_options(action)
       remembered=smart_settings
       if action=='remove_edge'
@@ -2086,7 +2103,7 @@ module PlanosSanto
           nil # not ready in this model: chosen again in the view
         end
       end
-      options,=smart_quick_options(data,install:false,allow_empty:true)
+      options,=smart_quick_options(data.merge('unpaint'=>last.to_s.empty?),install:false,allow_empty:true)
       options
     end
 

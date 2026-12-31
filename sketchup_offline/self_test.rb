@@ -626,7 +626,14 @@ module PlanosSanto
           painted=painted_directions('shelf',material('white'))
           verify(painted==DIRECTIONS.keys.sort && back_too?('shelf',DIRECTIONS.keys),"Al repintar una pieza pintada entera cambiaron solo las caras #{painted.join(', ')}: tenían que ser las seis.");nil
         end,
-        undo_step,undone('Un solo Deshacer no devolvió la placa anterior.')
+        undo_step,undone('Un solo Deshacer no devolvió la placa anterior.'),
+        # 0.9.3: el pincel sin material despinta.
+        lambda do
+          @before=state;paint(nil,'sheet','shelf','+z','unpaint'=>true)
+          left=faces('shelf').select { |face| face.material || face.back_material }.map { |face| direction(face) }
+          verify(left.empty?,"Al despintar quedaron con material las caras #{left.join(', ')}.");nil
+        end,
+        undo_step,undone('Un solo Deshacer no devolvió la placa despintada.')
       ]
     end
 
