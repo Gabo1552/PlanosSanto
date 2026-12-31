@@ -4,6 +4,7 @@
 import {AMOUNT_DEFAULTS,type Amounts} from './amounts';
 import {barLength,barSection,barText,cutBars} from './bars';
 import {csvCell} from './cutlistModel';
+import {ledShopping} from './led';
 import {NO_FICHA,NO_FORCE,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
 import {screwFicha,screwName,type ScrewPlan} from './screws';
@@ -12,7 +13,7 @@ export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual
 export type ShoppingItem={key:string;name:string;unit:'u'|'par';quantity:number;lengthMm:number|null;sku:string|null;supplier:string|null;catalogId:string|null;
   /** Lo que falta para poder pedirlo: «Sin ficha», «Definir largo», «Elegir ficha»… Vacío si está todo. */
   pending:string[];/** En una barra, `quantity` son tramos. */furniture:{id:string;name:string;quantity:number}[];
-  /** 0.8.71: lo que se compra por barra: qué tramos salen de cada una. */bars?:{lengthMm:number;kerfMm:number;cuts:number[][]}};
+  /** 0.8.71: lo que se compra por barra: qué tramos salen de cada una. */bars?:{lengthMm:number;kerfMm:number;cuts:number[][];/** 0.9.3: es un rollo de tira LED. */roll?:true};/** 0.9.3: de dónde sale la fuente de los LED. */detail?:string};
 
 /** El único largo escrito en el nombre («Corredera telescópica 450 mm»); null si no hay o hay varios. */
 function lengthIn(name:string):number|null{
@@ -21,8 +22,8 @@ function lengthIn(name:string):number|null{
 }
 const ORDER:HardwareKind[]=['hinge','runner','piston','handle','support','leg','bar'];
 
-export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[],amounts:Pick<Amounts,'barMm'|'kerfMm'>=AMOUNT_DEFAULTS):ShoppingItem[]{
-  const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind}>();
+export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly HardwareCatalogItem[]=[],amounts:Pick<Amounts,'barMm'|'kerfMm'>&Partial<Amounts>=AMOUNT_DEFAULTS):ShoppingItem[]{
+  const byId=new Map(catalog.map(item=>[item.id,item])),items=new Map<string,ShoppingItem&{kind?:HardwareKind;/** 0.9.3: su lugar después de las barras. */after?:number}>();
   // El largo de una ficha: el de sus renglones calculados; si no hay uno solo, el de la ficha o el de su nombre.
   const computed=new Map<string,Set<number>>();
   for(const line of cards.flatMap(card=>card.lines))if(line.ficha&&!line.bar&&line.lengthMm!=null)computed.set(line.ficha.id,(computed.get(line.ficha.id)||new Set()).add(line.lengthMm));
@@ -70,6 +71,14 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     item.quantity=bars.length;item.bars={lengthMm:item.lengthMm!,kerfMm:amounts.kerfMm,cuts:bars};
     if(joined.length)item.pending.push(`${joined.length===1?'Un tramo':`${joined.length} tramos`} de más de ${item.lengthMm} mm: va${joined.length===1?'':'n'} empalmado${joined.length===1?'':'s'}`);
   }
+  // 0.9.3: con los tramos de perfil LED de toda la obra, su tira, sus tapas, sus clips y la fuente.
+  ledShopping(cards,catalog,{...AMOUNT_DEFAULTS,...amounts}).forEach(({quantities,ficha,bars,quantity,...item},index)=>{
+    const length=item.lengthMm??(ficha?lengthOf(ficha.id,ficha.name):null),key=bars?`led:${item.name}`:ficha?`ficha:${ficha.id}:u:${length??''}`:`nombre:u:${same(item.name)}`;
+    for(const {id,count} of quantities)add(cards.find(card=>card.id===id)! as ShoppingFurniture,key,count,()=>({...item,unit:'u',lengthMm:length,sku:ficha?.sku||null,supplier:ficha?byId.get(ficha.id)?.supplier?.trim()||null:null,catalogId:ficha?.id||null}));
+    const own=items.get(key)!;own.after=index+1;
+    if(quantity!=null)own.quantity+=quantity-quantities.reduce((sum,row)=>sum+row.count,0);
+    if(bars)own.bars=bars;if(item.detail)own.detail=item.detail;
+  });
   // 0.8.70: los tornillos, al final. Con una ficha de ese largo en la biblioteca es ese artículo, sumado a lo agregado a mano.
   for(const card of cards)for(const {lengthMm,quantity} of card.screws||[]){
     const ficha=screwFicha(catalog,lengthMm),name=screwName(lengthMm);
@@ -79,9 +88,9 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   // Los muebles de cada renglón, en el orden de las tarjetas.
   const place=new Map(cards.map((card,index)=>[card.id,index]));
   for(const item of items.values())item.furniture.sort((a,b)=>place.get(a.id)!-place.get(b.id)!);
-  const rank=(item:{kind?:HardwareKind;unit:string})=>item.kind?ORDER.indexOf(item.kind):item.unit==='par'?1:ORDER.length;
+  const rank=(item:{kind?:HardwareKind;unit:string;after?:number})=>item.after?ORDER.indexOf('bar')+item.after/100:item.kind?ORDER.indexOf(item.kind):item.unit==='par'?1:ORDER.length;
   return [...items.values()].sort((a,b)=>rank(a)-rank(b)||(a.unit==='par'?(a.lengthMm??Infinity)-(b.lengthMm??Infinity)||0:0)||a.name.localeCompare(b.name,'es',{numeric:true}))
-    .map(({kind:_kind,...item})=>{void _kind;return item;});
+    .map(({kind:_kind,after:_after,...item})=>{void _kind;void _after;return item;});
 }
 
 export const WEAK_PISTON='No sostiene su puerta: revisá la fuerza';
@@ -91,6 +100,6 @@ export const SHOPPING_HEADER=['Herraje','Cant.','Unidad','Largo (mm)','SKU','Pro
 export function shoppingCsv(items:readonly ShoppingItem[]):string{
   const cuts=items.some(item=>item.bars),runs=(n:number)=>` ${n===1?'tramo':'tramos'}`;
   return [[...SHOPPING_HEADER,...(cuts?['Cortes']:[])],...items.map(({bars,...item})=>[item.name,item.quantity,item.unit,item.lengthMm,item.sku,item.supplier,
-    item.furniture.map(row=>`${row.name} (${row.quantity}${bars?runs(row.quantity):''})`).join(' / '),item.pending.join(', '),
-    ...(cuts?[bars?bars.cuts.map((own,i)=>`Barra ${i+1}: ${barText(own,bars.lengthMm,bars.kerfMm)}`).join(' / '):null]:[])])].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n';
+    item.furniture.map(row=>`${row.name} (${row.quantity}${bars||item.detail?runs(row.quantity):''})`).join(' / '),item.pending.join(', '),
+    ...(cuts?[bars?bars.cuts.map((own,i)=>`${bars.roll?'Rollo':'Barra'} ${i+1}: ${barText(own,bars.lengthMm,bars.kerfMm)}`).join(' / '):item.detail||null]:[])])].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n';
 }

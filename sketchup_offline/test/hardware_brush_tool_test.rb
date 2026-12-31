@@ -113,7 +113,7 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;click(*door);bar('Derecha');click(*door)
     assert_equal({'hinge'=>2},kinds)
     assert_equal ['right'],drawn.map { |item| item.get_attribute(D,'side') }.uniq
-    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto'},@saved.last)
+    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto','led'=>'bottom','ledEdge'=>'front'},@saved.last)
     # Tocar la bisagra dibujada vale por su puerta.
     hinge=drawn.first;box=@model.entities.grep(Sketchup::Group).last
     @tool.onKeyDown(39,0,0,@view)
@@ -183,7 +183,7 @@ class HardwareBrushToolTest < Minitest::Test
     assert_equal 'door',@tool.kind
     @tool.onKeyDown(9,0,0,@view);assert_equal 'drawer',@tool.kind
     refute @tool.onKeyDown(37,0,0,@view),'El lado es solo de las puertas'
-    3.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
+    4.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
     @tool.onKeyDown(9,0,0,@view);assert_equal 'door',@tool.kind
     @tool.onKeyDown(37,0,0,@view);assert_equal 'left',@tool.hinge_side
     @tool.onKeyDown(37,0,0,@view);assert_equal 'auto',@tool.hinge_side
@@ -195,16 +195,16 @@ class HardwareBrushToolTest < Minitest::Test
 
   def test_the_bar_fits_and_never_paints
     @tool.activate;@tool.draw(@view)
-    assert_equal [*%w[Puerta Cajón Corrediza Pistón Quitar Automático Izquierda Derecha Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].map { |item| item[3] }
+    assert_equal [*%w[Puerta Cajón Corrediza Pistón LED Quitar Automático Izquierda Derecha Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].map { |item| item[3] }
     narrow=HerrajesView.new(@picker);narrow.define_singleton_method(:vpwidth) { 380 }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
     # Los títulos de los grupos no son botones, y sin lugar se van.
     assert_equal %w[Cierre Altura],@tool.ui_layout(@view)[:bands][:groups].map(&:first)
     rects=@tool.ui_layout(@view)[:items].last(7).map { |item| item[2] };rects.each_cons(2) { |a,b| assert a[2]<=b[0] }
     assert_nil @tool.ui_layout(narrow)[:bands][:groups]
-    bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(5).map { |item| item[3] }
+    bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(6).map { |item| item[3] }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
-    bar('Corrediza');assert_equal 5,@tool.ui_layout(@view)[:items].length,'Sin franja'
+    bar('Corrediza');assert_equal 6,@tool.ui_layout(@view)[:items].length,'Sin franja'
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
   end
@@ -335,5 +335,27 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.define_singleton_method(:open_key) { [:abierto] }
     hover(*front);hover(*door)
     refute_same seen,@tool.instance_variable_get(:@measured)
+  end
+
+  # ---- 0.9.3: LED.
+  def test_led_goes_under_the_touched_shelf_and_can_be_removed
+    shelf=[@furniture,piece(@furniture.entities,'Estante',[564,500,18],[18,40,300])]
+    @tool.activate;bar('LED');assert_equal %w[Abajo Arriba Adelante Atrás],@tool.ui_layout(@view)[:items].drop(6).map { |item| item[3] }
+    hover(*shelf);assert_match(/Perfil LED de 564 mm abajo, adelante/,@events.last['message']);assert_empty drawn
+    @view.reset;@tool.draw(@view);assert @view.draws2d.any? { |row| row[0]==1 && row[1]==2*24 },'Se ve antes del clic'
+    click(*shelf);assert_equal({'led'=>1},kinds);assert_equal [1,1],[starts,@placed];assert_empty roles
+    assert_equal [{'pieceId'=>id(*shelf),'side'=>'bottom','lengthMm'=>564.0}],PlanosSanto::HardwareModel.status(@model)[0]['leds']
+    # Otra vez en la misma cara lo rehace; en la otra, se suma.
+    click(*shelf);assert_equal({'led'=>1},kinds)
+    bar('Arriba');bar('Atrás');assert_equal %w[led top back],@saved.last.values_at('kind','led','ledEdge')
+    click(*shelf);assert_equal({'led'=>2},kinds)
+    @model.undo!;assert_equal({'led'=>1},kinds);click(*shelf)
+    bar('Puerta');click(*door);assert_equal({'led'=>2,'hinge'=>2},kinds)
+    bar('Quitar');hover(*shelf);assert_equal 'Quitar 2 tramos de LED',@tool.instance_variable_get(:@hover)['hardware']
+    click(*shelf);assert_equal({'hinge'=>2},kinds);assert_equal({id(*door)=>'door'},roles)
+  end
+  def test_led_on_a_standing_piece_says_why
+    @tool.activate;bar('LED');click(*door)
+    assert_match(/parada/,@events.last['error']);assert_empty drawn
   end
 end

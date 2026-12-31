@@ -20,11 +20,15 @@ export function pieceName(name:string):string{
 const own=(name:string)=>fold(pieceName(name));
 const noun=(text:string,word:RegExp)=>{const match=word.exec(text);return match&&!BEFORE.test(text.slice(0,match.index))?match[0]:null;};
 
-/** «Barral», «Perfil», «Perfil J», «Perfil gola» o «Perfil LED»; null si el nombre es de otra cosa. */
+/** 0.9.3: qué gola es: la de arriba, la que va entre dos frentes («inter», «media»), la C o la vertical. Son perfiles distintos y no salen de
+ * la misma barra; una que no lo dice es «Perfil gola» a secas y puede ser cualquiera. */
+const GOLAS:readonly (readonly [string,RegExp])[]=[['intermedia',whole('inter(?:medi[oa]s?)?|medi[oa]s?|centrales|central')],['superior',whole('sup(?:erior(?:es)?)?')],['vertical',whole('vertical(?:es)?')],['C',/(?<![a-z0-9])(?:golas?\s+(?:en\s+|tipo\s+)?|perfil(?:es)?\s+(?:en\s+|tipo\s+)?)c(?![a-z0-9])/]];
+const isGola=(kind:string)=>kind.startsWith('Perfil gola');
+/** «Barral», «Perfil», «Perfil J», «Perfil gola superior» o «Perfil LED»; null si el nombre es de otra cosa. */
 export function barName(name:string):string|null{
   const text=own(name),found=noun(text,BAR);if(!found)return null;
   if(found.startsWith('barral'))return 'Barral';
-  if(whole('golas?').test(text))return 'Perfil gola';
+  if(whole('golas?').test(text)){const which=GOLAS.find(([,says])=>says.test(text));return which?`Perfil gola ${which[0]}`:'Perfil gola';}
   if(whole('leds?').test(text))return 'Perfil LED';
   const letter=/(?<![a-z0-9])perfil(?:es)?\s+(?:en\s+|tipo\s+)?([a-z])(?![a-z0-9])/.exec(text)?.[1];
   return letter?`Perfil ${letter.toUpperCase()}`:'Perfil';
@@ -43,7 +47,7 @@ const plain=(value:number)=>String(Math.round(value*10)/10).replace('.',',');
 export function barOf(name:string,dims:Dims,round=false):{article:string;section:[number,number];lengthMm:number}|null{
   const kind=barName(name);
   // Algo casi tan ancho como largo no es un tramo de barra.
-  if(!kind||dims[0]<2*dims[1]||dims[1]>BAR_RULES.sectionMaxMm||(kind==='Perfil gola'&&melamineGola(name,dims)))return null;
+  if(!kind||dims[0]<2*dims[1]||dims[1]>BAR_RULES.sectionMaxMm||(isGola(kind)&&melamineGola(name,dims)))return null;
   const section:[number,number]=[Math.round(dims[1]),Math.round(dims[2])];
   return {article:`${kind} ${round&&section[0]===section[1]?`Ø${section[0]}`:`${section[0]} × ${section[1]}`} mm`,section,lengthMm:Math.round(dims[0]*10)/10};
 }
@@ -58,7 +62,7 @@ export function barSection(ficha:string):number[]|null{
 }
 /** Una ficha que puede ser ese tramo: el mismo tipo y, si dice su sección, la misma. */
 export function barFicha(ficha:string,name:string,section:readonly [number,number]):boolean{
-  const kind=barName(ficha),wanted=barName(name);if(!kind||!wanted||(kind!==wanted&&!(kind==='Perfil'&&wanted.startsWith('Perfil '))&&!(wanted==='Perfil'&&kind.startsWith('Perfil '))))return false;
+  const kind=barName(ficha),wanted=barName(name);if(!kind||!wanted||(kind!==wanted&&!(kind==='Perfil'&&wanted.startsWith('Perfil '))&&!(wanted==='Perfil'&&kind.startsWith('Perfil '))&&!(isGola(kind)&&isGola(wanted)&&(kind==='Perfil gola'||wanted==='Perfil gola'))))return false;
   const said=barSection(ficha);
   return !said||said.every((v,i)=>Math.abs(v-section[i])<=2);
 }

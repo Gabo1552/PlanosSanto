@@ -44,6 +44,21 @@ class CatalogV2ActionsTest < Minitest::Test
     assert_raises(PlanosSanto::ExportError) { dispatch('catalog_add_preset',{'presetId'=>'canto-045','revision'=>0}) } # revisión vieja
   end
 
+  # 0.9.3: herrajes sugeridos.
+  def test_suggested_hardware_is_added_once_without_price_and_in_one_write
+    rows=[{'name'=>'Tirador negro 70 mm, cc 50 mm','sku'=>'T70','lengthMm'=>nil,'notes'=>'Fuente: catálogo.'},{'name'=>'Perfil C negro, 3 m','sku'=>'PC','lengthMm'=>3000,'notes'=>"A confirmar: la medida.\u2028Fuente: uno."},
+          {'name'=>'TIRADOR NEGRO 70 mm, cc 50 mm','sku'=>'OTRO'},{'name'=>'Otro nombre','sku'=>'t70'}]
+    result=dispatch('catalog_add_hardware',{'items'=>rows,'revision'=>0});items=result['catalog']['items']
+    assert_equal [2,1],[result['added'],revision]
+    assert_equal [['Tirador negro 70 mm, cc 50 mm','hardware','T70',nil,nil,false],['Perfil C negro, 3 m','hardware','PC',3000,nil,false]],items.map { |item| item.values_at('name','kind','sku','lengthMm','price','approved') }
+    assert_equal "A confirmar: la medida.\u2028Fuente: uno.",items.last['notes']
+    # Otra vez: no hay nada que sumar y no se escribe.
+    assert_equal [0,1],[dispatch('catalog_add_hardware',{'items'=>rows,'revision'=>1})['added'],revision]
+    [[],nil,[{'name'=>''}],[{'name'=>'x','lengthMm'=>-1}],[3]].each { |bad| assert_raises(PlanosSanto::ExportError) { dispatch('catalog_add_hardware',{'items'=>bad,'revision'=>1}) } }
+    assert_match(/cambió/,assert_raises(PlanosSanto::ExportError) { dispatch('catalog_add_hardware',{'items'=>[{'name'=>'Nuevo'}],'revision'=>0}) }.message)
+    assert_equal 1,revision
+  end
+
   def test_thickness_variant_copies_commercial_data_as_suggestions_and_links_base
     store=PlanosSanto::CatalogStore.new(directory:@dir)
     edge=store.new_item('Canto blanco','edge').merge('sku'=>'CB','supplier'=>'QA','thicknessMm'=>0.45,'widthMm'=>22,'approved'=>true)

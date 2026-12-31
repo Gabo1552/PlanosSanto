@@ -1478,7 +1478,7 @@ module PlanosSanto
         # 0.8.63 «Poner tocando» de la pantalla Herrajes: la misma herramienta que el botón de la barra.
         active!
         hardware_in_view(handling_request:true)
-      when 'hardware_place','hardware_remove'
+      when 'hardware_place','hardware_remove','hardware_led_remove' # 0.9.3: el último saca solo el LED de esas piezas
         # 0.8.37 «Colocar en el modelo» / «Quitar del modelo» de Piezas: grupos propios en la raíz, una operación (Ctrl+Z).
         # Mismos bloqueos que cambiar la veta; el análisis no se rehace porque los muebles y las piezas no cambian.
         active!
@@ -1486,7 +1486,9 @@ module PlanosSanto
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
         generated!
-        result=if action=='hardware_remove'
+        result=if action=='hardware_led_remove'
+          PlanosSanto::HardwareModel.unlight(@model,data.is_a?(Hash) ? data['pieceIds'] : nil)
+        elsif action=='hardware_remove'
           PlanosSanto::HardwareModel.remove(@model,data.is_a?(Hash) ? data['furnitureIds'] : nil)
         else
           @session.check_current!
@@ -1545,9 +1547,9 @@ module PlanosSanto
         end
         result.merge('stale'=>true)
       # --- Hito 4 · perfil de maderera y catálogo v2 (bloque aislado) ---
-      when 'maderera_profiles_load','maderera_profile_save','maderera_profile_approve','maderera_profile_activate','catalog_presets','catalog_add_preset','catalog_variant','catalog_add_thickness','skm_commit_typed'
+      when 'maderera_profiles_load','maderera_profile_save','maderera_profile_approve','maderera_profile_activate','catalog_presets','catalog_add_preset','catalog_add_hardware','catalog_variant','catalog_add_thickness','skm_commit_typed'
         active!
-        mutating=%w[maderera_profile_save maderera_profile_approve maderera_profile_activate catalog_add_preset catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
+        mutating=%w[maderera_profile_save maderera_profile_approve maderera_profile_activate catalog_add_preset catalog_add_hardware catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
         stop_brush_for!(action) if mutating
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
         workshop=Workshop.new(@model,@session,directory:directory)
@@ -1558,6 +1560,7 @@ module PlanosSanto
         when 'maderera_profile_activate' then workshop.activate_maderera_profile(data['id'],data.fetch('revision'))
         when 'catalog_presets' then workshop.presets
         when 'catalog_add_preset' then workshop.add_preset(data.fetch('presetId'),data['name'],data.fetch('revision'))
+        when 'catalog_add_hardware' then workshop.add_hardware(data.fetch('items'),data.fetch('revision')) # 0.9.3
         when 'catalog_variant' then workshop.add_variant(data.fetch('id'),data.fetch('thicknessMm'),data.fetch('revision'),name:data['name'])
         # 0.8.20: «Agregar 16 mm a la ficha» (Piezas y pedido): el espesor real de la pieza se suma a la lista.
         when 'catalog_add_thickness' then workshop.add_thickness(data.fetch('id'),data.fetch('thicknessMm'))
@@ -1567,7 +1570,7 @@ module PlanosSanto
           @skm_preview_active=false
           committed.merge(skm_library)
         end
-        notify_material_library_changed(action) if %w[catalog_add_preset catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
+        notify_material_library_changed(action) if %w[catalog_add_preset catalog_add_hardware catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
         result
       # --- fin Hito 4 ---
       when 'material_photo_pick'

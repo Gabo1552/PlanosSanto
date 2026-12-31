@@ -448,4 +448,46 @@ class HardwareModelTest < Minitest::Test
     H.set_roles(@model, @document, ['101/1'], 'door')
     assert_equal 0, place.call
   end
+
+  # ---- 0.9.3: LED.
+  def led_at(piece, side = 'bottom', length = 864.0); { 'pieceId' => piece, 'kind' => 'led', 'side' => side, 'lengthMm' => length, 'matrix' => IDENTITY + [18.0, 40.0, 300.0, 1] }; end
+  def light(piece, *placements); H.light(@model, id: '101', name: 'M01', placements: placements, piece: piece); end
+  def leds; H.status(@model).flat_map { |row| row['leds'] || [] }.map { |row| row.values_at('pieceId', 'side', 'lengthMm') }; end
+
+  def test_led_is_drawn_read_back_and_replaced_by_face_in_one_operation
+    light('101/1', led_at('101/1', 'bottom', 400.0), led_at('101/1', 'bottom', 300.0))
+    assert_equal [[:start, 'Perfil LED'], [:commit]], @model.operations
+    light('101/1', led_at('101/1', 'top'))
+    assert_equal [['101/1', 'bottom', 300.0], ['101/1', 'bottom', 400.0], ['101/1', 'top', 864.0]], leds.sort
+    light('101/1', led_at('101/1'))
+    assert_equal [['101/1', 'bottom', 864.0], ['101/1', 'top', 864.0]], leds.sort
+    assert_equal 1, hardware_groups.length
+    assert_equal [], H.roles(@model).to_a, 'No dice nada de sus otros herrajes'
+    assert_includes @model.definitions.items.map(&:name), 'Planos Santo · Perfil LED 864 mm'
+    # 17 de ancho por 8 de alto, con el difusor aparte.
+    assert_equal [[[0.0, -8.5, 0.0], [864.0, 8.5, 6.0]], [[0.0, -6.5, 6.0], [864.0, 6.5, 8.0]]], H.solids('led', 864.0)
+    [led_at('101/1', 'left'), led_at('101/1', 'top', 20.0), led_at('101/3'), rail_at('101/1', 'top')].each do |bad|
+      assert_raises(PlanosSanto::ExportError) { light('101/1', bad) }
+    end
+  end
+
+  def test_led_survives_placing_everything_and_the_other_hardware_survives_removing_it
+    light('101/1', led_at('101/1')); light('101/9', led_at('101/9'))
+    H.place(@model, @document, request)
+    assert_equal [['101/1', 'bottom', 864.0]], leds, 'El de una pieza que ya no está se va'
+    H.brush(@model, id: '101', name: 'M01', placements: [hinge_at('101/1', 'left', 90.0)], parts: ['101/1'], roles: { '101/1' => 'door' })
+    assert_equal 1, leds.length
+    count = @model.operations.length
+    result = H.unlight(@model, ['101/1'])
+    assert_equal 1, result['removed']; assert_empty leds
+    assert_equal 1, result['status'].find { |row| row['furnitureId'] == '101' }['hinges']
+    assert_equal count + 2, @model.operations.length
+    assert_equal 0, H.unlight(@model, ['101/1'])['removed']; assert_equal count + 2, @model.operations.length
+    [nil, [], [3]].each { |bad| assert_raises(PlanosSanto::ExportError) { H.unlight(@model, bad) } }
+  end
+
+  def test_removing_the_furniture_hardware_takes_the_led_too
+    light('101/1', led_at('101/1'))
+    assert_equal 1, H.remove(@model, ['101'])['removed']; assert_empty leds
+  end
 end

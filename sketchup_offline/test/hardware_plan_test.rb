@@ -214,4 +214,43 @@ class HardwarePlanTest < Minitest::Test
       assert_equal ['4',false],plan.values_at(:furniture,:held)
     end
   end
+
+  # ---- 0.9.3: LED.
+  def led(id,boxes,**more);plan=P.led(id,boxes,**more);[plan[:lengths],plan[:placements].map { |p| p['matrix'][12,3] },plan];end
+  def test_led_runs_between_the_sides_thirty_from_the_front
+    shelf=box('9/4','Estante',[564,500,18],[18,40,300])
+    lengths,at,plan=led('9/4',body+[shelf])
+    # El frente es y=0 (el fondo está atrás): el eje del perfil queda a 30 + 8,5 del canto del estante.
+    assert_equal [564.0],lengths;assert_equal ['9',{},['9/4']],plan.values_at(:furniture,:setup,:parts)
+    assert_equal [40+38.5,300.0],at[0][1,2];assert_equal ['led','bottom',564.0,'9/4'],plan[:placements][0].values_at('kind','side','lengthMm','pieceId')
+    assert_equal [0.0,0.0,-1.0],plan[:placements][0]['matrix'][8,3],'Hacia abajo';assert PlanosSanto::HardwareModel.matrix?(plan[:placements][0]['matrix'])
+    _,at,plan=led('9/4',body+[shelf],side:'top',edge:'back')
+    assert_equal [540-38.5,318.0],at[0][1,2];assert_equal [0.0,0.0,1.0],plan[:placements][0]['matrix'][8,3];assert_match(/arriba, atrás/,plan[:text])
+  end
+  def test_led_on_a_roof_or_a_floor_skips_what_stands_there
+    roof=box('9/4','Techo',[600,560,18],[0,0,720]);middle=box('9/5','Divisor',[18,560,700],[200,0,20])
+    lengths,_,plan=led('9/4',body+[roof,box('9/5','Divisor',[18,560,720],[200,0,0])])
+    assert_equal [182.0,364.0],lengths.sort;assert_match(/2 tramos de LED de 182 y 364|2 tramos de LED de 364 y 182/,plan[:text])
+    # Un divisor que no llega al techo no lo corta; por arriba no hay nada.
+    assert_equal [564.0],led('9/4',body+[roof,box('9/5','Divisor',[18,560,600],[200,0,0])])[0]
+    assert_equal [600.0],led('9/4',body+[roof,middle],side:'top')[0]
+  end
+  def test_led_finds_the_front_by_the_doors_the_back_or_the_eye
+    # Girado: el mueble mira hacia +x. Laterales en y, fondo en x=0, puerta en x=560.
+    turned=[box('9/1','Lateral',[560,18,720],[0,0,0]),box('9/2','Lateral',[560,18,720],[0,582,0]),box('9/4','Estante',[500,564,18],[20,18,300])]
+    assert_equal 520-38.5,led('9/4',turned+[box('9/3','Tablero',[3,600,720],[0,0,0])])[1][0][0],'Por el fondo'
+    assert_equal 520-38.5,led('9/4',turned+[box('9/6','Puerta',[18,596,716],[560,2,2])])[1][0][0],'Por la puerta'
+    loose=[box('4','Estante',[900,250,18],[0,0,0])]
+    assert_equal [38.5,211.5],[[0.0,-1.0,0.0],[0.0,1.0,0.0]].map { |eye| led('4',loose,facing:eye)[1][0][1] }
+    assert_equal '4',led('4',loose)[2][:furniture]
+  end
+  def test_led_says_why_it_does_not_fit
+    say=lambda { |id,list,**more| assert_raises(PlanosSanto::ExportError) { P.led(id,list,**more) }.message }
+    shelf=box('9/4','Estante',[564,500,18],[18,40,300])
+    assert_match(/parada/,say.call('9/1',body))
+    assert_match(/tapada por «Regrueso»/,say.call('9/4',body+[shelf,box('9/5','Regrueso',[564,500,18],[18,40,282])]))
+    assert_match(/ya hay un perfil LED dibujado/,say.call('9/4',body+[shelf,box('9/5','Perfil LED',[564,17,8],[18,65,292])]))
+    assert_match(/no entra un perfil LED/,say.call('9/4',body+[box('9/4','Listón',[564,40,18],[18,0,300])]))
+    assert_match(/ya no está/,say.call('9/99',body))
+  end
 end
