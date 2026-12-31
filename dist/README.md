@@ -10,12 +10,6 @@
 
 ---
 
-# Entrega 0.8.72 — cantidades del taller, rieles y 13 correcciones, PENDIENTE DE VALIDACIÓN REAL
-
-**Antes de instalar, exportar una copia de la biblioteca desde Materiales.** Instalar `PlanosSanto-0.8.72-candidata.rbz` sin descomprimirlo y comprobar el `.sha256`. Sobre la 0.8.71: las cantidades de tornillos, rieles y barras se cambian desde Lista de compra; los rieles de las corredizas entran solos; y se corrigen 13 fallas de la copia de recuperación, la hoja de agujeros, los tornillos y las medidas. Si hay una hoja de agujeros exportada con una versión anterior de un mueble con un lateral o divisor retirado del frente, volver a exportarla. Validar con `docs/validacion-0872/VALIDACION_LOCAL.md`.
-
----
-
 # Versiones anteriores
 
-Las candidatas 0.8.7 a 0.8.71 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.
+Las candidatas 0.8.7 a 0.8.72 y sus paquetes de validación se sacaron de `dist/` el 23/10/2026 para alivianar el repositorio. Siguen en el historial de git: `git log --diff-filter=D --name-only -- dist/` muestra el commit, y `git show <commit>^:dist/<archivo> > <archivo>` lo recupera.

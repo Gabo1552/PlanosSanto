@@ -41,5 +41,5 @@ La extensión trabaja con lo que está seleccionado en SketchUp y, si no hay nad
 
 ## Pruebas
 
-- Resultado local: verificación completa en curso; los números se anotan al empaquetar.
+- Resultado local: 1276 pruebas unitarias, 479 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp: la selección la dice la prueba. **No es SketchUp:** falta comprobarlo ahí.
