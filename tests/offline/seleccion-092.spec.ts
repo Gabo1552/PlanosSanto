@@ -107,5 +107,10 @@ test('al volver a entrar abre la guía guardada y ofrece lo seleccionado o, sin 
  await expect(notice(page)).toContainText('Seleccionaste algo distinto en SketchUp: «Otro mueble». La guía es de «Bajo Mesada».');
  calls=[];selection=[];await page.reload();await opened(page);
  await expect(notice(page)).toContainText('No hay nada seleccionado en SketchUp. La guía es de «Bajo Mesada».');
+ // Con un grupo abierto para editar no se ofrece, tampoco desde un botón de la barra con la ventana abierta.
+ await select(page,[],true);await expect(notice(page)).toHaveCount(0);
+ const toolbar=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-quick-action',{detail:{action:'furniture',sequence:Date.now(),selectionPaths:[]}})));
+ await toolbar();await expect(page.getByRole('heading',{level:1,name:'Muebles',exact:true})).toBeVisible();await expect(notice(page)).toHaveCount(0);
+ await select(page,[]);await expect(notice(page)).toBeVisible();
  await button(page,'Generar todo el modelo').click();await expect(tabs(page)).toHaveCount(2);await expect(rail(page,'Muebles')).toHaveAttribute('aria-current','page');
 });

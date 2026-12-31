@@ -992,7 +992,7 @@ export default function App(){
     if(refreshed)acceptPaintScan(intent.scan,intent.refreshWarning);
     else if(intent.scanRequired){setScan(undefined);setError(intent.refreshWarning||'El modelo cambió. Actualizá desde el modelo antes de continuar.',{label:'Actualizar desde el modelo',kind:'analyze'});return;}
     setError('');setMessage(intent.message||'');
-    if(intent.selectionPaths){const paths=intent.selectionPaths,all=wholeModel(((intent.scan||scan) as Scan|undefined)?.tree.roots||[]);setPicked(old=>nextPicked(old,paths,all.length?all:undefined));}
+    if(intent.selectionPaths){const paths=intent.selectionPaths,all=wholeModel(((intent.scan||scan) as Scan|undefined)?.tree.roots||[]);setPicked(old=>nextPicked(old,paths,all.length?all:undefined,old.inside));}
     if(['sheet','edge','remove_edge','sample'].includes(intent.action)){
       setShowWorkshop(false);setShowPaint(false);setShowMaterials(false);setQuickIntent(intent);setPaintCatalogId(undefined);setCompactPaint(true);setShowSmartPaint(true);return;
     }
