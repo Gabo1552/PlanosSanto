@@ -3,14 +3,14 @@ import {describe,expect,it,vi} from 'vitest';
 import {bounds,type Furniture} from '../lib/model';
 import {computeHardware,hardwareTotals,type HardwareCatalogItem,type HardwareRoles,type HardwareSetups} from '../sketchup_offline/ui/hardwareModel';
 import {planFurniture} from '../sketchup_offline/ui/hardwarePlacement';
-import {HANDLE_DEFAULTS,centersOf,handleChoice,handleItems,handleSpot,hungName,lockSpot,sameInColor,saveHandles,savedHandles,saysColor,type HandleChoice,type HandlePrefs,type Leaf} from '../sketchup_offline/ui/handles';
+import {HANDLE_DEFAULTS,centersOf,handleChoice,handleItems,handlesOf,handleSpot,hungName,lockSpot,sameInColor,saveHandles,savedHandles,saysColor,type HandleChoice,type HandlePrefs,type Leaf} from '../sketchup_offline/ui/handles';
 import {SUGGESTED_HARDWARE} from '../sketchup_offline/ui/suggestedHardware';
 import {hingeHolePages} from '../sketchup_offline/ui/pdfHingeHoles';
 import {shoppingCsv,shoppingList} from '../sketchup_offline/ui/hardwareShopping';
 import {furnitureHardware} from '../sketchup_offline/ui/a4Hardware';
 import {buildObra} from '../sketchup_offline/ui/obra';
 import {drawingChanged} from '../sketchup_offline/ui/HingeDoors';
-import {frontsChanged} from '../sketchup_offline/ui/HandlesPanel';
+import {colorPrefs,frontsChanged} from '../sketchup_offline/ui/HandlesPanel';
 import type {CutlistData} from '../sketchup_offline/ui/cutlistModel';
 import {cutPiece} from './fixtures/hardwareFixture';
 import {alacena,bajo,board,furnitureOf,place,placard} from './fixtures/armadoFixture';
@@ -151,6 +151,14 @@ describe('Qué tirador',()=>{
     expect(handleChoice(HANDLE_DEFAULTS,[...catalog,item('n2','Tirador barra 160 mm negro')])).toMatchObject({item:null,centers:128,warning:'3 fichas posibles: elegí el tirador arriba'});
     expect(handleChoice(HANDLE_DEFAULTS,[])).toMatchObject({item:null,warning:'Sin ficha en la biblioteca'});
     expect(sameInColor(catalog,catalog[0],'aluminio')?.id).toBe('a');
+  });
+  it('el color elegido a mano manda sobre una favorita del otro color',()=>{
+    const own=[{...item('n','Tirador barra 128 mm negro'),favorite:true},item('p','Tirador puente 160 mm aluminio'),item('q','Tirador barra 192 mm aluminio')],start=handleChoice(HANDLE_DEFAULTS,own);
+    expect(start).toMatchObject({item:{id:'n'},color:'negro'});
+    const picked=handleChoice(colorPrefs(HANDLE_DEFAULTS,start,own,'aluminio'),own);
+    expect(picked).toMatchObject({item:null,color:'aluminio',warning:'2 fichas posibles: elegí el tirador arriba'});expect(handlesOf(handleItems(own),picked.color).map(row=>row.id).sort()).toEqual(['p','q']);
+    expect(handleChoice(colorPrefs(HANDLE_DEFAULTS,start,own.slice(0,2),'aluminio'),own.slice(0,2))).toMatchObject({item:{id:'p'},color:'aluminio',centers:160});
+    expect(handleChoice(colorPrefs(HANDLE_DEFAULTS,start,own.slice(0,1),'aluminio'),own.slice(0,1))).toMatchObject({item:null,color:'aluminio',warning:'Sin ficha en la biblioteca'});
   });
   it('la ficha elegida va en la compra',()=>{
     const f=confirmed(bajo()),of=(handles?:HandleChoice)=>computeHardware({pieces:rowsOf(f)},[f],catalog,{},{},{},2,handles).lines.find(l=>l.kind==='handle')!;

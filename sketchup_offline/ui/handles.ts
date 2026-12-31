@@ -53,8 +53,9 @@ export const handleItems=(catalog:readonly HardwareCatalogItem[])=>catalog.filte
 export function handleChoice(prefs:HandlePrefs,catalog:readonly HardwareCatalogItem[]):HandleChoice{
   const items=handleItems(catalog);let item=prefs.catalogId?items.find(own=>own.id===prefs.catalogId):undefined,warning:string|null=null;
   if(!item){
-    const all=matchFicha([...items],'handle',null),match=all.ficha||items.length<2?all:matchFicha(handlesOf(items,prefs.color),'handle',null);
-    item=items.find(own=>own.id===match.ficha?.id);warning=item?null:items.length>1?`${items.length} fichas posibles: elegí el tirador arriba`:match.warning;
+    // Con el color elegido a mano, solo las de ese color: una favorita del otro no lo cambia.
+    const pool=prefs.named?handlesOf(items,prefs.color):items,all=matchFicha([...pool],'handle',null),match=all.ficha||pool.length<2?all:matchFicha(handlesOf(pool,prefs.color),'handle',null);
+    item=items.find(own=>own.id===match.ficha?.id);warning=item?null:pool.length>1?`${pool.length} fichas posibles: elegí el tirador arriba`:match.warning;
   }
   return {on:prefs.on,item:item??null,warning,centers:item?centersOf(item.name):HANDLE_RULES.centers,color:(item&&saysColor(item.name))??prefs.color,named:!!prefs.named};
 }
