@@ -1934,8 +1934,10 @@ module PlanosSanto
       title_w=text_width(view,title,TEXT_SIZE,true)+2*margin
       hint=ui_keys;hint_w=text_width(view,hint)+2*margin
       total=widths.sum
-      # 0.9.3: en una vista angosta, una herramienta con muchas pestañas las pone en dos renglones en vez de cortarles el nombre.
-      rows=ui_wrap_tabs? && (width-2*margin)/tabs.length<tabs.map { |_,label| text_width(view,label)+COUNT_GAP*2*s }.max ? 2 : 1;per_row=(tabs.length/rows.to_f).ceil
+      # 0.9.3: en una vista angosta, una herramienta con muchas pestañas las pone en dos o tres renglones en vez de cortarles el nombre.
+      rows=1;widest=ui_wrap_tabs? ? tabs.map { |_,label| text_width(view,label)+COUNT_GAP*2*s }.max : 0
+      rows+=1 while rows<3 && (width-2*margin)/(tabs.length/rows.to_f).ceil<widest
+      per_row=(tabs.length/rows.to_f).ceil
       if rows>1
         widths=widths.map { (width-2*margin)/per_row };total=widths.first*per_row;title_w=0;hint_w=0
       elsif total>width-2*margin

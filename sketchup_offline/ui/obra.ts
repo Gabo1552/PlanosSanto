@@ -7,6 +7,7 @@ import {commonModule,moduleFromName} from '../../lib/naming';
 import {OBRA_SCHEMA,obraSchema,type Obra,type ObraHerraje,type ObraPieza} from '../../lib/obra';
 import {furnitureEnvelope} from '../../lib/scene';
 import {hexColor,type CutlistData,type CutlistPiece} from './cutlistModel';
+import {withLeds,type LedRun} from './led';
 import {computeHardware,manualLines,type HardwareCatalogItem,type HardwareRoles,type HardwareSetups} from './hardwareModel';
 import type {HandleChoice} from './handles';
 
@@ -17,7 +18,7 @@ const roundMatrix=(m:number[])=>m.map((value,index)=>round(value,index>=12&&inde
 const roundVec=(v:number[])=>v.map(value=>round(value,2)) as [number,number,number];
 
 /** `catalog`: fichas de la biblioteca para nombrar los herrajes calculados (0.8.36); sin ellas van con el nombre genérico. */
-export type ObraInput={version:string;exportedAt:string;data:CutlistData;furniture:Furniture[];catalog?:HardwareCatalogItem[];roles?:HardwareRoles;setups?:HardwareSetups;/** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>;/** 0.8.72: rieles por hoja corrediza. */rails?:number;/** 0.9.3: el tirador de la obra, o que no lleva. */handles?:HandleChoice};
+export type ObraInput={version:string;exportedAt:string;data:CutlistData;furniture:Furniture[];catalog?:HardwareCatalogItem[];roles?:HardwareRoles;setups?:HardwareSetups;/** 0.8.66: el lado de las bisagras de cada puerta, que decide el codo. */sides?:Readonly<Record<string,'left'|'right'>>;/** 0.8.72: rieles por hoja corrediza. */rails?:number;/** 0.9.3: el tirador de la obra, o que no lleva. */handles?:HandleChoice;/** 0.9.3: los tramos de LED dibujados en el modelo. */leds?:readonly LedRun[]};
 
 /** Código de una pieza física: el de Ruby por pieza (`idCodes`); sin él, el de la fila solo si es de una pieza. */
 function codeOf(piece:CutlistPiece,index:number):string{
@@ -25,7 +26,7 @@ function codeOf(piece:CutlistPiece,index:number):string{
   return piece.ids.length===1?piece.code||'':'';
 }
 
-export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={},setups={},sides={},rails,handles}:ObraInput):Obra{
+export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={},setups={},sides={},rails,handles,leds=[]}:ObraInput):Obra{
   const byId=new Map(furniture.map(f=>[f.id,f]));
   const colors=new Map(data.sections.map(section=>[section.key,hexColor(section.colorRgb)]));
   const rows=new Map<string,{piece:CutlistPiece;code:string}>();
@@ -45,7 +46,7 @@ export function buildObra({version,exportedAt,data,furniture,catalog=[],roles={}
         caja:{min:roundVec(box.min.toArray()),max:roundVec(box.max.toArray())},transform:roundMatrix(p.transform)};
     });
     // 0.8.71: un tramo de barra va sin SKU: el de la ficha es el de la barra entera.
-    const herrajes=computeHardware({pieces:data.pieces.filter(piece=>piece.furnitureId===entry.id)},[f],catalog,roles,setups,sides,rails,handles).lines.map((line):ObraHerraje=>({
+    const own=data.pieces.filter(piece=>piece.furnitureId===entry.id),herrajes=withLeds(computeHardware({pieces:own},[f],catalog,roles,setups,sides,rails,handles),leds,own,catalog).lines.map((line):ObraHerraje=>({
       nombre:line.ficha?.name||line.name,sku:line.bar?null:line.ficha?.sku||null,cantidad:line.quantity,unidad:line.unit,largo:line.lengthMm,
       piezas:[...new Set(line.sources.flatMap(source=>source.ids))]}));
     // 0.8.41: lo agregado a mano en Herrajes (guardado con la guía), por mueble y sin pieza.

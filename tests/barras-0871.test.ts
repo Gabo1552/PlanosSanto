@@ -112,7 +112,8 @@ describe('compra por barra',()=>{
   });
   it('una ficha que no dice la sección no junta dos perfiles distintos en la misma barra',()=>{
     const catalog=[item('p','Perfil aluminio',{sku:'PA'})],f=furnitureOf('M','Mueble',[board('M/a','Perfil J',[900,40,20],[0,0,0]),board('M/b','Perfil LED',[900,17,8],[0,100,0])]);
-    expect(shoppingList([card(f,catalog)],catalog).map(i=>[i.name,i.quantity,i.sku])).toEqual([['Perfil aluminio (Perfil J 40 × 20 mm)',1,'PA'],['Perfil aluminio (Perfil LED 17 × 8 mm)',1,'PA']]);
+    // 0.9.3: el perfil LED suma además su tira y su fuente (led-093.test.ts).
+    expect(shoppingList([card(f,catalog)],catalog).filter(i=>i.name.startsWith('Perfil')).map(i=>[i.name,i.quantity,i.sku])).toEqual([['Perfil aluminio (Perfil J 40 × 20 mm)',1,'PA'],['Perfil aluminio (Perfil LED 17 × 8 mm)',1,'PA']]);
     expect(shoppingList([card(barral('A','Placard',900,900),catalog)],catalog)).toHaveLength(1);
   });
   it('el CSV de Piezas no pone el SKU de la barra entera en cada tramo',()=>{

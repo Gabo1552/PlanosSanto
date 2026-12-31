@@ -3,7 +3,8 @@ import {describe,expect,it,vi} from 'vitest';
 import {bounds,type Furniture} from '../lib/model';
 import {computeHardware,hardwareTotals,type HardwareCatalogItem,type HardwareRoles,type HardwareSetups} from '../sketchup_offline/ui/hardwareModel';
 import {planFurniture} from '../sketchup_offline/ui/hardwarePlacement';
-import {HANDLE_DEFAULTS,centersOf,handleChoice,handleSpot,hungName,lockSpot,sameInColor,saveHandles,savedHandles,saysColor,type HandleChoice,type HandlePrefs,type Leaf} from '../sketchup_offline/ui/handles';
+import {HANDLE_DEFAULTS,centersOf,handleChoice,handleItems,handleSpot,hungName,lockSpot,sameInColor,saveHandles,savedHandles,saysColor,type HandleChoice,type HandlePrefs,type Leaf} from '../sketchup_offline/ui/handles';
+import {SUGGESTED_HARDWARE} from '../sketchup_offline/ui/suggestedHardware';
 import {hingeHolePages} from '../sketchup_offline/ui/pdfHingeHoles';
 import {shoppingCsv,shoppingList} from '../sketchup_offline/ui/hardwareShopping';
 import {furnitureHardware} from '../sketchup_offline/ui/a4Hardware';
@@ -138,6 +139,11 @@ describe('Qué tirador',()=>{
     expect(['Tirador NEGRO mate','Tirador anodizado natural','Tirador recto'].map(saysColor)).toEqual(['negro','aluminio',undefined]);
   });
   const catalog=[item('n','Tirador barra 128 mm negro'),item('a','Tirador barra 128 mm aluminio'),item('t','Tornillo para tirador'),item('b','Bisagra')];
+  it('entiende todas las fichas sugeridas, también las de 25 y 50 entre centros',()=>{
+    const rows=SUGGESTED_HARDWARE.filter(row=>row.group==='Tiradores');expect(rows.length).toBeGreaterThan(5);
+    for(const {name} of rows)expect([centersOf(name),saysColor(name)],name).toEqual([Number(/cc (\d+) mm/.exec(name)![1]),/ (negro|aluminio) /.exec(name)![1]]);
+    expect(handleItems(SUGGESTED_HARDWARE.map(row=>({id:row.name,name:row.name,kind:'hardware'}))).map(own=>own.name).sort()).toEqual(rows.map(row=>row.name).sort());
+  });
   it('usa la elegida, la única o la única del color; si no, pide elegir',()=>{
     expect(handleChoice(HANDLE_DEFAULTS,catalog)).toMatchObject({on:true,item:{id:'n'},centers:128,color:'negro',warning:null});
     expect(handleChoice({...HANDLE_DEFAULTS,color:'aluminio'},catalog).item?.id).toBe('a');

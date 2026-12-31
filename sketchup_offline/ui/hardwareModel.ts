@@ -545,7 +545,7 @@ export function matchFicha(items:HardwareCatalogItem[],kind:Exclude<HardwareKind
   return oneFicha(found);
 }
 /** La ficha que queda: la única o, con varias, la favorita. */
-function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;warning:string|null}{
+export function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;warning:string|null}{
   if(found.length>1){const favorites=found.filter(item=>item.favorite);if(favorites.length===1)found=favorites;}
   if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:found[0].sku||null},warning:null};
   if(!found.length)return {ficha:null,warning:NO_FICHA};

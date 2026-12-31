@@ -88,6 +88,10 @@ module PlanosSanto
     ACCESSORY=%r{(?<![a-z0-9])(?:para|p/|tornillos?|soportes?|topes?|tapas?|bases?|placas?|calzas?|cubre[a-z]*|embellecedor(?:es)?|plantillas?|mechas?|tarugos?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])}.freeze
     DRAWER_NAME=/(?<![\p{L}\p{N}])(?:ftes?|frentes?[\s_-]+(?:de\s+los\s+|del?\s+)?caj(?:[oó]n(?:es)?)?\d*|del\s+caj)(?![\p{L}\p{N}])/i.freeze
     HAS_HANDLE='Ya tiene un tirador dibujado.'
+    # 0.9.3 · LED: cuánto se aparta el perfil del borde elegido y el tramo más corto que se pone.
+    LED={margin:30,shortest:100}.freeze
+    LED_STANDING='Está parada: tocá una pieza acostada, como un estante, un techo o un piso.'
+    BACK=/(?<![\p{L}])(?:fondos?|traser[oa]s?|respaldos?|espaldas?)(?![\p{L}])/i.freeze
 
     module_function
 
@@ -761,6 +765,74 @@ module PlanosSanto
       up=nearest.call(lying.map { |r| [r[:alto][0]-top,r] });down=nearest.call(lying.map { |r| [bottom-r[:alto][1],r] })
       aligned=parts.select { |id| members[id] && leaf_like?(members[id],front) }+runs.keys
       {ids:(parts+runs.keys).uniq.sort,lead:(aligned.empty? ? parts : aligned).min,span:span,depth:depth,top:top,bottom:bottom,roof:up && top+up,floor:down && bottom-down,sides:[!left.nil?,!right.nil?]}
+    end
+
+    # 0.9.3 · Un perfil LED en la cara de abajo (o de arriba) de UNA pieza acostada, de todo el ancho que queda libre: lo que toca
+    # esa franja (un lateral, un divisor) la corta, y sale un tramo por lugar libre.
+    def led(id,boxes,side:'bottom',edge:'front',furniture:nil,facing:nil)
+      own=boxes.find { |box| box[:id]==id } or raise ExportError,'La pieza ya no está; apuntala de nuevo.'
+      flat=led_plane(own);list=scopes(id,furniture)
+      near=lambda { |scope| scope ? boxes.select { |box| box[:id].start_with?("#{scope}/") } : boxes }
+      # El grupo más chico donde hay algo más que la pieza: ahí se ve cuál es el frente.
+      axes=led_axes(own,near.call(list.find { |scope| near.call(scope).length>1 } || list.last)-[own],flat,facing)
+      ranges=boxes.to_h { |box| [box[:id],range(box,axes)] };piece=ranges[id];wide=2*HardwareModel::LED[:half];deep=piece[:profundidad]
+      raise ExportError,"Tiene #{text(size(deep))} mm de fondo: no entra un perfil LED a #{LED[:margin]} mm del borde." if size(deep)<LED[:margin]+wide
+      top=side=='top';face=piece[:alto][top ? 1 : 0];from=edge=='back' ? deep[0]+LED[:margin] : deep[1]-LED[:margin]-wide
+      strip={alto:top ? [face,face+HardwareModel::LED[:height]] : [face-HardwareModel::LED[:height],face],profundidad:[from,from+wide]}
+      cuts=ranges.select { |other,r| other!=id && overlap(strip[:alto],r[:alto])>0.5 && overlap(strip[:profundidad],r[:profundidad])>0.5 && overlap(piece[:ancho],r[:ancho])>0.5 }
+      free=led_free(piece[:ancho],cuts.values.map { |r| r[:ancho] }).select { |a,b| b-a>=LED[:shortest] }
+      if free.empty?
+        name=cuts.max_by { |_,r| overlap(piece[:ancho],r[:ancho]) }&.first;name=name && plain(boxes.find { |box| box[:id]==name }[:name])
+        raise ExportError,'Ahí ya hay un perfil LED dibujado: se cuenta solo.' if name.to_s.match?(/(?<![\p{L}])leds?(?![\p{L}])/i)
+        raise ExportError,name ? "Esa cara está tapada por «#{name}»: elegí la otra cara, el otro borde u otra pieza." : "Es muy angosta para un perfil LED: el tramo más corto es de #{LED[:shortest]} mm."
+      end
+      lengths=free.map { |a,b| (b-a+0.01).floor.to_f }
+      raise ExportError,"El tramo mide #{text(lengths.max)} mm: es demasiado largo." if lengths.max>HardwareModel::RAIL_MAX
+      x=axes[:ancho];z=scale(axes[:alto],top ? 1.0 : -1.0);y=cross(z,x);where="#{top ? 'arriba' : 'abajo'}, #{edge=='back' ? 'atrás' : 'adelante'}"
+      said=lengths.map { |mm| text(mm) };said=said.length>1 ? "#{said[0..-2].join(', ')} y #{said[-1]}" : said[0]
+      {furniture:led_owner(list,near,piece,ranges,id,cuts) || id,parts:[id],lead:id,kind:'led',axes:axes,setup:{},count:lengths.length,lengths:lengths,
+       text:lengths.length==1 ? "Perfil LED de #{said} mm #{where}" : "#{lengths.length} tramos de LED de #{said} mm #{where}",detail:"A #{LED[:margin]} mm del borde de #{edge=='back' ? 'atrás' : 'adelante'}",
+       placements:free.zip(lengths).map { |(a,_),mm| placement(id,'led',side,mm,matrix(x,y,z,point(axes,face,a,from+wide/2.0))) }}
+    end
+    # El mueble de esa pieza: el grupo más chico donde un lateral la corta o la toca de costado; si no hay, el de afuera.
+    def led_owner(list,near,piece,ranges,id,cuts)
+      beside=lambda { |r| size(r[:ancho])<=SIDE_PANEL_MAX && overlap(r[:alto],piece[:alto])>0 && overlap(r[:profundidad],piece[:profundidad])>0 && [r[:ancho][0]-piece[:ancho][1],piece[:ancho][0]-r[:ancho][1]].max.abs<=HINGE_REACH }
+      list.find { |scope| scope && near.call(scope).any? { |box| box[:id]!=id && (cuts.key?(box[:id]) || beside.call(ranges[box[:id]])) } } || list.last
+    end
+    # Las dos direcciones de una pieza acostada (la del largo y la del ancho).
+    def led_plane(own)
+      m=own[:matrix];sides=(0..2).map { |i| scale(m[i*4,3],own[:max][i]-own[:min][i]) }.sort_by { |v| dot(v,v) }
+      raise ExportError,LED_STANDING if dot(sides[1],sides[1])<1e-6
+      normal=unit(cross(sides[1],sides[2])) or raise ExportError,LED_STANDING
+      raise ExportError,LED_STANDING if normal[2].abs<0.98 || Math.sqrt(dot(sides[0],sides[0]))>FRONT_DEPTH_MAX
+      flat=unit([sides[2][0],sides[2][1],0.0]);[flat,cross([0.0,0.0,1.0],flat)]
+    end
+    # Hacia dónde mira el mueble de esa pieza: donde están las puertas, lejos del fondo y con los laterales a los costados. Si nada
+    # lo dice, por el lado largo y hacia el ojo.
+    def led_axes(own,others,flat,facing)
+      flat.flat_map { |v| [v,scale(v,-1.0)] }.map do |out|
+        axes=axes_for(out);piece=range(own,axes);score=size(piece[:ancho])>size(piece[:profundidad])+1 ? 0.5 : 0.0
+        score+=dot(out,facing)>0 ? 0.25 : -0.25 if facing && dot(out,facing).abs>0.1
+        ends=[]
+        others.each do |box|
+          r=range(box,axes);next unless size(r[:alto])>60 && overlap([piece[:alto][0]-60,piece[:alto][1]+60],r[:alto])>0
+          if size(r[:profundidad])<=SIDE_PANEL_MAX && overlap(r[:ancho],piece[:ancho])>=size(piece[:ancho])/4
+            away=middle(r[:profundidad])-middle(piece[:profundidad]);next if away.abs<size(piece[:profundidad])/2-60
+            name=plain(box[:name]);weight=name.match?(BACK) ? -3 : name.match?(NAMED) && !name.match?(/caja/i) ? 4 : -1
+            score+=away>0 ? weight : -weight
+          elsif size(r[:ancho])<=SIDE_PANEL_MAX && overlap(r[:profundidad],piece[:profundidad])>=size(piece[:profundidad])/2
+            away=middle(r[:ancho])-middle(piece[:ancho]);ends << (away>0) if away.abs>=size(piece[:ancho])/2-60
+          end
+        end
+        [score+ends.uniq.length,axes]
+      end.max_by(&:first)[1]
+    end
+    # Lo que queda de `whole` sin esos tramos.
+    def led_free(whole,taken)
+      free=[];from=whole[0]
+      taken.sort_by(&:first).each { |a,b| free << [from,a] if a>from;from=[from,b].max }
+      free << [from,whole[1]] if whole[1]>from
+      free
     end
   end
 end

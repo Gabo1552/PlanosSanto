@@ -14,7 +14,7 @@ import {cutPiece} from '../fixtures/hardwareFixture';
 // real con dobles; Piezas, lo guardado y lo dibujado de este mueble SINTÉTICO se responden acá. No es SketchUp nativo.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:{document?:{furniture:{id:string}[]}}|null;error:string|null};
-type Placement={kind:'hinge'|'runner'|'piston';codo?:number;spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>;codos:Record<string,number>};
+type Placement={kind:'hinge'|'runner'|'piston'|'handle';codo?:number;spec?:string;type?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;pistons:number;handles:number;handleSpecs:Record<string,string>;specs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>;codos:Record<string,number>};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[],owner='',status:Placed[]=[],sent:Placement[]=[],setups:Record<string,Record<string,unknown>>={},refuse='';
 async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];status=[];sent=[];setups={};refuse='';
@@ -30,8 +30,8 @@ async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown)
    return {version:1,id,error:null,result:{setups}};
   }
   if(action==='hardware_place'){
-   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,sides:{},heights:{},specs:{},codos:{}};
-   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons'} as const)[p.kind]]++;if(p.codo)row.codos[p.pieceId]=p.codo;if(p.spec)row.specs[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
+   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:0,runners:0,pistons:0,handles:0,handleSpecs:{},sides:{},heights:{},specs:{},codos:{}};
+   for(const p of sent){row[({hinge:'hinges',runner:'runners',piston:'pistons',handle:'handles'} as const)[p.kind]]++;if(p.codo)row.codos[p.pieceId]=p.codo;if(p.spec)(p.kind==='handle'?row.handleSpecs:row.specs)[p.pieceId]=p.spec;if(p.kind==='hinge'&&p.side!=='top'){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}}
    status=[row];return {version:1,id,error:null,result:{placed:sent.length,status}};
   }
   const reply=await new Promise<Reply>(done=>{pending.set(id,done);if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');});

@@ -136,8 +136,9 @@ class HardwareControllerTest < Minitest::Test
 
   # 0.9.3: el tirador de la ventana vale para la herramienta, prendida o no, y el color elegido en la barra vuelve a la ventana.
   def test_the_window_and_the_tool_share_the_handle
+    @model.define_singleton_method(:picked_tool) { @picked_tool };@model.define_singleton_method(:select_tool) { |tool| @picked_tool=tool;tool.activate if tool }
     before=@model.operations.length;dispatch('hardware_handles','centers'=>160,'color'=>'aluminio','handles'=>true)
-    dispatch('hardware_pick_start');tool=@model.picked_tool
+    dispatch('scan');dispatch('hardware_pick_start');tool=@model.picked_tool
     assert_equal [160,'aluminio'],[tool.instance_variable_get(:@centers),tool.instance_variable_get(:@choice)['color']]
     dispatch('hardware_handles','centers'=>0,'color'=>'negro','handles'=>false)
     assert_equal [0,'negro',false],[tool.instance_variable_get(:@centers),tool.instance_variable_get(:@choice)['color'],tool.instance_variable_get(:@handles)]
@@ -163,5 +164,14 @@ class HardwareControllerTest < Minitest::Test
     assert_match(/vista previa/,@controller.hardware_in_view['error'])
     @controller.instance_variable_set(:@photo_preview_active,false);@controller.instance_variable_set(:@busy,true)
     assert_match(/operación actual/,@controller.hardware_block_reason)
+  end
+
+  # 0.9.3: la ventana saca el LED de una pieza; sin LED no abre ninguna operación.
+  def test_the_window_removes_the_led_of_a_piece
+    assert_raises(PlanosSanto::ExportError) { dispatch('hardware_led_remove','pieceIds'=>['1/11']) }
+    dispatch('scan');dispatch('generate','ids'=>%w[1 2]);before=@model.operations.length
+    assert_equal({'removed'=>0,'status'=>[]},dispatch('hardware_led_remove','pieceIds'=>['1/11']))
+    assert_equal before,@model.operations.length
+    assert_match(/Elegí piezas/,assert_raises(PlanosSanto::ExportError) { dispatch('hardware_led_remove',{}) }.message)
   end
 end
