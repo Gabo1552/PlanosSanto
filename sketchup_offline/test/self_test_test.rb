@@ -79,8 +79,8 @@ class SelfTestTest < Minitest::Test
     assert(checked.notes.any? { |note| note.match?(/Chromium 88\. Compra: .*4 Pata 100 mm/) },checked.notes.inspect)
     setup;UI::HtmlDialog.tamper=lambda { |json| json.sub('"50":20','"50":18') }
     test=run_test;assert_equal ['window'],failed(test);assert_match(/Contó tornillos .*18 de 50.*tenían que ser 20 de 50 y 16 de 15/,row(test,'window').detail)
-    setup;UI::HtmlDialog.tamper=lambda { |json| json.sub('[[460,460]]','[[460],[460]]') }
-    test=run_test;assert_match(/de corrediza» salió/,row(test,'window').detail)
+    setup;UI::HtmlDialog.tamper=lambda { |json| json.sub(/(Riel superior placard.*?)\[\[864\]\]/) { "#{$1}[[460,460]]" } }
+    test=run_test;assert_match(/«Riel superior placard» salió/,row(test,'window').detail)
     setup;UI::HtmlDialog.tamper=lambda { |_json| '{"error":"no se pudo leer"}' }
     test=run_test;assert_match(/no pudo hacer las cuentas: no se pudo leer/,row(test,'window').detail)
   end

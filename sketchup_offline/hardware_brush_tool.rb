@@ -17,15 +17,18 @@ module PlanosSanto
     CLOSE_OPTIONS=[['close:common','Común'],['close:soft','Suave']].freeze
     RUNNER_OPTIONS=[['runner:telescopic','Telescópica'],['runner:hidden','Oculta']].freeze
     PISTON_OPTIONS=[['pistons:both','Dos'],['pistons:left','Izquierda'],['pistons:right','Derecha']].freeze
+    # 0.9.3: la guía de un hueco de corredizas.
+    RAIL_OPTIONS=[['rail:closet','Placard'],['rail:office','Oficina']].freeze
     HEIGHT_OPTIONS=[['heights:auto','Automática'],['heights:hand','A mano']].freeze
-    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand]}.freeze
-    HINTS={'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
+    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand],'rail'=>HardwarePlan::RAIL_TYPES.keys}.freeze
+    HINTS={'rail:closet'=>'Guía de placard: 30 mm de alto.','rail:office'=>'Guía de oficina: 26,5 mm de alto.',
+           'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
            'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la Häfele Dynapro.',
            'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
            'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.'}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',
            'drawer'=>'Tocá el frente de un cajón: le pone el par de correderas que entra.',
-           'sliding'=>'Tocá una puerta corrediza: le pone el riel de arriba y el de abajo.',
+           'sliding'=>'Tocá una puerta corrediza: pone el riel del techo y el del piso, de lateral a lateral.',
            'piston'=>'Tocá una puerta que abre hacia arriba: le pone los pistones y las bisagras arriba.',
            'remove'=>'Tocá una puerta o un frente para sacarle los herrajes.'}.freeze
     NOTHING='No tiene herrajes.'
@@ -70,6 +73,7 @@ module PlanosSanto
       when 'door' then {label:'Lado',items:SIDE_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'drawer' then {label:'Tipo',items:RUNNER_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'piston' then {label:'Pistones',items:PISTON_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
+      when 'sliding' then {label:'Guía',items:RAIL_OPTIONS}
       end
     end
     def ui_layout(view)
@@ -161,9 +165,9 @@ module PlanosSanto
       known=furniture_of(target['pieceId'])
       plan=HardwarePlan.build(@kind,target['pieceId'],boxes_around(target),furniture:known && known['id'],side:@hinge_side=='auto' ? nil : @hinge_side,
                               saved:known && known['hinges'],facing:facing(view),
-                              setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons']}.merge(@typed || {}))
+                              setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons'],'rail'=>@choice['rail']}.merge(@typed || {}))
       name=(known && known['name']) || name_of(target['_instances'],plan[:furniture])
-      plan.merge(name:name,placed:drawn(plan[:parts]).length)
+      plan.merge(name:name,placed:(drawn(plan[:parts])+rails_drawn(plan[:replaces] || [])).uniq.length)
     end
     def furniture_of(piece_id)
       found=@furniture_for && @furniture_for.call(piece_id)
@@ -180,12 +184,24 @@ module PlanosSanto
     def removal(target)
       boxes_around(target);parts=[target['pieceId']]
       parts=door_parts(target) if drawn(parts).empty?
-      items=drawn(parts);roles=HardwareModel.roles(@model)
+      roles=HardwareModel.roles(@model)
+      # 0.9.3: los rieles son de todo el hueco: se sacan con cualquiera de sus hojas, y ninguna de ellas los lleva más.
+      if (leaves=railed_leaves(target,parts,roles)).any? then parts=(parts+leaves).uniq end
+      items=drawn(parts)
       named=@boxes_names.values_at(*parts).any? { |name| HardwarePlan.plain(name).match?(HardwarePlan::NAMED) }
       change=parts.map { |id| [id,named ? 'none' : nil] }.to_h.reject { |id,role| roles[id]==role }
       return {neutral:NOTHING,parts:parts} if items.empty? && change.empty?
       {parts:parts,roles:change,text:items.empty? ? 'Marcarla sin herrajes' : "Quitar #{drawn_text(items)}",items:items}
     end
+    def railed_leaves(target,parts,roles)
+      sliding=lambda { |id| role=roles[id].to_s;role=roles[role.sub(HardwareModel::PART_OF,'')].to_s if role.start_with?(HardwareModel::PART_OF);role.empty? ? HardwarePlan.plain(@boxes_names[id]).match?(HardwarePlan::SLIDING) : role=='sliding' }
+      return [] unless parts.any?(&sliding)
+      own=HardwarePlan.build('sliding',target['pieceId'],boxes_around(target))[:replaces]
+      rails_drawn(own).empty? ? [] : own.select { |id| sliding.call(id) || !drawn([id]).empty? }
+    rescue ExportError
+      []
+    end
+    def rails_drawn(parts);drawn(parts).select { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind')=='rail' };end
     def door_parts(target)
       boxes=boxes_around(target);own=boxes.find { |box| box[:id]==target['pieceId'] }
       axes=HardwarePlan.axes_for(HardwarePlan.facing_of(own))
@@ -264,7 +280,7 @@ module PlanosSanto
     # Las aristas de las formas que va a dibujar HardwareModel, en su lugar del modelo.
     def ghost_lines(placement)
       m=placement['matrix'];m=m[0,12]+m[12,3].map { |n| n/MM }+[1.0]
-      boxes=placement['kind']=='hinge' ? HardwareModel.hinge_boxes(placement['codo'])+[CUP] : HardwareModel.solids(placement['kind'],placement['lengthMm'],placement['type'])
+      boxes=placement['kind']=='hinge' ? HardwareModel.hinge_boxes(placement['codo'])+[CUP] : HardwareModel.solids(placement['kind'],placement['lengthMm'],placement['type'],placement['widthMm'])
       boxes.flat_map do |low,high|
         corners=[0,1].product([0,1],[0,1]).map { |x,y,z| world_point([[low,high][x][0],[low,high][y][1],[low,high][z][2]].map { |n| n/MM },m) }
         BOX_EDGES.flat_map { |a,b| [corners[a],corners[b]] }
@@ -393,8 +409,14 @@ module PlanosSanto
       # La puerta se cuenta una vez, por su pieza más alta; las otras quedan como parte de ella y la ventana la mide entera.
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
                           roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind=='piston' ? 'door' : @kind),
-                          setups:{plan[:lead]=>plan[:setup].empty? ? nil : plan[:setup]})
+                          setups:setups_of(plan),rails:plan[:replaces] || [])
       "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}. Tocá otra; Ctrl+Z deshace."
+    end
+    # El tipo de guía va en la pieza que lleva los rieles del hueco, que puede no ser la tocada.
+    def setups_of(plan)
+      return {plan[:lead]=>plan[:setup].empty? ? nil : plan[:setup]} unless (lead=plan[:rail_lead])
+      own=plan[:parts].include?(lead) ? {} : HardwareModel.setups(@model)[lead] || {}
+      {lead=>own.merge(plan[:setup])}
     end
     def take_off(plan)
       removed=HardwareModel.unbrush(@model,parts:plan[:parts],roles:plan[:roles])
