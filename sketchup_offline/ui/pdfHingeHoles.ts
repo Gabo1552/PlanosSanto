@@ -6,7 +6,7 @@ import {degrees,rgb,type PDFPage} from 'pdf-lib';
 import {plainMm,type Furniture} from '../../lib/model';
 import {printedName} from '../../lib/pieceGroups';
 import {pieceRows,type A4HardwareSource} from './a4Hardware';
-import {PLACEMENT_RULES,doorPosition,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide} from './hardwarePlacement';
+import {PLACEMENT_RULES,doorPosition,planFurniture,sortedHeights,type DoorHinges,type HingeBase,type HingeSide,type LeafHandle} from './hardwarePlacement';
 import {line,text,type Fonts,type Metrics} from './pdf';
 import {BLUE,BOARD,FONT,FRONT,FRONT_ROOM,GRAY,INK,LEADING,TITLE,VALUE,drawHolePage,holePages,spread,where,type HoleBox,type HolePage} from './pdfShelfHoles';
 
@@ -16,7 +16,9 @@ const MM=72/25.4,PAGE_H=210*MM;
 type Kind='cup'|'base'|'piston'|'runner'|'screw';
 type Hole={height:number;front:number;door?:string;kind?:Kind;
   /** 0.8.70: una corredera: de dónde a dónde va, desde el frente. Sin `front` propio en la telescópica: se atornilla por sus agujeros. */line?:[number,number]};
-type Board={kind:'door'|'panel'|'lift'|'roof';id:string;side:HingeSide;width:number;height:number;edge:'BISAGRAS'|'FRENTE';edgeLeft:boolean;diameter:number;holes:Hole[];/** 0.8.66: el codo de sus bisagras. */codo?:number|null};
+type Board={kind:'door'|'panel'|'lift'|'roof';id:string;side:HingeSide;width:number;height:number;edge:'BISAGRAS'|'FRENTE';edgeLeft:boolean;diameter:number;holes:Hole[];/** 0.9.3: los agujeros del tirador y la cerradura; sus medidas van escritas abajo del título. */marks?:Mark[];notes?:string[];/** 0.8.66: el codo de sus bisagras. */codo?:number|null};
+/** `front`, desde el canto de las bisagras, como en `Hole`. */
+type Mark={front:number;height:number;lock?:true};
 export type HingeGroup={board:Board;also:Board[];part?:string};
 /** Alturas que se leen al lado de un dibujo aunque la hoja lleve todos los avisos que entran. */
 const PER_DRAWING=16;
@@ -26,7 +28,7 @@ export type HingeHolePage=HolePage<HingeGroup>;
 function grouped(boards:Board[],code:(id:string)=>string):HingeGroup[]{
   const groups=new Map<string,HingeGroup>();
   for(const board of boards){
-    const key=JSON.stringify([board.kind,board.width,board.height,board.holes.map(h=>[h.height,h.front,h.kind,h.line,board.kind==='panel'||board.kind==='roof'?h.door:'']),board.kind==='door'||board.kind==='lift'?board.codo??'':code(board.id)]),same=groups.get(key);
+    const key=JSON.stringify([board.kind,board.width,board.height,board.holes.map(h=>[h.height,h.front,h.kind,h.line,board.kind==='panel'||board.kind==='roof'?h.door:'']),board.kind==='door'||board.kind==='lift'?board.codo??'':code(board.id),board.marks,board.notes]),same=groups.get(key);
     if(same)same.also.push(board);else groups.set(key,{board,also:[]});
   }
   return [...groups.values()];
@@ -36,14 +38,27 @@ function split(group:HingeGroup):HingeGroup[]{
   const {holes}=group.board,total=Math.ceil(holes.length/PER_DRAWING);if(total<2)return [group];
   return Array.from({length:total},(_,i)=>({...group,board:{...group.board,holes:holes.slice(i*PER_DRAWING,(i+1)*PER_DRAWING)},part:`${i+1} de ${total}`}));
 }
+/** 0.9.3: dónde van el tirador y la cerradura, desde los bordes más cercanos. Un agujero que cae afuera de la pieza no se manda a hacer. */
+function frontHoles(own:LeafHandle):{points:[number,number][];notes:string[]}{
+  const {handle,lock,widthMm:width,heightMm:height}=own,notes:string[]=[],mm=(value:number)=>plainMm(Number(value.toFixed(1))),up=(y:number)=>y>height/2+.05;
+  const inside=!!handle?.holes.every(([x,y])=>x>0&&y>0&&x<width&&y<height),points=inside?handle!.holes:[];
+  const across=(x:number)=>Math.abs(x-width/2)<.5?'al medio del ancho':`a ${mm(Math.min(x,width-x))} del canto libre`,along=(y:number,top=up(y))=>`${mm(top?height-y:y)} del canto de ${top?'arriba':'abajo'}`;
+  if(handle&&inside){
+    const [first,last]=points,word=points.length>1?'agujeros':'agujero';
+    if(handle.vertical){const top=up(handle.y),values=points.map(([,y])=>top?height-y:y).sort((a,b)=>a-b).map(mm).join(' y ');notes.push(`Tirador: ${word} a ${values} del canto de ${top?'arriba':'abajo'}, ${across(handle.x)}`);}
+    else notes.push(`Tirador: ${word} ${last?`a ${mm(first[0])} y ${mm(last[0])} de la punta izquierda`:across(first[0])}, a ${along(first[1])}`);
+  }
+  if(lock)notes.push(`Cerradura: centro a ${along(lock.y,!lock.vertical&&up(lock.y))}, ${lock.vertical?across(lock.x):Math.abs(lock.x-width/2)<.5?'al medio del ancho':`a ${mm(lock.x)} de la punta izquierda`}`);
+  return {points,notes};
+}
 const sideText=(side:HingeSide)=>side==='left'?'a la izquierda':'a la derecha';
 /** Hojas de bisagras de un mueble, sin dibujarlas; ninguna si no se pidió ni se cambió nada. `code`: el que se imprime. */
-export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={},setups={},sides:chosen={}}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[];title:string}{
+export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>string,{roles={},setups={},sides:chosen={},handles}:A4HardwareSource={}):{pages:HingeHolePage[];notices:string[];title:string}{
   const title=HINGE_HOLES_TITLE;
   // 0.8.65: también si las alturas se escribieron con la herramienta Herrajes.
   if(!f.hingeHoles?.length&&!f.pieces.some(p=>setups[p.id]?.heights?.length&&!setups[p.id].lift))return {pages:[],notices:[],title};
   let plan:ReturnType<typeof planFurniture>;
-  try{plan=planFurniture(f,pieceRows(f),chosen,roles,code,setups);}
+  try{plan=planFurniture(f,pieceRows(f),chosen,roles,code,setups,handles);}
   catch{return {pages:[],notices:['No se pudo calcular la hoja de agujeros de las bisagras. Revisá las puertas en Herrajes.'],title};}
   const {doors}=plan,name=new Map(f.pieces.map(p=>[p.id,printedName(p.name)]));
   // Dos puertas con el mismo código se distinguen por dónde están.
@@ -63,12 +78,24 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   if(open.length)notices.push(`${listed(open)}: no encontré el techo donde van las bases de las bisagras.`);
   if(loose.length)notices.push(`${listed(loose)}: sin correderas en esta hoja; revisalo en Herrajes.`);
   if(!doors.length&&!lifts.length&&!drawers.some(d=>d.bases.length))return {pages:[],notices:notices.length?notices:['Se pidió la hoja de agujeros y el mueble no tiene bisagras ni correderas.'],title};
+  // 0.9.3: el tirador y la cerradura van en el dibujo de su puerta; los frentes de cajón y las corredizas, que no tienen dibujo, en un renglón.
+  const own=new Map(plan.handles.map(h=>[h.pieceId,{leaf:h,...frontHoles(h)}])),loner=new Map<string,Set<string>>();
+  for(const {leaf,points,notes:said} of own.values()){
+    for(const issue of [...leaf.handle?.issues||[],...leaf.lock?.issues||[]])notices.push(`${code(leaf.pieceId)}: ${issue}.`);
+    if(leaf.handle&&!points.length)notices.push(`${code(leaf.pieceId)}: sin los agujeros del tirador en esta hoja.`);
+    if(leaf.leaf==='drawer'||leaf.leaf==='sliding')for(const note of said){const key=(note.charAt(0).toLowerCase()+note.slice(1)).replace(': ',', ');loner.set(key,(loner.get(key)||new Set()).add(code(leaf.pieceId)));}
+  }
+  const marked=(id:string,place:(x:number,y:number)=>[number,number]):Pick<Board,'marks'|'notes'>=>{
+    const found=own.get(id);if(!found?.notes.length)return {};
+    const at=(lock?:true)=>([x,y]:[number,number]):Mark=>{const [front,height]=place(x,y).map(v=>Number(v.toFixed(1)));return {front,height,...(lock?{lock}:{})};};
+    return {marks:[...found.points.map(at()),...(found.leaf.lock?[at(true)([found.leaf.lock.x,found.leaf.lock.y])]:[])].sort((a,b)=>a.height-b.height||a.front-b.front),notes:found.notes};
+  };
   const cups=doors.map((d):Board=>({kind:'door',id:d.pieceId,side:d.side,codo:d.codo,width:d.widthMm,height:d.heightMm,edge:'BISAGRAS',
     // Vista por adentro: las bisagras de la izquierda quedan a la derecha del dibujo.
-    edgeLeft:d.side==='right',diameter:PLACEMENT_RULES.cupDiameterMm,holes:sortedHeights(d.heights).map(height=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm}))}));
+    edgeLeft:d.side==='right',diameter:PLACEMENT_RULES.cupDiameterMm,holes:sortedHeights(d.heights).map(height=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm})),...marked(d.pieceId,(x,y)=>[d.side==='left'?x:d.widthMm-x,y])}));
   // La que abre hacia arriba va acostada: el canto de arriba a la derecha y su costado izquierdo, mirando de frente, abajo.
   const raised=lifts.map((d):Board=>({kind:'lift',id:d.pieceId,side:'left',codo:d.codo,width:d.heightMm,height:d.holes.widthMm,edge:'BISAGRAS',edgeLeft:false,diameter:PLACEMENT_RULES.cupDiameterMm,
-    holes:[...d.holes.cups.map((height):Hole=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm,kind:'cup'})),...(d.at?d.holes.ends.map((height):Hole=>({height,front:d.at![1],kind:'piston',door:'pistón'})):[])].sort((a,b)=>a.height-b.height)}));
+    holes:[...d.holes.cups.map((height):Hole=>({height,front:PLACEMENT_RULES.cupCenterFromEdgeMm,kind:'cup'})),...(d.at?d.holes.ends.map((height):Hole=>({height,front:d.at![1],kind:'piston',door:'pistón'})):[])].sort((a,b)=>a.height-b.height),...marked(d.pieceId,(x,y)=>[d.heightMm-y,x])}));
   // El techo, desde abajo: con la punta izquierda abajo, el frente queda a la izquierda.
   const roofs=new Map<string,Board>();
   for(const d of lifts)for(const roof of d.holes.roofs){
@@ -98,6 +125,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     types.has('telescopic')?'Corredera telescópica: la línea es el centro de la guía, desde donde arranca; atornillá por sus agujeros.':'',
     types.has('hidden')?'Corredera oculta: la línea es la de los tornillos y el círculo, el primero.':'',
     types.has('hidden')||lifts.some(d=>d.holes.pistons.length)?`${types.has('hidden')?lifts.length?'Ocultas y pistones':'Ocultas':'Pistones'}: medidas de Häfele; con otra marca cambian.`:'',
+    ...[...loner].map(([note,codes])=>`${[...codes].join(', ')}: ${note}.`),
     wider?'Confirmá con tu herraje antes de agujerear.':'Confirmá con tu bisagra las distancias al canto antes de agujerear.'].filter(Boolean).join(' ');
   const doorGroups=grouped(cups,code);
   // Un código con más de un dibujo: cada puerta dice dónde va. Un par con bisagras a cada lado ya se distingue por el lado.
@@ -123,7 +151,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
     };
     const whole=door||raisedDoor,parts=whole&&whole.name!==f.pieces.find(p=>p.id===board.id)?.name;
     return {title:lines(`${code(board.id)} ${parts?printedName(whole!.name):name.get(board.id)}`,TITLE),
-      sub:[`${own(board)}${part?` · parte ${part}`:''}`,...(door&&apart(board.id)?[position(door)]:[]),...(raisedDoor&&place(board.id)?[place(board.id)]:[]),...same(false),...same(true)].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
+      sub:[`${own(board)}${part?` · parte ${part}`:''}`,...(door&&apart(board.id)?[position(door)]:[]),...(raisedDoor&&place(board.id)?[place(board.id)]:[]),...same(false),...same(true),...(board.notes||[])].flatMap(s=>lines(s[0].toLocaleUpperCase('es')+s.slice(1),FONT))};
   });
   return {pages,notices,title:wider?HARDWARE_HOLES_TITLE:title};
 }
@@ -142,6 +170,7 @@ function drawBoard(page:PDFPage,d:Board,box:HoleBox,fonts:Fonts){
   const top=box.top+1*MM,room=box.bottom-(fronts.length+1)*LEADING-2*MM-top,scale=Math.min((box.width-side-FRONT_ROOM)/d.width,room/d.height),w=d.width*scale,h=d.height*scale,base=top+h;
   const boardX=d.edgeLeft?box.x+FRONT_ROOM:box.x+box.width-FRONT_ROOM-w,X=(front:number)=>d.edgeLeft?boardX+front*scale:boardX+w-front*scale,Y=(height:number)=>base-height*scale;
   page.drawRectangle({x:boardX,y:PAGE_H-base,width:w,height:h,color:BOARD,borderColor:INK,borderWidth:.8});
+  for(const m of d.marks||[])page.drawCircle({x:X(m.front),y:PAGE_H-Y(m.height),size:Math.max(m.lock?2.2:1.4,(m.lock?20:5)*scale/2),color:rgb(1,1,1),borderColor:INK,borderWidth:.8});
   const edge=X(0),far=X(d.width),out=d.edgeLeft?1:-1,word=wide(d.edge,FRONT);
   line(page,edge,top,edge,base,BLUE,2.4);
   page.drawText(d.edge,{x:d.edgeLeft?edge-3:edge+3+FRONT*.72,y:PAGE_H-(top+base)/2-word/2,size:FRONT,font,color:BLUE,rotate:degrees(90)});

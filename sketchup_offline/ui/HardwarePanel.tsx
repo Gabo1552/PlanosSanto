@@ -16,7 +16,9 @@ import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './ex
 import {PLACEMENT_RULES,planFurniture} from './hardwarePlacement';
 import HingeDoors,{CloseAll,DrawerRunners,HoleSheet,drawingChanged,hingesMoved} from './HingeDoors';
 import {changedSetups,defaultChooseHardware,defaultChooseSetup,defaultHardwareStatus,defaultLoadCatalog,defaultPlaceHardware,defaultRemoveHardware,defaultStartPick,defaultStopPick,hardwareDraft,hardwareView,keepHardwareDraft,keepHardwareView,placedIn,useHardwareState,
-  useAmounts,type HardwareStatus,type HardwareStatusReply,type PlaceRequest,type SetupChanges} from './hardwareState';
+  defaultSendHandles,useAmounts,useHandles,type HardwareStatus,type HardwareStatusReply,type PlaceRequest,type SetupChanges} from './hardwareState';
+import {HANDLE_RULES,handleChoice,saveHandles,savedHandles,type HandleColor,type HandlePrefs} from './handles';
+import {FrontsOf,HandlesBar,colorPrefs,frontsChanged} from './HandlesPanel';
 import {MANUAL_HARDWARE_MAX,MANUAL_HARDWARE_QUANTITY_MAX,type Furniture,type HingeHoles,type ManualHardware} from '../../lib/model';
 import './tokens.css';
 import './cutlist.css';
@@ -57,6 +59,8 @@ export type HardwarePanelProps={
   /** 0.8.63 «Poner tocando»: prende y apaga la herramienta Herrajes en la vista de SketchUp. */
   startPick?:()=>Promise<unknown>;
   stopPick?:()=>Promise<unknown>;
+  /** 0.9.3: el tirador de la obra, para la herramienta de tocar. */
+  sendHandles?:(handles:{centers:number;color:string;handles:boolean})=>Promise<unknown>;
 };
 
 const defaultLoad=(options?:CutlistLoadOptions)=>options?.fresh?request<CutlistData>('cutlist',{fresh:true}):request<CutlistData>('cutlist');
@@ -72,9 +76,9 @@ const quantityText=(quantity:number,unit:HardwareLine['unit'])=>unit==='par'?plu
 const sourceLabel=(source:HardwareSource)=>pieceLabel({...source.piece,name:sourceName(source)},source.ids);
 /** «Bisagra, Tirador y Corredera». */
 const listed=(names:string[])=>names.length>1?`${names.slice(0,-1).join(', ')} y ${names[names.length-1]}`:names[0];
-const drawnCount=(row:HardwareStatus)=>row.hinges+row.runners+(row.rails||0)+(row.pistons||0);
-const drawnText=(rows:readonly HardwareStatus[])=>{const sum=(key:'hinges'|'runners'|'rails'|'pistons')=>rows.reduce((total,row)=>total+(row[key]||0),0),hinges=sum('hinges'),runners=sum('runners'),rails=sum('rails'),pistons=sum('pistons');
-  return listed([hinges&&plural(hinges,'bisagra','bisagras'),runners&&plural(runners,'corredera','correderas'),rails&&plural(rails,'riel','rieles'),pistons&&plural(pistons,'pistón','pistones')].filter((text):text is string=>!!text))||'nada';};
+const drawnCount=(row:HardwareStatus)=>row.hinges+row.runners+(row.rails||0)+(row.pistons||0)+(row.handles||0)+(row.locks||0);
+const drawnText=(rows:readonly HardwareStatus[])=>{const sum=(key:'hinges'|'runners'|'rails'|'pistons'|'handles'|'locks')=>rows.reduce((total,row)=>total+(row[key]||0),0),hinges=sum('hinges'),runners=sum('runners'),rails=sum('rails'),pistons=sum('pistons'),handles=sum('handles'),locks=sum('locks');
+  return listed([hinges&&plural(hinges,'bisagra','bisagras'),runners&&plural(runners,'corredera','correderas'),rails&&plural(rails,'riel','rieles'),pistons&&plural(pistons,'pistón','pistones'),handles&&plural(handles,'tirador','tiradores'),locks&&plural(locks,'cerradura','cerraduras')].filter((text):text is string=>!!text))||'nada';};
 /** «A, B, C y 2 más». */
 const shortList=(names:string[])=>names.length>4?`${names.slice(0,3).join(', ')} y ${names.length-3} más`:listed(names);
 /** 0.8.63: dentro de su tarjeta el aviso no repite el nombre del mueble. */
@@ -95,7 +99,7 @@ function QuantityInput({value,label,disabled,onCommit}:{value:number;label:strin
 }
 
 export default function HardwarePanel({ready,load=defaultLoad,furniture,onChangeManual,onChangeWithoutHandle,onChangeHingeHoles,saveShopping=defaultSaveShopping,unsaved=false,onGoToFurniture,onRefresh,onEditMaterial,loadCatalog=defaultLoadCatalog,
-  hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,chooseSetup=defaultChooseSetup,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware,startPick=defaultStartPick,stopPick=defaultStopPick}:HardwarePanelProps){
+  hardwareStatus=defaultHardwareStatus,chooseHardware=defaultChooseHardware,chooseSetup=defaultChooseSetup,placeHardware=defaultPlaceHardware,removeHardware=defaultRemoveHardware,startPick=defaultStartPick,stopPick=defaultStopPick,sendHandles=defaultSendHandles}:HardwarePanelProps){
   const [data,setData]=useState<CutlistData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[notice,setNotice]=useState<{text:string;card?:string;row?:string}|null>(null),[busy,setBusy]=useState(false);
   const [furnitureId,setFurnitureId]=useState('');
   const sequence=useRef(0),uid=useId(),root=useRef<HTMLElement>(null);
@@ -124,6 +128,14 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const update=async()=>{if(!onRefresh){await refresh(true);return;}setUpdating(true);try{await onRefresh();}finally{setUpdating(false);}};
   const {catalog,placed,setPlaced,sides,setSides,roles,setRoles,setups,setSetups,rolesState,hasRole}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:true});
   const amounts=useAmounts(),fichas=useMemo(()=>hardwareFichas(catalog),[catalog]);
+  // 0.9.3: el tirador de la obra. SketchUp se entera de cada cambio; si la herramienta cambia el color, vuelve acá.
+  const handlePrefs=useHandles(),handles=useMemo(()=>handleChoice(handlePrefs,catalog),[handlePrefs,catalog]),{on:withHandles,centers,color}=handles;
+  useEffect(()=>{if(ready)sendHandles({centers,color,handles:withHandles}).catch(()=>{/* la herramienta usa lo de fábrica */});},[ready,sendHandles,centers,color,withHandles]);
+  useEffect(()=>{
+    const changed=(event:Event)=>{const next=(event as CustomEvent<{color?:HandleColor}>).detail?.color,prefs=savedHandles();if(next==='negro'||next==='aluminio')saveHandles(colorPrefs(prefs,handleChoice(prefs,catalog),catalog,next));};
+    window.addEventListener('planos-santo-handle-color',changed);return()=>window.removeEventListener('planos-santo-handle-color',changed);
+  },[catalog]);
+  const changeHandles=(prefs:HandlePrefs)=>{setError('');saveHandles(prefs);};
   const generated=useMemo(()=>new Map((furniture||[]).map(f=>[f.id,f])),[furniture]);
 
   // Una tarjeta por mueble del listado (los nombres son los del CSV), con todo lo suyo calculado aparte.
@@ -131,7 +143,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     if(!data)return [];
     return data.furniture.map(entry=>{
       const f=generated.get(entry.id),rows=data.pieces.filter(piece=>piece.furnitureId===entry.id);
-      const computed=computeHardware({pieces:rows},f?[f]:[],catalog,roles,setups,sides,amounts.rails),manual=manualLines(f?.hardware,catalog);
+      const computed=computeHardware({pieces:rows},f?[f]:[],catalog,roles,setups,sides,amounts.rails,handles),manual=manualLines(f?.hardware,catalog);
       // 0.8.71: hasta acá, barrales y patas se agregaban a mano; con los dibujados también en la cuenta, sumarían dos veces.
       const twice=manual.filter(line=>computed.lines.some(own=>(own.kind==='bar'&&(own.bar?.rail?railName(line.name):barName(line.name)))||(own.kind==='leg'&&legName(line.name)))).map(line=>line.name);
       if(twice.length)computed.notes.push(`${listed([...new Set(twice)])}: agregado a mano, y ya se cuenta por lo dibujado. Si es lo mismo, quitá lo agregado a mano.`);
@@ -139,13 +151,13 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       // 0.8.63: lo elegido que dice lo mismo que el nombre no se lista; tampoco los costados de una puerta que ya se cuenta entera.
       const whole=new Set(computed.lines.flatMap(line=>line.sources.flatMap(source=>Object.values(source.parts||{}).flat())));
       const chosen=rows.flatMap(piece=>(['door','drawer','sliding','none'] as const).map(role=>({key:`${piece.id}:${role}`,piece,role,ids:piece.ids.filter(id=>roles[id]===role&&!(role==='none'&&whole.has(id)))}))).filter(item=>item.ids.length&&(slidingDoor(item.piece.name)?'sliding':hardwareRole(item.piece.name))!==item.role);
-      const plan=f&&rows.some(hasRole)?planFurniture(f,rows,sides,roles,undefined,setups):undefined;
+      const plan=f&&rows.some(hasRole)?planFurniture(f,rows,sides,roles,undefined,setups,handles):undefined;
       const screws=f?screwPlan(f,computed.lines,roles,amounts):undefined;
       return {id:entry.id,name:entry.name,generated:f,screws,computed,sliding:f?slidingSuspects(f,computed.lines):[],manual,shape,chosen,plan,placed:placedIn(placed,entry.id)};
     });
   // hasRole solo depende de roles (ya en la lista).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[data,generated,catalog,roles,setups,sides,placed,amounts]);
+  },[data,generated,catalog,roles,setups,sides,placed,amounts,handles]);
   // La lista de compra es siempre de toda la obra; el filtro es de «Por mueble».
   const shopping=view==='shopping',cards=useMemo(()=>shopping||!furnitureId?allCards:allCards.filter(card=>card.id===furnitureId),[allCards,shopping,furnitureId]);
   const items=useMemo(()=>shoppingList(allCards.map(card=>({id:card.id,name:card.name,lines:card.computed.lines,manual:card.manual,screws:card.screws?.totals})),catalog,amounts),[allCards,catalog,amounts]);
@@ -167,6 +179,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
   const sidesChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>row.sides[door.pieceId]&&row.sides[door.pieceId]!==door.side)));
   const heightsChanged=placedHere.some(row=>plans.some(plan=>plan.doors.some(door=>hingesMoved(row,door))));
   const runnersChanged=placedHere.some(row=>plans.some(plan=>drawingChanged(row,plan)));
+  const frontsMoved=placedHere.some(row=>plans.some(plan=>plan.furnitureId===row.furnitureId&&frontsChanged(row,plan)));
   const totals=hardwareTotals(cards.flatMap(card=>card.computed.lines),cards.flatMap(card=>card.manual));
   // 0.8.51: los que no tienen ficha se nombran una vez arriba; en su renglón queda la marca.
   const withoutFicha=[...new Set(cards.flatMap(card=>card.computed.lines.filter(line=>line.warning===NO_FICHA).map(line=>line.bar?.article||line.name)))];
@@ -214,6 +227,8 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     const ids=sourceIds(source),rest=(card.generated.withoutHandle||[]).filter(id=>!ids.includes(id));
     if(off)focusAfter.current={furnitureId:card.id,manualId:null,chosen:`${source.piece.id}:tirador`};
     onChangeWithoutHandle(card.id,off?[...rest,...ids]:rest);
+    // 0.9.3: lo puesto o sacado con la herramienta mandaría sobre esto.
+    const own=ids.filter(id=>setups[id]?.handle==='none'||(off&&setups[id]?.handle!=null));if(own.length)changeSetup(Object.fromEntries(own.map(id=>[id,{handle:null}])));
     setError('');setUndo(null);setNotice({card:card.id,text:off?`${sourceLabel(source)}: sin tirador. Se vuelve a poner en «Elegidos por pieza».`:`${sourceLabel(source)}: con tirador.`});
   };
   const removeOrphans=()=>{setConfirming(false);return run(async()=>{
@@ -290,9 +305,9 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
       </div>
       <div className="cutlist-actions page-header-actions">
         {/* 0.8.63: tocar es la forma habitual; «Colocar» sirve para hacer todo el mueble de una vez. */}
-        {!shopping&&<button type="button" className="cutlist-generate" aria-pressed={picking} disabled={busy} title="Elegí Puerta, Cajón, Corrediza o Pistón en la vista de SketchUp y tocá cada pieza" onClick={()=>void togglePick()}>Poner tocando</button>}
+        {!shopping&&<button type="button" className="cutlist-generate" aria-pressed={picking} disabled={busy} title="Elegí Puerta, Cajón, Corrediza, Pistón, Tirador o Cerradura en la vista de SketchUp y tocá cada pieza" onClick={()=>void togglePick()}>Poner tocando</button>}
         {shopping?<button type="button" className="cutlist-generate" disabled={busy||loading||!rolesState.ready||!items.length} title="Guarda la lista de toda la obra en un CSV para Excel" onClick={()=>void exportShopping()}>Exportar lista</button>
-        :<button ref={mainButton} type="button" disabled={!canPlace} title="Bisagras, correderas y pistones en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar':'Colocar en el modelo'}</button>}
+        :<button ref={mainButton} type="button" disabled={!canPlace} title="Bisagras, correderas, pistones y tiradores en un grupo propio de cada mueble, sin tocar las piezas" onClick={()=>void placeInModel()}>{placedHere.length?'Volver a colocar':'Colocar en el modelo'}</button>}
         {/* 0.8.63: solo cuando hay algo dibujado; antes era un menú con su única opción apagada. */}
         {!shopping&&placedHere.length>0&&<ActionMenu label="Más acciones de herrajes" text="Más" items={[{label:'Quitar del modelo',disabled:busy||loading,onSelect:()=>void removeFromModel()}]}/>}
         <HelpPopover title="Herrajes"><p>Calculados: una pieza «Puerta» lleva bisagras y tirador; «Frente de cajón» (o «Fte») lleva un par de correderas y tirador; una «Puerta corrediza», solo tirador; una puerta o un frente «fijo», «falso» o «ciego», nada. Un estante marcado «Regulable» en Planos A4 suma 4 soportes. Una puerta hecha de varias piezas cuenta una sola vez. La × junto a una pieza la deja sin herrajes; se vuelve atrás en «Elegidos por pieza». Las piezas que por su forma parecen puertas o frentes de cajón aparecen como sugeridas; lo que elegís manda sobre el nombre y se guarda en el modelo.</p>
@@ -301,8 +316,9 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           <p>Tornillos: donde el canto de un tablero toca la cara de otro van {jointScrews(0).count} de {SCREW_RULES.assembly} mm, o {jointScrews(9999).count} si la unión pasa los {SCREW_RULES.deep}; {SCREW_RULES.plinth} por el piso a la banquina, y de {SCREW_RULES.sideBySide} para unir módulos, la caja del cajón a su frente y una tapa de escritorio regrosada ({SCREW_RULES.deskShort} por cada lado corto y {SCREW_RULES.deskLong} por cada lado largo). No cuentan puertas, estantes regulables, fondos finos ni piezas inclinadas. Los de {SCREW_RULES.hardware} son de los herrajes calculados. Cuántos lleva cada bisagra, par de correderas, pistón, frente de cajón y unión de módulos se cambia en «Cantidades del taller», en Lista de compra. Suman a la lista de compra, no al CSV de Piezas. La hoja de armado se pide en Opciones, en las opciones de guardado.</p>
           <p>Barrales, perfiles y golas de aluminio dibujados se compran en barras de {formatMm(amounts.barMm)} mm, o del largo que diga su ficha: la lista reparte los tramos de toda la obra, con {String(amounts.kerfMm).replace('.',',')} mm por corte, y dice qué sale de cada barra. Una gola de melamina de 18 sale de la placa y no se cuenta acá. Las patas se cuentan de a una; una de más de {BAR_RULES.legMaxMm} mm se cuenta solo si su nombre dice «regulable».</p>
           <p>A mano: elegí una ficha o escribí un nombre, con su cantidad. Se guarda con la guía (Guardar guía) y suma al CSV y al paquete de obra de Piezas.</p>
+          <p>Tiradores: con «Sí» van en todas las puertas y frentes de cajón, en la compra y en el modelo. En una puerta, del lado contrario a las bisagras, a {HANDLE_RULES.edge} mm del borde y con el agujero a {HANDLE_RULES.end} de la punta: abajo en una alacena, arriba en un bajo mesada. Una puerta alta que sale del piso lo lleva a {formatMm(HANDLE_RULES.tall)} mm del piso. En un cajón, centrado y a {HANDLE_RULES.end} del canto de arriba. La distancia entre agujeros sale del nombre de la ficha («128 mm»). Las cerraduras se suman por pieza.</p>
           <p>Colocar en el modelo dibuja formas simples para verificar, en un grupo por mueble fuera de las piezas: no cambian Piezas, las guías ni Maderera. Si movés un mueble, volvé a colocar.</p>
-          <p>Poner tocando (también en la barra de SketchUp, «Herrajes»): elegís Puerta, Cajón, Corrediza o Pistón y cada clic le pone a esa pieza lo que lleva por su tamaño; abajo se eligen el cierre, telescópica u oculta, y la altura (con «A mano» la pregunta al tocar); «Quitar» lo saca. Cada corrediza lleva un riel arriba y otro abajo, de su mismo ancho, y suman a la compra como tramos de barra; los carros, las guías y los topes se agregan a mano. Si tu sistema ya trae los rieles, poné 0 en «Cantidades del taller».</p>
+          <p>Poner tocando (también en la barra de SketchUp, «Herrajes»): elegís Puerta, Cajón, Corrediza, Pistón, Tirador o Cerradura y cada clic le pone a esa pieza lo que lleva por su tamaño; abajo se eligen el cierre, telescópica u oculta, y la altura (con «A mano» la pregunta al tocar); «Quitar» lo saca. Cada corrediza lleva un riel arriba y otro abajo, de su mismo ancho, y suman a la compra como tramos de barra; los carros, las guías y los topes se agregan a mano. Si tu sistema ya trae los rieles, poné 0 en «Cantidades del taller».</p>
           <p>Correderas: la telescópica va al costado de la caja y la oculta, debajo; la oculta es {HARDWARE_RULES.hiddenOverBoxMm} mm más larga que la caja. El cierre suave o común cambia el nombre en la compra y busca la ficha que lo diga. «Arriba» en Bisagras es una puerta que se levanta: bisagras en el canto de arriba y pistones a los costados. La fuerza de los pistones sale del peso de la puerta (melamina de su espesor, con tirador) y de su alto, con la tabla de Häfele; una puerta de vidrio o aluminio pesa distinto: elegila a mano. Las medidas de las ocultas y de los pistones son una guía general: confirmalas con la ficha del herraje. Se guardan en el modelo.</p>
           <p>Alturas de las bisagras: del canto de abajo de la puerta al centro de cada una. Automáticas: la primera y la última a {PLACEMENT_RULES.endMarginMm} mm de las puntas (menos en puertas chicas) y el resto parejo. «Cambiar» las deja escribir; «Automáticas» vuelve atrás. La hoja de agujeros sale al final de cada mueble en la guía, con las cazoletas en las puertas, las bases, las correderas y los pistones en los laterales, y las puertas que abren hacia arriba con su techo.</p></HelpPopover>
       </div>
@@ -310,13 +326,15 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
     <div className="cutlist-sheet hardware-sheet">
       {error&&<div role="alert" className="cutlist-error"><span>{error}</span><button type="button" disabled={loading||updating} onClick={()=>void update()}>{onRefresh?'Actualizar desde el modelo':'Reintentar'}</button></div>}
       {rolesState.error&&<div role="alert" className="cutlist-error"><span>{rolesState.error}</span><button type="button" onClick={()=>void refresh(true)}>Reintentar</button></div>}
-      {picking&&<p className="hardware-pick" role="status">En SketchUp: elegí Puerta, Cajón, Corrediza o Pistón arriba en la vista y tocá cada pieza. Esc termina.</p>}
+      {!!data?.furniture.length&&<HandlesBar prefs={handlePrefs} choice={handles} catalog={catalog} onChange={changeHandles}/>}
+      {picking&&<p className="hardware-pick" role="status">En SketchUp: elegí Puerta, Cajón, Corrediza, Pistón, Tirador o Cerradura arriba en la vista y tocá cada pieza. Esc termina.</p>}
       {!noticeCard&&noticeBox}
       {busy&&<p className="hardware-busy" role="status">Trabajando en SketchUp…</p>}
       {unsaved&&<p className="hardware-unsaved" role="note">{furniture?.some(f=>f.hardware)?'Herrajes agregados':'Herrajes'} sin guardar: usá Guardar guía (Ctrl+S).</p>}
       {!shopping&&sidesChanged&&<p className="cutlist-warning" role="note">Cambiaste el lado de alguna puerta: volvé a colocar.</p>}
       {!shopping&&heightsChanged&&<p className="cutlist-warning" role="note">Cambió la altura de alguna bisagra: volvé a colocar.</p>}
       {!shopping&&runnersChanged&&!sidesChanged&&<p className="cutlist-warning" role="note">Cambió un codo, una corredera o un pistón: volvé a colocar.</p>}
+      {!shopping&&frontsMoved&&<p className="cutlist-warning" role="note">Cambió un tirador o una cerradura: volvé a colocar.</p>}
       {!shopping&&unconfirmed.length>0&&<p className="hardware-hint" role="note">Para sugerir por la forma, confirmá el frente en Muebles: {shortList(unconfirmed)}.</p>}
       {!shopping&&withoutFicha.length>0&&<p className="hardware-hint hardware-no-ficha-note" role="note"><Warn/><span>{NO_FICHA}: {listed(withoutFicha)}.</span>
         {onEditMaterial&&<button type="button" className="cutlist-link-button" onClick={()=>onEditMaterial('')}>Cargar en Materiales</button>}</p>}
@@ -412,6 +430,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           {doors.length+lifts.length>0&&<HingeDoors doors={doors} lifts={lifts} setups={setups} onSetup={onSetup} saved={card.generated?.hingeHoles} disabled={busy} onSide={(id,side)=>setSides(old=>({...old,[id]:side}))}
             onChange={onChangeHingeHoles&&card.generated?rows=>onChangeHingeHoles(card.id,rows):undefined}/>}
           {drawers.length>0&&<DrawerRunners drawers={drawers} setups={setups} disabled={busy} onSetup={onSetup}/>}
+          {!!card.plan?.handles.length&&<FrontsOf fronts={card.plan.handles} setups={setups} name={card.name} on={handles.on} excluded={card.generated?.withoutHandle||[]} disabled={busy} onSetup={onSetup}/>}
           {doors.length+lifts.length+drawers.length>0&&onChangeHingeHoles&&card.generated&&<HoleSheet doors={doors} lifts={lifts} drawers={drawers} saved={card.generated.hingeHoles} disabled={busy} onChange={rows=>onChangeHingeHoles(card.id,rows)}/>}
         </section>;
       })}

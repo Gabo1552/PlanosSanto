@@ -9,11 +9,12 @@ import {PART_OF,activeCatalog,hardwareRole,type HardwareCatalogItem,type Hardwar
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
 import {AMOUNTS_CHANGED,savedAmounts,type Amounts} from './amounts';
+import {HANDLES_CHANGED,handleChoice,savedHandles,type HandlePrefs} from './handles';
 
 /** Un pedido de colocar: todo lo de ese mueble. */
 export type PlaceRequest={id:string;placements:HardwarePlacement[]};
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.66: codo con que se dibujaron las bisagras de cada puerta, si no es 0. */codos?:Record<string,number>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;/** 0.9.3: tiradores y cerraduras, y cómo se dibujó el de cada pieza; solo si hay. */handles?:number;locks?:number;handleSpecs?:Record<string,string>;lockSpecs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.66: codo con que se dibujaron las bisagras de cada puerta, si no es 0. */codos?:Record<string,number>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles;setups?:HardwareSetups};
 /** 0.8.65: lo que cambia por pieza; null saca ese dato (vuelve lo automático o «sin definir»). */
 export type SetupChanges=Record<string,{[K in keyof HardwareSetup]?:HardwareSetup[K]|null}>;
@@ -45,8 +46,8 @@ export function placedIn(status:readonly HardwareStatus[],furnitureId:string):Ha
   const rows=status.filter(row=>row.furnitureId===furnitureId||row.furnitureId.startsWith(`${furnitureId}/`));
   if(rows.length<2&&rows[0]?.furnitureId===furnitureId)return rows[0];
   if(!rows.length)return undefined;
-  const sum=(key:'hinges'|'runners'|'rails'|'pistons')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails'),pistons=sum('pistons');
-  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),codos:Object.assign({},...rows.map(row=>row.codos)),heights:Object.assign({},...rows.map(row=>row.heights))};
+  const sum=(key:'hinges'|'runners'|'rails'|'pistons'|'handles'|'locks')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails'),pistons=sum('pistons'),handles=sum('handles'),locks=sum('locks');
+  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),...(handles?{handles,handleSpecs:Object.assign({},...rows.map(row=>row.handleSpecs))}:{}),...(locks?{locks,lockSpecs:Object.assign({},...rows.map(row=>row.lockSpecs))}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),codos:Object.assign({},...rows.map(row=>row.codos)),heights:Object.assign({},...rows.map(row=>row.heights))};
 }
 
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
@@ -136,7 +137,7 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
 export async function loadA4Hardware(hardwareStatus:()=>Promise<HardwareStatusReply>=defaultHardwareStatus,loadCatalog:()=>Promise<HardwareCatalogItem[]>=defaultLoadCatalog):Promise<A4HardwareSource>{
   // El lado dibujado y, sobre ese, el elegido en esta sesión: los mismos que usa Herrajes.
   const [{roles,setups,sides},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{},sides:{...drawnSides(reply.status),...sessionSides}}),()=>({roles:{},setups:{},sides:{...sessionSides}})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
-  return {roles,catalog,setups,sides,amounts:savedAmounts()};
+  return {roles,catalog,setups,sides,amounts:savedAmounts(),handles:handleChoice(savedHandles(),catalog)};
 }
 /** Lo mismo para la vista previa de la hoja: se lee al mostrarla y otra vez si Deshacer o Rehacer cambian lo elegido. */
 export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=loadA4Hardware){
@@ -145,8 +146,8 @@ export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=
     if(!active)return;
     let live=true;
     const read=()=>{void load().then(next=>{if(live)setValue(next);});};
-    read();window.addEventListener('planos-santo-hardware-changed',read);window.addEventListener(AMOUNTS_CHANGED,read);
-    return()=>{live=false;window.removeEventListener(AMOUNTS_CHANGED,read);window.removeEventListener('planos-santo-hardware-changed',read);};
+    read();window.addEventListener('planos-santo-hardware-changed',read);window.addEventListener(AMOUNTS_CHANGED,read);window.addEventListener(HANDLES_CHANGED,read);
+    return()=>{live=false;window.removeEventListener(HANDLES_CHANGED,read);window.removeEventListener(AMOUNTS_CHANGED,read);window.removeEventListener('planos-santo-hardware-changed',read);};
   },[active,load]);
   return value;
 }
@@ -168,3 +169,11 @@ export function useAmounts():Amounts{
   useEffect(()=>{const read=()=>setValue(savedAmounts());window.addEventListener(AMOUNTS_CHANGED,read);return()=>window.removeEventListener(AMOUNTS_CHANGED,read);},[]);
   return value;
 }
+/** 0.9.3: el tirador de la obra, al día aunque se cambie en otra sección. */
+export function useHandles():HandlePrefs{
+  const [value,setValue]=useState(savedHandles);
+  useEffect(()=>{const read=()=>setValue(savedHandles());window.addEventListener(HANDLES_CHANGED,read);return()=>window.removeEventListener(HANDLES_CHANGED,read);},[]);
+  return value;
+}
+/** Avisa a SketchUp qué tirador se usa, para la herramienta de tocar. */
+export const defaultSendHandles=(handles:{centers:number;color:string;handles:boolean})=>request<unknown>('hardware_handles',handles);

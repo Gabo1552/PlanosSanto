@@ -6,7 +6,8 @@ import {Matrix4,Vector3} from 'three';
 import {bounds,plainMm,type Furniture} from '../../lib/model';
 import {furnitureEnvelope,type Envelope} from '../../lib/scene';
 import type {CutlistPiece} from './cutlistModel';
-import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,hingeCount,hingeSideOf,leafSize,pistonLoad,roofBoards,roofOf,setupOf,topBoards,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
+import {handleHoles,handleLimits,handleSpot,hungName,lockLimits,lockSpot,type HandleChoice,type HandleColor,type HandlePlace,type HandleSpot,type Leaf,type LeafKind} from './handles';
+import {HARDWARE_RULES,bodyPanels,computeHardware,doorOf,drawerBox,handleName,hingeCount,hingeSideOf,leafSize,pistonLoad,roofBoards,roofOf,setupOf,topBoards,unionRanges,type DrawerBox,type HardwareRoles,type HardwareSetup,type HardwareSetups,type HingeElbow,type PistonLoad,type PistonSides,type RunnerType} from './hardwareModel';
 
 /** Bisagra: cazoleta Ø35 a `cupCenterFromEdgeMm` del canto y la primera
  * y la última a `endMarginMm` de las puntas (criterio del taller, 0.8.61); en puertas chicas se acercan hasta `endMarginMinMm`. Corredera: `aboveFrontBottomMm` sobre el borde inferior del frente. */
@@ -36,13 +37,13 @@ export type HingeSide='left'|'right';
  * cara interior de la puerta, a la altura de la bisagra; x hacia adentro de la puerta, y hacia el interior del
  * mueble. Corredera: origen en la cara del lateral (más medio espesor de corredera), frente del cuerpo y borde
  * inferior; x hacia el fondo, z arriba. */
-export type HardwarePlacement={pieceId:string;kind:'hinge'|'runner'|'piston';side:HingeSide|'top';lengthMm:number|null;matrix:number[];
+export type HardwarePlacement={pieceId:string;kind:'hinge'|'runner'|'piston'|'handle'|'lock';side:HingeSide|'top'|'center';lengthMm:number|null;matrix:number[];
   /** 0.8.61: solo bisagras: altura desde el canto de abajo de la puerta. Queda en lo dibujado para avisar si después cambia. */
   heightMm?:number;
   /** 0.8.66: bisagra de media solapa o inserta. */
   codo?:9|18;
   /** 0.8.65: corredera oculta. `spec`: con qué se dibujó, para avisar si después cambia. */
-  type?:'hidden';spec?:string};
+  type?:'hidden'|HandleColor;spec?:string};
 /** 0.8.61: dónde va la base de una bisagra: la pieza que la lleva, la cara que se agujerea (hacia dónde mira, con el mueble de
  * frente), la altura desde el canto de abajo de esa pieza y la distancia desde su frente. */
 export type HingeBase={panelId:string;face:HingeSide;height:number;front:number;panelWidth:number;panelHeight:number;across:number};
@@ -64,7 +65,10 @@ export type DoorHinges={pieceId:string;name:string;code:string;suggested:HingeSi
 export type DrawerRunner={pieceId:string;name:string;code:string;type:RunnerType;lengthMm:number|null;height:number;automatic:number;custom:boolean;frontMm:number;limits:[number,number];
   /** 0.8.66: lo que la caja no cumple, y dónde se atornilla una oculta: altura desde el canto de abajo del lateral. */issues:string[];screwsMm:number|null;bases:RunnerBase[]};
 export type LiftDoor={pieceId:string;name:string;code:string;hinges:number;pistons:PistonSides;at:[number,number]|null;custom:boolean;heightMm:number;codo:HingeElbow|null;codoAuto:HingeElbow|null;issues:string[];/** 0.8.67: lo que pesa y la fuerza que lleva cada pistón. */load:PistonLoad;/** 0.8.70: como en `DoorHinges`. */leftMm:number;bottomMm:number;holes:LiftHoles;parts?:string[]};
-export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];drawers:DrawerRunner[];lifts:LiftDoor[];notes:string[]};
+/** 0.9.3: el tirador y la cerradura de una puerta o un frente, en milímetros desde su costado izquierdo y su canto de abajo, vista de frente.
+ * `holes`: los agujeros del tirador. `drawn`: ya hay uno dibujado como pieza; no se pone otro. */
+export type LeafHandle={pieceId:string;name:string;code:string;leaf:LeafKind;widthMm:number;heightMm:number;leftMm:number;bottomMm:number;handle?:HandleSpot&{place:HandlePlace|undefined;holes:[number,number][];limits:[number,number]};lock?:HandleSpot&{limits:[number,number]};drawn?:true;parts?:string[]};
+export type FurniturePlan={furnitureId:string;furnitureName:string;placements:HardwarePlacement[];doors:DoorHinges[];drawers:DrawerRunner[];lifts:LiftDoor[];/** 0.9.3 */handles:LeafHandle[];notes:string[]};
 
 type Range=[number,number];
 type Ranges={alto:Range;ancho:Range;profundidad:Range};
@@ -105,6 +109,8 @@ export function hingeHeights(bottom:number,top:number,count:number):number[]{
   return Array.from({length:count},(_,i)=>bottom+margin+(count>1?span*i/(count-1):span/2));
 }
 
+/** 0.9.3: «30 x 540»: dónde quedó un tirador, para avisar si después cambia. */
+const spotSpec=({x,y}:{x:number;y:number})=>spec(x,'x',y);
 const spec=(...parts:(string|number)[])=>parts.map(part=>typeof part==='number'?String(round(part,1)).replace('.',','):part).join(' ');
 export const pistonFits=([side,door]:readonly number[],doorMm:number)=>door>=PISTON.edge&&side<=doorMm-PISTON.edge&&side-door>=PISTON.apart&&side-door<=PISTON.longest;
 /** Las puntas del pistón si nadie las cambió; null si la puerta es muy baja. */
@@ -159,13 +165,14 @@ export const doorPosition=(door:Placed,twins:readonly Placed[])=>`a ${plainMm(do
  * Herrajes de un mueble: `rows`, sus filas de Piezas; `sides`, el lado de las bisagras elegido por puerta (si no,
  * el sugerido: del lado del costado más cercano del mueble o, si ahí no hay un lateral o divisor detrás del canto y del
  * otro sí, 0.8.55, del otro). Lo guardado en `f.hingeHoles` (0.8.61: lado y alturas) manda. Sin frente confirmado o sin geometría, no hay nada que colocar.
+ * `handles` (0.9.3): el tirador de la obra; sin esto no se colocan tiradores.
  */
-export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<string,HingeSide>={},roles:HardwareRoles={},nameOf?:(id:string)=>string,setups:HardwareSetups={}):FurniturePlan{
-  const plan:FurniturePlan={furnitureId:f.id,furnitureName:rows[0]?.furnitureName||f.name,placements:[],doors:[],drawers:[],lifts:[],notes:[]};
+export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<string,HingeSide>={},roles:HardwareRoles={},nameOf?:(id:string)=>string,setups:HardwareSetups={},handles?:HandleChoice):FurniturePlan{
+  const plan:FurniturePlan={furnitureId:f.id,furnitureName:rows[0]?.furnitureName||f.name,placements:[],doors:[],drawers:[],lifts:[],handles:[],notes:[]};
   const envelope=furnitureEnvelope(f);
   if(!envelope)return plan;
   const {axes}=envelope,middle=(envelope.min.ancho+envelope.max.ancho)/2;
-  const {lines}=computeHardware({pieces:rows},[f],[],roles,setups,sides);
+  const {lines,fronts:all=[]}=computeHardware({pieces:rows},[f],[],roles,setups,sides,undefined,handles);
   // Piezas físicas con bisagras y con correderas (por nombre o elegidas en Piezas), con su fila del listado.
   const doors=new Map<string,{row:CutlistPiece;parts?:string[]}>(),drawers=new Map<string,{row:CutlistPiece;length:number|null}>();
   for(const line of lines){
@@ -309,6 +316,34 @@ export function planFurniture(f:Furniture,rows:CutlistPiece[],sides:Record<strin
         screw:hidden?round(from+HIDDEN.screwBack,1):null,panelWidth:round(panel.profundidad[1]-panel.profundidad[0],1),panelHeight:round(panel.alto[1]-panel.alto[0],1),across:panel.ancho[0]});
       plan.placements.push({pieceId:id,kind:'runner',side,lengthMm:length,matrix:matrix(x,y,z,point(envelope,r.alto[0]+above,face,type==='hidden'?front-HIDDEN.setback:shift.plane??inner)),...(type==='hidden'?{type}:{}),spec:spec(type,above,...(type==='hidden'?['a',HIDDEN.setback]:[]))});
     }
+  }
+  // 0.9.3: tiradores y cerraduras, sobre la cara de afuera. Igual que `fronts` de hardware_plan.rb.
+  const fronts=new Map<string,{row:CutlistPiece;parts?:string[];handle?:true;lock?:true}>();
+  // Con el tirador de la obra dicho van todas las puertas y frentes, también las que no llevan nada: en la ventana se les puede sumar.
+  for(const source of all)for(const id of source.ids)fronts.set(id,{row:source.piece,parts:source.parts?.[id]});
+  for(const line of lines)if(line.kind==='lock'||(line.kind==='handle'&&handles))for(const source of line.sources)for(const id of source.ids)fronts.set(id,{row:source.piece,parts:source.parts?.[id],...fronts.get(id),[line.kind]:true});
+  for(const [id,{row,parts,...has}] of listed(fronts)){
+    const r=unionRanges((parts||[id]).map(part=>ranges(envelope,f,part)));if(!r)continue;
+    const setup=setupOf(setups,id,parts),name=parts?doorOf(parts):row.name,width=r.ancho[1]-r.ancho[0],height=r.alto[1]-r.alto[0],outer=r.profundidad[1];
+    const kind:LeafKind=drawers.has(id)?'drawer':!doors.has(id)?'sliding':setup.lift?'lift':'door',hinged=plan.doors.find(door=>door.pieceId===id)?.side;
+    // La corrediza se agarra del costado que queda hacia la punta del mueble.
+    const free:HingeSide=kind==='door'?hinged==='left'?'right':'left':(r.ancho[0]+r.ancho[1])/2>middle+1?'right':'left';
+    const leaf:Leaf={kind,width,height,z:r.alto[0],free,hung:hungName(plan.furnitureName)},centers=handles?.centers??0,color=handles?.color??'negro';
+    // Un tirador que ya está dibujado como pieza delante de la puerta no se repite.
+    const drawn=!!has.handle&&f.pieces.some(p=>{
+      if((parts||[id]).includes(p.id)||!handleName(rawName(p.id)))return false;
+      const own=ranges(envelope,f,p.id)!;return Math.min(own.alto[1],r.alto[1])-Math.max(own.alto[0],r.alto[0])>1&&Math.min(own.ancho[1],r.ancho[1])-Math.max(own.ancho[0],r.ancho[0])>1&&own.profundidad[1]>r.profundidad[0]&&own.profundidad[0]<outer+60;
+    });
+    const spot=has.handle&&!drawn?handleSpot(leaf,centers,setup.handle):undefined,lock=has.lock?lockSpot(leaf,setup.lock!,spot?{...spot,centers}:null):undefined;
+    if(drawn)plan.notes.push(`${name} (${plan.furnitureName}): ya tiene un tirador dibujado; no se coloca otro.`);
+    plan.handles.push({pieceId:id,name,code:codeOf(row,id),leaf:kind,widthMm:round(width,1),heightMm:round(height,1),leftMm:round(r.ancho[0]-envelope.min.ancho,1),bottomMm:round(r.alto[0]-envelope.min.alto,1),
+      ...(spot?{handle:{...spot,place:setup.handle,holes:handleHoles(spot,centers),limits:handleLimits(leaf,centers)}}:{}),...(lock?{lock:{...lock,limits:lockLimits(height)}}:{}),...(drawn?{drawn}:{}),...(parts?{parts}:{})});
+    const put=(kind:'handle'|'lock',at:HandleSpot,lengthMm:number|null,more:Partial<HardwarePlacement>)=>{
+      const along=kind==='handle'&&at.vertical?axes.alto:axes.ancho;
+      plan.placements.push({pieceId:id,kind,side:Math.abs(at.x-width/2)<.5?'center':at.x<width/2?'left':'right',lengthMm,matrix:matrix(along,axes.profundidad,along.clone().cross(axes.profundidad),point(envelope,r.alto[0]+at.y,r.ancho[0]+at.x,outer)),...more});
+    };
+    if(spot)put('handle',spot,centers,{type:color,spec:spec(centers,color,spotSpec(spot))});
+    if(lock)put('lock',lock,null,{spec:spec(spotSpec(lock))});
   }
   plan.notes=[...new Set(plan.notes)];
   return plan;

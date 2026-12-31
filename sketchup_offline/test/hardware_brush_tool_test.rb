@@ -113,7 +113,7 @@ class HardwareBrushToolTest < Minitest::Test
     @tool.activate;click(*door);bar('Derecha');click(*door)
     assert_equal({'hinge'=>2},kinds)
     assert_equal ['right'],drawn.map { |item| item.get_attribute(D,'side') }.uniq
-    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto'},@saved.last)
+    assert_equal({'kind'=>'door','side'=>'right','close'=>'common','runner'=>'telescopic','pistons'=>'both','heights'=>'auto','place'=>'auto','color'=>'negro'},@saved.last)
     # Tocar la bisagra dibujada vale por su puerta.
     hinge=drawn.first;box=@model.entities.grep(Sketchup::Group).last
     @tool.onKeyDown(39,0,0,@view)
@@ -183,7 +183,7 @@ class HardwareBrushToolTest < Minitest::Test
     assert_equal 'door',@tool.kind
     @tool.onKeyDown(9,0,0,@view);assert_equal 'drawer',@tool.kind
     refute @tool.onKeyDown(37,0,0,@view),'El lado es solo de las puertas'
-    3.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
+    5.times { @tool.onKeyDown(9,0,0,@view) };assert_equal 'remove',@tool.kind;assert_equal 'remove',@tool.cursor_name
     @tool.onKeyDown(9,0,0,@view);assert_equal 'door',@tool.kind
     @tool.onKeyDown(37,0,0,@view);assert_equal 'left',@tool.hinge_side
     @tool.onKeyDown(37,0,0,@view);assert_equal 'auto',@tool.hinge_side
@@ -195,16 +195,16 @@ class HardwareBrushToolTest < Minitest::Test
 
   def test_the_bar_fits_and_never_paints
     @tool.activate;@tool.draw(@view)
-    assert_equal [*%w[Puerta Cajón Corrediza Pistón Quitar Automático Izquierda Derecha Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].map { |item| item[3] }
+    assert_equal [*%w[Puerta Cajón Corrediza Pistón Tirador Cerradura Quitar Automático Izquierda Derecha Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].map { |item| item[3] }
     narrow=HerrajesView.new(@picker);narrow.define_singleton_method(:vpwidth) { 380 }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
     # Los títulos de los grupos no son botones, y sin lugar se van.
     assert_equal %w[Cierre Altura],@tool.ui_layout(@view)[:bands][:groups].map(&:first)
     rects=@tool.ui_layout(@view)[:items].last(7).map { |item| item[2] };rects.each_cons(2) { |a,b| assert a[2]<=b[0] }
     assert_nil @tool.ui_layout(narrow)[:bands][:groups]
-    bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(5).map { |item| item[3] }
+    bar('Cajón');assert_equal [*%w[Telescópica Oculta Común Suave Automática],'A mano'],@tool.ui_layout(@view)[:items].drop(7).map { |item| item[3] }
     @tool.ui_layout(narrow)[:items].each { |item| assert item[2][0]>=0 && item[2][2]<=380,item[3] }
-    bar('Corrediza');assert_equal 5,@tool.ui_layout(@view)[:items].length,'Sin franja'
+    bar('Corrediza');assert_equal 7,@tool.ui_layout(@view)[:items].length,'Sin franja'
     assert_raises(PlanosSanto::ExportError) { @tool.apply_targets([]) }
     assert_raises(PlanosSanto::ExportError) { @tool.queue({}) }
   end
@@ -327,6 +327,82 @@ class HardwareBrushToolTest < Minitest::Test
     # Quitarla olvida también las partes.
     bar('Quitar');click(@furniture,leaf,parts[2])
     assert_empty drawn;assert_empty roles
+  end
+  # ---- 0.9.3: tirador y cerradura.
+  def spots(kind);drawn.select { |item| item.get_attribute(D,'kind')==kind }.map { |item| item.transformation.to_a[12,3].map { |n| (n*25.4).round(1) } };end
+  def test_a_handle_goes_on_without_touching_the_hinges_and_follows_their_side
+    @tool.activate;click(*door);bar('Tirador');hover(*door)
+    assert_match(/Tirador negro de 128 mm a la derecha/,@events.last['message'])
+    count=starts;click(*door)
+    assert_equal count+1,starts;assert_equal({'hinge'=>2,'handle'=>1},kinds)
+    # Bajo mesada: a 30 del borde y el agujero de arriba a 60.
+    assert_equal [[568.0,-18.0,594.0]],spots('handle');assert_equal({'close'=>'common','handle'=>'auto'},setups[id(*door)])
+    # Otro lado de bisagras: el tirador pasa al otro costado, sin pedirlo.
+    bar('Puerta');bar('Derecha');click(*door)
+    assert_equal({'hinge'=>2,'handle'=>1},kinds);assert_equal [[32.0,-18.0,594.0]],spots('handle')
+    bar('Tirador');bar('Abajo');click(*door)
+    assert_equal({'hinge'=>2,'handle'=>1},kinds);assert_equal [[32.0,-18.0,462.0]],spots('handle');assert_equal 'bottom',setups[id(*door)]['handle']
+    @model.undo!;assert_equal [[32.0,-18.0,594.0]],spots('handle')
+    status=PlanosSanto::HardwareModel.status(@model)[0]
+    assert_equal [1,{id(*door)=>'128 negro 30 x 256'}],status.values_at('handles','handleSpecs')
+  end
+  def test_a_drawer_front_and_an_unnamed_leaf_get_theirs
+    @tool.activate;bar('Tirador');click(*front)
+    assert_equal [[300.0,-18.0,274.0]],spots('handle');assert_equal 'drawer',roles[id(*front)]
+    # Marcada sin herrajes: no se adivina.
+    bar('Quitar');click(*front);bar('Tirador');click(*front)
+    assert_match(/Está marcada sin herrajes/,@events.last['error']);assert_empty drawn
+  end
+  def test_the_handle_of_the_window_and_the_name_of_the_furniture
+    @known={'id'=>id(@furniture),'name'=>'Alacena','hinges'=>{},'withoutHandle'=>[id(*door)]}
+    @tool=build('kind'=>'handle','centers'=>0,'color'=>'aluminio');@tool.activate
+    @model.set_attribute(D,PlanosSanto::HardwareModel::ROLES_KEY,JSON.generate(id(*door)=>'door'))
+    click(*door)
+    assert_equal [[568.0,-18.0,398.0]],spots('handle');item=drawn.find { |row| row.get_attribute(D,'kind')=='handle' }
+    assert_equal [0,'aluminio'],%w[lengthMm type].map { |key| item.get_attribute(D,key) }
+    assert_equal({'handle'=>'auto'},setups[id(*door)],'Puesto a propósito: manda sobre la guía')
+  end
+  def test_a_job_without_handles_says_so
+    @tool=build('kind'=>'handle','centers'=>128,'color'=>'negro','handles'=>false);@tool.activate;click(*door)
+    assert_match(/va sin tiradores/,@events.last['error']);assert_empty drawn
+    # La cerradura no depende de eso.
+    bar('Cerradura');click(*door);assert_equal({'lock'=>1},kinds)
+  end
+  def test_handle_and_lock_heights_by_hand
+    @tool.activate;click(*door);bar('Tirador');bar('A mano')
+    asked=answering(['150,5']) { click(*door) }
+    assert_equal ['256'],asked[0][1];assert_match(/Altura del tirador/,asked[0][2]);assert_equal 150.5,setups[id(*door)]['handle'];assert_equal [488.5],bottoms('handle')
+    answering(['20']) { click(*door) };assert_match(/no sirve: va entre 79 y 301/,@events.last['error'])
+    answering(['']) { click(*door) };assert_equal 'auto',setups[id(*door)]['handle'];assert_equal [594.0],bottoms('handle')
+    bar('Cerradura');click(*door)
+    # Al medio de la puerta choca con el tirador: va corrida.
+    assert_equal({'hinge'=>2,'handle'=>1,'lock'=>1},kinds);assert_equal [338+157.0],bottoms('lock');assert_equal true,setups[id(*door)]['lock']
+    bar('A mano');answering(['60']) { click(*door) }
+    assert_equal [398.0],bottoms('lock');assert_equal 60.0,setups[id(*door)]['lock']
+    # Volver a poner el tirador conserva la altura escrita de la cerradura.
+    bar('Tirador');bar('Abajo');click(*door)
+    assert_equal [398.0],bottoms('lock');assert_equal({'hinge'=>2,'handle'=>1,'lock'=>1},kinds)
+  end
+  def test_remove_on_the_handle_takes_only_the_handle
+    @tool.activate;click(*door);bar('Tirador');click(*door);bar('Cerradura');click(*door);bar('Quitar')
+    on=lambda { |kind| item=drawn.find { |row| row.get_attribute(D,'kind')==kind };box=@model.entities.grep(Sketchup::Group).find { |g| g.get_attribute(D,'role')=='group' };@picker.paths=[[box,item,item.definition.entities.first.definition.entities.first]] }
+    on.call('handle');@tool.onMouseMove(0,600,500,@view);assert_match(/Quitar 1 tirador\b/,@events.last['message'])
+    @tool.onLButtonDown(0,600,500,@view)
+    assert_equal({'hinge'=>2,'lock'=>1},kinds);assert_equal({'close'=>'common','handle'=>'none','lock'=>true},setups[id(*door)]);assert_equal({id(*door)=>'door'},roles)
+    on.call('lock');@tool.onLButtonDown(0,600,500,@view)
+    assert_equal({'hinge'=>2},kinds);assert_equal({'close'=>'common','handle'=>'none'},setups[id(*door)])
+    click(*door);assert_empty drawn
+  end
+  def test_a_drawn_handle_is_not_repeated
+    piece(@furniture.entities,'Tirador barra',[12,30,160],[560,-48,500]);@tool.activate;bar('Tirador');click(*door)
+    assert_match(/Ya tiene un tirador dibujado/,@events.last['error']);assert_empty drawn
+  end
+  def test_narrow_views_wrap_the_tabs_in_two_rows
+    @tool.activate;narrow=HerrajesView.new(@picker);narrow.define_singleton_method(:vpwidth) { 420 }
+    layout=@tool.ui_layout(narrow);tabs=layout[:items].first(7).map { |item| item[2] }
+    assert_equal 2,tabs.map { |rect| rect[1] }.uniq.length;assert_equal tabs.map { |rect| rect[3] }.max,layout[:bands][:top][3]
+    assert(tabs.all? { |rect| rect[0]>=0 && rect[2]<=420 });assert_equal [layout[:bands][:top][3]],[layout[:bands][:sub][1]]
+    assert_equal 1,@tool.ui_layout(@view)[:items].first(7).map { |item| item[2][1] }.uniq.length
   end
   # Al abrir un grupo SketchUp informa sus vértices en otras coordenadas: lo medido antes ya no vale.
   def test_opening_a_group_measures_again
