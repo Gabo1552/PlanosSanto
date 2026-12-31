@@ -88,13 +88,14 @@ test('ventana de pintar: toma el tamaño de SketchUp y lo cambia desde «···�
  const item=(id:string)=>({id,name:`Placa ${id}`,kind:'sheet',approved:true,sku:'',supplier:'',favorite:false,thicknessMm:18,widthMm:1200,lengthMm:2400,grain:false,compatibleIds:[],price:null,sourceHash:'0'.repeat(64),updatedAt:'2026-10-20',observed:{}});
  const tool={active:false,mode:'sheet',queuedCount:0};
  await page.exposeFunction('pintarRequest',(raw:string)=>{const {id,action,data}=JSON.parse(raw);calls.push({action,data});
-  const result=action==='diagnostic'?{extensionVersion:release.version}:action==='palette_ready'?{ready:true,intent:{action:'paint'},toolState:tool,textZoom:125}:action==='smart_palette_load'?{catalog:{schema:1,revision:1,items:['a','b'].map(item)},visuals:{materials:[]},thumbnails:{},settings:{},toolState:tool}:action==='smart_tool_status'?{toolState:tool}:action==='text_zoom'?{percent:data.percent}:{};
+  const result=action==='diagnostic'?{extensionVersion:release.version}:action==='palette_ready'?{ready:true,intent:{action:'paint'},toolState:tool,textZoom:125}:action==='smart_palette_load'?{catalog:{schema:1,revision:1,items:['a','b'].map(item)},visuals:{materials:['a','b'].map(id=>({id,designReady:true,name:`Placa ${id}`,hasTexture:false,color:[180,140,90],binding:{uuid:`${id}-u`,catalogId:id,kind:'sheet'},issues:[]}))},thumbnails:{},settings:{},toolState:tool}:action==='smart_tool_status'?{toolState:tool}:action==='text_zoom'?{percent:data.percent}:{};
   return {version:1,id,result,error:null};});
  await page.addInitScript({content:'window.sketchup={request(raw){window.pintarRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  await page.route('https://pintar.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
  await page.context().setOffline(true);await page.setViewportSize({width:850,height:400});await page.goto('https://pintar.test/palette.html');
  await expect(page.getByRole('button',{name:'Pintar pieza',exact:true})).toBeEnabled();await expect.poll(()=>page.evaluate(()=>document.documentElement.style.zoom)).toBe('1.25');
  await page.screenshot({path:info.outputPath('pintar-125.png')});
+ await expect(page.getByRole('button',{name:/^Sin material/})).toBeInViewport({ratio:1});
  await page.locator('.immediate-more summary').click();await percent(page,125);await bigger(page).click();await percent(page,140);await page.screenshot({path:info.outputPath('pintar-140-menu.png')});
  expect(calls.filter(call=>call.action==='text_zoom').map(call=>call.data)).toEqual([{percent:140}]);
  const menu=(await page.locator('.immediate-menu').boundingBox())!;expect(menu.x).toBeGreaterThanOrEqual(0);expect(menu.y+menu.height).toBeLessThanOrEqual(400);

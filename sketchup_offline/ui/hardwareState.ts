@@ -9,11 +9,13 @@ import {PART_OF,activeCatalog,hardwareRole,type HardwareCatalogItem,type Hardwar
 import type {HardwarePlacement,HingeSide} from './hardwarePlacement';
 import type {A4HardwareSource} from './a4Hardware';
 import {AMOUNTS_CHANGED,savedAmounts,type Amounts} from './amounts';
+import {ledsIn,validLeds,type LedRun} from './led';
+export {validLeds};
 
 /** Un pedido de colocar: todo lo de ese mueble. */
 export type PlaceRequest={id:string;placements:HardwarePlacement[]};
 /** Herrajes dibujados en el modelo, por mueble (HardwareModel.status en Ruby). `orphan` (0.8.55): ese mueble ya no está. */
-export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.66: codo con que se dibujaron las bisagras de cada puerta, si no es 0. */codos?:Record<string,number>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;orphan?:boolean};
+export type HardwareStatus={furnitureId:string;furnitureName:string;hinges:number;runners:number;/** 0.8.63: rieles de puertas corredizas, solo si hay. */rails?:number;/** 0.8.65: pistones, y con qué tipo y altura se dibujó cada cajón y cada pistón ('' antes de esta versión). */pistons?:number;specs?:Record<string,string>;sides:Record<string,HingeSide>;/** 0.8.66: codo con que se dibujaron las bisagras de cada puerta, si no es 0. */codos?:Record<string,number>;/** 0.8.61: altura de cada bisagra dibujada, desde el canto de abajo de su puerta. */heights?:Record<string,number[]>;/** 0.9.3: los tramos de LED puestos con la herramienta Herrajes, solo si hay. */leds?:LedRun[];orphan?:boolean};
 export type HardwareStatusReply={status:HardwareStatus[];roles:HardwareRoles;setups?:HardwareSetups};
 /** 0.8.65: lo que cambia por pieza; null saca ese dato (vuelve lo automático o «sin definir»). */
 export type SetupChanges=Record<string,{[K in keyof HardwareSetup]?:HardwareSetup[K]|null}>;
@@ -33,6 +35,8 @@ export const defaultPlaceHardware=(furniture:PlaceRequest[])=>request<{placed:nu
 export const defaultStartPick=()=>request<unknown>('hardware_pick_start');
 export const defaultStopPick=()=>request<unknown>('smart_tool_stop');
 export const defaultRemoveHardware=(furnitureIds:string[])=>request<{removed:number;status:HardwareStatus[]}>('hardware_remove',{furnitureIds});
+/** 0.9.3: saca solo el LED de esas piezas (una operación); los demás herrajes quedan. */
+export const defaultRemoveLed=(pieceIds:string[])=>request<{removed:number;status:HardwareStatus[]}>('hardware_led_remove',{pieceIds});
 // Las fichas archivadas se guardan aparte (`material_extras`) y `catalog_load` las trae: se sacan antes de emparejar.
 export const defaultLoadCatalog=async()=>{
   const [library,extras]=await Promise.all([request<{catalog?:{items?:HardwareCatalogItem[]}}>('catalog_load'),request<{archivedIds?:unknown}>('material_extras').catch(()=>undefined)]);
@@ -45,8 +49,8 @@ export function placedIn(status:readonly HardwareStatus[],furnitureId:string):Ha
   const rows=status.filter(row=>row.furnitureId===furnitureId||row.furnitureId.startsWith(`${furnitureId}/`));
   if(rows.length<2&&rows[0]?.furnitureId===furnitureId)return rows[0];
   if(!rows.length)return undefined;
-  const sum=(key:'hinges'|'runners'|'rails'|'pistons')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails'),pistons=sum('pistons');
-  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),codos:Object.assign({},...rows.map(row=>row.codos)),heights:Object.assign({},...rows.map(row=>row.heights))};
+  const sum=(key:'hinges'|'runners'|'rails'|'pistons')=>rows.reduce((total,row)=>total+(row[key]||0),0),rails=sum('rails'),pistons=sum('pistons'),leds=ledsIn(rows);
+  return {furnitureId,furnitureName:rows[0].furnitureName,hinges:sum('hinges'),runners:sum('runners'),...(rails?{rails}:{}),...(pistons?{pistons}:{}),...(leds.length?{leds}:{}),specs:Object.assign({},...rows.map(row=>row.specs)),sides:Object.assign({},...rows.map(row=>row.sides)),codos:Object.assign({},...rows.map(row=>row.codos)),heights:Object.assign({},...rows.map(row=>row.heights))};
 }
 
 /** La pieza lleva herrajes: elegida como puerta o frente de cajón o, sin elección, por su nombre. */
@@ -99,7 +103,7 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
   const setSides=useCallback((update:SetStateAction<Record<string,HingeSide>>)=>setSidesState(old=>{const next=typeof update==='function'?update(old):update;sessionSides=next;return next;}),[]);
   // Lo elegido se lee con cada listado: hasta tenerlo, lo que depende de los herrajes (CSV, paquete, colocar) espera.
   const [rolesState,setRolesState]=useState<{ready:boolean;error:string}>({ready:false,error:''});
-  const needsHardware=!!data&&hasHardware(data.pieces,roles,furniture);
+  const needsHardware=!!data&&(hasHardware(data.pieces,roles,furniture)||ledsIn(placed).length>0);
   const catalogNeeded=needsHardware||wantCatalog;
   useEffect(()=>{
     if(!data||!catalogNeeded)return;
@@ -135,8 +139,8 @@ export function useHardwareState(data:CutlistData|undefined,{hardwareStatus,load
  * Nunca falla. */
 export async function loadA4Hardware(hardwareStatus:()=>Promise<HardwareStatusReply>=defaultHardwareStatus,loadCatalog:()=>Promise<HardwareCatalogItem[]>=defaultLoadCatalog):Promise<A4HardwareSource>{
   // El lado dibujado y, sobre ese, el elegido en esta sesión: los mismos que usa Herrajes.
-  const [{roles,setups,sides},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{},sides:{...drawnSides(reply.status),...sessionSides}}),()=>({roles:{},setups:{},sides:{...sessionSides}})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
-  return {roles,catalog,setups,sides,amounts:savedAmounts()};
+  const [{roles,setups,sides,leds},catalog]=await Promise.all([hardwareStatus().then(reply=>({roles:reply.roles,setups:reply.setups||{},sides:{...drawnSides(reply.status),...sessionSides},leds:ledsIn(reply.status)}),()=>({roles:{},setups:{},sides:{...sessionSides},leds:[] as LedRun[]})),loadCatalog().catch(()=>[] as HardwareCatalogItem[])]);
+  return {roles,catalog,setups,sides,...(leds.length?{leds}:{}),amounts:savedAmounts()};
 }
 /** Lo mismo para la vista previa de la hoja: se lee al mostrarla y otra vez si Deshacer o Rehacer cambian lo elegido. */
 export function useA4Hardware(active:boolean,load:()=>Promise<A4HardwareSource>=loadA4Hardware){

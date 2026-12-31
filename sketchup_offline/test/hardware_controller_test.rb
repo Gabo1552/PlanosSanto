@@ -149,4 +149,13 @@ class HardwareControllerTest < Minitest::Test
     @controller.instance_variable_set(:@photo_preview_active,false);@controller.instance_variable_set(:@busy,true)
     assert_match(/operación actual/,@controller.hardware_block_reason)
   end
+
+  # 0.9.3: la ventana saca el LED de una pieza; sin LED no abre ninguna operación.
+  def test_the_window_removes_the_led_of_a_piece
+    assert_raises(PlanosSanto::ExportError) { dispatch('hardware_led_remove','pieceIds'=>['1/11']) }
+    dispatch('scan');dispatch('generate','ids'=>%w[1 2]);before=@model.operations.length
+    assert_equal({'removed'=>0,'status'=>[]},dispatch('hardware_led_remove','pieceIds'=>['1/11']))
+    assert_equal before,@model.operations.length
+    assert_match(/Elegí piezas/,assert_raises(PlanosSanto::ExportError) { dispatch('hardware_led_remove',{}) }.message)
+  end
 end

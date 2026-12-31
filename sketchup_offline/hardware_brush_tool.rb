@@ -10,7 +10,7 @@ module PlanosSanto
   # es UNA operación (Ctrl+Z); volver a tocar la pieza la rehace y «Quitar» los saca. Dónde va cada herraje lo calcula
   # HardwarePlan y lo dibuja HardwareModel. Probado con dobles de la API: se valida en SketchUp real.
   class HardwareBrushTool < SmartPaintTool
-    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['piston','Pistón'],['remove','Quitar']].freeze
+    KIND_TABS=[['door','Puerta'],['drawer','Cajón'],['sliding','Corrediza'],['piston','Pistón'],['led','LED'],['remove','Quitar']].freeze
     KIND_NAMES=KIND_TABS.to_h.freeze
     SIDE_OPTIONS=[['auto','Automático'],['left','Izquierda'],['right','Derecha']].freeze
     # 0.8.65: lo que se elige en la franja de abajo. Las claves llevan delante de qué opción son.
@@ -20,17 +20,22 @@ module PlanosSanto
     # 0.9.3: la guía de un hueco de corredizas.
     RAIL_OPTIONS=[['rail:closet','Placard'],['rail:office','Oficina']].freeze
     HEIGHT_OPTIONS=[['heights:auto','Automática'],['heights:hand','A mano']].freeze
-    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand],'rail'=>HardwarePlan::RAIL_TYPES.keys}.freeze
+    # 0.9.3 · LED: en qué cara de la pieza y cerca de qué borde.
+    LED_OPTIONS=[['led:bottom','Abajo'],['led:top','Arriba']].freeze
+    LED_EDGE_OPTIONS=[['ledEdge:front','Adelante'],['ledEdge:back','Atrás']].freeze
+    CHOICES={'close'=>%w[common soft],'runner'=>%w[telescopic hidden],'pistons'=>HardwarePlan::PISTONS,'heights'=>%w[auto hand],'rail'=>HardwarePlan::RAIL_TYPES.keys,'led'=>%w[bottom top],'ledEdge'=>%w[front back]}.freeze
     HINTS={'rail:closet'=>'Guía de placard: 30 mm de alto.','rail:office'=>'Guía de oficina: 26,5 mm de alto.',
            'close:common'=>'Cierre común, sin freno. Queda anotado para la compra.','close:soft'=>'Cierre suave, con freno. Queda anotado para la compra.',
            'runner:telescopic'=>'Telescópica: al costado de la caja.','runner:hidden'=>'Oculta: debajo de la caja, con las medidas de la Häfele Dynapro.',
            'pistons:both'=>'Un pistón de cada lado.','pistons:left'=>'Un solo pistón, a la izquierda.','pistons:right'=>'Un solo pistón, a la derecha.',
-           'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.'}.freeze
+           'heights:auto'=>'Altura automática; si la pieza tiene una escrita, la conserva.','heights:hand'=>'A mano: al tocar la pieza pregunta la altura.',
+           'led:bottom'=>'En la cara de abajo de la pieza.','led:top'=>'En la cara de arriba de la pieza.','ledEdge:front'=>"A #{HardwarePlan::LED[:margin]} mm del borde de adelante.",'ledEdge:back'=>"A #{HardwarePlan::LED[:margin]} mm del borde de atrás."}.freeze
     TOUCH={'door'=>'Tocá una puerta: le pone las bisagras según su alto.',
            'drawer'=>'Tocá el frente de un cajón: le pone el par de correderas que entra.',
            'sliding'=>'Tocá una puerta corrediza: pone el riel del techo y el del piso, de lateral a lateral.',
            'piston'=>'Tocá una puerta que abre hacia arriba: le pone los pistones y las bisagras arriba.',
-           'remove'=>'Tocá una puerta o un frente para sacarle los herrajes.'}.freeze
+           'led'=>'Tocá un estante, un techo o un piso: le pone un perfil LED de todo su ancho.',
+           'remove'=>'Tocá una puerta, un frente o una pieza con LED para sacarle los herrajes.'}.freeze
     NOTHING='No tiene herrajes.'
     GONE='La pieza ya no existe; apuntala de nuevo.'
     LOCKED='La pieza o un contenedor está bloqueado.'
@@ -74,6 +79,7 @@ module PlanosSanto
       when 'drawer' then {label:'Tipo',items:RUNNER_OPTIONS+[[nil,'Cierre']]+CLOSE_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'piston' then {label:'Pistones',items:PISTON_OPTIONS+[[nil,'Altura']]+HEIGHT_OPTIONS}
       when 'sliding' then {label:'Guía',items:RAIL_OPTIONS}
+      when 'led' then {label:'Cara',items:LED_OPTIONS+[[nil,'Borde']]+LED_EDGE_OPTIONS}
       end
     end
     def ui_layout(view)
@@ -155,7 +161,7 @@ module PlanosSanto
       result=begin
         raise ExportError,GONE unless target['_instances'].all? { |entity| HardwareModel.live?(entity) }
         raise ExportError,LOCKED if target['_instances'].any? { |entity| entity.respond_to?(:locked?) && entity.locked? }
-        @kind=='remove' ? removal(target) : placement(target,view)
+        @kind=='remove' ? removal(target) : @kind=='led' ? lighting(target,view) : placement(target,view)
       rescue ExportError=>error
         {error:error.message}
       end
@@ -168,6 +174,13 @@ module PlanosSanto
                               setups:HardwareModel.setups(@model),choice:{'close'=>@choice['close'],'runner'=>@choice['runner'],'pistons'=>@choice['pistons'],'rail'=>@choice['rail']}.merge(@typed || {}))
       name=(known && known['name']) || name_of(target['_instances'],plan[:furniture])
       plan.merge(name:name,placed:(drawn(plan[:parts])+rails_drawn(plan[:replaces] || [])).uniq.length)
+    end
+    # 0.9.3 · LED en la pieza tocada.
+    def lighting(target,view)
+      known=furniture_of(target['pieceId'])
+      plan=HardwarePlan.led(target['pieceId'],boxes_around(target),side:@choice['led'],edge:@choice['ledEdge'],furniture:known && known['id'],facing:facing(view))
+      plan.merge(name:(known && known['name']) || name_of(target['_instances'],plan[:furniture]),
+                 placed:drawn(plan[:parts]).count { |item| HardwareModel.led?(item) && item.get_attribute(HardwareModel::DICTIONARY,'side')==@choice['led'] })
     end
     def furniture_of(piece_id)
       found=@furniture_for && @furniture_for.call(piece_id)
@@ -189,6 +202,8 @@ module PlanosSanto
       if (leaves=railed_leaves(target,parts,roles)).any? then parts=(parts+leaves).uniq end
       items=drawn(parts)
       named=@boxes_names.values_at(*parts).any? { |name| HardwarePlan.plain(name).match?(HardwarePlan::NAMED) }
+      # 0.9.3: sacarle solo el LED no dice nada de sus otros herrajes.
+      return {parts:parts,text:"Quitar #{drawn_text(items)}",items:items,led:true} if !items.empty? && items.all? { |item| HardwareModel.led?(item) }
       change=parts.map { |id| [id,named ? 'none' : nil] }.to_h.reject { |id,role| roles[id]==role }
       return {neutral:NOTHING,parts:parts} if items.empty? && change.empty?
       {parts:parts,roles:change,text:items.empty? ? 'Marcarla sin herrajes' : "Quitar #{drawn_text(items)}",items:items}
@@ -215,9 +230,9 @@ module PlanosSanto
     end
     def drawn_text(items)
       count=items.group_by { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind') }.transform_values(&:length)
-      [['hinge','bisagra'],['runner','corredera'],['rail','riel'],['piston','pistón']].filter_map do |kind,word|
+      [['hinge','bisagra'],['runner','corredera'],['rail','riel'],['piston','pistón'],['led','tramo de LED']].filter_map do |kind,word|
         n=count[kind];next unless n
-        "#{n} #{n==1 ? word : {'rail'=>'rieles','piston'=>'pistones'}[kind] || "#{word}s"}"
+        "#{n} #{n==1 ? word : {'rail'=>'rieles','piston'=>'pistones','led'=>'tramos de LED'}[kind] || "#{word}s"}"
       end.join(' y ')
     end
 
@@ -406,6 +421,10 @@ module PlanosSanto
       invalidate(view)
     end
     def put_on(plan)
+      if plan[:kind]=='led'
+        HardwareModel.light(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],piece:plan[:lead])
+        return "Listo: #{plan[:text]}. Tocá otra; Ctrl+Z deshace."
+      end
       # La puerta se cuenta una vez, por su pieza más alta; las otras quedan como parte de ella y la ventana la mide entera.
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
                           roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>@kind=='piston' ? 'door' : @kind),
@@ -419,6 +438,10 @@ module PlanosSanto
       {lead=>own.merge(plan[:setup])}
     end
     def take_off(plan)
+      if plan[:led]
+        HardwareModel.unlight(@model,plan[:parts])
+        return 'LED quitado. Ctrl+Z deshace.'
+      end
       removed=HardwareModel.unbrush(@model,parts:plan[:parts],roles:plan[:roles])
       removed.zero? ? 'Queda sin herrajes. Ctrl+Z deshace.' : 'Herrajes quitados. Ctrl+Z deshace.'
     end

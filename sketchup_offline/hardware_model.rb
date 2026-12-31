@@ -14,10 +14,10 @@ module PlanosSanto
     VERSION = 1
     MM = 1 / 25.4
     MAX_PLACEMENTS = 400
-    KINDS = %w[hinge runner rail piston].freeze
+    KINDS = %w[hinge runner rail piston led].freeze
     # 0.8.63: un riel de puerta corrediza va arriba o abajo de la hoja; lo demás, a la izquierda o a la derecha.
     # 0.8.65: las bisagras de una rebatible van arriba.
-    SIDES = { 'hinge' => %w[left right top], 'runner' => %w[left right], 'rail' => %w[top bottom], 'piston' => %w[left right] }.freeze
+    SIDES = { 'hinge' => %w[left right top], 'runner' => %w[left right], 'rail' => %w[top bottom], 'piston' => %w[left right], 'led' => %w[bottom top] }.freeze
     # Medidas de las formas, en mm, en los ejes locales que manda la UI (ver hardwarePlacement.ts).
     HINGE_CUP = { center: [22.0, 0.0, 0.0], radius: 17.5, depth: 12.0 }.freeze
     # 0.8.66: dónde queda la cara de adentro del lateral según el codo: ahí apoya la base.
@@ -33,6 +33,8 @@ module PlanosSanto
     # 0.9.3: el alto sale del tipo de guía (HardwarePlan::RAIL_TYPES) y el ancho, de las hojas que corren en el hueco; esto es lo de antes.
     RAIL = { half: 9.0, height: 10.0 }.freeze
     RAIL_WIDTHS = (5..400).freeze
+    # 0.9.3 · Perfil LED: un esquema de 17 × 8 mm. `half`, desde el eje; el difusor va arriba del aluminio, más angosto.
+    LED = { half: 8.5, height: 8.0, body: 6.0, cover: 6.5 }.freeze
     RAIL_MIN = 100
     RAIL_MAX = 6000
     # 0.8.39: lo elegido en Piezas por pieza física (puerta, frente de cajón o ninguno), en un atributo del modelo.
@@ -103,6 +105,8 @@ module PlanosSanto
           row['runners'] += 1 if kind == 'runner'
           row['rails'] = row['rails'].to_i + 1 if kind == 'rail'
           row['pistons'] = row['pistons'].to_i + 1 if kind == 'piston'
+          # 0.9.3: cada tramo de LED, con su pieza, su cara y su largo: la ventana hace la compra con esto.
+          (row['leds'] ||= []) << { 'pieceId' => item.get_attribute(DICTIONARY, 'pieceId'), 'side' => item.get_attribute(DICTIONARY, 'side'), 'lengthMm' => item.get_attribute(DICTIONARY, 'lengthMm') } if kind == 'led'
           # 0.8.65: con qué tipo y a qué altura se dibujó, para avisar si después cambia. '' en lo dibujado antes.
           (row['specs'] ||= {})[item.get_attribute(DICTIONARY, 'pieceId')] = item.get_attribute(DICTIONARY, 'spec').to_s if %w[runner piston rail].include?(kind)
           # 0.8.66: el codo con que se dibujó, si no es 0.
@@ -159,11 +163,12 @@ module PlanosSanto
           # 0.8.63: colocar todo saca lo que la herramienta Herrajes haya puesto en las mismas piezas bajo otro grupo contenedor.
           # 0.9.3: también los rieles, que ahora calcula la ventana; si no mandó ninguno, los dibujados quedan.
           rails = entry[:placements].any? { |placement| placement['kind'] == 'rail' }
-          keep = ->(item) { !rails && keep_rail?(item, chosen, entry[:sliding]) }
+          # Los LED los pone la herramienta: se quedan mientras esté su pieza.
+          keep = ->(item) { led?(item) ? entry[:pieces].include?(item.get_attribute(DICTIONARY, 'pieceId')) : !rails && keep_rail?(item, chosen, entry[:sliding]) }
           before = groups(model).select { |group| group.get_attribute(DICTIONARY, 'furnitureId') == entry[:id] }
           others = groups(model) - before
           erase_items(of_pieces(entry[:pieces], others).reject(&keep), others) unless entry[:only]
-          replaced = entry[:only] ? of_pieces(entry[:only], before) : []
+          replaced = entry[:only] ? of_pieces(entry[:only], before).reject { |item| led?(item) } : []
           before.each { |group| clear(group, keep: items(group).select(&keep)) } unless entry[:only]
           next if entry[:placements].empty?
           group = (entry[:only] && before.find { |found| in_place?(model, found) }) || add_group(model, layer, entry)
@@ -188,7 +193,7 @@ module PlanosSanto
       operation(model, 'Herrajes de una pieza') do
         layer = tag(model)
         found = groups(model)
-        replaced = (of_pieces(parts, found) + rails_of(rails, found)).uniq
+        replaced = (of_pieces(parts, found).reject { |item| led?(item) } + rails_of(rails, found)).uniq
         group = found.find { |item| item.get_attribute(DICTIONARY, 'furnitureId') == id && in_place?(model, item) } || add_group(model, layer, id: id, name: name.to_s[0, 80])
         placements.each { |placement| add_item(model, group, layer, placement) }
         erase_items(replaced, found - [group])
@@ -196,6 +201,36 @@ module PlanosSanto
         model.set_attribute(DICTIONARY, SETUPS_KEY, JSON.generate(kept)) if kept
       end
       placements.length
+    end
+
+    # 0.9.3 · Los tramos de LED de una cara de UNA pieza, en una sola operación. Reemplaza los de esa cara; lo demás no se toca.
+    def light(model, id:, name:, placements:, piece:)
+      raise ExportError, 'Ahí no entra un perfil LED.' if placements.empty?
+      placements.each { |placement| check_placement!(placement, [piece]) }
+      raise ExportError, 'Lista de herrajes inválida.' unless placements.all? { |placement| placement['kind'] == 'led' }
+      sides = placements.map { |placement| placement['side'] }
+      operation(model, 'Perfil LED') do
+        layer = tag(model)
+        found = groups(model)
+        replaced = of_pieces([piece], found).select { |item| led?(item) && sides.include?(item.get_attribute(DICTIONARY, 'side')) }
+        group = found.find { |item| item.get_attribute(DICTIONARY, 'furnitureId') == id && in_place?(model, item) } || add_group(model, layer, id: id, name: name.to_s[0, 80])
+        placements.each { |placement| add_item(model, group, layer, placement) }
+        erase_items(replaced, found - [group])
+      end
+      placements.length
+    end
+
+    # La ventana saca el LED de esas piezas; los demás herrajes quedan. Sin nada que quitar no abre operación.
+    def unlight(model, pieces)
+      raise ExportError, 'Elegí piezas.' unless pieces.is_a?(Array) && !pieces.empty? && pieces.length <= MAX_ROLES && pieces.all? { |id| id.is_a?(String) }
+      owners = groups(model)
+      found = of_pieces(pieces, owners).select { |item| led?(item) }
+      operation(model, 'Quitar LED') { erase_items(found, owners) } unless found.empty?
+      { 'removed' => found.length, 'status' => status(model) }
+    end
+
+    def led?(item)
+      item.get_attribute(DICTIONARY, 'kind') == 'led'
     end
 
     # Saca los herrajes dibujados de esas piezas y deja dicho qué son ahora (`roles`; nil: decide el nombre).
@@ -412,6 +447,8 @@ module PlanosSanto
         raise ExportError, 'Largo de corredera inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(100, 1000)
       elsif placement['kind'] == 'rail'
         raise ExportError, 'Largo de riel inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(RAIL_MIN, RAIL_MAX)
+      elsif placement['kind'] == 'led'
+        raise ExportError, 'Largo de perfil LED inválido.' unless length.is_a?(Numeric) && length.finite? && length.between?(RAIL_MIN, RAIL_MAX)
       elsif placement['kind'] == 'piston'
         raise ExportError, 'Largo de pistón inválido.' unless length.is_a?(Numeric) && length.finite? && PISTON_LENGTHS.cover?(length)
       else
@@ -450,7 +487,7 @@ module PlanosSanto
       key = "rail-#{type}-#{[length, width || RAIL[:half] * 2].map { |n| n.to_f.round(1) }.join('x')}" if kind == 'rail' && type
       found = model.definitions.find { |item| item.respond_to?(:get_attribute) && item.get_attribute(DICTIONARY, 'definition') == key && item.get_attribute(DICTIONARY, 'version') == VERSION }
       return found if found
-      name = { 'rail' => 'Riel', 'piston' => 'Pistón' }.fetch(kind, type == 'hidden' ? 'Corredera oculta' : 'Corredera')
+      name = { 'rail' => 'Riel', 'piston' => 'Pistón', 'led' => 'Perfil LED' }.fetch(kind, type == 'hidden' ? 'Corredera oculta' : 'Corredera')
       created = model.definitions.add(codo ? "Planos Santo · Bisagra codo #{codo}" : "Planos Santo · #{name} #{"#{HardwarePlan::RAIL_TYPES[type][:name]} " if kind == 'rail' && type}#{length.round} mm")
       created.set_attribute(DICTIONARY, 'definition', key)
       created.set_attribute(DICTIONARY, 'version', VERSION)
@@ -474,6 +511,9 @@ module PlanosSanto
       if kind == 'piston'
         joint = length * PISTON[:part]
         return [[PISTON[:body], 0.0, joint], [PISTON[:rod], joint, length.to_f]].map { |half, from, to| [[from, -half, -half], [to, half, half]] }
+      end
+      if kind == 'led'
+        return [[LED[:half], 0.0, LED[:body]], [LED[:cover], LED[:body], LED[:height]]].map { |half, from, to| [[0.0, -half, from], [length.to_f, half, to]] }
       end
       shape = kind == 'rail' ? RAIL : type == 'hidden' ? HIDDEN_RUNNER : RUNNER
       shape = { half: (width || RAIL[:half] * 2) / 2.0, height: HardwarePlan::RAIL_TYPES[type][:height] } if kind == 'rail' && type

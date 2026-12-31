@@ -57,6 +57,26 @@ module PlanosSanto
       item=@catalog.suggested_item(name,preset['kind'],preset['values'],'preset',{'source'=>'preset','presetId'=>preset['id']},preset_id:preset['id'])
       save_catalog(current['items']+[item],revision)
     end
+    # 0.9.3 · «Cargar herrajes sugeridos»: las fichas elegidas (los datos y su fuente están en ui/suggestedHardware.ts), sin precio, en una
+    # sola escritura. La que ya está por nombre, o por código entre los herrajes, se saltea.
+    def add_hardware(rows,revision)
+      raise ExportError,'Elegí qué herrajes cargar.' unless rows.is_a?(Array) && !rows.empty? && rows.length<=200
+      current=@catalog.read
+      raise ExportError,'La biblioteca cambió en otra ventana: volvé a abrirla y repetí la carga de herrajes.' unless current['revision']==revision
+      same=lambda { |value| value.to_s.unicode_normalize(:nfc).strip.downcase }
+      names=current['items'].map { |item| same.call(item['name']) };codes=current['items'].select { |item| item['kind']=='hardware' }.map { |item| same.call(item['sku']) }
+      added=rows.filter_map do |row|
+        length=row.is_a?(Hash) ? row['lengthMm'] : nil
+        raise ExportError,'Lista de herrajes sugeridos inválida.' unless row.is_a?(Hash) && row['name'].is_a?(String) && !row['name'].strip.empty? &&
+          [row['sku'],row['notes']].all? { |value| value.nil? || value.is_a?(String) } && (length.nil? || (length.is_a?(Numeric) && length>0 && length<=100_000))
+        name=same.call(row['name']);code=same.call(row['sku'])
+        next if names.include?(name) || (!code.empty? && codes.include?(code))
+        names << name;codes << code
+        @catalog.new_item(row['name'],'hardware',{'source'=>'suggested','record'=>SecureRandom.uuid}).merge('sku'=>row['sku'].to_s.strip,'lengthMm'=>length,'notes'=>row['notes'].to_s)
+      end
+      return {'catalog'=>current,'conflicts'=>@catalog.conflicts(current),'added'=>0} if added.empty?
+      save_catalog(current['items']+added,revision).merge('added'=>added.length)
+    end
     def add_variant(base_id,thickness,revision,name: nil)
       current=@catalog.read
       raise ExportError,'La biblioteca cambió en otra ventana: volvé a abrirla y repetí la variante.' unless current['revision']==revision

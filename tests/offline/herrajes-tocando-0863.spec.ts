@@ -38,7 +38,7 @@ const send=(page:Page,name:string,detail:unknown)=>page.evaluate(([event,value])
 
 test('prende la herramienta, muestra lo que puso y la apaga',async({page},info)=>{
  await boot(page,info.outputDir);await rail(page,'Herrajes').click();
- const view=page.locator('section.hardware'),toggle=view.getByRole('button',{name:'Poner tocando',exact:true}),hint=view.getByText('elegí Puerta, Cajón, Corrediza o Pistón arriba en la vista');
+ const view=page.locator('section.hardware'),toggle=view.getByRole('button',{name:'Poner tocando',exact:true}),hint=view.getByText('elegí Puerta, Cajón, Corrediza, Pistón o LED arriba en la vista');
  await expect(toggle).toHaveAttribute('aria-pressed','false');await expect(hint).toHaveCount(0);
  await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');await expect(hint).toBeVisible();
  // Un clic en SketchUp: bisagras en la puerta y rieles en el tablero elegido como corrediza.
