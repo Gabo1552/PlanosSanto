@@ -197,7 +197,8 @@ test('0.8.51: un solo botón oscuro, el que sigue: «Pintar» en pausa, «+ Mate
 });
 test('0.8.51: sin materiales hay un solo cartel y no ofrece elegir lo que no existe',async({page},info)=>{
  await boot(page,info.outputDir,{rows:[],project:[]});
- await expect(library(page)).toHaveText('No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».');
+ // 0.9.3: «Sin material» no pide ninguna ficha: se puede despintar igual.
+ await expect(library(page).getByRole('button')).toHaveText([/^Sin material/]);await expect(library(page).getByRole('paragraph')).toHaveText('No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».');
  await expect(page.getByText(/Eleg[íi]|pulsá Pintar/)).toHaveCount(0);await expect(current(page)).toHaveCount(0);await expect(page.getByRole('group',{name:'Alcance del clic'})).toHaveCount(0);
  await expect.poll(()=>dark(page)).toEqual(['+ Material']);await page.screenshot({path:info.outputPath('vacia.png')});
 });

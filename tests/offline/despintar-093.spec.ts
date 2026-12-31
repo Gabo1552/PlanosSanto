@@ -21,7 +21,7 @@ async function boot(page:Page,folder:string,props:Record<string,unknown>={},acti
  await page.exposeFunction('immediateRequest',(raw:string)=>{
   const message=JSON.parse(raw),{action,data}=message;calls.push({action,data});let result:unknown;
   if(action==='diagnostic')result={extensionVersion:release.version};
-  else if(action==='smart_palette_load')result={catalog:{schema:1,revision:1,items:[item('photo'),item('sheet'),item('edge','edge'),item('skm'),item('unready')]},visuals:{materials:['photo','sheet','edge','skm'].map(id=>({id,designReady:id==='skm',name:id+' real QA',hasTexture:id==='photo'||id==='skm',color:[113,81,55],binding:{uuid:id+'-uuid',catalogId:id,kind:id==='edge'?'edge':'sheet'},issues:[]}))},thumbnails:{photo:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII='},settings:{scope:'all',axes:[0,1],batch:true,paintScope:'face',side:'front'},toolState:tool};
+  else if(action==='smart_palette_load')result={catalog:{schema:1,revision:1,items:props.empty?[]:[item('photo'),item('sheet'),item('edge','edge'),item('skm'),item('unready')]},visuals:{materials:['photo','sheet','edge','skm'].map(id=>({id,designReady:id==='skm',name:id+' real QA',hasTexture:id==='photo'||id==='skm',color:[113,81,55],binding:{uuid:id+'-uuid',catalogId:id,kind:id==='edge'?'edge':'sheet'},issues:[]}))},thumbnails:{photo:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII='},settings:{scope:'all',axes:[0,1],batch:true,paintScope:'face',side:'front'},toolState:tool};
   else if(action==='smart_palette_compact')result={compact:data.compact};
   else if(action==='smart_quick_start'&&props.rejectPhoto&&data.catalogId==='photo')return {version:1,id:message.id,result:null,error:'El UUID cambió; no se aplicó el material.'};
   else if(action==='smart_quick_start'){tool={active:true,mode:data.mode as string,options:{...data},queuedCount:0};result={toolState:tool};}
@@ -79,4 +79,11 @@ test('un material que desaparece no despinta: la paleta pide elegir',async({page
 test('la tarjeta «Sin material» entra en la paleta angosta',async({page},info)=>{
  await boot(page,info.outputDir,{},true);await none(page).click();await expect(current(page)).toContainText('● Despintando');
  for(const [width,height] of [[680,320],[360,320]]){await page.setViewportSize({width,height});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`despintar-${width}.png`)});}
+});
+
+test('sin ninguna placa cargada también se puede despintar y volver a empezar',async({page},info)=>{
+ await boot(page,info.outputDir,{empty:true});await expect(list(page)).toContainText('No hay materiales de este tipo');await none(page).click();
+ await expect.poll(()=>requests('smart_quick_start').length).toBe(1);expect(requests('smart_quick_start')[0].data).toMatchObject({mode:'sheet',catalogId:'',unpaint:true});
+ await expect(current(page)).toContainText('● Despintando');await page.getByRole('button',{name:'Terminar',exact:true}).click();await expect(current(page)).toContainText('○ Detenido');
+ await current(page).getByRole('button',{name:'Despintar',exact:true}).click();await expect.poll(()=>requests('smart_quick_start').length).toBe(2);
 });
