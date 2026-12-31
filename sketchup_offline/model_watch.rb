@@ -17,6 +17,7 @@ module PlanosSanto
     COST_FACTOR = 4
     KINDS = %w[materials model selection undo].freeze
     GENERATION_KINDS = %w[materials model undo].freeze
+    SELECTION_ONLY = Set['selection'].freeze
     MAX_DEPTH = 25
     # Caras y grupos/componentes recorridos (las aristas y el resto no cuentan; 0.8.46, antes 50.000 entidades de
     # cualquier tipo: un electrodoméstico importado bastaba para que la huella no coincidiera nunca).
@@ -157,7 +158,8 @@ module PlanosSanto
       @pending << kind
       cancel_timer
       id = nil
-      id = @timers.start_timer(@delay, false) { fire(id) }
+      # 0.9.2: la selección sola no lee el modelo: no espera lo que tardó la última huella.
+      id = @timers.start_timer(@pending == SELECTION_ONLY ? @base_delay : @delay, false) { fire(id) }
       @timer = id
       nil
     rescue StandardError => e
