@@ -9,6 +9,7 @@ import {dimensionCaption,type DimensionRef} from '@/lib/dimensions';
 import {groupedPieces} from '@/lib/pieceGroups';
 import {diagramViewport} from '@/lib/diagramViewport';
 import {labelEnd} from '@/lib/callouts';
+import {svgPoint} from '@/lib/cssZoom';
 import {TextureContext} from './textureContext';
 
 /** Surface point under the pointer in the scene actually drawn: a supplied A4 scene has its own box and defaults. */
@@ -48,8 +49,7 @@ export default function Diagram({furniture:f,view='front',layout='editor',select
   },[fitted,f,scene,view,layout,focused,selectedIds]);
   function point(e:PointerEvent<SVGElement>) {
     const svg=e.currentTarget.ownerSVGElement!;
-    const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;
-    return p.matrixTransform(svg.getScreenCTM()!.inverse());
+    return svgPoint(svg,e);
   }
   function pick(e:PointerEvent<SVGElement>,id:string) {
     if(onOrbit||!onPick||!pickFaces) return;

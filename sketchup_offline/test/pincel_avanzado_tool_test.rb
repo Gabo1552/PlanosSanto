@@ -849,6 +849,25 @@ class PinturaEnVistaToolTest < Minitest::Test
     end
   end
 
+  # 0.9.3 «Tamaño de letra» de la ventana: agranda también las barras; lo que se toca sigue donde se ve.
+  def test_the_bars_follow_the_letter_size
+    build_vista(tool_options('edge'));wide!
+    before=item(:count,'count1')[2]
+    PlanosSanto::SmartPaintTool.text_percent=125
+    assert_equal [0,0,1600,100],layout[:bands][:top].map(&:round)
+    left,top,right,bottom=item(:count,'count2')[2]
+    assert_equal ((before[2]-before[0])*1.25).round,(right-left).round
+    @tool.onLButtonDown(0,(left+right)/2.0,(top+bottom)/2.0,@view);assert_equal 2,@tool.status['options']['edgeCount']
+    [110,125,140,160].each do |percent|
+      PlanosSanto::SmartPaintTool.text_percent=percent
+      rects=layout[:items].map { |entry| entry[2] }
+      rects.each { |r| assert r[0]>=-1 && r[2]<=@view.vpwidth+1,"#{percent} %: fuera de la vista #{r.inspect}" }
+      rects.combination(2) { |a,b| refute a[0]<b[2]-1 && b[0]<a[2]-1 && a[1]<b[3]-1 && b[1]<a[3]-1,"#{percent} %: se pisan #{a.inspect} #{b.inspect}" }
+    end
+  ensure
+    PlanosSanto::SmartPaintTool.instance_variable_set(:@text_percent,nil)
+  end
+
   # ---- 0.8.18 (calidad visual, Gabriel: «que no sea tan pixelado»). A fill on
   # fractional corners or a 1 px line on a pixel edge is smeared over two
   # half-lit rows; text sized for 100 % looks tiny and soft at 125-150 %.

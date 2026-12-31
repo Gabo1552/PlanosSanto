@@ -588,13 +588,26 @@ module PlanosSanto
       Sketchup.write_default('PlanosSanto',WINDOW_LAYOUT_KEY,value) if Sketchup.respond_to?(:write_default)
     end
 
+    # 0.9.3: «Tamaño de letra». Se guarda acá para las dos ventanas y las barras que se dibujan sobre el modelo.
+    def text_zoom(percent)
+      SmartPaintTool.text_percent=percent
+      [@dialog,@palette_dialog].each { |window| emit_to(window,'planos-santo-text-zoom',{'percent'=>percent}) if window && !window.equal?(@request_dialog) }
+      view=@smart_tool && @model.respond_to?(:active_view) && @model.active_view
+      view.invalidate if view.respond_to?(:invalidate)
+      {'percent'=>percent}
+    end
+    # Los tamaños de ventana que pone Planos Santo crecen con la letra, sin pasarse de la pantalla conocida.
+    def letter_size(size)
+      size.each_with_index.map { |side,i| [(side*SmartPaintTool.text_zoom).round,@screen ? [@screen[i]*9/10,side].max : nil].compact.min }
+    end
+
     # First open only: later opens keep what SketchUp remembered for the user.
     def window_fit(data)
       @screen=window_screen(data)
       return {'fitted'=>false} unless @request_dialog && @request_dialog.equal?(@dialog)
       # Closed while folded: SketchUp remembers the strip, so refit on reopen.
       size=reported_window_size(data)
-      reopened_folded=size && size[1]<=MAIN_FOLDED_SIZE[1]+60
+      reopened_folded=size && size[1]<=letter_size(MAIN_FOLDED_SIZE)[1]+60
       return {'fitted'=>false} if window_fitted? && !reopened_folded
       fit_window(@dialog,@screen)
       remember_window_fitted('fitted')
@@ -608,7 +621,7 @@ module PlanosSanto
       return {'folded'=>false} unless window
       if folded
         @folded_size ||= current_window_size(window,data)
-        window.set_size(*MAIN_FOLDED_SIZE) if window.respond_to?(:set_size)
+        window.set_size(*letter_size(MAIN_FOLDED_SIZE)) if window.respond_to?(:set_size)
         Sketchup.focus if Sketchup.respond_to?(:focus)
       else
         size=@folded_size;@folded_size=nil
@@ -626,7 +639,7 @@ module PlanosSanto
         remember_window_fitted('fitted') if @screen
         emit_to(@dialog,'planos-santo-window-reset',{'screen'=>!@screen.nil?})
       end
-      @palette_dialog.set_size(*PALETTE_SIZE) if @palette_dialog && @palette_dialog.respond_to?(:set_size)
+      @palette_dialog.set_size(*letter_size(PALETTE_SIZE)) if @palette_dialog && @palette_dialog.respond_to?(:set_size)
       true
     rescue StandardError => error
       warn("Planos Santo: no se pudieron restablecer las ventanas: #{error.class}")
@@ -918,6 +931,11 @@ module PlanosSanto
       if msg['action'] == 'dirty' || msg['action'] == 'workshop_dirty'
         if msg['action']=='dirty';@dirty=data['value']==true;else;@workshop_dirty=data['value']==true;end
         reply(id, result: true)
+        return
+      end
+      # 0.9.3: el tamaño de letra vale aunque haya otra operación en curso; no toca el modelo.
+      if msg['action']=='text_zoom'
+        reply(id,result:text_zoom(data['percent']))
         return
       end
       if RECOVERY_ACTIONS.include?(msg['action'])
@@ -1261,7 +1279,7 @@ module PlanosSanto
       when 'palette_ready'
         active!
         @palette_ready=true
-        {'ready'=>true,'intent'=>@palette_intent,'toolState'=>smart_state}
+        {'ready'=>true,'intent'=>@palette_intent,'toolState'=>smart_state,'textZoom'=>SmartPaintTool.text_percent}
       when 'palette_close'
         stop_smart_tool(refresh:false) unless in_view_brush?
         @palette_dialog&.close
@@ -1316,7 +1334,7 @@ module PlanosSanto
       when 'ui_ready'
         active!
         @ui_ready=true
-        {'ready'=>true,'intent'=>@quick_intent}
+        {'ready'=>true,'intent'=>@quick_intent,'textZoom'=>SmartPaintTool.text_percent}
       when 'scan'
         # 0.8.54: seguir con lo pendiente de la guía exige que el modelo abierto sea el suyo; si no, no se toca nada.
         returned=data['resume']==true
@@ -1775,10 +1793,10 @@ module PlanosSanto
         target=@request_dialog || @dialog
         if target && target.respond_to?(:set_size)
           if target.equal?(@palette_dialog)
-            target.set_size(*(data['compact'] ? PALETTE_SIZE : [680,760]))
+            target.set_size(*letter_size(data['compact'] ? PALETTE_SIZE : [680,760]))
           elsif data['compact']
             @compact_size ||= current_window_size(target,data)
-            target.set_size(*MAIN_COMPACT_SIZE)
+            target.set_size(*letter_size(MAIN_COMPACT_SIZE))
           else
             # ARQ-06: back to the operator's size, never a fixed 1440x920.
             size=@compact_size;@compact_size=nil

@@ -6,6 +6,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {listLeftOpen} from './fixtures/modules';
 
 // 0.8.69 · No perder trabajo. UI empaquetada + controlador Ruby real; «cerrarse de golpe» es matar el proceso de Ruby y abrir otro con
 // el modelo como quedó en su archivo. NO es SketchUp.
@@ -24,7 +25,7 @@ async function open(context:BrowserContext,folder:string,file='bajo.skp',model:'
  await page.addInitScript({content:'window.sketchup={request(raw){window.nativeRequest69(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.css')?'text/css':name.endsWith('.js')?'application/javascript':'text/html'});});
- await context.setOffline(true);await page.goto('https://planos-santo.test/index.html');await rail(page,'Muebles').click();return page;
+ await context.setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');await rail(page,'Muebles').click();return page;
 }
 async function crash(page?:Page){const old=child;child=undefined;if(old&&old.exitCode===null){const gone=new Promise(done=>old.once('exit',done));old.kill('SIGKILL');await gone;}await page?.close();}
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});

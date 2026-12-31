@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {toPlanos,planosTab} from './fixtures/modules';
+import {toPlanos,planosTab,listLeftOpen} from './fixtures/modules';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -26,7 +26,7 @@ async function boot(page:Page,folder:string,mode='safe'){
  await page.addInitScript({content:'window.sketchup={request:function(message){window.recognitionNativeRequest(message).then(function(reply){window.PlanosSantoBridge.receive(reply);});}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected resource');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Generar guías (2)',exact:true}).click();
 }

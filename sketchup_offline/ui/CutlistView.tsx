@@ -12,6 +12,7 @@ import {checksSummary,exportChecks} from './exportChecks';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
 import type {Furniture} from '../../lib/model';
+import {layoutBox} from '../../lib/cssZoom';
 import release from '../version.json';
 import './tokens.css';
 import './cutlist.css';
@@ -78,7 +79,7 @@ const defaultRestore=()=>request<{restored?:boolean}>('piece_highlight_restore')
 /** Clic que cayó en un control propio de la fila (botones, panel de la pieza): no es un clic «en la fila». */
 const onControl=(event:{target:EventTarget|null})=>event.target instanceof Element&&!!event.target.closest('button,a,input,select,.cutlist-look');
 /** Alto de lo que la ventana deja fijo arriba al hacer scroll (barra de avisos), para no tapar la sección. */
-const stickyTop=()=>[...document.querySelectorAll<HTMLElement>('.ux-notices')].reduce((sum,element)=>getComputedStyle(element).position==='sticky'?sum+element.getBoundingClientRect().height:sum,0);
+const stickyTop=()=>[...document.querySelectorAll<HTMLElement>('.ux-notices')].reduce((sum,element)=>getComputedStyle(element).position==='sticky'?sum+layoutBox(element).height:sum,0);
 const smooth=()=>{try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto' as const:'smooth' as const;}catch{return 'auto' as const;}};
 /** Pieza mostrada en SketchUp: fila, sección, instancias, recorrido y aviso. */
 type Look={key:string;group:string;name:string;ids:string[];focus:number|null;state:'busy'|'ok'|'restored'|'error';text:string};

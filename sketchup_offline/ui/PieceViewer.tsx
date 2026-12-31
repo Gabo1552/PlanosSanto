@@ -5,6 +5,7 @@ import Diagram from '../../components/Diagram';
 import type {Furniture,Vec3} from '../../lib/model';
 import type {CameraAngles} from '../../lib/presentation';
 import {frontCamera,makeScene} from '../../lib/scene';
+import {pointerBox} from '../../lib/cssZoom';
 import './tokens.css';
 import './pieceViewer.css';
 
@@ -52,7 +53,7 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     observer.observe(node);return()=>observer.disconnect();
   },[]);
   /** Drawing units per CSS pixel (viewBox fitted with «meet»). */
-  const units=useCallback(()=>{const svg=stage.current?.querySelector('svg'),r=svg?.getBoundingClientRect();const {w,h}=latest.current.size;return r&&r.width&&r.height?1/Math.min(r.width/w,r.height/h):1;},[]);
+  const units=useCallback(()=>{const svg=stage.current?.querySelector('svg'),r=svg&&pointerBox(svg);const {w,h}=latest.current.size;return r&&r.width&&r.height?1/Math.min(r.width/w,r.height/h):1;},[]);
   const moveBy=useCallback((id:string,dx:number,dy:number)=>{
     const {scene}=latest.current,delta=scene.camera.right.clone().multiplyScalar(dx/scene.scale).addScaledVector(scene.camera.up,-dy/scene.scale);
     setOffsets(previous=>{const next=new Map(previous);next.set(id,(next.get(id)||new Vector3()).clone().add(delta));return next;});
@@ -71,7 +72,7 @@ export default function PieceViewer({furniture:f,selected,highlight=false,disabl
     const node=stage.current;if(!node)return;
     const wheel=(event:WheelEvent)=>{
       if(disabled)return;event.preventDefault();
-      const svg=node.querySelector('svg'),r=svg?.getBoundingClientRect();if(!r)return;
+      const svg=node.querySelector('svg'),r=svg&&pointerBox(svg);if(!r)return;
       const {w,h}=latest.current.size,u=1/Math.min(r.width/w,r.height/h),px=(event.clientX-r.left-(r.width-w/u)/2)*u,py=(event.clientY-r.top-(r.height-h/u)/2)*u;
       const {zoom:previous,pan:[x,y]}=latest.current,next=clampZoom(previous*Math.exp(-event.deltaY*.0015)),k=next/previous,ox=w/2+x,oy=h/2+y;
       const panned:[number,number]=[x+(px-ox)*(1-k),y+(py-oy)*(1-k)];

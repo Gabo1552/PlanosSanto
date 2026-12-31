@@ -5,5 +5,7 @@ import './tokens.css';
 import {createRoot} from 'react-dom/client';
 import StandalonePaintApp from './StandalonePaintApp';
 import './components.css';
+import {startTextZoom} from './textZoom';
 document.body.classList.add('standalone-paint-body');
+startTextZoom();
 createRoot(document.getElementById('root')!).render(<StandalonePaintApp/>);

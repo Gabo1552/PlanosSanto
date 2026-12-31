@@ -779,9 +779,27 @@ module PlanosSanto
     # lógicos (0.8.54: multiplicar otra vez agrandaba las barras dos veces); hasta 2024 son físicos.
     LOGICAL_VIEW_SINCE=25
     def self.sketchup_major;defined?(Sketchup) && Sketchup.respond_to?(:version) ? Sketchup.version.to_i : 0;end
-    def ui_scale
+    def ui_scale;view_scale*SmartPaintTool.text_zoom;end
+    def view_scale
       return 1.0 if self.class.sketchup_major>=LOGICAL_VIEW_SINCE
       defined?(UI) && UI.respond_to?(:scale_factor) ? UI.scale_factor.to_f : 1.0
+    end
+    # 0.9.3 «Tamaño de letra» de la ventana: agranda también estas barras. Se guarda el porcentaje, un entero.
+    TEXT_ZOOMS=[100,110,125,140,160].freeze
+    TEXT_ZOOM_KEY='text_zoom_v1'
+    # Siempre por SmartPaintTool: las herramientas que heredan usan el mismo. nil: nunca se eligió.
+    def self.text_percent
+      return @text_percent if defined?(@text_percent)
+      saved=defined?(Sketchup) && Sketchup.respond_to?(:read_default) ? Sketchup.read_default('PlanosSanto',TEXT_ZOOM_KEY,0).to_i : 0
+      @text_percent=TEXT_ZOOMS.include?(saved) ? saved : nil
+    rescue StandardError,SyntaxError
+      nil
+    end
+    def self.text_zoom;(text_percent || 100)/100.0;end
+    def self.text_percent=(percent)
+      raise ExportError,'Tamaño de letra inválido.' unless TEXT_ZOOMS.include?(percent)
+      Sketchup.write_default('PlanosSanto',TEXT_ZOOM_KEY,percent) if Sketchup.respond_to?(:write_default)
+      @text_percent=percent
     end
     def point_class;defined?(Geom::Point3d) ? Geom::Point3d : Sketchup::Point;end
     # 0.8.20: the tooltip is a dark box (the bar's colours) with light text, at

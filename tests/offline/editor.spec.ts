@@ -1,4 +1,4 @@
-import {openOptions,toggleOptions,toMuebles,toPlanos,planosTab} from './fixtures/modules';
+import {openOptions,toggleOptions,toMuebles,toPlanos,planosTab,listLeftOpen} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -42,7 +42,7 @@ async function boot(page:Page,folder:string,legacy=false){
   });
   page.on('request',request=>{if(/^https?:/.test(request.url())&&!request.url().startsWith('https://planos-santo.test/'))errors.push('Solicitud de red: '+request.url());});
   await page.context().setOffline(true);
-  await page.goto(file);
+  await listLeftOpen(page);await page.goto(file);
   if(legacy)await expect(page.getByRole('alert')).toContainText('Actualización pendiente');
   else await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
 }

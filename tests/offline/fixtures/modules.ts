@@ -28,3 +28,6 @@ export async function planosTab(page:Page,name:'Hoja A4'|'Ajustar vistas'){
 }
 /** 0.8.60: «Actualizar desde el modelo» está en un solo lugar, el menú «Opciones»; al tocarlo el menú se cierra. */
 export async function updateFromModel(page:Page){await openOptions(page);await page.locator('#ux-options-panel').getByRole('button',{name:'Actualizar desde el modelo',exact:true}).click();await expect(page.locator('#ux-options-panel')).toHaveCount(0);}
+/** 0.9.3: con guía, la lista de muebles arranca cerrada. Las pruebas que trabajan con ella parten de una ventana que la
+ * recuerda abierta (ancha: la columna de siempre). Va antes de abrir la página; lo que se cambie después, queda. */
+export const listLeftOpen=(page:Page)=>page.addInitScript(()=>{const key='planos-santo.furniture-list.v1';try{if(!localStorage.getItem(key))localStorage.setItem(key,'{"start":true,"guide":true}');}catch{/* el marco del PDF no tiene */}});

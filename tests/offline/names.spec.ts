@@ -1,4 +1,4 @@
-import {toggleOptions,openMaterialTool,toMuebles,toPlanos,planosTab,updateFromModel} from './fixtures/modules';
+import {toggleOptions,openMaterialTool,toMuebles,toPlanos,planosTab,updateFromModel,listLeftOpen} from './fixtures/modules';
 import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -31,7 +31,7 @@ async function boot(page:Page,folder:string,mode='safe'){
   const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw new Error('Recurso inesperado.');
   await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});
  });
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
 }
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});

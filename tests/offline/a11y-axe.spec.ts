@@ -156,7 +156,7 @@ for(const [w,h] of [[1500,1100],[1000,760]] as const)test.describe(`${w}px`,()=>
  if(w<=1180)test(`axe ${w}px: cajón de muebles`,async({page},info)=>{
   await page.setViewportSize({width:w,height:h});
   await boot(page,info.outputDir);await generate(page);
-  const toggle=page.getByRole('button',{name:'Elegir muebles',exact:true});await expect(page.locator('#furniture-chooser')).toBeHidden();
+  const toggle=page.getByRole('button',{name:/^Elegir muebles: /});await expect(page.locator('#furniture-chooser')).toBeHidden();
   await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');const drawer=page.locator('#furniture-chooser');await expect(drawer).toBeVisible();
   await audit(page,'cajon-muebles',drawer);
   await page.keyboard.press('Escape');await expect(drawer).toBeHidden();await expect(toggle).toBeFocused();
