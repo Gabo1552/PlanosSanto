@@ -8,8 +8,8 @@ Base: 0.9.2. Estado de esta candidata: **pendiente de comprobar en SketchUp**. D
 
 ### Pantalla
 
-1. Tamaño de letra: **A−**, el porcentaje y **A+**, arriba a la derecha. Se recuerda.
-2. La lista de muebles de la sección Muebles es desplegable.
+1. Tamaño de letra: **A−**, el porcentaje y **A+** en la barra de arriba, de 100 a 160 %. También Ctrl +, Ctrl − y Ctrl 0. Vale para la ventana, la paleta de pintar (menú «···») y la barra que se dibuja en SketchUp. Se recuerda y no cambia el PDF.
+2. En Muebles, la lista es desplegable: cerrada muestra el mueble elegido y «1 de N». Con la guía hecha arranca cerrada; para volver a **Generar guías** hay que abrirla.
 
 ### Pintar
 
@@ -61,6 +61,7 @@ Base: 0.9.2. Estado de esta candidata: **pendiente de comprobar en SketchUp**. D
 - Cuando con pasos de 64 mm las puntas no pueden caer entre 200 y 250 mm, usa la distancia más cercana (entre 193 y 257) y lo muestra. En huecos de menos de 400 mm queda solo el agujero del medio.
 - «Quitar» en una hoja corrediza saca los rieles y los tiradores de todas las hojas del hueco.
 - El color del tirador es uno para toda la obra.
+- Con la letra a 160 % y la ventana achicada a mano a unos 440 px, Planos A4 se pasa unos píxeles de costado. Con el tamaño en que abre, entra.
 - Si primero se despinta una placa, su canto ya no se puede quitar con el pincel; la extensión lo avisa. Lo pintado sobre el grupo entero no se toca.
 - Desmarcar un mueble a mano en «Elegí los muebles» y generar no pregunta por lo que se editó en ese mueble sin guardar. Ya pasaba antes.
 
