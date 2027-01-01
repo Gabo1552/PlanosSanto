@@ -115,7 +115,7 @@ export type HardwareLine={key:string;kind:HardwareKind;name:string;unit:'u'|'par
   /** 0.8.72: pistones de una fuerza elegida a mano que no sostienen alguna de sus puertas. */weak?:true;
   /** 0.8.71: de un tramo, la barra de donde sale. El nombre de la línea y el de su ficha dicen también el largo del tramo. */bar?:{article:string;material:string|null;/** 0.8.72: un riel de corrediza: su ficha es una sola barra aunque no diga la sección. */rail?:true}};
 /** `withoutHandle` (0.8.55): puertas y frentes a los que se les sacó solo el tirador (Furniture.withoutHandle). */
-export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[];/** 0.9.3: con el tirador de la obra dicho, todas las puertas y frentes. */fronts?:HardwareSource[]};
+export type HardwareResult={lines:HardwareLine[];notes:string[];withoutHandle?:HardwareSource[];/** 0.9.3: con el tirador de la obra dicho, todas las puertas y frentes. */fronts?:HardwareSource[];/** 0.9.4: las puertas con bisagras que no miran al frente marcado, y hacia dónde miran. */turns?:Record<string,Turn>};
 
 const word=(text:string)=>new RegExp(`(?<![\\p{L}\\p{N}])(?:${text})(?![\\p{L}\\p{N}])`,'iu');
 const DOOR=word('Puertas?');
@@ -400,6 +400,25 @@ export function facing(f:Furniture,id:string):'front'|'side'|'oblique'{
   const along=(axis:Vector3)=>Math.abs(normal.dot(axis))/(normal.length()||1);
   return along(envelope.axes.alto)>.5||along(envelope.axes.profundidad)>.97?'front':along(envelope.axes.ancho)>.97?'side':'oblique';
 }
+/** 0.9.4: desde dónde se mira una puerta o un frente: parado de ese lado del mueble. */
+export type Turn='front'|'back'|'right'|'left';
+/** 0.9.4: esas medidas con la izquierda y la derecha de quien mira de ese lado; la profundidad crece hacia él. */
+export const seenFrom=(turn:Turn,r:Ranges):Ranges=>turn==='back'?{...r,ancho:flip(r.ancho),profundidad:flip(r.profundidad)}:turn==='right'?{...r,ancho:flip(r.profundidad),profundidad:r.ancho}:turn==='left'?{...r,ancho:r.profundidad,profundidad:flip(r.ancho)}:r;
+const BODY_REACH=650;
+/** Hacia dónde mira una hoja: del lado contrario a donde tiene el cuerpo, como `body_side` y `rest_side` de hardware_plan.rb. null: en diagonal. */
+export function leafTurn(f:Furniture,parts:readonly string[],isFront:(id:string)=>boolean,rangesOf:RangesOf=measurer(f)):Turn|null{
+  const look=facing(f,parts[0]);if(look==='oblique')return null;
+  const [one,other]:[Turn,Turn]=look==='side'?['right','left']:['front','back'],own=(id:string)=>{const range=rangesOf(id);return range&&seenFrom(one,range);},r=unionRanges(parts.map(own));if(!r)return one;
+  // Las demás puertas y frentes no dicen de qué lado está el cuerpo: en una isla están enfrente, y un cajón interior tiene la puerta adelante.
+  const body=f.pieces.flatMap(p=>{const range=parts.includes(p.id)||isFront(p.id)?null:own(p.id);return range?[range]:[];}),[inner,outer]=r.profundidad,over=(a:readonly number[],b:readonly number[])=>Math.max(Math.min(a[1],b[1])-Math.max(a[0],b[0]),0);
+  let behind=0,before=0;
+  for(const p of body){
+    const area=over([r.alto[0]-30,r.alto[1]+30],p.alto)*over([r.ancho[0]-30,r.ancho[1]+30],p.ancho);
+    behind+=area*over([inner-BODY_REACH,inner],p.profundidad);before+=area*over([outer,outer+BODY_REACH],p.profundidad);
+  }
+  if(Math.max(behind,before)<=1)behind=body.reduce((sum,p)=>sum+(inner+outer-p.profundidad[0]-p.profundidad[1])*(['alto','ancho','profundidad'] as const).reduce((size,axis)=>size*(p[axis][1]-p[axis][0]),1),0);
+  return behind>=before?one:other;
+}
 /** El mueble mirado desde otro lado: la profundidad crece hacia ese lado. Izquierda y derecha no importan para medir. */
 const flip=([from,to]:number[])=>[-to,-from];
 const VIEWS:Record<'back'|'right'|'left',(r:Ranges)=>Ranges>={back:r=>({...r,profundidad:flip(r.profundidad)}),
@@ -559,7 +578,7 @@ export function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;
  * `handles` (0.9.3): si la obra lleva tiradores y cuál; sin esto, se cuentan como siempre.
  */
 export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furniture[]=[],catalog:HardwareCatalogItem[]=[],roles:HardwareRoles={},setups:HardwareSetups={},sides:Readonly<Record<string,'left'|'right'>>={},rails:number=AMOUNT_DEFAULTS.rails,handles?:HandleChoice):HardwareResult{
-  const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[],bare:HardwareSource[]=[],fronts:HardwareSource[]=[];
+  const byId=new Map(furniture.map(f=>[f.id,f])),lines=new Map<string,HardwareLine>(),notes:string[]=[],bare:HardwareSource[]=[],fronts:HardwareSource[]=[],turns:Record<string,Turn>={};
   const measurers=new Map<string,RangesOf>(),rangesOf=(f:Furniture)=>{if(!measurers.has(f.id))measurers.set(f.id,measurer(f));return measurers.get(f.id)!;};
   // Un cajón se cuenta por su frente: si el mueble tiene «Fte» o «Frente cajón», o una pieza que no es una «Del Caj»
   // elegida como frente de cajón (en Piezas o por la forma, FUN-03), la «Del Caj» es la delantera de la caja. Una
@@ -651,12 +670,18 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     }
     if(hinged.length){
       // Piezas iguales agrupadas en una fila pueden tener distinto alto en el mueble (una girada): se mide cada una.
-      const panels=f?bodyPanels(f,id=>names.get(id)??f.pieces.find(p=>p.id===id)?.name??'',rangesOf(f)):[],box=f?furnitureEnvelope(f):null,middleMm=box?(box.min.ancho+box.max.ancho)/2:0;
+      const panels=f?bodyPanels(f,id=>names.get(id)??f.pieces.find(p=>p.id===id)?.name??'',rangesOf(f)):[],box=f?furnitureEnvelope(f):null,middleMm=box?(box.min.ancho+box.max.ancho)/2:0,deepMm=box?(box.min.profundidad+box.max.profundidad)/2:0;
+      const opens=(id:string)=>{const name=names.get(id)??'',role=roleOf(id,name);return sets.has(id)||role==='door'||(role==='drawer'&&(!!roles[id]||isFront(name)||!withFront.has(piece.furnitureId)));};
       /** El codo elegido o el que sale de cómo tapa la puerta del lado de las bisagras. */
       const elbowOf=(id:string,own:HardwareSetup):HingeElbow|undefined=>{
-        const parts=sets.get(id)?.ids||[id],range=f&&(sets.get(id)?.range||rangesOf(f)(id));if(own.codo!=null||!range)return own.codo;
+        const parts=sets.get(id)?.ids||[id],range=f&&(sets.get(id)?.range||rangesOf(f)(id)),turn=f&&range&&leafTurn(f,parts,opens,rangesOf(f));
+        if(turn&&turn!=='front')turns[id]=turn;
+        if(own.codo!=null||!range)return own.codo;
         const saved=f.hingeHoles?.find(h=>h.pieceId===id)||f.hingeHoles?.find(h=>parts.includes(h.pieceId));
-        const found=own.lift?roofOf(range,f.pieces.flatMap(p=>{const r=parts.includes(p.id)?null:rangesOf(f)(p.id);return r?[r]:[];})):hingeSideOf(range,panels,middleMm,saved?.side,sides[id]);
+        const found=own.lift?roofOf(seenFrom(turn||'front',range),f.pieces.flatMap(p=>{const r=parts.includes(p.id)?null:rangesOf(f)(p.id);return r?[seenFrom(turn||'front',r)]:[];})):turn&&turn!=='front'?
+          // 0.9.4: la que mira para atrás o para un costado, desde su lado, como la herramienta de tocar.
+          hingeSideOf(seenFrom(turn,range),bodyPanels(f,id=>names.get(id)??f.pieces.find(p=>p.id===id)?.name??'',other=>{const r=rangesOf(f)(other);return r&&seenFrom(turn,r);}),turn==='back'?-middleMm:turn==='right'?-deepMm:deepMm,saved?.side,sides[id])
+          :hingeSideOf(range,panels,middleMm,saved?.side,sides[id]);
         return found?.codo??undefined;
       };
       const counts=new Map<string,{count:number;close?:HardwareClose;codo?:HingeElbow;ids:string[]}>(),lifts=new Map<string,{count:number;force:PistonForce|null;weak:boolean;ids:string[]}>();
@@ -738,7 +763,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     }
   }
   const order:HardwareKind[]=['hinge','runner','piston','handle','lock','support','leg','bar'];
-  return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{}),...(fronts.length?{fronts}:{})};
+  return {lines:[...lines.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||(a.lengthMm??0)-(b.lengthMm??0)),notes:[...new Set(notes)],...(bare.length?{withoutHandle:bare}:{}),...(fronts.length?{fronts}:{}),...(Object.keys(turns).length?{turns}:{})};
 }
 
 /** Cuántos hay de cada uno, para los totales de Herrajes y de Piezas (0.8.50: unidades, no renglones). Lo agregado a mano

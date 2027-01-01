@@ -15,7 +15,8 @@ const L=A4_LAYOUT,MM=72/25.4,PAGE_H=210*MM;
 export const LEFT=L.margin*MM,WIDTH=(L.tableX+L.tableWidth-L.margin)*MM,TOP=L.contentTop*MM+2*MM,BOTTOM=L.contentBottom*MM;
 export const INK=rgb(8/255,12/255,46/255),BLUE=rgb(31/255,77/255,120/255),GRAY=rgb(0.32,0.39,0.46),RULE=rgb(0.72,0.77,0.82),AMBER=rgb(0.6,0.36,0),BOARD=rgb(0.97,0.96,0.93),SHELF=rgb(0.86,0.83,0.76);
 export const TITLE=10,INTRO=9,VALUE=10,FONT=7.5,LEADING=9.5,FRONT=8,FRONT_ROOM=4.5*MM;
-const GAP=6*MM,COLUMNS=4,NOTICES=8,PER_DRAWING=12;
+const GAP=6*MM,NOTICES=8,PER_DRAWING=12,ROWS_BESIDE=10,ROWS_ALONE=20;
+export const COLUMNS=4;
 export const SHELF_HOLES_TITLE='AGUJEROS PARA ESTANTES REGULABLES';
 
 type Part=DrillingGroup&{part?:string};
@@ -34,7 +35,8 @@ export type HoleBlock<G>={group:G;title:string[];sub:string[]};
 export type HolePage<G>={intro:string[];blocks:HoleBlock<G>[];notices:string[]};
 export type ShelfHolePage=HolePage<Part>;
 /** Hojas de agujeros: `count` dibujos repartidos en columnas; `block` escribe el título de cada uno en el ancho que le toca. */
-export function holePages<G>(groups:readonly G[],introText:string,all:readonly string[],where:string,fonts:Metrics,block:(group:G,lines:(s:string,size:number)=>string[])=>Omit<HoleBlock<G>,'group'>):HolePage<G>[]{
+export function holePages<G>(groups:readonly G[],introText:string,all:readonly string[],where:string,fonts:Metrics,block:(group:G,lines:(s:string,size:number)=>string[])=>Omit<HoleBlock<G>,'group'>,
+  /** 0.9.4: renglones propios, uno por frente: en la primera hoja, abajo del texto; si son muchos, o no hay dibujos, en hojas aparte. */rows:readonly string[]=[]):HolePage<G>[]{
   const size=Math.min(COLUMNS,Math.max(3,groups.length)),width=(WIDTH-(size-1)*GAP)/size,intro=linesFor(introText,WIDTH-4*MM,fonts.regular,INTRO);
   const blocks=groups.map(group=>({group,...block(group,(s,font)=>linesFor(s,width,fonts.regular,font))}));
   // What could not be calculated prints too: without it a missing one would read as nothing to drill.
@@ -42,6 +44,9 @@ export function holePages<G>(groups:readonly G[],introText:string,all:readonly s
   if(rest)printed.push(`Hay ${rest} avisos más en ${where}.`);
   const lines=printed.flatMap(s=>linesFor(s,WIDTH-4*MM,fonts.regular,FONT)),pages:HolePage<G>[]=[];
   for(let i=0;i<blocks.length;i+=size)pages.push({intro,blocks:blocks.slice(i,i+size),notices:i?[]:lines});
+  const own=rows.flatMap(s=>linesFor(s,WIDTH-4*MM,fonts.regular,INTRO));
+  if(own.length&&pages.length&&own.length<=ROWS_BESIDE)pages[0]={...pages[0],intro:[...intro,...own]};
+  else for(let i=0;i<own.length;i+=ROWS_ALONE)pages.push({intro:[...intro,...own.slice(i,i+ROWS_ALONE)],blocks:[],notices:pages.length?[]:lines});
   return pages;
 }
 

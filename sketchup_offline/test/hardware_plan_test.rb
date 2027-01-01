@@ -40,6 +40,17 @@ class HardwarePlanTest < Minitest::Test
     end
   end
 
+  # 0.9.4: puertas de atrás y de costado: la ventana las coloca donde la herramienta (tests/hoja-agujeros-094.test.ts).
+  TURNED_CASES=JSON.parse(File.read(File.expand_path('../../tests/fixtures/puertas-atras-094.json',__dir__),encoding:'UTF-8')).freeze
+  def test_doors_that_face_the_back_or_a_side_go_where_the_window_puts_them
+    TURNED_CASES.each do |row|
+      row['placements'].group_by { |p| p['pieceId'] }.each do |id,expected|
+        kind=(row['setups'][id] || {})['lift'] ? 'piston' : 'door'
+        [row['furniture'],nil].each { |f| assert_same expected,P.build(kind,id,boxes(row),furniture:f,setups:row['setups'])[:placements],"#{row['name']} #{id} #{f.inspect}" }
+      end
+    end
+  end
+
   # 0.9.3: tiradores y cerraduras, con los muebles y lo esperado de tests/tiradores-093.test.ts.
   FRONT_CASES=JSON.parse(File.read(File.expand_path('../../tests/fixtures/tiradores-093.json',__dir__),encoding:'UTF-8')).freeze
   def test_handles_and_locks_go_where_the_window_puts_them
