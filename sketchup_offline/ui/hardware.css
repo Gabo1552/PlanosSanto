@@ -21,7 +21,7 @@
 .hardware .hardware-table td.qty{text-align:right}
 .hardware .hardware-table tbody tr{cursor:default}
 .hardware-table .hardware-name{font-weight:600}
-.hardware-table .cutlist-warn{margin-left:6px;vertical-align:middle}
+.hardware-table .cutlist-warn{margin-left:6px;vertical-align:middle;white-space:normal}
 .hardware .hardware-table tr.is-manual{background:var(--surface-zebra)}
 .hardware-tools-col,.hardware-tools{width:40px;text-align:center}
 .hardware-tag{display:inline-flex;align-items:center;margin-right:8px}

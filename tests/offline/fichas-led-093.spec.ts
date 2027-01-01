@@ -75,6 +75,20 @@ test('Materiales 0.9.3: cargar herrajes sugeridos suma las elegidas una sola vez
  expect(calls.filter(call=>call.action==='catalog_add_hardware')).toHaveLength(1);
 });
 
+test('Materiales 0.9.4: el largo de un herraje se ve en su ficha, sigue al nombre y no se guarda si no coinciden',async({page},info)=>{
+ await boot(page,info.outputDir,'materials-cutlist-hardware');
+ const {catalog}=await send('catalog_load') as {catalog:{revision:number}};
+ // Como quedaba en la 0.9.3 una ficha cargada de 3 m y corregida por su nombre.
+ await send('catalog_add_hardware',{revision:catalog.revision,items:[{name:'Riel superior placard 6 m',sku:'',lengthMm:3000,notes:''}]});
+ await rail(page,'Materiales').click();await page.getByRole('navigation',{name:'Filtrar biblioteca'}).getByRole('button',{name:/^Herrajes/}).click();
+ await page.getByRole('article',{name:/^Material Riel superior placard/}).getByRole('button',{name:/Editar/}).click();
+ const dialog=page.getByRole('dialog'),field=dialog.getByLabel('Largo (mm)'),name=dialog.getByLabel('Nombre',{exact:true}),stored=async()=>(await send('catalog_load') as {catalog:{items:{name:string;lengthMm:number|null}[]}}).catalog.items.filter(item=>item.name.startsWith('Riel')).map(item=>[item.name,item.lengthMm]);
+ await expect(field).toHaveValue('6000');await field.fill('3000');await expect(dialog.getByText('El nombre dice 6000 mm: cambiá el nombre o este largo.')).toBeVisible();expect(await axe(page,'largo')).toEqual([]);
+ await dialog.getByRole('button',{name:'Aplicar',exact:true}).click();await expect(dialog).toBeVisible();expect(await stored()).toEqual([['Riel superior placard 6 m',3000]]);
+ await name.fill('Riel superior placard 4 m');await expect(field).toHaveValue('4000');
+ await dialog.getByRole('button',{name:'Aplicar',exact:true}).click();await expect(dialog).toHaveCount(0);expect(await stored()).toEqual([['Riel superior placard 4 m',4000]]);
+});
+
 test('Herrajes 0.9.3: los tramos de LED se ven por mueble, se quitan y arman la compra con la fuente',async({page},info)=>{
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  let leds:{pieceId:string;side:string;lengthMm:number}[]=[];
