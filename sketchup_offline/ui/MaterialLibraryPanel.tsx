@@ -6,7 +6,7 @@ import './material-library.css';
 import {SkmBatchKind,SkmRowKind} from './SkmTypedImport';
 import {initialKinds,typedKinds} from './maderaRules';
 import PhotoMaterialPanel,{TextureAdjustPanel,type PhotoMaterialResult,type PhotoMaterialTarget,type TextureApplyResult} from './PhotoMaterialPanel';
-import {addThickness,addWidth,applyDraft,backupDate,damagedCount,damagedTitle,type DamagedFile,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMeasure,formatMm,groupItems,groupOf,hexColor,isAutoSku,kindLabels,materialByName,matchesSearch,mergeFicha,type FichaChange,nameCollision,nativeDefaults,newDraft,notesText,orphanFicha,paintedEdgeName,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
+import {addThickness,addWidth,applyDraft,draftLengthProblem,hasLength,backupDate,damagedCount,damagedTitle,type DamagedFile,draftAutoSku,withAutoSku,changeKind,chooseThickness,copyName,DEFAULT_THICKNESSES,DEFAULT_WIDTHS,draftChanged,draftFromItem,filterCounts,filterItems,foldOpen,formatMeasure,formatMm,groupItems,groupOf,hexColor,isAutoSku,kindLabels,materialByName,matchesSearch,mergeFicha,type FichaChange,nameCollision,nativeDefaults,newDraft,notesText,orphanFicha,paintedEdgeName,projectIds,projectIsFallback,splitProject,type ProjectMaterials,removeThickness,removeWidth,rgbFromHex,searchText,setThickness,setWidth,standardThicknesses,standardWidths,thicknessSummary,type DraftErrors,type FichaDraft,type FichaItem,type GroupKey,type LibraryFilter,type StandardThicknesses} from './materialLibraryModel';
 import {catalogComplete,catalogMissing,plural} from './workshopRules';
 import {CompatibleEdges} from './CatalogV2Tools';
 import {MaterialToolsExtra} from './MaterialToolsMenu';
@@ -172,7 +172,7 @@ function MaterialProperties(props:PropertiesProps){
  const disabled=!!busy;
  const tabKey=(event:React.KeyboardEvent,current:'general'|'texture')=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=current==='general'?'texture':'general';setTab(next);requestAnimationFrame(()=>document.getElementById(`material-tab-${next}`)?.focus());};
  const subKey=(event:React.KeyboardEvent,current:'formats'|'price')=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=current==='formats'?'price':'formats';setSub(next);requestAnimationFrame(()=>document.getElementById(`material-subtab-${next}`)?.focus());};
- const thicknessRows=draft.thicknesses.map((value,index)=>({value,index})),sheetKind=draft.kind==='sheet';
+ const lengthProblem=draftLengthProblem(draft),thicknessRows=draft.thicknesses.map((value,index)=>({value,index})),sheetKind=draft.kind==='sheet';
  return <div className="material-import-backdrop material-properties-backdrop">
   <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="material-properties-title" aria-describedby="material-properties-status" className="material-properties" aria-busy={!!busy}>
    <header className="material-properties-header">
@@ -231,7 +231,10 @@ function MaterialProperties(props:PropertiesProps){
        <p id="material-thicknesses-help" className="material-field-hint">{sheetKind?'Es el mismo material: cada pieza usa su espesor real.':draft.kind==='edge'?'El marcado es el que se descuenta del corte.':'El marcado es el de esta ficha.'} {errors.thicknesses&&<span className="material-field-error">{errors.thicknesses}</span>}</p>
       </div>
 </>}
-      {draft.kind==='hardware'&&<p className="material-field-hint">Se cuenta por unidades: no lleva espesor, veta ni placa.</p>}
+      {draft.kind==='hardware'&&(hasLength(draft,base)?<><label htmlFor="material-field-length">Largo</label>
+       <div><span className="material-mm-input"><input id="material-field-length" inputMode="decimal" aria-label="Largo (mm)" value={draft.lengthMm} disabled={disabled} aria-invalid={!!(errors.lengthMm||lengthProblem)} aria-describedby={errors.lengthMm||lengthProblem?'material-error-length':undefined} onChange={event=>update({...draft,lengthMm:event.target.value})}/><span aria-hidden="true">mm</span></span>
+        {(errors.lengthMm||lengthProblem)&&<p id="material-error-length" className="material-field-error">{errors.lengthMm||lengthProblem}</p>}</div></>
+       :<p className="material-field-hint">Se cuenta por unidades: no lleva espesor, veta ni placa.</p>)}
       {draft.kind==='sheet'&&<><span className="material-form-label" id="material-size-label">Tamaño de placa</span>
        <div><div className="material-size-field" role="group" aria-labelledby="material-size-label"><span className="material-mm-input"><input inputMode="decimal" aria-label="Largo de la placa (mm)" placeholder="Largo" value={draft.lengthMm} disabled={disabled} aria-invalid={!!errors.lengthMm} onChange={event=>update({...draft,lengthMm:event.target.value})}/><span aria-hidden="true">mm</span></span><span aria-hidden="true">×</span><span className="material-mm-input"><input inputMode="decimal" aria-label="Ancho de la placa (mm)" placeholder="Ancho" value={draft.widthMm} disabled={disabled} aria-invalid={!!errors.widthMm} onChange={event=>update({...draft,widthMm:event.target.value})}/><span aria-hidden="true">mm</span></span></div>
         {(errors.lengthMm||errors.widthMm)&&<p className="material-field-error">{errors.lengthMm||errors.widthMm}</p>}</div></>}

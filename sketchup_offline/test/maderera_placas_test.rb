@@ -443,6 +443,8 @@ class MadereraWorkshopTest < Minitest::Test
     all=workshop.export_boards(false,@dir)
     assert_match(/-maderera-\d{8}-\d{4}\z/,all['directory']);assert_equal [board['fileName']],Dir.children(all['directory'])
     assert_equal File.binread(written['path']),File.binread(File.join(all['directory'],board['fileName']))
+    # 0.9.4: lo que la ventana no cuenta como placa (un tirador pintado) no se escribe.
+    assert_match(/No se exportó ninguna placa\.\z/,assert_raises(PlanosSanto::ExportError) { workshop.export_boards(false,@dir,skip:[board['key']]) }.message)
     again=workshop.export_boards(false,@dir);refute_equal all['directory'],again['directory']
     assert_equal before,@model.get_attribute(PlanosSanto::Workshop::DICT,PlanosSanto::Workshop::KEY),'el borrador del pedido no se toca'
     assert_equal 'Perfil guardado',profiles.active['name'],'el perfil sigue guardado y activo'

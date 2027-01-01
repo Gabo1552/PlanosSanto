@@ -86,6 +86,12 @@ module PlanosSanto
     HANDLE_NAME=/tirador|manija/.freeze
     # Lo que va con un tirador y no lo es («Tornillo para tirador»), como ACCESSORY de la ventana.
     ACCESSORY=%r{(?<![a-z0-9])(?:para|p/|tornillos?|soportes?|topes?|tapas?|bases?|placas?|calzas?|cubre[a-z]*|embellecedor(?:es)?|plantillas?|mechas?|tarugos?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])}.freeze
+    # 0.9.4: RAIL, BEFORE y NOT_RAIL de la ventana (ui/bars.ts): «Travesaño riel» o «Cenefa para riel» son tableros.
+    MODULE_CODE=/\A.*(?<![\p{L}\p{N}])m\d+(?![\p{L}\p{N}])(.*)\z/i.freeze
+    SIDE_WORDS=/(?<![\p{L}\p{N}])(?:izq\p{L}*|der\p{L}*|sup\p{L}*|inf\p{L}*|central|medio|del?|la|el)(?![\p{L}\p{N}])/i.freeze
+    RAIL_NAME=/(?<![a-z0-9])(?:riel(?:es)?|carril(?:es)?)(?![a-z0-9])/.freeze
+    NOT_A_RAIL=/(?<![a-z0-9])(?:lateral(?:es)?|costados?|pisos?|bases?|techos?|tapas?|estantes?|repisas?|travesanos?|liston(?:es)?|divisor(?:es|ias?)?|division(?:es)?|parantes?|fajas?|fondos?|traser[oa]s?|respaldos?|banquinas?|zocalos?|refuerzos?|cenefas?|puertas?|hojas?|frentes?|cajon(?:es)?|panel(?:es)?|vidrios?|espejos?|para|p|soportes?|tornillos?|topes?|tapitas?|terminal(?:es)?|union(?:es)?|escuadras?|esquineros?|conector(?:es)?|clips?|fijacion(?:es)?|grampas?|mechas?|juntas?|burletes?|porta[a-z]*|ganchos?|perchas?|mesadas?|kits?|lat|trav|div|est|contra[\s-]*frentes?|rosetas?|bridas?|sop)(?![a-z0-9])/.freeze
+    OTHER_RAIL=/(?<![a-z0-9])(?:telescopic[oa]s?|ocult[oa]s?|caj(?:on(?:es)?)?|cortinas?|leds?|alacenas?|colgar|colgador(?:es)?|colgantes?|din|barral(?:es)?|cuadros?|luces|iluminacion|kits?|sistemas?)(?![a-z0-9])/.freeze
     DRAWER_NAME=/(?<![\p{L}\p{N}])(?:ftes?|frentes?[\s_-]+(?:de\s+los\s+|del?\s+)?caj(?:[oó]n(?:es)?)?\d*|del\s+caj)(?![\p{L}\p{N}])/i.freeze
     HAS_HANDLE='Ya tiene un tirador dibujado.'
     # 0.9.3 · LED: cuánto se aparta el perfil del borde elegido y el tramo más corto que se pone.
@@ -112,6 +118,11 @@ module PlanosSanto
 
     def fold(name);name.to_s.unicode_normalize(:nfd).gsub(/[\u0300-\u036f]/,'').downcase;rescue StandardError;name.to_s.downcase;end
     def hung?(*names);names.any? { |name| fold(name).match?(HUNG) };end
+    # 0.9.4: un riel ya dibujado como pieza: railName(pieceName(…)) de la ventana.
+    def rail_name?(name)
+      rest=MODULE_CODE.match(name.to_s);rest=rest && rest[1];text=fold(rest && rest.gsub(SIDE_WORDS,'').match?(/\p{L}/) ? rest : name);match=RAIL_NAME.match(text)
+      !!match && !match.pre_match.match?(NOT_A_RAIL) && !text.match?(OTHER_RAIL)
+    end
     def handle_name?(name);match=HANDLE_NAME.match(fold(name));!!match && !match.pre_match.match?(ACCESSORY);end
 
     def hinge_count(height);HINGES.find { |up_to,_| height.round<=up_to }[1];end
@@ -756,7 +767,7 @@ module PlanosSanto
       left=walls.select { |w| middle(w)<center }.map(&:last).max;right=walls.select { |w| middle(w)>center }.map(&:first).min
       runs=chain.select { |_,r| (left.nil? || middle(r[:ancho])>left) && (right.nil? || middle(r[:ancho])<right) };all=[front,*runs.values]
       wide,tall,depth=%i[ancho alto profundidad].map { |axis| join.call(all.map { |r| r[axis] }) };span=[left || wide[0],right || wide[1]];bottom,top=tall
-      lying=others.select { |id,r| !runs.key?(id) && size(r[:alto])<=OPENING[:board] && crossing.call(r,depth) && overlap(r[:ancho],span)>0 }.values
+      lying=others.select { |id,r| !runs.key?(id) && !rail_name?(names[id]) && size(r[:alto])<=OPENING[:board] && crossing.call(r,depth) && overlap(r[:ancho],span)>0 }.values
       # La cara más cercana que tapa medio hueco o más; puede ser de varias tablas al mismo nivel.
       nearest=lambda do |faces|
         faces=faces.select { |at,_| at.between?(-OPENING[:inset],OPENING[:reach]) }.sort_by(&:first)

@@ -7,7 +7,9 @@ import {nameSuggestions} from '../../lib/nameSuggestions';
 import {furnitureEnvelope} from '../../lib/scene';
 import {SUPPORTS_PER_SHELF} from '../../lib/shelfHoles';
 import {AMOUNT_DEFAULTS} from './amounts';
-import {RAIL_PLACES,barFicha,barName,barOf,legFicha,legName,legOf,railArticle,railFicha,roundSection} from './bars';
+import {railName,pieceName,RAIL_PLACES,barFicha,barName,barOf,fichaLength,saidLengths,legFicha,legName,legOf,railArticle,railFicha,roundSection} from './bars';
+import {names,runnerName} from './hardwareNames';
+export {runnerName};
 import {openingRail,railLength,slidingOpening,type RailType} from './slidingRails';
 import type {CutlistData,CutlistPiece} from './cutlistModel';
 import type {HandleChoice,HandlePlace} from './handles';
@@ -99,8 +101,11 @@ export function movedSetup(setups:HardwareSetups,id:string,parts:readonly string
 }
 export type HardwareRole='door'|'drawer';
 /** Ficha de la biblioteca (solo lo que se usa acá). */
-export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean};
+export type HardwareCatalogItem={id:string;name:string;kind:string;sku?:string|null;supplier?:string|null;lengthMm?:number|null;favorite?:boolean;notes?:string;observed?:Record<string,unknown>};
+/** `sku`: el código del proveedor (supplierSku). */
 export type HardwareFicha={id:string;name:string;sku:string|null};
+/** 0.9.4: el código para pedirlo; el que se armó solo con el nombre (observed.autoSku) no es del proveedor. */
+export const supplierSku=(item?:HardwareCatalogItem|null)=>item?.sku&&item.observed?.autoSku!==item.sku?item.sku:null;
 /** Una fila del listado que lleva este herraje: `ids`, sus piezas físicas que lo llevan; `perPiece` por pieza, `quantity` en total.
  * `parts` (0.8.53): si la puerta está hecha de varias piezas, todas las que la forman, por la pieza de `ids` que la representa. */
 export type HardwareSource={piece:CutlistPiece;ids:string[];perPiece:number;quantity:number;parts?:Record<string,string[]>};
@@ -345,7 +350,7 @@ export function bodyRoom(f:Furniture,id:string,nameOf:(id:string)=>string,ranges
 /** 0.9.3: el hueco donde corre una hoja corrediza (`parts`: las piezas que la forman); null si no se puede medir. */
 export function openingOf(f:Furniture,id:string,parts:readonly string[]|undefined,nameOf:(id:string)=>string,rangesOf:RangesOf=measurer(f)){
   const own=parts||[id],front=unionRanges(own.map(part=>rangesOf(part)));
-  return front?slidingOpening(front,own,f.pieces.flatMap(p=>{const r=rangesOf(p.id);return r?[{id:p.id,r,box:boxPiece(nameOf(p.id),r)}]:[];})):null;
+  return front?slidingOpening(front,own,f.pieces.flatMap(p=>{const r=rangesOf(p.id);return r?[{id:p.id,r,box:boxPiece(nameOf(p.id),r),rail:railName(pieceName(nameOf(p.id)))}]:[];})):null;
 }
 /** 0.8.67: alto, ancho y espesor de una hoja, para pesarla. */
 export const leafSize=(r:Ranges):[number,number,number]=>[r.alto[1]-r.alto[0],r.ancho[1]-r.ancho[0],r.profundidad[1]-r.profundidad[0]];
@@ -454,22 +459,8 @@ const shortRunner=(variant:HardwareVariant)=>`${pair(variant)} (largo a definir:
 export const SHORT_RUNNER=shortRunner({});
 /** Fichas que pueden nombrar herrajes: las de la biblioteca menos las archivadas (que `catalog_load` también trae). */
 export const activeCatalog=(items:HardwareCatalogItem[],archivedIds:readonly string[]=[])=>{const archived=new Set(archivedIds);return items.filter(item=>!archived.has(item.id));};
-// Lo que va con un herraje y no es el herraje: «Tornillo para bisagra», «Base bisagra», «Soporte de corredera» (0.8.53:
-// el mismo filtro para bisagras, correderas y tiradores). Solo cuenta si está antes: «Bisagra con base» es una bisagra.
-const ACCESSORY=/(?<![a-z0-9])(?:para|p\/|tornillos?|soportes?|topes?|tapas?|bases?|placas?|calzas?|cubre[a-z]*|embellecedor(?:es)?|plantillas?|mechas?|tarugos?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])/;
-/** El texto nombra este herraje, no un accesorio suyo. */
-const names=(text:string,noun:RegExp)=>{const match=noun.exec(text);return !!match&&!ACCESSORY.test(text.slice(0,match.index));};
-const hingeName=(name:string)=>names(fold(name),/bisagra/),lockName=(name:string)=>names(fold(name),/(?<![a-z0-9])cerraduras?(?![a-z0-9])/);
+export const hingeName=(name:string)=>names(fold(name),/bisagra/),lockName=(name:string)=>names(fold(name),/(?<![a-z0-9])cerraduras?(?![a-z0-9])/);
 export const handleName=(name:string)=>names(fold(name),/tirador|manija/);
-// Una corredera por su nombre («Corredera telescópica 450», «Par de correderas»), no un sistema corredizo («Corredera para
-// puerta»). 0.8.53: también «Guía telescópica», «Riel telescópico» o «Guía para cajón»; «guía» sola puede ser otra cosa
-// («Guía de corte», «Guía inferior de placard»).
-const RUNNER=/(?<![a-z0-9])correderas?(?![a-z0-9])/,RUNNER_OTHER=/(?<![a-z0-9])puertas?(?![a-z0-9])/;
-const GUIDE=/(?<![a-z0-9])(?:guias?|riel(?:es)?)(?:(?:\s+(?!para(?![a-z0-9])|p\/|de(?![a-z0-9]))[^\s]+){0,2}\s+(?:telescopic|ocult)[oa]s?|\s+(?:(?:de|para|p\/)\s*)?caj(?:on(?:es)?)?)(?![a-z0-9])/,GUIDE_OTHER=/(?<![a-z0-9])(?:puertas?|placard(?:es)?|corrediz[oa]s?|cortinas?|barral(?:es)?|mesas?|corte|perforacion)(?![a-z0-9])/;
-export function runnerName(name:string):boolean{
-  const text=fold(name);
-  return (names(text,RUNNER)&&!RUNNER_OTHER.test(text))||(names(text,GUIDE)&&!GUIDE_OTHER.test(text));
-}
 /** «Soporte para estante», «Perno de estante regulable», «Soporte estante Ø5». Una ménsula es otra cosa. */
 const supportName=(name:string)=>/(?<![a-z0-9])(?:soportes?|pernos?|portaestantes?|sostenes?|sosten)(?![a-z0-9])/.test(fold(name))&&/estantes?(?![a-z0-9])/.test(fold(name))&&!/mensula/.test(fold(name));
 /** El diámetro que dice el nombre: lo que sigue a Ø o, si no, lo que va en mm. Otro número puede ser la cantidad del paquete o un código. */
@@ -493,7 +484,7 @@ export function saysElbow(name:string):HingeElbow|undefined{
 }
 /** 0.9.1: uno de fuerza inversa (de tracción) hace lo contrario: no levanta la puerta. */
 const PULLS=/(?<![a-z0-9])(?:invers[oa]s?|traccion|retraccion)(?![a-z0-9])/;
-const pistonName=(name:string)=>!PULLS.test(fold(name))&&names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
+export const pistonName=(name:string)=>!PULLS.test(fold(name))&&names(fold(name),/(?<![a-z0-9])(?:piston(?:es)?|(?:amortiguador|resorte|brazo)(?:es|s)?\s+(?:a\s+gas|neumaticos?))(?![a-z0-9])/);
 /** 0.9.1: cuántos pistones trae una ficha que es un juego («Kit 2 pistones», «Par de pistones», «Pistón 60 N x 2 u»); 1 si no lo dice. */
 export function pistonPack(name:string):number{
   const text=fold(name),said=/(?<![a-z0-9.,])(\d{1,2})\s*(?:pistones|amortiguadores|resortes|brazos)(?![a-z0-9])/.exec(text)??/(?:x|por)\s*(\d{1,2})\s*(?:u|un|unid(?:ades)?|unidades|piezas)(?![a-z0-9])/.exec(text);
@@ -514,7 +505,8 @@ export function matchFicha(items:HardwareCatalogItem[],kind:Exclude<HardwareKind
   let found=items.filter(item=>item.kind==='hardware'&&named(item.name));
   if(kind==='runner'){
     if(lengthMm==null)return {ficha:null,warning:'Sin largo de corredera'};
-    found=found.filter(item=>item.lengthMm===lengthMm||new RegExp(`(?<!\\d)${lengthMm}(?!\\d)`).test(item.name));
+    // 0.9.4: por su largo, el que dice el nombre o el del campo «Largo»; no por cualquiera de los dos. Sin ninguno, el de su código.
+    found=found.filter(item=>{const said=saidLengths(item.name,'runner'),own=fichaLength(item,'runner');return own!=null?own===lengthMm:said.length?said.includes(lengthMm):new RegExp(`(?<!\\d)${lengthMm}(?!\\d)`).test(item.name);});
     // 0.8.65: una oculta no reemplaza a una telescópica: cambian la caja y el largo.
     found=found.filter(item=>HIDDEN.test(fold(item.name))===(variant.runner==='hidden'));
   }
@@ -547,7 +539,7 @@ export function matchFicha(items:HardwareCatalogItem[],kind:Exclude<HardwareKind
 /** La ficha que queda: la única o, con varias, la favorita. */
 export function oneFicha(found:HardwareCatalogItem[]):{ficha:HardwareFicha|null;warning:string|null}{
   if(found.length>1){const favorites=found.filter(item=>item.favorite);if(favorites.length===1)found=favorites;}
-  if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:found[0].sku||null},warning:null};
+  if(found.length===1)return {ficha:{id:found[0].id,name:found[0].name,sku:supplierSku(found[0])},warning:null};
   if(!found.length)return {ficha:null,warning:NO_FICHA};
   return {ficha:null,warning:`${found.length} fichas posibles: marcá una como favorita`};
 }
@@ -611,7 +603,7 @@ export function computeHardware(data:Pick<CutlistData,'pieces'>,furniture:Furnit
     const off=byId.get(piece.furnitureId)?.withoutHandle||[],without=ids.filter(id=>{const parts=sets.get(id)?.ids||[id],own=setupOf(setups,id,parts).handle;return own==='none'||(own==null&&parts.some(part=>off.includes(part)));}),rest=ids.filter(id=>!without.includes(id));
     if(rest.length){
       const line=add('handle',null,piece,1,rest);
-      if(handles){line.ficha=handles.item&&{id:handles.item.id,name:handles.item.name,sku:handles.item.sku||null};line.warning=handles.warning;if(handles.named)line.name=`Tirador ${handles.color}`;}
+      if(handles){line.ficha=handles.item&&{id:handles.item.id,name:handles.item.name,sku:supplierSku(handles.item)};line.warning=handles.warning;if(handles.named)line.name=`Tirador ${handles.color}`;}
     }
     if(without.length)bare.push({piece,ids:without,perPiece:1,quantity:without.length,...partsOf(without)});
   };
@@ -827,7 +819,7 @@ export function manualLines(rows:readonly ManualHardware[]|undefined,catalog:Har
   const named=(name:string)=>{const found=fichas.filter(item=>sameName(item.name)===sameName(name));return found.length===1?found[0]:undefined;};
   return (rows||[]).map(row=>{const item=row.catalogId?byId.get(row.catalogId):named(row.name);
     const name=item?.name||row.name;
-    return {id:row.id,name,quantity:row.quantity,unit:runnerName(name)?'par':'u',ficha:item?{id:item.id,name:item.name,sku:item.sku||null}:null,catalogId:row.catalogId||null};});
+    return {id:row.id,name,quantity:row.quantity,unit:runnerName(name)?'par':'u',ficha:item?{id:item.id,name:item.name,sku:supplierSku(item)}:null,catalogId:row.catalogId||null};});
 }
 /** El mismo herraje que una línea calculada: va en su renglón, como en la hoja A4 (0.8.50). */
 export const sameHardware=(line:HardwareLine,manual:ManualLine)=>sameName(line.ficha?.name||line.name)===sameName(manual.name)&&line.unit===manual.unit&&!(manual.catalogId&&!manual.ficha);

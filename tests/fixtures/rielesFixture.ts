@@ -32,5 +32,10 @@ export const RAIL_CASES:RailCase[]=[
     rails:[{ids:['R/a0','R/a1'],lead:'R/a0',span:[18,1782],width:40,at:[970,18],issues:[]},{ids:['R/b0','R/b1'],lead:'R/b0',span:[18,1782],width:40,at:[2352,1018],issues:[]}]},
   {name:'sin laterales',nodes:[...cuerpo({sides:false}),hoja('h1',18,900,0),hoja('h2',882,900,1)],
     rails:[{ids:['R/h1','R/h2'],lead:'R/h1',span:[18,1782],width:40,at:[2352,18],issues:['no encontré los laterales: ahí el riel llega hasta la hoja']}]},
+  // 0.9.4: los rieles ya dibujados como piezas no son el techo ni el piso; una cenefa y un travesaño, sí.
+  {name:'rieles ya dibujados',nodes:[...cuerpo(),hoja('h1',18,900,0),hoja('h2',882,900,1),board('R/rs','Riel superior',[1764,40,30],[18,10,2352]),board('R/ri','Placard M01 Riel inferior',[1764,40,30],[18,10,18])],
+    rails:[{ids:['R/h1','R/h2'],lead:'R/h1',span:[18,1782],width:40,at:[2352,18],issues:[]}]},
+  {name:'cenefa y travesaño para el riel',nodes:[...cuerpo(),hoja('h1',18,900,0),hoja('h2',882,900,1),board('R/ce','Cenefa para riel',[1764,40,18],[18,10,2364]),board('R/tr','Travesaño riel inferior',[1764,40,18],[18,10,18])],
+    rails:[{ids:['R/h1','R/h2'],lead:'R/h1',span:[18,1782],width:40,at:[2334,36],issues:['arriba de la hoja quedan 16 mm y el riel mide 30: faltan 14','abajo de la hoja quedan 12 mm y el riel mide 30: faltan 18']}]},
 ];
 export const placardRieles=(c:RailCase,transform=place.recto)=>confirmed(furnitureOf('R',c.name,c.nodes,transform));

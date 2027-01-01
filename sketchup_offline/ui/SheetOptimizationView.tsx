@@ -22,7 +22,7 @@ export type ProjectBoard=BoardGroup&{grain:boolean|null;edges:BoardEdge[];extraE
 export type EdgeReview={reason:'unlinked'|'missing'|'untyped'|'partial'|'unpainted'|'unread';materialId:string|null;name:string;sides:number;pieces:{id:string;detail:string}[]};
 /** Cantos pintados sin vincular de todo el proyecto (SupplierOrder#unlinked_edges): lados, piezas, metros y nombres pintados. */
 export type UnlinkedEdges={sides:number;pieces:number;metres:number;names:string[]};
-export type OutsidePiece={id:string;detail:string;reason:'excluded'|'not_rectangular'|'no_board'|'two_boards'|'no_axes';/** two_boards: las placas pintadas. */boards?:string[]};
+export type OutsidePiece={id:string;detail:string;reason:'excluded'|'not_rectangular'|'no_board'|'two_boards'|'no_axes'|/** 0.9.4: un herraje dibujado (hardwarePieces.ts). */'hardware';/** two_boards: las placas pintadas. */boards?:string[]};
 
 const percent=new Intl.NumberFormat('es-AR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}),area=new Intl.NumberFormat('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3}),whole=new Intl.NumberFormat('es-AR',{style:'percent',maximumFractionDigits:0});
 /** «Melamina Blanca · 18 mm»: así se nombra una placa en pantalla, en los avisos y en el botón de su TXT. */
@@ -302,19 +302,24 @@ export function EdgeTotalsView({plan,catalog,allowance={kind:'percent',factor:1}
  </section>;
 }
 
-const outsideText:Record<OutsidePiece['reason'],[string,string]>={
+type OutsideReason=Exclude<OutsidePiece['reason'],'hardware'>;
+const outsideText:Record<OutsideReason,[string,string]>={
  no_board:['pieza sin placa de Materiales','piezas sin placa de Materiales'],
  two_boards:['pieza muestra placas distintas','piezas muestran placas distintas'],
  not_rectangular:['pieza no rectangular','piezas no rectangulares'],
  no_axes:['pieza sin base ni altura','piezas sin base ni altura'],
  excluded:['pieza excluida','piezas excluidas'],
 };
-const outsideHelp:Record<OutsidePiece['reason'],string>={no_board:'Pintalas con una sola placa de Materiales.',two_boards:'Pintalas con una sola.',not_rectangular:'No se pueden pedir como placa rectangular.',no_axes:'Revisalas en Piezas.',excluded:'Se excluyeron a mano en una versión anterior.'};
+const outsideHelp:Record<OutsideReason,string>={no_board:'Pintalas con una sola placa de Materiales.',two_boards:'Pintalas con una sola.',not_rectangular:'No se pueden pedir como placa rectangular.',no_axes:'Revisalas en Piezas.',excluded:'Se excluyeron a mano en una versión anterior.'};
 /** Piezas de los muebles analizados que no van a ninguna placa, con el motivo. */
 export function OutsideView({items}:{items:OutsidePiece[]}){
+ const hardware=new Map<string,number>();for(const item of items)if(item.reason==='hardware'){const name=item.detail.trim()||'Sin nombre';hardware.set(name,(hardware.get(name)||0)+1);}
  if(!items.length)return null;
- const reasons=(Object.keys(outsideText) as OutsidePiece['reason'][]).filter(reason=>items.some(item=>item.reason===reason));
- return <section className="workshop-outside" aria-labelledby="workshop-outside-title"><h3 id="workshop-outside-title">Piezas fuera de las placas</h3>
+ const reasons=(Object.keys(outsideText) as OutsideReason[]).filter(reason=>items.some(item=>item.reason===reason));
+ return <>{reasons.length>0&&<section className="workshop-outside" aria-labelledby="workshop-outside-title"><h3 id="workshop-outside-title">Piezas fuera de las placas</h3>
   <ul className="workshop-optim-warnings" aria-label="Piezas fuera de las placas">{reasons.map(reason=>{const list=items.filter(item=>item.reason===reason);return <li key={reason}>{list.length} {outsideText[reason][list.length===1?0:1]}: {names(list.map(item=>item.boards?`${item.detail} (${item.boards.join(' / ')})`:item.detail),4)}. {outsideHelp[reason]}</li>;})}</ul>
- </section>;
+ </section>}
+ {hardware.size>0&&<section className="workshop-outside" aria-labelledby="workshop-hardware-title"><h3 id="workshop-hardware-title">Herrajes dibujados</h3>
+  <p className="workshop-hint">No van a la maderera: {[...hardware].map(([name,times])=>times>1?`${name} ×${times}`:name).join(', ')}. Si alguno se corta de placa, pintalo con ella.</p>
+ </section>}</>;
 }

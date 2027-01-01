@@ -2,11 +2,13 @@
 // y lo agregado a mano de todos los muebles. Lógica pura sobre las mismas líneas que muestra cada tarjeta de Herrajes:
 // cada unidad de una tarjeta va en un renglón y en uno solo.
 import {AMOUNT_DEFAULTS,type Amounts} from './amounts';
-import {barLength,barSection,barText,cutBars} from './bars';
+import {barLength,barSection,barText,cutBars,fichaLength} from './bars';
 import {csvCell} from './cutlistModel';
+import {lengthKind} from './hardwareNames';
 import {ledShopping} from './led';
-import {NO_FICHA,NO_FORCE,runnerName,sameName as same,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
+import {NO_FICHA,NO_FORCE,sameName as same,supplierSku,type HardwareCatalogItem,type HardwareKind,type HardwareLine,type ManualLine} from './hardwareModel';
 
+import {confirmText} from './suggestedHardware';
 import {screwFicha,screwName,type ScrewPlan} from './screws';
 
 export type ShoppingFurniture={id:string;name:string;lines:HardwareLine[];manual:ManualLine[];/** 0.8.70: tornillos del mueble, por largo. */screws?:ScrewPlan['totals']};
@@ -27,7 +29,8 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   // El largo de una ficha: el de sus renglones calculados; si no hay uno solo, el de la ficha o el de su nombre.
   const computed=new Map<string,Set<number>>();
   for(const line of cards.flatMap(card=>card.lines))if(line.ficha&&!line.bar&&line.lengthMm!=null)computed.set(line.ficha.id,(computed.get(line.ficha.id)||new Set()).add(line.lengthMm));
-  const lengthOf=(id:string,name:string)=>{const own=computed.get(id);return own?.size===1?[...own][0]:byId.get(id)?.lengthMm??(runnerName(name)?lengthIn(name):null);};
+  const lengthOf=(id:string,name:string)=>{const own=computed.get(id);if(own?.size===1)return [...own][0];
+    const item:Pick<HardwareCatalogItem,'name'|'lengthMm'>=byId.get(id)||{name},kind=lengthKind(name),length=item.lengthMm??null;return kind&&(kind==='runner'||length!=null)?fichaLength(item,kind):length;};
   const add=(card:ShoppingFurniture,key:string,quantity:number,make:()=>Omit<ShoppingItem,'key'|'quantity'|'furniture'>&{kind?:HardwareKind})=>{
     let item=items.get(key);
     if(!item){item={key,quantity:0,furniture:[],...make()};items.set(key,item);}
@@ -61,7 +64,7 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
     // Una ficha que no dice su sección puede ser de dos perfiles distintos, que no salen de la misma barra.
     const open=ficha&&!rail&&!barSection(ficha.name),key=`barra:${ficha?`${ficha.id}${open?`:${article}`:''}`:`${article}:${material||''}`}`;
     if(open)opened.set(ficha.id,(opened.get(ficha.id)||new Map()).set(key,article));
-    add(card,key,line.quantity,()=>({name:ficha?ficha.name:`${article}${material?`, ${material}`:''}`,unit:'u',lengthMm:barLength(ficha,amounts.barMm),sku:ficha?.sku||null,supplier:ficha?.supplier?.trim()||null,catalogId:ficha?.id||null,kind:'bar',
+    add(card,key,line.quantity,()=>({name:ficha?ficha.name:`${article}${material?`, ${material}`:''}`,unit:'u',lengthMm:barLength(ficha,amounts.barMm),sku:supplierSku(ficha||null),supplier:ficha?.supplier?.trim()||null,catalogId:ficha?.id||null,kind:'bar',
       pending:ficha?[]:[line.warning===NO_FICHA||!line.warning?'Sin ficha':'Elegir ficha']}));
     runs.set(key,[...(runs.get(key)||[]),...Array.from({length:line.quantity},()=>line.lengthMm!)]);
   }
@@ -82,9 +85,11 @@ export function shoppingList(cards:readonly ShoppingFurniture[],catalog:readonly
   // 0.8.70: los tornillos, al final. Con una ficha de ese largo en la biblioteca es ese artículo, sumado a lo agregado a mano.
   for(const card of cards)for(const {lengthMm,quantity} of card.screws||[]){
     const ficha=screwFicha(catalog,lengthMm),name=screwName(lengthMm);
-    if(ficha)fromFicha(card,{id:ficha.id,name:ficha.name,sku:ficha.sku||null},'u',quantity,byId.get(ficha.id)?.lengthMm??null);
+    if(ficha)fromFicha(card,{id:ficha.id,name:ficha.name,sku:supplierSku(ficha)},'u',quantity,byId.get(ficha.id)?.lengthMm??null);
     else add(card,`nombre:u:${same(name)}`,quantity,()=>({name,unit:'u',lengthMm,sku:null,supplier:null,catalogId:null,pending:['Sin ficha']}));
   }
+  // 0.9.4: lo que la ficha dice que falta confirmar se ve también al comprar.
+  for(const item of items.values()){const confirm=item.catalogId&&confirmText(byId.get(item.catalogId));if(confirm)item.pending.push(confirm);}
   // Los muebles de cada renglón, en el orden de las tarjetas.
   const place=new Map(cards.map((card,index)=>[card.id,index]));
   for(const item of items.values())item.furniture.sort((a,b)=>place.get(a.id)!-place.get(b.id)!);

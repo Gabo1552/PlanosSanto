@@ -105,6 +105,11 @@ class HardwarePlanTest < Minitest::Test
     assert_equal [320,0.0,3],[front[:length],front[:placements][0]['matrix'][12],front[:issues].length]
     assert_match(/elegí Corrediza/,assert_raises(PlanosSanto::ExportError) { P.build('door','9/4',body+[leaf]) }.message)
   end
+  # 0.9.4: los mismos nombres que tests/rieles-094.test.ts.
+  def test_drawn_rails_are_told_apart_from_boards
+    ['Riel superior','RIEL INF','Rieles','Carril de abajo','Placard M01 Riel inferior','Riel M01 sup','Riel piso'].each { |name| assert P.rail_name?(name),name }
+    ['Travesaño riel','Cenefa para riel','Listón del riel','Zócalo riel','Riel telescópico','Riel de cortina','Placard con riel M01 Techo','Techo','',nil].each { |name| refute P.rail_name?(name),name.inspect }
+  end
   # 0.8.64: dos o tres hojas, sueltas o juntas en un grupo, cerradas o abiertas. 0.9.3: un solo par para todas, que las cubre.
   def test_two_or_three_sliding_leaves_share_one_pair_of_rails
     [2,3].each do |count|

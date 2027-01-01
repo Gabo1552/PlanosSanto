@@ -77,6 +77,12 @@ const CONFIRM='A confirmar: ';
 export const suggestedNotes=({confirm,note,source}:SuggestedHardware)=>storedNotes([confirm&&`${CONFIRM}${confirm}.`,note,`Fuente: ${source}.`].filter(Boolean).join('\n'));
 /** La ficha todavía dice «A confirmar»: se saca borrándolo de la descripción. */
 export const needsConfirm=(item:{kind:string;notes?:string})=>item.kind==='hardware'&&!!item.notes?.includes(CONFIRM.trim());
+/** 0.9.4: «A confirmar: el código», en corto, para la lista de compra; null si la ficha no lo dice. */
+export function confirmText(item?:{kind:string;notes?:string}):string|null{
+  const said=item&&needsConfirm(item)&&new RegExp(`${CONFIRM.trim()}([^\\n\\u2028]*)`).exec(item.notes!);if(!said)return null;
+  const what=said[1].replace(/\s*\([^)]*\)/g,'').replace(/[:;].*$/,'').replace(/[\s.]+$/,'').trim();
+  return what?`${CONFIRM}${what}`:'A confirmar';
+}
 type Have={name:string;sku?:string|null;kind:string};
 /** Ya está en la biblioteca: el mismo código o el mismo nombre. */
 export const inLibrary=(row:Pick<SuggestedHardware,'name'|'sku'>,items:readonly Have[])=>items.some(item=>sameName(item.name)===sameName(row.name)||(!!row.sku&&item.kind==='hardware'&&sameName(item.sku||'')===sameName(row.sku)));

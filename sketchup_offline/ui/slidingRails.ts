@@ -16,8 +16,8 @@ const size=([from,to]:Range)=>to-from,middle=([from,to]:Range)=>(from+to)/2,over
 const round=(value:number,digits:number)=>{const factor=10**digits,result=Math.round(value*factor)/factor;return Object.is(result,-0)?0:result;};
 const union=(list:readonly Range[]):Range=>[Math.min(...list.map(r=>r[0])),Math.max(...list.map(r=>r[1]))];
 
-/** `front`: la hoja entera; `own`, sus piezas; `boards`, todas las del mueble (`box`: es de la caja de un cajón). */
-export function slidingOpening(front:Box,own:readonly string[],boards:readonly {id:string;r:Box;box?:boolean}[]):SlidingOpening{
+/** `front`: la hoja entera; `own`, sus piezas; `boards`, todas las del mueble (`box`: es de la caja de un cajón; 0.9.4: `rail`, un riel ya dibujado, que no es el techo ni el piso). */
+export function slidingOpening(front:Box,own:readonly string[],boards:readonly {id:string;r:Box;box?:boolean;rail?:boolean}[]):SlidingOpening{
   const {even,leaf,strip,apart,panel,board,reach,inset}=OPENING;
   const level=(r:Box)=>[0,1].every(i=>Math.abs(r.alto[i]-front.alto[i])<=even)&&size(r.profundidad)<=leaf&&size(r.ancho)>=strip;
   const others=boards.filter(b=>!own.includes(b.id)),near=others.filter(b=>level(b.r));
@@ -31,7 +31,7 @@ export function slidingOpening(front:Box,own:readonly string[],boards:readonly {
   const left=lefts.length?Math.max(...lefts):null,right=rights.length?Math.min(...rights):null;
   const runs=chain.filter(b=>middle(b.r.ancho)>(left??-Infinity)&&middle(b.r.ancho)<(right??Infinity)),all=[front,...runs.map(b=>b.r)],wide=union(all.map(r=>r.ancho));
   const span:Range=[left??wide[0],right??wide[1]],[bottom,top]=union(all.map(r=>r.alto));depth=union(all.map(r=>r.profundidad));
-  const lying=others.filter(b=>!runs.includes(b)&&size(b.r.alto)<=board&&crossing(b.r)&&over(b.r.ancho,span)>0).map(b=>b.r);
+  const lying=others.filter(b=>!b.rail&&!runs.includes(b)&&size(b.r.alto)<=board&&crossing(b.r)&&over(b.r.ancho,span)>0).map(b=>b.r);
   /** La cara más cercana que tapa medio hueco o más; puede ser de varias tablas al mismo nivel. */
   const nearest=(faces:{at:number;r:Box}[])=>faces.sort((a,b)=>a.at-b.at).find(({at})=>faces.filter(f=>Math.abs(f.at-at)<=1).reduce((sum,f)=>sum+over(f.r.ancho,span),0)>=size(span)/2)?.at??null;
   const up=nearest(lying.map(r=>({at:r.alto[0]-top,r})).filter(f=>f.at>=-inset&&f.at<=reach)),down=nearest(lying.map(r=>({at:bottom-r.alto[1],r})).filter(f=>f.at>=-inset&&f.at<=reach));

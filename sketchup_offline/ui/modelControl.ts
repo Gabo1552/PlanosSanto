@@ -5,7 +5,7 @@ import type {RawNode} from '../../lib/model';
 import type {OutsidePiece,ProjectBoard} from './SheetOptimizationView';
 
 const count=(n:number,one:string,many:string)=>`${n} ${n===1?one:many}`;
-type NamedPiece={id:string;name:string};
+type NamedPiece={id:string;name:string;dimensions?:readonly number[]};
 /** Algo del modelo que no está en la guía. `loose`: pieza suelta. `inside`: parte nueva de un mueble que sí está. */
 export type OutsideNode={id:string;name:string;kind:'furniture'|'loose'|'inside';hidden:boolean;pieces:NamedPiece[]};
 
@@ -41,10 +41,11 @@ export function missingText(nodes:readonly OutsideNode[]):string{
 }
 
 export type OutPiece={id:string;name:string;furniture:string;reason:string};
-export type PieceControl={total:number;inTxt:number;out:OutPiece[]};
+/** `hardware` (0.9.4): herrajes dibujados, que no van a la maderera ni faltan. */
+export type PieceControl={total:number;inTxt:number;hardware:number;out:OutPiece[]};
 type Boards={rows:readonly {id:string;detail:string}[];boards:readonly Pick<ProjectBoard,'rowIds'|'problems'|'blocker'|'fichas'>[];outside:readonly Pick<OutsidePiece,'id'|'reason'>[]};
 export type ControlModel={roots:readonly RawNode[];furniture:readonly {id:string;name:string;pieces:readonly NamedPiece[]}[]};
-export const REASONS:Record<OutsidePiece['reason'],string>={no_board:'Sin placa',two_boards:'Muestra placas distintas',not_rectangular:'No rectangular',no_axes:'Sin base ni altura',excluded:'Excluida'};
+export const REASONS:Record<OutsidePiece['reason'],string>={no_board:'Sin placa',two_boards:'Muestra placas distintas',not_rectangular:'No rectangular',no_axes:'Sin base ni altura',excluded:'Excluida',hardware:'Herraje: no va a la maderera'};
 const OUTSIDE:Record<OutsideNode['kind'],string>={furniture:'Mueble fuera de la guía',loose:'Pieza suelta',inside:'Falta actualizar desde el modelo'};
 
 /** Por qué una pieza de una placa que no se exporta queda afuera: lo suyo primero, después lo que frena a la placa. */
@@ -55,24 +56,26 @@ function boardReason(id:string,board:Boards['boards'][number]):string{
   if(fichas.length)return `Ficha incompleta: ${fichas.map(ficha=>ficha.name).join(', ')}`;
   return board.blocker?'Su placa lleva más de dos cantos o tiene un problema':'Otra pieza frena el TXT de su placa';
 }
-/** Todas las piezas del modelo, repartidas: las que van en un TXT y las de afuera con su motivo. `inTxt + out = total`. */
+/** Todas las piezas del modelo, repartidas: las que van en un TXT y las de afuera con su motivo. `inTxt + hardware + out = total`. */
 export function pieceControl({rows,boards,outside}:Boards,model:ControlModel):PieceControl{
   const owner=new Map(model.furniture.flatMap(f=>f.pieces.map(piece=>[piece.id,{furniture:f.name.trim()||'Sin nombre',name:piece.name}] as const)));
   const board=new Map(boards.flatMap(item=>item.rowIds.map(id=>[id,item] as const))),reasons=new Map(outside.map(item=>[item.id,item.reason]));
-  const out:OutPiece[]=[];let inTxt=0;
+  const out:OutPiece[]=[];let inTxt=0,hardware=0;
   for(const row of rows){
     const on=board.get(row.id);
     if(on&&!on.problems.length&&!on.blocker){inTxt++;continue;}
+    if(reasons.get(row.id)==='hardware'){hardware++;continue;}
     const known=owner.get(row.id),reason=reasons.get(row.id);
     out.push({id:row.id,name:row.detail.trim()||known?.name||'Sin detalle',furniture:known?.furniture||'—',reason:on?boardReason(row.id,on):reason&&REASONS[reason]||'Fuera de las placas'});
   }
   for(const node of outsideModel(model.roots,new Set(rows.map(row=>row.id)),new Set(model.furniture.map(f=>f.id))))
     for(const piece of node.pieces)out.push({id:piece.id,name:piece.name.trim()||'Sin nombre',furniture:node.kind==='furniture'?node.name:'—',reason:OUTSIDE[node.kind]});
-  return {total:inTxt+out.length,inTxt,out};
+  return {total:inTxt+hardware+out.length,inTxt,hardware,out};
 }
 /** «33 piezas en el modelo: 27 en el TXT y 6 afuera.» */
-export function controlText({total,inTxt,out}:PieceControl):string{
+export function controlText({total,inTxt,hardware,out}:PieceControl):string{
   const pieces=`${count(total,'pieza','piezas')} en el modelo`;
+  if(hardware)return `${pieces}: ${inTxt} en el TXT${out.length?', ':' y '}${count(hardware,'herraje','herrajes')}${out.length?` y ${out.length} afuera`:`, que no ${hardware===1?'va':'van'} a la maderera`}.`;
   return out.length?`${pieces}: ${inTxt} en el TXT y ${out.length} afuera.`:total===1?`${pieces}, en el TXT.`:`${pieces}, las ${total} en el TXT.`;
 }
 /** Lo que el mensaje de una exportación repite cuando quedan piezas afuera. */

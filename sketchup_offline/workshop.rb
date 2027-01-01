@@ -402,16 +402,18 @@ module PlanosSanto
     end
     # «Exportar todos»: un TXT por placa en una carpeta nueva dentro de la elegida (nunca reemplaza nada).
     # Las placas con problemas no se exportan y vuelven con el motivo.
-    def export_boards(rotate,directory,method: 'general')
+    # skip (0.9.4): placas que la ventana no cuenta como tales (un tirador pintado): no se escriben.
+    def export_boards(rotate,directory,method: 'general',skip: [])
       service,plan=board_plan;listed=board_list(rotate:rotate,method:method)['boards'];names=board_file_names(listed)
       raise ExportError,'No hay placas para exportar: pintá las piezas con placas de la biblioteca.' if listed.empty?
       ready=[];skipped=[]
       listed.each do |board|
+        next if skip.include?(board['key'])
         ready << service.board_txt(plan,board['key'],rotate:rotate,listed:listed,method:method).merge('fileName'=>names[board['key']])
       rescue ExportError => error
         skipped << {'key'=>board['key'],'name'=>board['name'],'thicknessMm'=>board['thicknessMm'],'reason'=>error.message}
       end
-      raise ExportError,"No se exportó ninguna placa. #{skipped.first['reason']}" if ready.empty?
+      raise ExportError,"No se exportó ninguna placa.#{" #{skipped.first['reason']}" if skipped.any?}" if ready.empty?
       base="#{self.class.file_part(project_name).then { |part| part.empty? ? 'Obra' : part }}-maderera-#{Time.now.strftime('%Y%m%d-%H%M')}"
       target=File.join(directory,base);suffix=1
       target=File.join(directory,"#{base}-#{suffix+=1}") while File.exist?(target)

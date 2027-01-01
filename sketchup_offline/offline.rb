@@ -1429,7 +1429,7 @@ module PlanosSanto
             if data['all']==true
               path=with_user_dialog { UI.select_directory(title:'Elegir carpeta para los TXT de la maderera') }
               return {'cancelled'=>true} unless path
-              workshop.export_boards(rotate,path,method:method)
+              workshop.export_boards(rotate,path,method:method,**(data['skip'].is_a?(Array) ? {skip:data['skip']} : {}))
             else
               prepared=workshop.board_export(data.fetch('key'),rotate,method:method)
               path=with_user_dialog { export_path('Guardar TXT para la maderera',prepared['fileName'],'.txt') }

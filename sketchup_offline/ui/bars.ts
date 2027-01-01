@@ -67,12 +67,40 @@ export function barFicha(ficha:string,name:string,section:readonly [number,numbe
   const said=barSection(ficha);
   return !said||said.every((v,i)=>Math.abs(v-section[i])<=2);
 }
-/** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, el del taller. */
-export function barLength(ficha?:{name:string;lengthMm?:number|null}|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
-  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name));
-  // 0.8.72: «Perfil J 6000mm»: un solo número de cuatro cifras.
-  const plain=[...new Set(ficha&&!metres?fold(ficha.name).match(/(?<![\d.,a-z])[1-7]\d{3}(?!\d|[.,]\d)(?=\s*(?:mm)?(?![a-z0-9]))/g)||[]:[])],said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:plain.length===1?Number(plain[0]):0);
-  return said>=1000&&said<=7000?said:usual;
+/** 0.9.4: los herrajes que se piden por su largo: una corredera, una barra (perfil, barral, riel) o un rollo de tira LED. Entre qué medidas, en
+ * mm, un número de su nombre es ese largo. */
+export type LongKind='runner'|'bar'|'tape';
+const SAID:Record<LongKind,readonly [number,number]>={runner:[200,1500],bar:[1000,7000],tape:[1000,100000]};
+/** Los largos que dice el nombre de una ficha, sin repetir: «3 m», «300 cm», «3000 mm» o, sin unidad, «3000» en una barra y «450» en una
+ * corredera. Vacío si no dice ninguno. */
+export function saidLengths(name:string,kind:LongKind):number[]{
+  const text=fold(name).replace(/(?<![\d.,])(\d{1,2})\.(\d{3})(?=\s*mm(?![a-z]))/g,'$1$2'),[least,most]=SAID[kind];
+  const read=(re:RegExp,factor=1)=>[...new Set([...text.matchAll(re)].map(m=>Math.round(Number(m[1].replace(',','.'))*factor*10)/10).filter(mm=>mm>=least&&mm<=most))];
+  // «300/350/400 mm»: la unidad vale para todos.
+  const metres=()=>read(/(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/g,1000),cm=()=>read(/(?<![\d.,a-z])(\d{2,4}(?:[.,]\d)?)\s*cm(?![a-z0-9])/g,10),mm=()=>read(/(?<![\d.,a-z])(\d{3,6})(?=(?:\s*(?:[/–-]|y|a|o)\s*\d{3,6})*\s*mm(?![a-z0-9]))/g);
+  const bare=()=>read(kind==='bar'?/(?<![\d.,a-z])(\d{4})(?![a-z0-9]|[.,]\d)/g:/(?<![\d.,a-z])(\d{3,4})(?![a-z0-9]|[.,]\d|\s*(?:kgf?|kilos?|nw?)(?![a-z0-9]))/g);
+  for(const list of kind==='runner'?[mm,cm,bare]:kind==='bar'?[metres,cm,mm,bare]:[metres,cm,mm]){const found=list();if(found.length)return found;}
+  return [];
+}
+type Long={name:string;lengthMm?:number|null};
+/** 0.9.4: el largo de una ficha: el que dice su nombre, que es lo que se ve y se pide; si no dice ninguno, el del campo «Largo». Con varios en el
+ * nombre, el del campo si es uno de ellos; si no, no se sabe cuál. */
+export function fichaLength({name,lengthMm}:Long,kind:LongKind):number|null{
+  const said=saidLengths(name,kind);
+  return said.length===1?said[0]:!said.length||said.some(mm=>mm===lengthMm)?lengthMm??null:null;
+}
+/** Lo que mide la barra de una ficha: su largo; si no lo dice, el del taller. */
+export function barLength(ficha?:Long|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
+  // Con varios en metros, el primero.
+  const length=ficha?fichaLength(ficha,'bar')??(/\d\s*(?:m|mts?|metros?)(?![a-z0-9])/.test(fold(ficha.name))?saidLengths(ficha.name,'bar')[0]:0)??0:0;
+  return length>=SAID.bar[0]&&length<=SAID.bar[1]?length:usual;
+}
+/** 0.9.4: lo que no cierra entre el largo escrito en la ficha y su nombre o lo que mide una barra; null si está bien. */
+export function lengthProblem({name,lengthMm}:Long,kind:LongKind):string|null{
+  const said=saidLengths(name,kind),[least,most]=SAID[kind];
+  if(lengthMm==null)return null;
+  if(said.length&&!said.includes(lengthMm))return `El nombre dice ${said.map(plain).join(' y ')} mm: cambiá el nombre o este largo.`;
+  return kind!=='runner'&&(lengthMm<least||lengthMm>most)?`${kind==='bar'?'La barra':'El rollo'} va de ${least} a ${most} mm.`:null;
 }
 
 /** 0.8.72: rieles de las corredizas: el de arriba y el de abajo son perfiles distintos. 0.9.3: uno de cada uno por hueco, de su largo, de placard o de oficina. */
