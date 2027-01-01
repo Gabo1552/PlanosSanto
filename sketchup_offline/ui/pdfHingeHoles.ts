@@ -116,15 +116,18 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   // 0.9.4: si no les pasa a todos los de ese código, a cuáles.
   const told=new Map<string,LeafHandle[]>();
   for(const {leaf,points} of own.values()){
-    for(const issue of [...leaf.handle?.issues||[],...leaf.lock?.issues||[],...(leaf.handle&&!points.length?['sin los agujeros del tirador en esta hoja']:[])]){const key=`${code(leaf.pieceId)}|${issue}`;told.set(key,[...(told.get(key)||[]),leaf]);}
+    for(const issue of [...leaf.handle?.issues||[],...leaf.lock?.issues||[],...(leaf.tight?['sin los agujeros del tirador en esta hoja: no entra en la pieza']:leaf.handle&&!points.length?['sin los agujeros del tirador en esta hoja']:[])]){const key=`${code(leaf.pieceId)}|${issue}`;told.set(key,[...(told.get(key)||[]),leaf]);}
   }
   for(const [key,leaves] of told){
     notices.push(`${which(leaves)}: ${key.slice(key.indexOf('|')+1)}.`);
   }
   const marked=(id:string,place:(x:number,y:number)=>[number,number]):Pick<Board,'marks'|'notes'>=>{
-    const found=own.get(id);if(!found?.notes.length)return {};
+    const found=own.get(id);if(!found)return {};
+    // 0.9.4: lo que otra puerta con el mismo código lleva y esta no, escrito: por el código solo parecen iguales.
+    const twins=[...own.values()].map(o=>o.leaf).filter(l=>l.leaf===found.leaf.leaf&&code(l.pieceId)===code(id)),notes=[...found.notes,...(!found.leaf.handle&&!found.leaf.drawn&&twins.some(l=>l.handle||l.drawn)?['Sin tirador']:[]),...(!found.leaf.lock&&twins.some(l=>l.lock)?['Sin cerradura']:[])];
+    if(!found.notes.length)return notes.length?{notes}:{};
     const at=(lock?:true)=>([x,y]:[number,number]):Mark=>{const [front,height]=place(x,y).map(v=>Number(v.toFixed(1)));return {front,height,...(lock?{lock}:{})};};
-    return {marks:[...found.points.map(at()),...(found.leaf.lock?[at(true)([found.leaf.lock.x,found.leaf.lock.y])]:[])].sort((a,b)=>a.height-b.height||a.front-b.front),notes:found.notes};
+    return {marks:[...found.points.map(at()),...(found.leaf.lock?[at(true)([found.leaf.lock.x,found.leaf.lock.y])]:[])].sort((a,b)=>a.height-b.height||a.front-b.front),notes};
   };
   // 0.9.4: también en un mueble que solo tiene corredizas: los agujeros del tirador y la cerradura.
   const loners=lonerRows([...own.values()].filter(({leaf})=>leaf.leaf==='drawer'||leaf.leaf==='sliding').map(({leaf,notes})=>({...leaf,notes,marks:marked(leaf.pieceId,(x,y)=>[x,y]).marks||[]})),(own,leaves)=>f.pieces.filter(p=>code(p.id)===own&&!leaves.some(l=>l.pieceId!==p.id&&l.parts?.includes(p.id))).length,code);

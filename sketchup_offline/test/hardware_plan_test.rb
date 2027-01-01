@@ -55,13 +55,23 @@ class HardwarePlanTest < Minitest::Test
   FRONT_CASES=JSON.parse(File.read(File.expand_path('../../tests/fixtures/tiradores-093.json',__dir__),encoding:'UTF-8')).freeze
   def test_handles_and_locks_go_where_the_window_puts_them
     FRONT_CASES.each do |row|
-      setups=row['setups'];hung=P.hung?(row['furnitureName'])
+      setups=row['setups']
       row['placements'].group_by { |p| p['pieceId'] }.each do |id,expected|
         kinds=expected.map { |p| p['kind'] };own=setups[id] || {}
         choice={'handle'=>own['handle'] || 'auto','lock'=>own['lock']}.compact
-        fronts={centers:row['centers'],color:row['color'],hung:hung,handle:own['handle']!='none',with:kinds}
+        fronts={centers:row['centers'],color:row['color'],names:{row['furniture']=>row['furnitureName']},handle:own['handle']!='none',with:kinds}
         [row['furniture'],nil].each do |f|
           assert_same expected,P.build(kinds[0],id,boxes(row),furniture:f,setups:setups,choice:choice,fronts:fronts)[:placements],"#{row['name']} #{id} #{f.inspect}"
+        end
+      end
+      # 0.9.4: la hoja del medio y la pieza donde no entra no lo llevan solas: la primera, a pedido y con aviso; la otra, nunca.
+      (row['noHandle'] || {}).each do |id,why|
+        fronts={centers:row['centers'],color:row['color'],names:{row['furniture']=>row['furnitureName']},handle:true};label="#{row['name']} #{id}"
+        assert_equal ['lock'],P.build('lock',id,boxes(row),furniture:row['furniture'],setups:setups,fronts:fronts)[:placements].map { |p| p['kind'] },label
+        ask=lambda { P.build('handle',id,boxes(row),furniture:row['furniture'],setups:setups,choice:{'handle'=>'auto'},fronts:fronts) }
+        if why=='middle'
+          plan=ask.call;assert_equal ['handle'],plan[:placements].map { |p| p['kind'] },label;assert_match(/hoja del medio/,plan[:note],label);assert_equal 'auto',plan[:setup]['handle']
+        else assert_match(/no entra en 1[24]0 mm: elegí uno más corto/,assert_raises(PlanosSanto::ExportError,label) { ask.call }.message)
         end
       end
     end

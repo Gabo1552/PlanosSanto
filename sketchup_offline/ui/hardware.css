@@ -159,5 +159,9 @@
 .hardware-card .front-row{clear:both;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:3px 0;font-size:12px}
 .hardware-card .front-row+.front-row{border-top:1px solid var(--cl-line-soft)}
 .hardware-card .front-row>.cutlist-hinge-side{flex-basis:210px}
+/* 0.9.4: «Automática (sin tirador)» con la letra grande no sale de la tarjeta. */
+.hardware-card .fronts{min-width:0}
+.hardware-card .front-row>.hardware-option{max-width:100%;flex-wrap:wrap}
+.hardware-card .front-row>.hardware-option select{min-width:0}
 .fronts .hinge-height-fields .cutlist-link-button{min-height:24px;margin:0;padding:0}
 .fronts .fronts-lock{display:inline-flex;align-items:center;gap:5px;min-height:24px}

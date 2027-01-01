@@ -9,6 +9,7 @@ import {existsSync} from 'node:fs';
 import {identity,type Furniture} from '../../lib/model';
 import {board,furnitureOf,place} from '../fixtures/armadoFixture';
 import {cutPiece} from '../fixtures/hardwareFixture';
+import {tres} from '../fixtures/tiradores094';
 
 // 0.9.3 · Tiradores y cerraduras en Herrajes: si la obra lleva, cuál, dónde va el de cada pieza y qué se coloca. UI empaquetada + controlador Ruby
 // real con dobles; Piezas, lo guardado y lo dibujado de este mueble SINTÉTICO se responden acá. No es SketchUp nativo.
@@ -100,4 +101,14 @@ test('el color elegido en la barra de SketchUp llega a la ventana; sin fichas ta
  const view=page.locator('section.hardware'),colors=view.getByRole('group',{name:'Color de los tiradores'});await expect(view.getByText('Sin ficha: se dibuja uno de 128 mm entre agujeros.')).toBeVisible();
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('planos-santo-handle-color',{detail:{color:'aluminio'}})));
  await expect(colors.getByRole('button',{name:'Aluminio'})).toHaveAttribute('aria-pressed','true');await expect(view.locator('.is-calculated .hardware-name').filter({hasText:'Tirador aluminio'})).toHaveCount(1);
+});
+// 0.9.4: lo que se cuenta, lo que se coloca y lo que se avisa dicen lo mismo.
+test('tres hojas corredizas: la del medio va sin tirador y se dice por qué',async({page},info)=>{
+ const closet=()=>tres(),rows=()=>closet().pieces.map(p=>cutPiece([p.id],{name:p.name,code:p.code,codes:[p.code],idCodes:[p.code],furnitureId:owner,furnitureName:'Placard',lengthMm:p.dimensions[0],widthMm:p.dimensions[1],thicknessMm:p.dimensions[2]}));
+ await boot(page,info.outputDir,closet,rows);await front(page);await rail(page,'Herrajes').click();
+ const view=page.locator('section.hardware');await expect(view).toContainText('la hoja del medio va sin tirador: uno que sobresale choca con la vecina; usá uno embutido.');
+ await expect(view.locator('.fronts')).toContainText('2 tiradores');
+ await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();await expect(view.locator('.hardware-placed')).toContainText('2 tiradores');
+ expect(sent.filter(p=>p.kind==='handle').map(p=>[p.pieceId,p.matrix[12],p.matrix[14]]).sort()).toEqual([['T3/h1',48,1050],['T3/h3',1752,1050]]);
+ await view.screenshot({path:info.outputPath('hoja-del-medio.png')});
 });

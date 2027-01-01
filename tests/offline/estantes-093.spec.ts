@@ -122,3 +122,28 @@ test('una fila de estantes iguales los marca a todos, y desde Planos se puede de
  await box.getByRole('list',{name:'Estantes del mueble'}).getByRole('button',{name:new RegExp(code)}).first().click();await press(page,'Fijo');
  await toMuebles(page);await expect(box).toContainText('3 de 4 regulables');
 });
+
+// 0.9.4: se prueba tecleando: `fill` pega el número entero y no pasa por los valores del medio.
+test('una medida que no vale, tecleada, deja la que había',async({page},info)=>{
+ await boot(page,info.outputDir,bajo);await pick(page,'P13');await press(page,'Regulable');
+ const before=['221','285','349','413','477'],box=page.locator('.shelf-heights-edit').getByRole('textbox'),write=async(target:ReturnType<typeof field>,text:string)=>{await target.press('ControlOrMeta+a');await target.pressSequentially(text);};
+ await expect(heights(page)).toHaveText(before);
+ // «3000» pasa por 300: no queda 300, el motivo sigue a la vista y «Listo» no lo da por bueno.
+ await press(page,'Cambiar la altura 221');await write(box,'3000');await box.press('Enter');
+ await expect(heights(page)).toHaveText(before);await expect(box).toHaveAttribute('aria-invalid','true');await expect(page.locator('.shelf-heights-edit .shelf-holes-range')).toBeVisible();
+ await press(page,'Listo');await expect(box).toBeVisible();await box.press('Escape');await expect(box).toHaveCount(0);await expect(heights(page)).toHaveText(before);
+ // Un error de tipeo corregido no deja el hueco «a mano».
+ await expect(page.getByRole('button',{name:'Volver a las automáticas',exact:true})).toHaveCount(0);
+ // Uno nuevo que no vale no se agrega, y al corregirlo sí.
+ await press(page,'+ Agregar');await write(box,'1850');await expect(heights(page)).toHaveText(before);await write(box,'100');await box.press('Enter');
+ await expect(box).toHaveCount(0);await expect(heights(page)).toHaveText(['100',...before]);
+ await press(page,'Volver a las automáticas');await expect(heights(page)).toHaveText(before);
+ // Las de todo el mueble: «500» pasa por 50 y «450», por 45.
+ await page.locator('.shelf-holes-more summary').click();
+ for(const [name,typed] of [['Distancia entre alturas en mm','500'],['Distancia al frente y al fondo del estante en mm','4500']] as const){
+  const input=field(page,name),was=await input.inputValue();await write(input,typed);await expect(input).toHaveValue(typed);await expect(input).toHaveAttribute('aria-invalid','true');
+  await input.press('Tab');await expect(input).toHaveValue(was);await expect(heights(page)).toHaveText(before);
+ }
+ // Lo que vale se sigue usando al escribirlo.
+ const step=field(page,'Distancia entre alturas en mm');await write(step,'32');await expect(heights(page)).not.toHaveText(before);await expect(step).toHaveValue('32');
+});

@@ -77,6 +77,38 @@ describe('Frentes con el mismo código',()=>{
   });
 });
 
+describe('Puertas con el mismo código y distinto tirador',()=>{
+  const bajo=()=>confirmed(furnitureOf('BJ','Bajo',[board('BJ/li','Lateral',[18,560,720],[0,0,0]),board('BJ/ld','Lateral',[18,560,720],[782,0,0]),board('BJ/s','Piso',[764,560,18],[18,0,0]),board('BJ/t','Techo',[764,560,18],[18,0,702]),
+    board('BJ/p1','Puerta',[396,18,716],[2,-18,2]),board('BJ/p2','Puerta',[396,18,716],[402,-18,2])]));
+  const doorsOf=(setups:HardwareSetups)=>sheet(bajo(),setups).blocks.filter(b=>b.group.board.kind==='door');
+  it('las dos con tirador comparten el dibujo',()=>{
+    expect(doorsOf({}).map(b=>[b.group.board.id,b.group.also.length])).toEqual([['BJ/p1',1]]);
+  });
+  it('una sola con «Sin tirador»: un dibujo cada una, y dice cuál es y que no lo lleva',()=>{
+    const [p1,p2,...more]=doorsOf({'BJ/p2':{handle:'none'}});expect(more).toEqual([]);
+    expect([p1,p2].map(b=>[b.group.board.id,b.group.also.length,b.group.board.marks?.length||0])).toEqual([['BJ/p1',0,2],['BJ/p2',0,0]]);
+    expect(p1.sub.join(' ')).toContain('Tirador: agujeros');expect(p1.sub.join(' ')).toContain('A 2 de la izquierda');
+    expect(p2.sub.join(' ')).toContain('Sin tirador');expect(p2.sub.join(' ')).toContain('A 402 de la izquierda');
+  });
+  it('sacado desde la lista de la guía, igual; y con cerradura en una sola, la otra dice que no la lleva',()=>{
+    const off={...bajo(),withoutHandle:['BJ/p1']},[p1]=sheet(off).blocks.filter(b=>b.group.board.id==='BJ/p1');expect(p1.group.also).toEqual([]);expect(p1.sub.join(' ')).toContain('Sin tirador');
+    expect(doorsOf({'BJ/p1':{lock:true}}).map(b=>b.sub.join(' ').includes('Sin cerradura'))).toEqual([false,true]);
+  });
+});
+
+describe('Lo que va sin tirador automático',()=>{
+  it('la hoja del medio de tres: sin agujeros, y dicho',()=>{
+    const f=confirmed(furnitureOf('P3','Placard',[board('P3/li','Lateral',[18,600,2000],[0,0,0]),board('P3/ld','Lateral',[18,600,2000],[2682,0,0]),board('P3/s','Piso',[2664,600,18],[18,0,0]),board('P3/t','Techo',[2664,600,18],[18,0,1982]),
+      ...[18,901,1784].map((x,i)=>board(`P3/h${i+1}`,'Puerta corrediza',[898,18,1900],[x,i%2?45:20,50]))])),{text,blocks,notices}=sheet(f);
+    expect(text).toMatch(/h, la del medio, a 901 de la izquierda: sin tirador\./);expect(text).toMatch(/h, la de la izquierda.*: tirador.*canto izquierdo/);
+    expect(blocks.map(b=>b.group.board.id).sort()).toEqual(['P3/h1','P3/h3']);expect(notices).toEqual([]);
+  });
+  it('un frente donde no entra: se avisa y no se manda a agujerear',()=>{
+    const f=confirmed(furnitureOf('CH','Cajonera',[board('CH/li','Lateral',[18,560,720],[0,0,0]),board('CH/ld','Lateral',[18,560,720],[132,0,0]),board('CH/t','Techo',[114,560,18],[18,0,702]),board('CH/f1','Frente cajón',[146,18,300],[2,-18,2])])),{text,notices}=sheet(f);
+    expect(notices).toContain('f: sin los agujeros del tirador en esta hoja: no entra en la pieza.');expect(text).not.toContain('tirador,');
+  });
+});
+
 describe('Un mueble que solo tiene corredizas',()=>{
   it('tiene su hoja, sin hablar de bisagras, y dice de qué canto va el tirador de cada hoja',()=>{
     const {title,pages,text,notices,blocks}=sheet(placard(),{'PC/h1':{lock:true}});

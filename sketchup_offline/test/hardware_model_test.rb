@@ -483,6 +483,9 @@ class HardwareModelTest < Minitest::Test
   def test_handle_and_lock_setups_are_validated
     good = { 'handle' => 'bottom', 'lock' => 350.5 }
     assert_equal({ '101/3' => good }, H.set_setups(@model, @document, { '101/3' => good })['setups'])
+    # 0.9.4: «Sin tirador» por pieza, desde la ventana: queda en el modelo y vuelve al leerlo.
+    assert_equal({ '101/3' => good.merge('handle' => 'none') }, H.set_setups(@model, @document, { '101/3' => { 'handle' => 'none' } })['setups'])
+    assert_equal({ '101/3' => good.merge('handle' => 'none') }, H.setups(@model))
     [{ 'handle' => 'medio' }, { 'handle' => -1 }, { 'handle' => true }, { 'lock' => false }, { 'lock' => 'si' }].each { |bad| assert_raises(PlanosSanto::ExportError, bad.inspect) { H.set_setups(@model, @document, { '101/3' => bad }) } }
   end
 
