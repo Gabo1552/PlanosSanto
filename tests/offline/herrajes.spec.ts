@@ -153,19 +153,19 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
 });
 
 test('Herrajes: el lado y la altura de una bisagra se guardan con la guía y vuelven al abrir',async({page},info)=>{
- // 0.8.61: guardado y lectura por el controlador Ruby real. La puerta del doble mide 19 mm de alto.
+ // 0.8.61: guardado y lectura por el controlador Ruby real. La puerta del doble mide 720 mm de alto.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const {view,card}=await openHardware(page),door=card('Otro mueble').locator('.hinge-door');
  await door.getByRole('radio',{name:/Derecha/}).check();await expect(view.locator('.hardware-unsaved')).toHaveCount(0);
  await door.getByRole('button',{name:/^Cambiar las alturas/}).click();
- const low=door.getByRole('textbox',{name:/^Bisagra 1 de/});await low.fill('6,5');
+ const low=door.getByRole('textbox',{name:/^Bisagra 1 de/});await low.fill('120,5');
  await expect(view.locator('.hardware-unsaved')).toBeVisible();
  // Con el campo todavía en foco: lo escrito no se pierde.
  await page.keyboard.press('Control+s');await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const saved=calls.filter(call=>call.action==='save').at(-1)!.data.furniture as {hingeHoles?:{side:string;heights:number[]}[]}[];
- expect(saved.flatMap(f=>f.hingeHoles||[]).map(h=>[h.side,h.heights[0]])).toEqual([['right',6.5]]);
+ expect(saved.flatMap(f=>f.hingeHoles||[]).map(h=>[h.side,h.heights[0]])).toEqual([['right',120.5]]);
  await page.reload();const again=(await openHardware(page)).card('Otro mueble').locator('.hinge-door');
- await expect(again.getByRole('radio',{name:/Derecha/})).toBeChecked();await expect(again).toContainText('Alturas: 6,5 ·');await expect(again).not.toContainText('automáticas');
+ await expect(again.getByRole('radio',{name:/Derecha/})).toBeChecked();await expect(again).toContainText('Alturas: 120,5 ·');await expect(again).not.toContainText('automáticas');
 });
 
 test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar, y Deshacer en SketchUp actualiza el estado',async({page},info)=>{
@@ -424,7 +424,9 @@ test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guarda
  await expect(badge).toHaveCount(0);
  replies.delete('cutlist');
  ({view,card}=await openHardware(page));
- await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras');
+ // 0.9.4: esa pieza está acostada (19 mm de alto): ahí no entra un tirador, no se cuenta y se dice.
+ await expect(view.getByText('el tirador de 128 mm no entra en 19 mm y no se pone',{exact:false})).toBeVisible();
  await expect(view.getByText('Herrajes agregados sin guardar',{exact:false})).toHaveCount(0);
  // Agregar a mano: aviso y punto del riel. Siguen al ir a Piezas y volver.
  const otro=card('Otro mueble');

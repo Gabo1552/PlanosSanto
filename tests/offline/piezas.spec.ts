@@ -419,8 +419,8 @@ test('Piezas: una pieza llamada Puerta suma bisagras y tirador, con la ficha de 
  const csv=(await readFile((replies.get('cutlist_csv')!.result as {path:string}).path)).subarray(3).toString('utf8').split('\r\n').slice(1,-1).map(line=>line.split(';'));
  expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[1],row[4],row[5],row[7],row[12]])).toEqual([
   ['Bisagra cazoleta codo 0','Bisagra cazoleta codo 0 – Puerta','Otro mueble','2',''],['Tirador','Tirador – Puerta','Otro mueble','1','Sin ficha en la biblioteca']]);
- // 0.8.44 (SAL-04): SKU de la ficha (vacío sin ficha) y unidad de «Cant.»; ID mueble como el paquete.
- expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[13],row[14]!=='',row[15]])).toEqual([['2',true,'u'],['2',false,'u']]);
+ // 0.8.44 (SAL-04): SKU de la ficha y unidad de «Cant.»; ID mueble como el paquete. 0.9.4: el SKU armado solo con el nombre no es del proveedor: va vacío.
+ expect(csv.filter(row=>row[0]==='Herraje').map(row=>[row[13],row[14]!=='',row[15]])).toEqual([['2',false,'u'],['2',false,'u']]);
  await fromMore(view,'Paquete de obra');
  await expect.poll(()=>replies.has('obra_json')?replies.get('obra_json')!.error:'pendiente').toBeNull();
  const obra=parseObra(JSON.parse(await readFile((replies.get('obra_json')!.result as {path:string}).path,'utf8')));
