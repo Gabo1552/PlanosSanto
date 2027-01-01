@@ -1,14 +1,14 @@
 // 0.9.3 «Tiradores y cerraduras»: si la obra lleva tiradores y cuál, y dónde va cada uno en su puerta o su frente. Las posiciones salen de
 // las medidas de la hoja vista de frente (`x` desde su costado izquierdo, `y` desde su canto de abajo) y son las mismas que calcula
 // handle_spot y lock_spot de hardware_plan.rb. Lógica pura: no pide nada a SketchUp.
-import {handleName,matchFicha,type HardwareCatalogItem} from './hardwareModel';
+import {HANDLE_TIP,handleFits,handleName,matchFicha,type HardwareCatalogItem} from './hardwareModel';
 
 export type HandleColor='negro'|'aluminio';
 export const HANDLE_COLORS:readonly HandleColor[]=['negro','aluminio'];
 /** `edge`: del borde de la puerta al eje; `end`: del borde de arriba o de abajo al agujero más cercano (o al eje, si va acostado). `limit`: desde esa
  * altura del piso una puerta es de alacena, y hasta ahí, de bajo mesada. `tall`: a cuánto del piso va el centro en una puerta que pasa las dos.
  * `tip`: lo que la barra sigue después de cada agujero. */
-export const HANDLE_RULES={edge:30,end:60,limit:1200,tall:1050,centers:128,tip:15} as const;
+export const HANDLE_RULES={edge:30,end:60,limit:1200,tall:1050,centers:128,tip:HANDLE_TIP} as const;
 /** `end`: lo más cerca del canto de una cerradura; `top`: del borde de arriba de un cajón; `apart`: del agujero del tirador a su centro. */
 export const LOCK_RULES={end:20,top:30,apart:35} as const;
 /** Lo elegido para una pieza: `auto`, puesto con la herramienta en su lugar; `none`, sacado; un número, del canto de abajo de la pieza al
@@ -78,11 +78,27 @@ export function saveHandles(prefs:HandlePrefs){
 
 // --- Dónde va ---------------------------------------------------------------------------------------------------
 export type LeafKind='door'|'drawer'|'lift'|'sliding';
-/** `z`: del piso a su canto de abajo; `free`: el lado que se agarra; `hung`: el mueble se llama alacena, aéreo, colgante… */
-export type Leaf={kind:LeafKind;width:number;height:number;z:number;free:'left'|'right';hung:boolean};
+/** `z`: del piso a su canto de abajo; `free`: el lado que se agarra; `hung`: el mueble va colgado aunque esté dibujado más abajo (`hangs`); `doubt`: podría ser un bajo. */
+export type Leaf={kind:LeafKind;width:number;height:number;z:number;free:'left'|'right';hung:boolean;doubt?:boolean};
 export type HandleSpot={x:number;y:number;/** La altura que daría sin elegir nada. */automatic:number;vertical:boolean;custom:boolean;issues:string[]};
 const HUNG=/(?<![a-z0-9])(?:alacenas?|aere[oa]s?|colgantes?|colgad[oa]s?|superior(?:es)?|sobre\s*heladeras?)(?![a-z0-9])/;
 export const hungName=(...names:readonly string[])=>names.some(name=>HUNG.test(fold(name)));
+/** 0.9.4: lo que el nombre dice de un mueble de piso, aunque además diga «superior» o «alacena»; «sobre mesada» no cuenta. */
+const LOW=/(?<![a-z0-9])(?:bajos?(?:\s*mesadas?)?|mesadas?|torres?|despenser[oa]s?|columnas?)(?![a-z0-9])/,OVER_TOP=/(?:sobre|encima\s+de|arriba\s+de)\s+(?:la\s+)?mesadas?/g;
+const FRIDGE=/(?<![a-z0-9])sobre\s*heladeras?(?![a-z0-9])/,SUPPORT=/(?<![a-z0-9])(?:pat(?:it)?as?|zocalos?|banquinas?|mesadas?)(?![a-z0-9])/;
+/** `floor`: hasta ahí un mueble arranca del piso; `deep`: más hondo que eso no parece una alacena. */
+export const HUNG_RULES={floor:200,deep:450} as const;
+/** 0.9.4: el nombre no manda sobre lo dibujado. Un mueble va colgado si el nombre lo dice y no dice también que es de piso. Si arranca del
+ * piso puede ser una alacena dibujada sola: vale mientras no pase de `limit` de alto ni tenga patas, zócalo, banquina o mesada. `doubt`:
+ * además es hondo como un bajo, y se avisa. Igual que `hangs` de hardware_plan.rb. */
+export function hangs(name:string,own:{bottom:number;top:number;depth:number},pieces:readonly string[]):{hung:boolean;doubt:boolean}{
+  if(!hungName(name)||LOW.test(fold(name).replace(OVER_TOP,' ')))return {hung:false,doubt:false};
+  if(own.bottom>HUNG_RULES.floor)return {hung:true,doubt:false};
+  const hung=own.top-own.bottom<=HANDLE_RULES.limit+.5&&!pieces.some(piece=>SUPPORT.test(fold(piece)));
+  return {hung,doubt:hung&&own.depth>HUNG_RULES.deep&&!FRIDGE.test(fold(name))};
+}
+/** 0.9.4: avisos que también dice hardware_plan.rb. */
+export const MIDDLE_LEAF='es la hoja del medio: un tirador que sobresale choca con la vecina; usá uno embutido';
 const mm=(value:number)=>String(Math.round(value*10)/10).replace('.',',');
 const standing=(kind:LeafKind)=>kind==='door'||kind==='sliding';
 
@@ -90,8 +106,9 @@ export function handleSpot(leaf:Leaf,centers:number,own?:HandlePlace):HandleSpot
   const {kind,width,height,z}=leaf,{edge,end,limit,tall,tip}=HANDLE_RULES,vertical=standing(kind),reach=vertical?centers/2:0,middle=height/2,issues:string[]=[];
   // Lo que hace falta de alto para que entre a 60 de un borde.
   const fits=vertical?end+centers+tip<=height:end*2<=height,at=(where:'top'|'bottom')=>!fits?middle:where==='top'?height-end-reach:end+reach;
-  const where=kind==='sliding'?'middle':kind==='drawer'?'top':kind==='lift'?'bottom':leaf.hung||z>=limit-.5?'bottom':z+height<=limit+.5?'top':'tall';
-  const low=end+reach,high=height-end-reach,automatic=where==='middle'?middle:where==='tall'?low>high?middle:Math.min(Math.max(tall-z,low),high):at(where);
+  // 0.9.4: una corrediza, igual que una puerta; y el nombre del mueble no manda sobre una puerta alta.
+  const where=kind==='drawer'?'top':kind==='lift'||z>=limit-.5?'bottom':z+height>limit+.5?'tall':leaf.hung?'bottom':'top';
+  const low=end+reach,high=height-end-reach,automatic=where==='tall'?low>high?middle:Math.min(Math.max(tall-z,low),high):at(where);
   let y=automatic,custom=false;
   if(own==='top'||own==='bottom'){y=at(own);custom=true;}
   else if(typeof own==='number'){
@@ -99,9 +116,10 @@ export function handleSpot(leaf:Leaf,centers:number,own?:HandlePlace):HandleSpot
     else issues.push('cambió la pieza y la altura escrita para el tirador ya no sirve; va en la automática');
   }
   const long=vertical?height:width,narrow=vertical&&width<edge*2;
-  if(centers+tip*2>long)issues.push(`el tirador de ${mm(centers)} mm no entra en ${mm(long)} mm: elegí uno más corto`);
-  else if(vertical&&!fits&&where!=='middle'&&typeof own!=='number')issues.push(`la puerta es baja y el tirador va al medio, no a ${end} mm del borde`);
+  if(!handleFits(centers,long))issues.push(`el tirador de ${mm(centers)} mm no entra en ${mm(long)} mm: elegí uno más corto`);
+  else if(vertical&&!fits&&typeof own!=='number')issues.push(`la puerta es baja y el tirador va al medio, no a ${end} mm del borde`);
   if(narrow)issues.push(`la puerta es angosta y el tirador va al centro, no a ${edge} mm del borde`);
+  if(leaf.doubt&&!custom&&vertical&&where==='bottom'&&z<limit-.5)issues.push('por el nombre va colgado y el tirador va abajo: si es un bajo, elegí «Arriba»');
   return {x:!vertical||narrow?width/2:leaf.free==='left'?edge:width-edge,y,automatic,vertical,custom,issues};
 }
 /** Entre qué alturas puede ir el centro del tirador, desde el canto de abajo de la pieza. */

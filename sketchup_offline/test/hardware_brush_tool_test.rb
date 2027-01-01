@@ -160,16 +160,32 @@ class HardwareBrushToolTest < Minitest::Test
     piece(inside,'Piso',[1764,600,18],[18,0,0]);piece(inside,'Techo',[1764,600,18],[18,0,2382])
     one=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[18,10,48])];two=[closet,piece(inside,'Puerta corrediza',[900,18,2300],[882,32,48])]
     @tool.activate;bar('Tirador');bar('Abajo');click(*one);bar('Automática');click(*two)
-    # Cada una del costado de la punta del mueble; sola, centrada en altura.
-    assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1198.0]],spots('handle')
+    # Cada una del costado de la punta de su hueco; sola, a 1050 del piso (0.9.4).
+    assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1050.0]],spots('handle')
     bar('Corrediza');bar('Oficina');click(*two)
-    assert_equal({'handle'=>2,'rail'=>2},kinds);assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1198.0]],spots('handle').sort
+    assert_equal({'handle'=>2,'rail'=>2},kinds);assert_equal [[48.0,10.0,172.0],[1752.0,32.0,1050.0]],spots('handle').sort
     assert_equal({id(*one)=>{'handle'=>'bottom','rail'=>'office'},id(*two)=>{'handle'=>'auto'}},setups)
     bar('Placard');click(*one)
     assert_equal({'handle'=>'bottom','rail'=>'closet'},setups[id(*one)]);assert_equal({'handle'=>2,'rail'=>2},kinds)
     bar('Tirador');bar('Arriba');click(*one)
     assert_equal({'handle'=>2,'rail'=>2},kinds);assert_equal({'handle'=>'top','rail'=>'closet'},setups[id(*one)])
     assert_equal ['closet'],drawn.select { |item| item.get_attribute(D,'kind')=='rail' }.map { |item| item.get_attribute(D,'type') }.uniq
+  end
+
+  # 0.9.4: la hoja del medio va sin tirador; si lo piden con la herramienta se pone, se avisa y después se conserva.
+  def test_the_middle_sliding_leaf_gets_a_handle_only_when_asked
+    closet=group(@model.entities,'Placard');inside=closet.entities
+    [0,1782].each { |x| piece(inside,'Lateral',[18,600,2400],[x,0,0]) }
+    piece(inside,'Piso',[1764,600,18],[18,0,0]);piece(inside,'Techo',[1764,600,18],[18,0,2382])
+    one,two,three=[0,1,2].map { |i| [closet,piece(inside,'Puerta corrediza',[608,18,2300],[18+i*578,10+i*22,48])] }
+    @tool.activate;bar('Corrediza');[one,two,three].each { |leaf| click(*leaf) };bar('Tirador');[one,three].each { |leaf| click(*leaf) }
+    refute_match(/hoja del medio/,@events.last['message'])
+    assert_equal [[48.0,10.0,1050.0],[1752.0,54.0,1050.0]],spots('handle').sort
+    bar('Cerradura');click(*two);assert_equal({'rail'=>2,'handle'=>2,'lock'=>1},kinds)
+    warned=/Es la hoja del medio: un tirador que sobresale choca con la vecina; usá uno embutido\./
+    bar('Tirador');hover(*two);@view.reset;@tool.draw(@view);assert @view.texts.any? { |text| text.include?('hoja del medio') }
+    click(*two);assert_match(/\AListo: .*#{warned.source} Tocá otra/,@events.last['message']);assert_equal({'rail'=>2,'handle'=>3,'lock'=>1},kinds);assert_equal 'auto',setups[id(*two)]['handle']
+    bar('Corrediza');click(*two);assert_equal({'rail'=>2,'handle'=>3,'lock'=>1},kinds)
   end
 
   def test_remove_takes_only_that_piece_and_says_when_there_is_nothing
@@ -422,6 +438,65 @@ class HardwareBrushToolTest < Minitest::Test
     # Volver a poner el tirador conserva la altura escrita de la cerradura.
     bar('Tirador');bar('Abajo');click(*door)
     assert_equal [398.0],bottoms('lock');assert_equal({'hinge'=>2,'handle'=>1,'lock'=>1},kinds)
+  end
+  # 0.9.4: los dos encimados se dicen en el cartel y en el «Listo», se ponga primero el que se ponga.
+  def test_a_lock_on_top_of_the_handle_is_said_in_both_orders
+    clash='La cerradura choca con el tirador: cambiá la altura de uno de los dos.'
+    said=lambda do
+      assert_match(/\AListo: .*#{Regexp.escape(clash)} Tocá otra/,@events.last['message'])
+      hover(*door);@view.reset;@tool.draw(@view);assert @view.texts.any? { |text| text.include?('choca con el tirador') },@view.texts.inspect
+    end
+    @tool.activate;click(*door);bar('Tirador');bar('Abajo');click(*door);bar('Cerradura');bar('A mano');answering(['300']) { click(*door) }
+    refute_match(/choca/,@events.last['message'])
+    bar('Tirador');bar('A mano');answering(['250']) { click(*door) };said.call
+    # Tocar otra cosa de la misma puerta los rehace donde están: también se dice.
+    bar('Puerta');bar('Automática');click(*door);said.call
+    bar('Tirador');bar('Abajo');click(*door);refute_match(/choca/,@events.last['message'])
+    bar('Cerradura');bar('A mano');answering(['200']) { click(*door) };said.call
+    answering(['']) { click(*door) };refute_match(/choca/,@events.last['message']);hover(*door);@view.reset;@tool.draw(@view);assert(@view.texts.none? { |text| text.include?('choca') })
+  end
+  def test_a_handle_that_does_not_fit_is_not_placed_and_an_old_one_goes
+    low=[@furniture,piece(@furniture.entities,'Puerta',[596,18,120],[2,-18,722])]
+    @tool=build('kind'=>'handle','centers'=>64);@tool.activate;click(*low);assert_equal({'handle'=>1},kinds)
+    # Quedó uno de 128 de una versión anterior: al ponerle la cerradura se saca, y se dice.
+    drawn.first.set_attribute(D,'lengthMm',128)
+    bar('Cerradura');click(*low);assert_equal({'lock'=>1},kinds);assert_match(/Listo: .*El tirador de 128 mm no entra en 120 mm y se saca/,@events.last['message'])
+    @tool=build('kind'=>'handle');@tool.activate;before=starts;click(*low)
+    assert_equal 'El tirador de 128 mm no entra en 120 mm: elegí uno más corto.',@events.last['error'];assert_equal [{'lock'=>1},before],[kinds,starts]
+  end
+  # 0.9.4: cada grupo se mira con sus medidas: una cocina «con alacenas» no cuelga los bajos que tiene adentro.
+  def test_the_name_of_the_furniture_does_not_win_over_what_is_drawn
+    kitchen=group(@model.entities,'Cocina completa con alacenas')
+    make=lambda { |name,z,tall,at| own=group(kitchen.entities,name,[at,0,z]);[[0],[582]].each { |x,_| piece(own.entities,'Lateral',[18,560,tall],[x,0,0]) };[kitchen,own,piece(own.entities,'Puerta',[596,18,tall-4],[2,-18,2])] }
+    low=make.call('Mueble 1',0,720,0);high=make.call('Mueble 2',1400,700,0);alone=make.call('Alacena',0,700,1000);both=make.call('Bajo superior',0,720,2000)
+    @tool.activate;bar('Tirador')
+    {low=>718-124.0,high=>1402+124.0,alone=>126.0,both=>718-124.0}.each { |path,z| before=drawn;click(*path);assert_equal [z],(drawn-before).map { |item| (item.transformation.to_a[14]*25.4).round(1) },path[1].name }
+  end
+
+  # 0.9.4: lo que hace SketchUp con un grupo abierto: lo de adentro se informa en coordenadas del mundo.
+  def opened(path)
+    world=path.inject(Geom::Transformation.new) { |t,entity| t*entity.transformation };inside=path.last.definition.entities.to_a
+    move=lambda { |by| inside.each { |entity| entity.is_a?(Sketchup::Face) ? entity.instance_variable_set(:@points,entity.points.map { |point| by*point }) : entity.transformation=by*entity.transformation } }
+    move.call(world);@model.active_path=path
+    yield
+  ensure
+    move.call(world.inverse);@model.active_path=nil
+  end
+  def test_an_open_piece_is_refused_and_an_open_cabinet_is_measured_right
+    turn=Geom::Transformation.rotation_z(0.3);room=group(@model.entities,'Cocina');room.transformation=shift([500,200,0])*turn
+    cabinet=group(room.entities,'Bajo',[100,0,0]);_,ld,leaf=[['Lateral',[18,560,720],[0,0,0]],['Lateral',[18,560,720],[582,0,0]],['Puerta',[596,18,716],[2,-18,2]]].map { |row| piece(cabinet.entities,*row) }
+    path=[room,cabinet,leaf];plan=lambda { @tool.instance_variable_set(:@generation,@tool.instance_variable_get(:@generation)+1);hover(*path);@tool.instance_variable_get(:@plan)[1].values_at(:placements,:error) }
+    %w[door handle lock].each do |kind|
+      @tool=build('kind'=>kind);@tool.activate;closed,=plan.call;refute_empty closed
+      [[room],[room,cabinet]].each do |open|
+        opened(open) { now,error=plan.call;assert_nil error;assert_equal closed.length,now.length;closed.zip(now).each { |a,b| a['matrix'].zip(b['matrix']).each { |m,n| assert_in_delta m,n,0.02,"#{kind} con #{open.last.name} abierto" } } }
+      end
+      opened(path) { assert_equal [nil,PlanosSanto::OpenContext::PIECE],plan.call;before=starts;click(*path);assert_equal [PlanosSanto::OpenContext::PIECE,before],[@events.last['error'],starts] }
+      # Con una de al lado abierta, la puerta no se puede tocar.
+      opened([room,cabinet,ld]) { before=starts;click(*path);assert_match(/fuera del contexto/,@events.last['error']);assert_equal before,starts }
+      assert_equal closed,plan.call[0]
+    end
+    assert_empty drawn
   end
   def test_remove_on_the_handle_takes_only_the_handle
     @tool.activate;click(*door);bar('Tirador');click(*door);bar('Cerradura');click(*door);bar('Quitar')

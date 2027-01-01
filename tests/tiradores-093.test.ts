@@ -14,6 +14,7 @@ import {colorPrefs,frontsChanged} from '../sketchup_offline/ui/HandlesPanel';
 import type {CutlistData} from '../sketchup_offline/ui/cutlistModel';
 import {cutPiece} from './fixtures/hardwareFixture';
 import {alacena,bajo,board,furnitureOf,place,placard} from './fixtures/armadoFixture';
+import {CASES_094} from './fixtures/tiradores094';
 
 vi.hoisted(()=>{(globalThis as {window?:unknown}).window??={};});
 
@@ -50,12 +51,13 @@ const cases:[string,Furniture,HandleChoice,HardwareSetups?][]=(['recto','girado'
   [`corrediza ${where}`,corrediza(place[where]),choice(),{'CZ/p1':{lock:true},'CZ/p2':{lock:300}}],
   [`a mano ${where}`,confirmed(bajo(place[where])),choice({centers:96}),{'BM/p1':{handle:400,lock:true},'BM/p2':{handle:'bottom',lock:120}}],
   [`a mano que ya no sirve ${where}`,confirmed(bajo(place[where])),choice(),{'BM/p1':{handle:900,lock:5000},'BM/p2':{handle:'none',lock:true}}],
-]);
+]).concat(CASES_094.map(([name,f,setups]):[string,Furniture,HandleChoice,HardwareSetups?]=>[name,f,choice(),setups]));
 const only=(kinds:string[],f:Furniture,handles?:HandleChoice,setups:HardwareSetups={},roles:HardwareRoles={})=>planFurniture(f,rowsOf(f),{},roles,undefined,setups,undefined,handles).placements.filter(p=>kinds.includes(p.kind));
 const fixture=()=>cases.map(([name,f,handles,setups={}])=>{
   const round=(n:number)=>Math.round(n*1e6)/1e6+0;
+  const {noHandle}=computeHardware({pieces:rowsOf(f)},[f],[],{},setups,{},undefined,handles); // 0.9.4: las que van sin tirador automático.
   return {name,furniture:f.id,furnitureName:f.name,centers:handles.centers,color:handles.color,setups,boxes:f.pieces.map(p=>{const box=bounds(p.mesh);return {id:p.id,name:p.name,min:box.min.toArray().map(round),max:box.max.toArray().map(round),matrix:p.transform.map(round)};}),
-    placements:only(['handle','lock'],f,handles,setups)};
+    placements:only(['handle','lock'],f,handles,setups),...(noHandle?{noHandle}:{})};
 });
 
 describe('Tiradores: frentes que no miran al frente del mueble',()=>{
