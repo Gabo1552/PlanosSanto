@@ -2,7 +2,7 @@
 // nunca dibuja nada en el modelo ni cambia el TXT de la maderera.
 // 0.9.3: las alturas salen del hueco (lib/shelfHoles) y se pueden cambiar de a una. El mismo panel va en Muebles, en la fila de la pieza
 // elegida (`ids`: las de esa fila), sobre los mismos datos.
-import {useEffect,useId,useMemo,useState,type JSX} from 'react';
+import {useEffect,useId,useMemo,useRef,useState,type JSX} from 'react';
 import type {Furniture,ShelfHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
 import {SHELF_HOLES_LIMITS,automaticEdge,heightsText,markShelves,setBayHeights,setShelfEdge,shelfCandidates,shelfPlan,withRule} from '../../lib/shelfHoles';
@@ -20,9 +20,12 @@ const written=(value:number)=>String(value).replace('.',',');
 const joined=(list:readonly string[])=>list.length>1?`${list.slice(0,-1).join(', ')} y ${list[list.length-1]}`:list[0]||'';
 function Field({field,value,disabled,onCommit}:{field:ShelfHoleField;value:number;disabled:boolean;onCommit:(value:number)=>void}){
   const [text,setText]=useState(written(value)),{label,name,unit}=FIELDS[field],[min,max]=SHELF_HOLES_LIMITS[field],invalid=shelfHoleValue(field,text)===null,errorId=useId();
-  useEffect(()=>setText(previous=>shelfHoleValue(field,previous)===value?previous:written(value)),[field,value]);
+  // 0.9.4: la medida que tenía al entrar al campo y la última que mandó él. «500» pasa por 50 mientras se escribe: si termina en algo que no vale, vuelve la de antes. Enter la da por buena.
+  const before=useRef(value),sent=useRef<number|null>(null);
+  useEffect(()=>{if(sent.current!==value)setText(written(value));},[field,value]);
+  const write=(typed:string)=>{setText(typed);const next=shelfHoleValue(field,typed)??before.current;if(next!==value){sent.current=next;onCommit(next);}};
   return <label className="shelf-holes-field"><span>{label}</span><span className="shelf-holes-input"><input type="text" inputMode="decimal" value={text} disabled={disabled} aria-label={name} aria-invalid={invalid||undefined} aria-describedby={invalid?errorId:undefined} title={`De ${min} a ${max}`}
-    onChange={e=>{setText(e.target.value);const next=shelfHoleValue(field,e.target.value);if(next!==null&&next!==value)onCommit(next);}} onBlur={()=>setText(written(value))}/>{unit&&<small>{unit}</small>}</span>{invalid&&<small id={errorId} className="shelf-holes-range">De {min} a {max}</small>}</label>;
+    onFocus={()=>{before.current=value;}} onKeyDown={e=>{if(e.key==='Enter')before.current=value;}} onChange={e=>write(e.target.value)} onBlur={()=>{sent.current=null;setText(written(value));}}/>{unit&&<small>{unit}</small>}</span>{invalid&&<small id={errorId} className="shelf-holes-range">De {min} a {max}</small>}</label>;
 }
 
 export default function ShelfHolesPanel({furniture:f,selectedId,ids,codeOf,disabled,onChange,onSelect}:{furniture:Furniture;selectedId?:string;/** En Muebles: las piezas de la fila elegida. */ids?:readonly string[];codeOf:(id:string)=>string;disabled:boolean;
@@ -69,7 +72,7 @@ export default function ShelfHolesPanel({furniture:f,selectedId,ids,codeOf,disab
     const mates=[own.pieceId,...marked.filter(s=>s!==own&&bay?.ids.includes(s.pieceId)&&s.edgeMm===own.edgeMm&&String(plan?.drillings.flatMap(d=>d.shelves).find(o=>o.pieceId===s.pieceId)?.fronts)===String(first?.fronts)).map(s=>s.pieceId)];
     return <>
       {bay&&left&&right&&<div className="shelf-holes-heights"><p>Alturas desde el canto de abajo de {same&&code(left.id)!==code(right.id)?`${code(left.id)} y ${code(right.id)}`:code(left.id)}:</p>
-        <ShelfHeights key={own.pieceId} heights={first?.heights||[]} range={[Math.max(0,bay.gap[0]-left.lift),bay.gap[1]-left.lift]} disabled={disabled} onChange={list=>onChange(setBayHeights(holes,bay,[...list.map(h=>h+left.lift),...hidden]))}/>
+        <ShelfHeights key={own.pieceId} heights={first?.heights||[]} range={[Math.max(0,bay.gap[0]-left.lift),bay.gap[1]-left.lift]} manual={bay.manual} disabled={disabled} onChange={list=>onChange(setBayHeights(holes,bay,list&&[...list.map(h=>h+left.lift),...hidden]))}/>
         {!same&&other&&<p>En {code(right.id)}: {other.regular?heightsText(other.heights,true,holes.stepMm):other.heights.map(formatMm).join(' · ')}</p>}
         {byText(s=>s.fronts.map(formatMm).join(' y ')).map(({text,who})=><p key={text}>{who}: columnas a {text} del frente.</p>)}
         {bay.manual&&<div className="shelf-holes-manual">{bay.stale&&<button type="button" disabled={disabled} onClick={()=>onChange(setBayHeights(holes,bay,bay.heights))}>Dejarlas así</button>}<button type="button" disabled={disabled} onClick={()=>onChange(setBayHeights(holes,bay))}>Volver a las automáticas</button></div>}</div>}
