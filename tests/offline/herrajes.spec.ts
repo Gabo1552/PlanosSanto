@@ -127,15 +127,15 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
  await expect(door.getByRole('radio',{name:/Izquierda/})).toBeChecked();
  await expect(door.getByRole('radio',{name:/Izquierda/})).toHaveAccessibleName('Izquierda (sugerida)');
  await door.getByRole('radio',{name:/Derecha/}).check();
- let sent:{id:string;placements:{pieceId:string;kind:string;side:string;lengthMm:number|null;matrix:number[]}[]}[]=[];
+ let sent:{id:string;placements:{pieceId:string;kind:string;side:string;lengthMm:number|null;matrix:number[];spec?:string}[]}[]=[];
  fake.hardware_place=data=>{sent=data.furniture as typeof sent;const piece=sent[0].placements[0].pieceId;
-  return {placed:sent[0].placements.length,status:[{furnitureId:sent[0].id,furnitureName:'Otro mueble',hinges:sent[0].placements.length,runners:0,sides:{[piece]:'right'}}]};};
+  return {placed:sent[0].placements.length,status:[{furnitureId:sent[0].id,furnitureName:'Otro mueble',hinges:2,runners:0,handles:1,handleSpecs:{[piece]:sent[0].placements[2].spec!},sides:{[piece]:'right'}}]};};
  await view.getByRole('button',{name:'Colocar en el modelo',exact:true}).click();
- await expect(view.locator('.cutlist-notice')).toHaveText('2 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
+ await expect(view.locator('.cutlist-notice')).toHaveText('3 herrajes colocados en el modelo, en la etiqueta «Planos Santo · Herrajes». Ctrl+Z en SketchUp lo deshace.');
  expect(sent).toHaveLength(1);
- expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16]]);
+ expect(sent[0].placements.map(p=>[p.kind,p.side,p.lengthMm,p.matrix.length])).toEqual([['hinge','right',null,16],['hinge','right',null,16],['handle','left',128,16]]);
  await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
- await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras');
+ await expect(card('Otro mueble').locator('.hardware-placed')).toHaveText('En el modelo: 2 bisagras y 1 tirador');
  await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeEnabled();
  expect(await axe(page,'herrajes 3D')).toEqual([]);
  // Cambiar el lado después de colocar avisa que hay que volver a colocar.
@@ -153,19 +153,19 @@ test('Herrajes: en 3D, lado de las bisagras y colocar o quitar en el modelo',asy
 });
 
 test('Herrajes: el lado y la altura de una bisagra se guardan con la guía y vuelven al abrir',async({page},info)=>{
- // 0.8.61: guardado y lectura por el controlador Ruby real. La puerta del doble mide 19 mm de alto.
+ // 0.8.61: guardado y lectura por el controlador Ruby real. La puerta del doble mide 720 mm de alto.
  await boot(page,info.outputDir,'materials-cutlist-hardware');
  const {view,card}=await openHardware(page),door=card('Otro mueble').locator('.hinge-door');
  await door.getByRole('radio',{name:/Derecha/}).check();await expect(view.locator('.hardware-unsaved')).toHaveCount(0);
  await door.getByRole('button',{name:/^Cambiar las alturas/}).click();
- const low=door.getByRole('textbox',{name:/^Bisagra 1 de/});await low.fill('6,5');
+ const low=door.getByRole('textbox',{name:/^Bisagra 1 de/});await low.fill('120,5');
  await expect(view.locator('.hardware-unsaved')).toBeVisible();
  // Con el campo todavía en foco: lo escrito no se pierde.
  await page.keyboard.press('Control+s');await expect(page.getByText('Guía guardada en el modelo abierto.',{exact:false})).toBeVisible();
  const saved=calls.filter(call=>call.action==='save').at(-1)!.data.furniture as {hingeHoles?:{side:string;heights:number[]}[]}[];
- expect(saved.flatMap(f=>f.hingeHoles||[]).map(h=>[h.side,h.heights[0]])).toEqual([['right',6.5]]);
+ expect(saved.flatMap(f=>f.hingeHoles||[]).map(h=>[h.side,h.heights[0]])).toEqual([['right',120.5]]);
  await page.reload();const again=(await openHardware(page)).card('Otro mueble').locator('.hinge-door');
- await expect(again.getByRole('radio',{name:/Derecha/})).toBeChecked();await expect(again).toContainText('Alturas: 6,5 ·');await expect(again).not.toContainText('automáticas');
+ await expect(again.getByRole('radio',{name:/Derecha/})).toBeChecked();await expect(again).toContainText('Alturas: 120,5 ·');await expect(again).not.toContainText('automáticas');
 });
 
 test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar, y Deshacer en SketchUp actualiza el estado',async({page},info)=>{
@@ -175,7 +175,8 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  const {view,card}=await openHardware(page);
  await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras');
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
- await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeDisabled();
+ // 0.9.4: volver a colocar también lo limpia (antes quedaba apagado), y se avisa.
+ await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeEnabled();await expect(view.getByText('Bajo Mesada: en el modelo quedan herrajes que ya no lleva. Volvé a colocar.')).toBeVisible();
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();
  await page.keyboard.press('Escape');
@@ -363,7 +364,7 @@ test('Herrajes: el lado de las bisagras elegido sigue al ir a Piezas y volver',a
  fake.hardware_place=data=>{sent=data.furniture as typeof sent;return {placed:2,status:[]};};
  await page.locator('section.hardware').getByRole('button',{name:'Colocar en el modelo',exact:true}).click();
  await expect.poll(()=>sent.length).toBe(1);
- expect(sent[0].placements.map(p=>p.side)).toEqual(['right','right']);
+ expect(sent[0].placements.map(p=>p.side)).toEqual(['right','right','left']); // 0.9.3: el tirador, del otro lado
  // 0.8.63: si mientras tanto la herramienta Herrajes puso esa puerta del otro lado, vale lo último: lo dibujado.
  const id=(sent[0].placements[0] as unknown as {pieceId:string}).pieceId;
  fake.hardware_status=()=>({status:[{furnitureId:id.split('/')[0],furnitureName:'Otro mueble',hinges:2,runners:0,sides:{[id]:'left'}}],roles:{}});
@@ -423,7 +424,9 @@ test('Herrajes: nombres sin guardar de la ventana y aviso de herrajes sin guarda
  await expect(badge).toHaveCount(0);
  replies.delete('cutlist');
  ({view,card}=await openHardware(page));
- await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras · 1 tirador');
+ await expect(view.locator('.cutlist-totals')).toHaveText('2 bisagras');
+ // 0.9.4: esa pieza está acostada (19 mm de alto): ahí no entra un tirador, no se cuenta y se dice.
+ await expect(view.getByText('el tirador de 128 mm no entra en 19 mm y no se pone',{exact:false})).toBeVisible();
  await expect(view.getByText('Herrajes agregados sin guardar',{exact:false})).toHaveCount(0);
  // Agregar a mano: aviso y punto del riel. Siguen al ir a Piezas y volver.
  const otro=card('Otro mueble');

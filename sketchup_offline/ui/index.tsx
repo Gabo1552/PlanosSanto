@@ -6,4 +6,6 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './style.css';
 import './components.css';
+import {startTextZoom} from './textZoom';
+startTextZoom();
 createRoot(document.getElementById('root')!).render(<App/>);

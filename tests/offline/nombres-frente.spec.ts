@@ -6,7 +6,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {planosTab} from './fixtures/modules';
+import {planosTab,listLeftOpen} from './fixtures/modules';
 // 0.8.43 · Frente y propuestas de nombres en la tabla de Muebles (antes, diálogo «Sugerencias de nombres» con
 // «Ocultar frente» y «Girar 90°»). Placard SINTÉTICO con dos puertas al frente (frente_bridge_driver.rb): laterales,
 // piso, tapa y dos estantes detrás de las puertas. Dobles Ruby, no SketchUp.
@@ -23,7 +23,7 @@ async function boot(page:Page,folder:string,open=false){
  await page.addInitScript({content:'window.sketchup={request(raw){window.frenteRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
  await page.getByRole('button',{name:`M01 Placard ${open?7:8} piezas`,exact:true}).click();
  return page.locator('.piece-viewer-stage');

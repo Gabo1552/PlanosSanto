@@ -5,7 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {updateFromModel,optionsToggle} from './fixtures/modules';
+import {updateFromModel,optionsToggle,listLeftOpen} from './fixtures/modules';
 
 // 0.8.46 (UX-04) «Actualizar y conservar cambios»: después de corregir nombres, el modelo cambia en SketchUp (se borra
 // una pieza y se agrega otra) y la guía se actualiza sin perder lo editado. Controlador Ruby real con el modelo
@@ -31,7 +31,7 @@ async function boot(page:Page,folder:string){
   const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw new Error('Recurso inesperado.');
   await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});
  });
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
  await expect(page.getByRole('button',{name:'Generar guías (2)',exact:true})).toBeEnabled();
 }
 const invalidate=(page:Page)=>page.evaluate(()=>window.dispatchEvent(new Event('planos-santo-document-invalidated')));

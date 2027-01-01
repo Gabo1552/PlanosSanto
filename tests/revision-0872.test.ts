@@ -141,7 +141,7 @@ describe('tornillos',()=>{
 describe('barras y copia',()=>{
   it('el largo de la barra se lee también en milímetros',()=>{
     const length=(name:string,lengthMm?:number)=>barLength({name,lengthMm});
-    expect(length('Perfil J 6000mm')).toBe(6000);expect(length('Barral 25 x 3000 mm')).toBe(3000);expect(length('Perfil J 2 m')).toBe(2000);expect(length('Perfil J 6000mm',2500)).toBe(2500);
+    expect(length('Perfil J 6000mm')).toBe(6000);expect(length('Barral 25 x 3000 mm')).toBe(3000);expect(length('Perfil J 2 m')).toBe(2000);expect(length('Perfil J',2500)).toBe(2500);/* 0.9.4: si no dicen lo mismo, manda el nombre. */expect(length('Perfil J 6000mm',2500)).toBe(6000);
     // Un código, dos números o una medida corta no son el largo.
     for(const name of ['Perfil J','Perfil J 450 mm','Perfil 2000/3000','Perfil A4500','Perfil J 45001'])expect(length(name)).toBe(3000);
   });

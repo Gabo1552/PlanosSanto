@@ -17,27 +17,28 @@ const buy=(f:Furniture,catalog:HardwareCatalogItem[]=[],amounts:Amounts=AMOUNT_D
 afterEach(()=>{vi.unstubAllGlobals();});
 
 describe('rieles de corredizas',()=>{
-  it('uno arriba y otro abajo por hoja, de su ancho, en barras de 3 m',()=>{
+  // 0.9.3: antes eran por hoja, de su ancho.
+  it('uno arriba y otro abajo por hueco, de lateral a lateral, en barras de 3 m',()=>{
     const f=placard([900,900,940]);
-    expect(lines(f).lines.filter(l=>l.bar).map(l=>[l.name,l.quantity])).toEqual([['Riel superior de corrediza, tramo de 900 mm',2],['Riel inferior de corrediza, tramo de 900 mm',2],['Riel superior de corrediza, tramo de 940 mm',1],['Riel inferior de corrediza, tramo de 940 mm',1]]);
-    expect(buy(f).map(i=>[i.name,i.quantity,i.bars!.cuts,i.pending])).toEqual([['Riel inferior de corrediza',1,[[940,900,900]],['Sin ficha']],['Riel superior de corrediza',1,[[940,900,900]],['Sin ficha']]]);
+    expect(lines(f).lines.filter(l=>l.bar).map(l=>[l.name,l.quantity])).toEqual([['Riel superior placard, tramo de 2764 mm',1],['Riel inferior placard, tramo de 2764 mm',1]]);
+    expect(buy(f).map(i=>[i.name,i.quantity,i.bars!.cuts,i.pending])).toEqual([['Riel inferior placard',1,[[2764]],['Sin ficha']],['Riel superior placard',1,[[2764]],['Sin ficha']]]);
   });
   it('girado o espejado da lo mismo, y una hoja que abre no lleva rieles',()=>{
-    for(const [key,transform] of Object.entries(place))expect([key,lines(placard([900,900],undefined,transform)).lines.filter(l=>l.bar).map(l=>[l.lengthMm,l.quantity])]).toEqual([key,[[900,2],[900,2]]]);
+    for(const [key,transform] of Object.entries(place))expect([key,lines(placard([900,900],undefined,transform)).lines.filter(l=>l.bar).map(l=>[l.lengthMm,l.quantity])]).toEqual([key,[[2764,1],[2764,1]]]);
     expect(lines(placard([900],'Puerta')).lines.some(l=>l.bar)).toBe(false);
     expect(lines(placard([900],'Puerta'),[],2,{'PL/p0':'sliding'}).lines.filter(l=>l.bar)).toHaveLength(2);
     expect(lines(placard([900]),[],2,{'PL/p0':'none'}).lines).toEqual([]);
   });
   it('1 es solo el de arriba y 0, ninguno',()=>{
     const f=placard([900,900]);
-    expect(lines(f,[],1).lines.filter(l=>l.bar).map(l=>l.bar!.article)).toEqual(['Riel superior de corrediza']);
+    expect(lines(f,[],1).lines.filter(l=>l.bar).map(l=>l.bar!.article)).toEqual(['Riel superior placard']);
     expect(lines(f,[],0).lines.map(l=>l.kind)).toEqual(['handle']);expect(lines(f,[],0).notes[0]).toContain('agregá a mano el sistema corredizo');
     expect(furnitureHardware(f,{amounts:{...AMOUNT_DEFAULTS,rails:0}}).map(l=>l.name)).toEqual(['Tirador']);
   });
   it('la ficha de arriba y la de abajo; con una sola para los dos, salen de la misma barra',()=>{
     const f=placard([900,900]),two=[item('s','Riel superior corrediza 3 m'),item('i','Riel inferior corrediza 3 m')];
     expect(buy(f,two).map(i=>[i.sku,i.quantity,i.pending])).toEqual([['I',1,[]],['S',1,[]]]);
-    expect(buy(f,[item('r','Riel aluminio corrediza 6 m')]).map(i=>[i.name,i.sku,i.lengthMm,i.quantity,i.bars!.cuts])).toEqual([['Riel aluminio corrediza 6 m','R',6000,1,[[900,900,900,900]]]]);
+    expect(buy(f,[item('r','Riel aluminio corrediza 6 m')]).map(i=>[i.name,i.sku,i.lengthMm,i.quantity,i.bars!.cuts])).toEqual([['Riel aluminio corrediza 6 m','R',6000,1,[[2764,2764]]]]);
   });
   it('por el nombre: riel sí; corredera, cortina, LED o soporte, no',()=>{
     for(const name of ['Riel superior','Riel aluminio puerta placard','Carril inferior corrediza','RIELES corrediza 3 m'])expect([name,railName(name)]).toEqual([name,true]);

@@ -12,6 +12,7 @@ import {bajo,placard} from '../fixtures/armadoFixture';
 
 // 0.8.57 · Estantes regulables: se marcan en Planos A4 y la hoja de perforado sale en el PDF. UI empaquetada + controlador
 // Ruby real con dobles de la API; el mueble SINTÉTICO del doble se cambia por los de armadoFixture. No es SketchUp nativo.
+// 0.9.3: marcar un estante usa la regla nueva (sus alturas a mano, Muebles y guardar están en estantes-093.spec.ts).
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:{document?:{furniture:{id:string}[]}}|null;error:string|null};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[];
@@ -60,37 +61,37 @@ test('elegir un estante, marcarlo regulable y tener las alturas en el PDF',async
  await choose(page,'P13');const fixed=panel(page).getByRole('button',{name:'Fijo',exact:true}),adjustable=panel(page).getByRole('button',{name:'Regulable',exact:true});
  await expect(panel(page)).toContainText('P13 Estante');await expect(panel(page)).toContainText('a 440 mm de la base');await expect(fixed).toHaveAttribute('aria-pressed','true');
  await adjustable.click();await expect(adjustable).toHaveAttribute('aria-pressed','true');
- for(const [name,value] of [['Agujeros hacia arriba','2'],['Agujeros hacia abajo','2'],['Distancia entre alturas en mm','32'],['Distancia al frente y al fondo del estante en mm','37'],['Diámetro del agujero en mm','5'],['Profundidad del agujero en mm','10']])await expect(field(page,name)).toHaveValue(value);
- // A mano: 440 − 100 = 340 en el lateral y 440 − 118 = 322 en el divisor.
- const heights=panel(page).getByRole('list',{name:'Alturas de los agujeros'});await expect(heights).toContainText('P05: 5 alturas, de 276 a 404 cada 32');await expect(heights).toContainText('P12: 5 alturas, de 258 a 386 cada 32');
+ for(const [name,value] of [['Distancia entre alturas en mm','64'],['Distancia al frente y al fondo del estante en mm','50'],['Diámetro del agujero en mm','5'],['Profundidad del agujero en mm','10']])await expect(field(page,name)).toHaveValue(value);
+ // A mano: hueco de 118 a 802, medio 460 − 11 = 449; en el lateral, que arranca en 100, 349, y en el divisor, en 118, 331.
+ const heights=panel(page).getByRole('list',{name:'Alturas de los agujeros'});await expect(heights.getByRole('button',{name:/^Cambiar/})).toHaveText(['221','285','349','413','477']);await expect(panel(page)).toContainText('En P12: 5 alturas, de 203 a 459 cada 64');await expect(panel(page)).toContainText('P05 y P12: columnas a 70 y 490 del frente.');
  await shots(page,name=>info.outputPath(name),'marcado');await axe(page);
- const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','P13 276 a 404','P13 258 a 386',' 57 ',' 503 ','Soporte para estante Ø5 4 u','P13: mide lo mismo que el hueco.'])expect(text).toContain(value);
- await field(page,'Agujeros hacia arriba').fill('0');await field(page,'Agujeros hacia abajo').fill('1');await field(page,'Distancia entre alturas en mm').fill('25');
- await expect(heights).toContainText('P05: 2 alturas: 315 · 340');
+ const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','P13 221 a 477','P13 203 a 459',' 70 ',' 490 ','Soporte para estante Ø5 4 u','P13: mide lo mismo que el hueco.'])expect(text).toContain(value);
+ // 342 − 3 × 40 = 222.
+ const step=field(page,'Distancia entre alturas en mm');await step.fill('40');await expect(heights.getByRole('button',{name:/^Cambiar/})).toHaveText(['229','269','309','349','389','429','469']);await step.press('Enter');
  // Un valor que no vale se marca, no se usa y al salir vuelve el anterior.
- await field(page,'Distancia entre alturas en mm').fill('5');await expect(field(page,'Distancia entre alturas en mm')).toHaveAttribute('aria-invalid','true');await expect(heights).toContainText('315 · 340');
- await field(page,'Distancia entre alturas en mm').blur();await expect(field(page,'Distancia entre alturas en mm')).toHaveValue('25');
+ await step.fill('5');await expect(step).toHaveAttribute('aria-invalid','true');await expect(panel(page)).toContainText('De 10 a 200');await expect(heights).toContainText('229');
+ await step.blur();await expect(step).toHaveValue('40');await field(page,'Profundidad del agujero en mm').fill('12 mm');await field(page,'Profundidad del agujero en mm').blur();await expect(field(page,'Profundidad del agujero en mm')).toHaveValue('12');
  await fixed.click();await expect(heights).toHaveCount(0);expect(await exported(page,info.outputDir)).not.toContain('AGUJEROS PARA ESTANTES');
- // Lo último usado queda para el próximo.
- await adjustable.click();await expect(field(page,'Distancia entre alturas en mm')).toHaveValue('25');await expect(field(page,'Agujeros hacia abajo')).toHaveValue('1');
+ // La mecha queda para el próximo.
+ await adjustable.click();await expect(field(page,'Profundidad del agujero en mm')).toHaveValue('12');
 });
-test('usar en todos los estantes, la lista de marcados y el nombre «regulable» propuesto',async({page},info)=>{
+test('todos regulables, la lista de marcados y el nombre «regulable» propuesto',async({page},info)=>{
  await boot(page,info.outputDir,both);
  await expect(panel(page)).toContainText('P14 se llama regulable.');await panel(page).getByRole('button',{name:'Marcarlo',exact:true}).click();
  const list=panel(page).getByRole('list',{name:'Estantes del mueble'}),none=panel(page).getByRole('button',{name:'Dejar todos fijos',exact:true});await expect(list.getByRole('button')).toHaveText(['✓ P14 a 380 regulable','P13 a 440']);await expect(none).toHaveCount(0);
- await list.getByRole('button',{name:/P14/}).click();await field(page,'Agujeros hacia arriba').fill('3');
- await panel(page).getByRole('button',{name:'Usar en todos los estantes del mueble',exact:true}).click();
- await expect(list.locator('[data-adjustable]')).toHaveCount(2);await expect(panel(page).getByRole('button',{name:'Usar en todos los estantes del mueble',exact:true})).toHaveCount(0);
- await choose(page,'P13');await expect(field(page,'Agujeros hacia arriba')).toHaveValue('3');
+ await list.getByRole('button',{name:/P14/}).click();
+ await panel(page).getByRole('button',{name:'Todos regulables',exact:true}).click();
+ await expect(list.locator('[data-adjustable]')).toHaveCount(2);await expect(panel(page).getByRole('button',{name:'Todos regulables',exact:true})).toHaveCount(0);
+ await choose(page,'P13');
  await expect(panel(page).getByRole('status')).toContainText('P12: los agujeros de las dos caras se encuentran dentro de la placa. Usá 8 mm de profundidad o menos.');
  await field(page,'Profundidad del agujero en mm').fill('8');await expect(panel(page).getByRole('status')).not.toContainText('se encuentran');
  await shots(page,name=>info.outputPath(name),'todos');
  // 0.8.58: volver atrás con un solo clic.
- await none.click();await expect(list.locator('[data-adjustable]')).toHaveCount(0);await expect(none).toHaveCount(0);await expect(field(page,'Agujeros hacia arriba')).toHaveCount(0);
+ await none.click();await expect(list.locator('[data-adjustable]')).toHaveCount(0);await expect(none).toHaveCount(0);await expect(field(page,'Distancia entre alturas en mm')).toHaveCount(0);
 });
 test('placard: tocar el estante en el dibujo lo elige; piso y techo no se ofrecen',async({page},info)=>{
  await boot(page,info.outputDir,placard);await choose(page,'P03');await expect(panel(page)).toContainText('Elegí un estante');
  await planosTab(page,'Ajustar vistas');await page.locator('.assembly-drawing [data-piece="PL/maletero"]').first().click({force:true});
  await expect(panel(page)).toContainText('P13 Estante maletero');await panel(page).getByRole('button',{name:'Regulable',exact:true}).click();
- await expect(panel(page)).toContainText('P07: 5 alturas, de 1838 a 1966 cada 32');
+ await expect(panel(page).getByRole('list',{name:'Alturas de los agujeros'})).toBeVisible();
 });

@@ -1,0 +1,20 @@
+/* 0.9.3 · «Tamaño de letra»: A− / 125 % / A+, un solo recuadro. */
+.text-zoom{display:inline-flex;flex:none;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);overflow:hidden}
+.text-zoom button,.ux-shell .ux-document-actions .text-zoom button,.immediate-palette .text-zoom button{min-width:32px;min-height:34px;padding:4px 7px;border:0;border-radius:0;background:none;color:var(--text);font-size:14px;font-weight:600;line-height:1;white-space:nowrap}
+.immediate-palette .text-zoom button{min-height:28px}
+.text-zoom button small{font-size:12px;color:inherit}
+.text-zoom button+button,.ux-shell .ux-document-actions .text-zoom button+button{border-left:1px solid var(--border)}
+.ux-shell .ux-document-actions .text-zoom .text-zoom-value,.immediate-palette .text-zoom .text-zoom-value{min-width:50px;font-size:12px;font-variant-numeric:tabular-nums}
+.text-zoom button:hover:not([aria-disabled=true]){background:var(--surface-hover)}
+.text-zoom button[aria-disabled=true],.ux-shell .text-zoom button[aria-disabled=true]{color:var(--text-subtle);cursor:default;opacity:1}
+.ux-shell .text-zoom button:focus-visible,.text-zoom button:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:-3px;box-shadow:none}
+/* En «···» de la ventana de pintar. */
+.immediate-palette .text-zoom-row{display:inline-flex;align-items:center;gap:6px}.immediate-palette .text-zoom-row>span{font-size:12px;color:var(--sp-muted)}
+/* Con el control, la barra de arriba sigue en un renglón a 900 px: el logo ya está en la barra lateral. */
+@media(max-width:999px){.ux-shell .ux-corporate-logo{display:none}}
+@media(max-width:700px){.ux-shell .ux-document-actions .text-zoom button{min-width:28px;padding:4px 5px}.ux-shell .ux-document-actions .text-zoom .text-zoom-value{min-width:44px}}
+/* Con la letra grande hay menos alto: la barra lateral deja la marca y se aprieta para que entren todas las secciones. */
+@media(max-height:680px){.ux-shell .ux-brand,.ux-shell .ux-offline{display:none}.ux-shell .ux-rail{padding-top:6px;padding-bottom:6px}.ux-shell .ux-rail button{min-height:52px;padding:4px 2px;gap:3px}.ux-shell .ux-rail-divider{margin:2px 0}}
+@media(max-height:560px){.ux-shell .ux-rail{gap:0}.ux-shell .ux-rail button{min-height:44px;padding:2px;gap:1px;line-height:1.1}.ux-shell .ux-rail button svg{width:20px;height:20px}}
+@media(max-height:600px){.ux-shell .parts-config .table-scroll{max-height:max(50vh,360px)}}
+@media(max-width:360px){.ux-shell :is(.model-missing-actions,.piece-viewer-group,.shelf-holes-choice){flex-wrap:wrap}}

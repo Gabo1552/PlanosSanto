@@ -1,5 +1,6 @@
 // 0.8.71: lo que se compra por barra (barrales, perfiles y golas de aluminio) y las patas dibujadas. Cada pieza es un tramo; las
 // barras salen de repartir los de toda la obra. Lógica pura, sin depender de los demás herrajes. Nada se guarda.
+import {RAIL_TYPES,type RailType} from './slidingRails';
 import {AMOUNT_DEFAULTS} from './amounts';
 /** 0.8.72: el largo de la barra y lo que come el disco están en amounts.ts. */
 export const BAR_RULES={/** Más alta que esto, la pata es del mueble y no se compra, salvo que diga «regulable». */legMaxMm:200,legSectionMm:80,/** Algo más ancho es un tablero que menciona el perfil. */sectionMaxMm:120} as const;
@@ -20,11 +21,15 @@ export function pieceName(name:string):string{
 const own=(name:string)=>fold(pieceName(name));
 const noun=(text:string,word:RegExp)=>{const match=word.exec(text);return match&&!BEFORE.test(text.slice(0,match.index))?match[0]:null;};
 
-/** «Barral», «Perfil», «Perfil J», «Perfil gola» o «Perfil LED»; null si el nombre es de otra cosa. */
+/** 0.9.3: qué gola es: la de arriba, la que va entre dos frentes («inter», «media»), la C o la vertical. Son perfiles distintos y no salen de
+ * la misma barra; una que no lo dice es «Perfil gola» a secas y puede ser cualquiera. */
+const GOLAS:readonly (readonly [string,RegExp])[]=[['intermedia',whole('inter(?:medi[oa]s?)?|medi[oa]s?|centrales|central')],['superior',whole('sup(?:erior(?:es)?)?')],['vertical',whole('vertical(?:es)?')],['C',/(?<![a-z0-9])(?:golas?\s+(?:en\s+|tipo\s+)?|perfil(?:es)?\s+(?:en\s+|tipo\s+)?)c(?![a-z0-9])/]];
+const isGola=(kind:string)=>kind.startsWith('Perfil gola');
+/** «Barral», «Perfil», «Perfil J», «Perfil gola superior» o «Perfil LED»; null si el nombre es de otra cosa. */
 export function barName(name:string):string|null{
   const text=own(name),found=noun(text,BAR);if(!found)return null;
   if(found.startsWith('barral'))return 'Barral';
-  if(whole('golas?').test(text))return 'Perfil gola';
+  if(whole('golas?').test(text)){const which=GOLAS.find(([,says])=>says.test(text));return which?`Perfil gola ${which[0]}`:'Perfil gola';}
   if(whole('leds?').test(text))return 'Perfil LED';
   const letter=/(?<![a-z0-9])perfil(?:es)?\s+(?:en\s+|tipo\s+)?([a-z])(?![a-z0-9])/.exec(text)?.[1];
   return letter?`Perfil ${letter.toUpperCase()}`:'Perfil';
@@ -43,7 +48,7 @@ const plain=(value:number)=>String(Math.round(value*10)/10).replace('.',',');
 export function barOf(name:string,dims:Dims,round=false):{article:string;section:[number,number];lengthMm:number}|null{
   const kind=barName(name);
   // Algo casi tan ancho como largo no es un tramo de barra.
-  if(!kind||dims[0]<2*dims[1]||dims[1]>BAR_RULES.sectionMaxMm||(kind==='Perfil gola'&&melamineGola(name,dims)))return null;
+  if(!kind||dims[0]<2*dims[1]||dims[1]>BAR_RULES.sectionMaxMm||(isGola(kind)&&melamineGola(name,dims)))return null;
   const section:[number,number]=[Math.round(dims[1]),Math.round(dims[2])];
   return {article:`${kind} ${round&&section[0]===section[1]?`Ø${section[0]}`:`${section[0]} × ${section[1]}`} mm`,section,lengthMm:Math.round(dims[0]*10)/10};
 }
@@ -58,30 +63,59 @@ export function barSection(ficha:string):number[]|null{
 }
 /** Una ficha que puede ser ese tramo: el mismo tipo y, si dice su sección, la misma. */
 export function barFicha(ficha:string,name:string,section:readonly [number,number]):boolean{
-  const kind=barName(ficha),wanted=barName(name);if(!kind||!wanted||(kind!==wanted&&!(kind==='Perfil'&&wanted.startsWith('Perfil '))&&!(wanted==='Perfil'&&kind.startsWith('Perfil '))))return false;
+  const kind=barName(ficha),wanted=barName(name);if(!kind||!wanted||(kind!==wanted&&!(kind==='Perfil'&&wanted.startsWith('Perfil '))&&!(wanted==='Perfil'&&kind.startsWith('Perfil '))&&!(isGola(kind)&&isGola(wanted)&&(kind==='Perfil gola'||wanted==='Perfil gola'))))return false;
   const said=barSection(ficha);
   return !said||said.every((v,i)=>Math.abs(v-section[i])<=2);
 }
-/** Lo que mide la barra de una ficha: su largo o el que dice su nombre («3 m»); si no, el del taller. */
-export function barLength(ficha?:{name:string;lengthMm?:number|null}|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
-  const metres=ficha&&/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/.exec(fold(ficha.name));
-  // 0.8.72: «Perfil J 6000mm»: un solo número de cuatro cifras.
-  const plain=[...new Set(ficha&&!metres?fold(ficha.name).match(/(?<![\d.,a-z])[1-7]\d{3}(?!\d|[.,]\d)(?=\s*(?:mm)?(?![a-z0-9]))/g)||[]:[])],said=ficha?.lengthMm??(metres?Number(metres[1].replace(',','.'))*1000:plain.length===1?Number(plain[0]):0);
-  return said>=1000&&said<=7000?said:usual;
+/** 0.9.4: los herrajes que se piden por su largo: una corredera, una barra (perfil, barral, riel) o un rollo de tira LED. Entre qué medidas, en
+ * mm, un número de su nombre es ese largo. */
+export type LongKind='runner'|'bar'|'tape';
+const SAID:Record<LongKind,readonly [number,number]>={runner:[200,1500],bar:[1000,7000],tape:[1000,100000]};
+/** Los largos que dice el nombre de una ficha, sin repetir: «3 m», «300 cm», «3000 mm» o, sin unidad, «3000» en una barra y «450» en una
+ * corredera. Vacío si no dice ninguno. */
+export function saidLengths(name:string,kind:LongKind):number[]{
+  const text=fold(name).replace(/(?<![\d.,])(\d{1,2})\.(\d{3})(?=\s*mm(?![a-z]))/g,'$1$2'),[least,most]=SAID[kind];
+  const read=(re:RegExp,factor=1)=>[...new Set([...text.matchAll(re)].map(m=>Math.round(Number(m[1].replace(',','.'))*factor*10)/10).filter(mm=>mm>=least&&mm<=most))];
+  // «300/350/400 mm»: la unidad vale para todos.
+  const metres=()=>read(/(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)(?![a-z0-9])/g,1000),cm=()=>read(/(?<![\d.,a-z])(\d{2,4}(?:[.,]\d)?)\s*cm(?![a-z0-9])/g,10),mm=()=>read(/(?<![\d.,a-z])(\d{3,6})(?=(?:\s*(?:[/–-]|y|a|o)\s*\d{3,6})*\s*mm(?![a-z0-9]))/g);
+  const bare=()=>read(kind==='bar'?/(?<![\d.,a-z])(\d{4})(?![a-z0-9]|[.,]\d)/g:/(?<![\d.,a-z])(\d{3,4})(?![a-z0-9]|[.,]\d|\s*(?:kgf?|kilos?|nw?)(?![a-z0-9]))/g);
+  for(const list of kind==='runner'?[mm,cm,bare]:kind==='bar'?[metres,cm,mm,bare]:[metres,cm,mm]){const found=list();if(found.length)return found;}
+  return [];
+}
+type Long={name:string;lengthMm?:number|null};
+/** 0.9.4: el largo de una ficha: el que dice su nombre, que es lo que se ve y se pide; si no dice ninguno, el del campo «Largo». Con varios en el
+ * nombre, el del campo si es uno de ellos; si no, no se sabe cuál. */
+export function fichaLength({name,lengthMm}:Long,kind:LongKind):number|null{
+  const said=saidLengths(name,kind);
+  return said.length===1?said[0]:!said.length||said.some(mm=>mm===lengthMm)?lengthMm??null:null;
+}
+/** Lo que mide la barra de una ficha: su largo; si no lo dice, el del taller. */
+export function barLength(ficha?:Long|null,usual:number=AMOUNT_DEFAULTS.barMm):number{
+  // Con varios en metros, el primero.
+  const length=ficha?fichaLength(ficha,'bar')??(/\d\s*(?:m|mts?|metros?)(?![a-z0-9])/.test(fold(ficha.name))?saidLengths(ficha.name,'bar')[0]:0)??0:0;
+  return length>=SAID.bar[0]&&length<=SAID.bar[1]?length:usual;
+}
+/** 0.9.4: lo que no cierra entre el largo escrito en la ficha y su nombre o lo que mide una barra; null si está bien. */
+export function lengthProblem({name,lengthMm}:Long,kind:LongKind):string|null{
+  const said=saidLengths(name,kind),[least,most]=SAID[kind];
+  if(lengthMm==null)return null;
+  if(said.length&&!said.includes(lengthMm))return `El nombre dice ${said.map(plain).join(' y ')} mm: cambiá el nombre o este largo.`;
+  return kind!=='runner'&&(lengthMm<least||lengthMm>most)?`${kind==='bar'?'La barra':'El rollo'} va de ${least} a ${most} mm.`:null;
 }
 
-/** 0.8.72: rieles de una hoja corrediza, del ancho de la hoja: el de arriba y el de abajo son perfiles distintos. */
+/** 0.8.72: rieles de las corredizas: el de arriba y el de abajo son perfiles distintos. 0.9.3: uno de cada uno por hueco, de su largo, de placard o de oficina. */
 export type RailPlace='superior'|'inferior';
 export const RAIL_PLACES:readonly RailPlace[]=['superior','inferior'];
-export const railArticle=(place:RailPlace)=>`Riel ${place} de corrediza`;
+export const railArticle=(place:RailPlace,type:RailType='closet')=>`Riel ${place} ${RAIL_TYPES[type].name}`;
 const RAIL=whole('riel(?:es)?|carril(?:es)?'),NOT_RAIL=whole('telescopic[oa]s?|ocult[oa]s?|caj(?:on(?:es)?)?|cortinas?|leds?|alacenas?|colgar|colgador(?:es)?|colgantes?|din|barral(?:es)?|cuadros?|luces|iluminacion|kits?|sistemas?');
 /** El nombre es el de un riel de puerta corrediza, no el de una corredera ni el de una cortina. */
 export const railName=(name:string)=>{const text=fold(name);return !!noun(text,RAIL)&&!NOT_RAIL.test(text);};
-/** Una ficha que puede ser ese riel: si dice si va arriba o abajo, tiene que ser el mismo. */
-export function railFicha(ficha:string,place:RailPlace):boolean{
+/** Una ficha que puede ser ese riel: si dice si va arriba o abajo, o si es de placard o de oficina, tiene que ser el mismo. */
+export function railFicha(ficha:string,place:RailPlace,type:RailType='closet'):boolean{
   if(!railName(ficha))return false;
   const text=fold(ficha),up=whole('sup(?:erior(?:es)?)?|arriba').test(text),down=whole('inf(?:erior(?:es)?)?|abajo|piso').test(text);
-  return up===down||(place==='superior')===up;
+  const closet=whole('placar(?:d|es|ds)?').test(text),office=whole('oficinas?|escritorios?').test(text);
+  return (up===down||(place==='superior')===up)&&(closet===office||(type==='closet')===closet);
 }
 
 /** El nombre es el de una pata: «Pata», «Pata regulable». */

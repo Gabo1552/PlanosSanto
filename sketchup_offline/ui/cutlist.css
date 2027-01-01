@@ -58,7 +58,7 @@
 
 /* Tablas: filas de unos 32 px, bordes grises finos y encabezados gris claro */
 .cutlist-summary,.cutlist-table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
-.cutlist-summary-wrap{margin-bottom:16px;overflow-x:auto}
+.cutlist-summary-wrap{position:relative;margin-bottom:16px;overflow-x:auto}
 .cutlist-summary{border:1px solid var(--cl-line)}
 .cutlist-summary th,.cutlist-table th{height:30px;padding:4px 8px;background:var(--cl-head);border:1px solid var(--cl-line);color:var(--text-muted);font-size:var(--fs-xs);font-weight:600;text-align:left;white-space:nowrap}
 .cutlist th.num{text-align:right}.cutlist th[colspan]{text-align:center}
@@ -107,7 +107,7 @@
 .cutlist-menu-list{position:absolute;right:0;top:calc(100% + 4px);z-index:15;display:flex;flex-direction:column;min-width:230px;padding:4px;border:1px solid var(--cl-line);border-radius:5px;background:#fff;box-shadow:0 8px 24px #00002829}
 .cutlist .cutlist-menu-list button{justify-content:flex-start;border:0;border-radius:3px;text-align:left}
 .cutlist .cutlist-menu-list button:hover,.cutlist .cutlist-menu-list button:focus{background:var(--surface-hover)}
-.cutlist-table-wrap{overflow-x:auto}
+.cutlist-table-wrap{position:relative;overflow-x:auto}
 .cutlist-table{border:0}
 .cutlist-table th:first-child,.cutlist-table td:first-child{border-left:0}
 .cutlist-table th:last-child,.cutlist-table td:last-child{border-right:0}

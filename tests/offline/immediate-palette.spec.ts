@@ -82,12 +82,12 @@ test('inmediato: rechazo nativo conserva material activo real y muestra una sola
 test('inmediato 0.8.49: elegir no reordena la lista y un doble clic deja elegido ese material, visible y marcado',async({page},info)=>{
  await boot(page,info.outputDir,{initialCatalogId:'sheet'},true);
  const list=page.getByRole('region',{name:'Materiales disponibles para pintar'}),names=()=>list.getByRole('button').evaluateAll(all=>all.map(button=>button.getAttribute('title')));
- // Al abrir, el elegido viene primero.
- await expect.poll(names).toEqual(['Placa QA','Roble foto QA','SKM diseño QA']);
+ // Al abrir, el elegido viene primero, después de «Sin material» (0.9.3).
+ await expect.poll(names).toEqual(['Sin material','Placa QA','Roble foto QA','SKM diseño QA']);
  const card=list.getByRole('button',{name:'SKM diseño QA',exact:true}),box=(await card.boundingBox())!,x=box.x+box.width/2,y=box.y+30;
  await page.mouse.click(x,y);await expect(card).toHaveAttribute('aria-pressed','true');await expect(card).toBeEnabled();
  await page.mouse.down({clickCount:2});await page.mouse.up({clickCount:2});await page.waitForTimeout(200);
- expect(await names()).toEqual(['Placa QA','Roble foto QA','SKM diseño QA']);
+ expect(await names()).toEqual(['Sin material','Placa QA','Roble foto QA','SKM diseño QA']);
  await expect(list.locator('[aria-pressed="true"]')).toHaveCount(1);await expect(card).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('region',{name:'Material activo en la paleta'})).toContainText('SKM diseño QA');
  expect(requests('smart_quick_start').map(call=>call.data.catalogId)).toEqual(['skm']);

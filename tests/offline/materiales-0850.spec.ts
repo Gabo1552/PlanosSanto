@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import type {FichaItem} from '../../sketchup_offline/ui/materialLibraryModel';
+import {listLeftOpen} from './fixtures/modules';
 
 // 0.8.50 · Materiales. Dos montajes sintéticos, sin SketchUp: el panel solo con dobles en memoria (ficha) y la interfaz
 // empaquetada con el controlador Ruby real (aviso de cantos y «Traer materiales del modelo»).
@@ -156,7 +157,7 @@ async function boot(page:Page,folder:string,painted:string[]){
  });
  await page.addInitScript({content:'window.sketchup={request(raw){window.nativeRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
 }
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
 

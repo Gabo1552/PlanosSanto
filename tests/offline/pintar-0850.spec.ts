@@ -126,7 +126,7 @@ test('H6: buscar perdona acentos y espacios, dice qué no encontró y se limpia 
  await boot(page,info.outputDir);const cards=library(page).locator('.immediate-material');
  for(const [query,count] of [['nordica',2],['NÓRDICA 07',1],['madera 07',1],['  roble ',2],['kendal roble',2],['nordica 15 mm',1]] as const){await search(page).fill(query);await expect(cards,query).toHaveCount(count);}
  await search(page).fill('roble azul');await expect(library(page)).toHaveText('Nada coincide con “roble azul”.');
- await search(page).press('Escape');await expect(search(page)).toHaveValue('');await expect(cards).toHaveCount(6);
+ await search(page).press('Escape');await expect(search(page)).toHaveValue('');await expect(cards).toHaveCount(7);// 0.9.3: los 6 materiales y «Sin material».
  await search(page).fill('roble');await page.getByRole('button',{name:'Pintar canto',exact:true}).click();await expect(search(page)).toHaveValue('');await expect(card(page,'Canto Blanco 22')).toBeVisible();
 });
 
@@ -197,7 +197,8 @@ test('0.8.51: un solo botón oscuro, el que sigue: «Pintar» en pausa, «+ Mate
 });
 test('0.8.51: sin materiales hay un solo cartel y no ofrece elegir lo que no existe',async({page},info)=>{
  await boot(page,info.outputDir,{rows:[],project:[]});
- await expect(library(page)).toHaveText('No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».');
+ // 0.9.3: «Sin material» no pide ninguna ficha: se puede despintar igual.
+ await expect(library(page).getByRole('button')).toHaveText([/^Sin material/]);await expect(library(page).getByRole('paragraph')).toHaveText('No hay materiales de este tipo listos para pintar. Agregá uno con «+ Material».');
  await expect(page.getByText(/Eleg[íi]|pulsá Pintar/)).toHaveCount(0);await expect(current(page)).toHaveCount(0);await expect(page.getByRole('group',{name:'Alcance del clic'})).toHaveCount(0);
  await expect.poll(()=>dark(page)).toEqual(['+ Material']);await page.screenshot({path:info.outputPath('vacia.png')});
 });

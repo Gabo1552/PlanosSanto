@@ -234,6 +234,25 @@ class Hito6ControllerTest < Minitest::Test
     assert_equal [1200,800],@dialog.sizes.last;assert_equal 1,Sketchup.hito6_focus
     assert_match(/inválid/,window('window_fold',{'folded'=>'sí'})['error'])
   end
+  # 0.9.3 «Tamaño de letra»: lo guarda SketchUp, lo sabe la otra ventana y crecen los tamaños que pone Planos Santo.
+  def test_letter_size_is_saved_told_to_the_other_window_and_scales_the_windows
+    PlanosSanto::SmartPaintTool.remove_instance_variable(:@text_percent) if PlanosSanto::SmartPaintTool.instance_variable_defined?(:@text_percent)
+    assert_nil @controller.dispatch('ui_ready',{})['textZoom'],'sin elegir, manda lo que recuerda la ventana'
+    palette=Hito6DialogDouble.new;@controller.instance_variable_set(:@palette_dialog,palette)
+    assert_equal({'percent'=>125},window('text_zoom',{'percent'=>125})['result'])
+    assert_equal 125,Sketchup.hito6_prefs[['PlanosSanto','text_zoom_v1']]
+    assert_equal [{'percent'=>125}],palette.events('planos-santo-text-zoom');assert_empty @dialog.events('planos-santo-text-zoom')
+    assert_equal 125,@controller.dispatch('ui_ready',{})['textZoom'];assert_equal 125,@controller.dispatch('palette_ready',{})['textZoom']
+    window('window_fold',{'folded'=>true});assert_equal [525,150],@dialog.sizes.last
+    [130,'125',nil,0].each { |bad| assert_match(/inválido/,window('text_zoom',{'percent'=>bad})['error']) }
+    assert_equal 125,PlanosSanto::SmartPaintTool.text_percent;assert_empty @model.operations if @model.respond_to?(:operations)
+    # Al volver a abrir SketchUp se lee lo guardado; un valor ajeno no vale.
+    PlanosSanto::SmartPaintTool.remove_instance_variable(:@text_percent);assert_equal 1.25,PlanosSanto::SmartPaintTool.text_zoom
+    PlanosSanto::SmartPaintTool.remove_instance_variable(:@text_percent);Sketchup.hito6_prefs[['PlanosSanto','text_zoom_v1']]=777
+    assert_equal 1.0,PlanosSanto::SmartPaintTool.text_zoom
+  ensure
+    PlanosSanto::SmartPaintTool.instance_variable_set(:@text_percent,nil)
+  end
   def test_compact_palette_restores_the_previous_editor_size_not_a_fixed_one
     @dialog.size=[1000,650]
     window('smart_palette_compact',{'compact'=>true});window('smart_palette_compact',{'compact'=>false})

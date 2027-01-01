@@ -6,12 +6,15 @@ import {DEFAULT_OPTIONS,KIND_LABELS,buildEdgeSections,buildSections,cutlistCsv,d
   highlightNotice,listTotals,missingLabels,nextFocus,parseOptions,rowLetter,sectionTitle,stripDesignation,summaryRows,untypedEdgeNames,volumeText,wholeFurniture,TURN_TO_FIT,
   type CutlistData,type CutlistEdgeSection,type CutlistHighlight,type CutlistOptions,type CutlistPiece,type CutlistSection,type SummaryKind,type SummaryRow} from './cutlistModel';
 import {computeHardware,hardwareTotals,manualLines,type HardwareCatalogItem,type HardwareLine} from './hardwareModel';
-import {defaultHardwareStatus,defaultLoadCatalog,useAmounts,useHardwareState,type HardwareStatusReply} from './hardwareState';
+import {defaultHardwareStatus,defaultLoadCatalog,useAmounts,useHandles,useHardwareState,type HardwareStatusReply} from './hardwareState';
+import {handleChoice} from './handles';
 import {buildObra} from './obra';
+import {ledsIn,withLeds} from './led';
 import {checksSummary,exportChecks} from './exportChecks';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportReply,type ExportedFile} from './exportOpen';
 import type {Furniture} from '../../lib/model';
+import {layoutBox} from '../../lib/cssZoom';
 import release from '../version.json';
 import './tokens.css';
 import './cutlist.css';
@@ -78,7 +81,7 @@ const defaultRestore=()=>request<{restored?:boolean}>('piece_highlight_restore')
 /** Clic que cayó en un control propio de la fila (botones, panel de la pieza): no es un clic «en la fila». */
 const onControl=(event:{target:EventTarget|null})=>event.target instanceof Element&&!!event.target.closest('button,a,input,select,.cutlist-look');
 /** Alto de lo que la ventana deja fijo arriba al hacer scroll (barra de avisos), para no tapar la sección. */
-const stickyTop=()=>[...document.querySelectorAll<HTMLElement>('.ux-notices')].reduce((sum,element)=>getComputedStyle(element).position==='sticky'?sum+element.getBoundingClientRect().height:sum,0);
+const stickyTop=()=>[...document.querySelectorAll<HTMLElement>('.ux-notices')].reduce((sum,element)=>getComputedStyle(element).position==='sticky'?sum+layoutBox(element).height:sum,0);
 const smooth=()=>{try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto' as const:'smooth' as const;}catch{return 'auto' as const;}};
 /** Pieza mostrada en SketchUp: fila, sección, instancias, recorrido y aviso. */
 type Look={key:string;group:string;name:string;ids:string[];focus:number|null;state:'busy'|'ok'|'restored'|'error';text:string};
@@ -165,7 +168,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   // Herrajes (0.8.36 a 0.8.41): lo elegido por pieza y las fichas, para sumarlos al CSV y al paquete de obra.
   // 0.8.58: un nombre libre también puede ser el de una ficha (manualLines).
   const anyManual=!!obraFurniture?.some(f=>f.hardware?.length);
-  const {catalog,roles,setups,sides,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:anyManual,furniture:obraFurniture});
+  const {catalog,placed,roles,setups,sides,rolesState,needsHardware}=useHardwareState(data,{hardwareStatus,loadCatalog,wantCatalog:anyManual,furniture:obraFurniture});
   // FUN-09: el CSV y el paquete esperan a leer lo elegido por pieza; si no se pudo leer, salen igual (por el nombre) con aviso.
   const rolesSettled=rolesState.ready||!!rolesState.error,rolesMissing=rolesState.error?' Los herrajes elegidos por pieza no se pudieron leer: salen por el nombre de cada pieza.':'';
   useEffect(()=>{try{localStorage.setItem(OPTIONS_KEY,JSON.stringify(options));}catch{/* almacenamiento bloqueado: las opciones duran esta sesión */}},[options]);
@@ -190,8 +193,9 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
   };
   const summary=useMemo(()=>summaryRows(sections,edgeSections),[sections,edgeSections]);
   // Herrajes del mueble elegido (la búsqueda no los filtra: se calculan por mueble) y los agregados a mano en Herrajes.
-  const {rails}=useAmounts();
-  const hardware=useMemo(()=>data&&needsHardware?computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles,setups,sides,rails):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles,setups,sides,rails]);
+  const {rails}=useAmounts(),handlePrefs=useHandles(),handles=useMemo(()=>handleChoice(handlePrefs,catalog),[handlePrefs,catalog]);
+  const leds=useMemo(()=>ledsIn(placed),[placed]);
+  const hardware=useMemo(()=>data&&needsHardware?withLeds(computeHardware({pieces:filterPieces(data.pieces,{furnitureId:furnitureId||undefined})},obraFurniture,catalog,roles,setups,sides,rails,handles),leds,filterPieces(data.pieces,{furnitureId:furnitureId||undefined}),catalog):{lines:[] as HardwareLine[],notes:[] as string[]},[data,needsHardware,furnitureId,obraFurniture,catalog,roles,setups,sides,rails,handles,leds]);
   const manual=useMemo(()=>!data?[]:data.furniture.filter(f=>!furnitureId||f.id===furnitureId).flatMap(entry=>manualLines(obraFurniture?.find(f=>f.id===entry.id)?.hardware,catalog).map(line=>({name:line.name,quantity:line.quantity,unit:line.unit,furnitureName:entry.name,furnitureId:entry.id,sku:line.ficha?.sku||null}))),[data,furnitureId,obraFurniture,catalog]);
   // 0.8.44 (SAL-02, SAL-17): nombres repetidos o de SketchUp y muebles de tamaño imposible, antes de exportar. No frena.
   const checks=useMemo(()=>data?exportChecks(data.furniture,obraFurniture):[],[data,obraFurniture]);
@@ -382,7 +386,7 @@ export default function CutlistView({ready,load=defaultLoad,saveCsv=defaultSave,
     if(!data||!obraFurniture||outdated)return;
     setExporting(true);showNotice('');setError('');
     try{
-      const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles,setups,sides,rails});
+      const obra=buildObra({version:release.version,exportedAt:new Date().toISOString(),data,furniture:obraFurniture,catalog,roles,setups,sides,rails,handles,leds});
       const result=await saveObra(JSON.stringify(obra),data.modelName);
       if(!result?.cancelled)saved(result,`Paquete de obra guardado${result&&exportedName(result)?`: ${exportedName(result)}`:''}.${rolesMissing}${checkNote()}`,true);
     }catch(value){setError(value instanceof Error?value.message:String(value));}

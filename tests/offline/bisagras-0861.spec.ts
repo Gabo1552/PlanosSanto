@@ -15,7 +15,7 @@ import {toPlanos} from './fixtures/modules';
 // Ruby real con dobles; Piezas, lo dibujado y el PDF de este mueble SINTÉTICO se responden acá. No es SketchUp nativo.
 const ruby=process.env.RUBY_BIN||(existsSync('/workspace/.tools/ruby/bin/ruby')?'/workspace/.tools/ruby/bin/ruby':'ruby');
 type Reply={version:1;id:string;result:{document?:{furniture:{id:string}[]}}|null;error:string|null};
-type Placement={pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;sides:Record<string,string>;heights:Record<string,number[]>};
+type Placement={kind:string;spec?:string;pieceId:string;side:string;heightMm:number;matrix:number[]};type Placed={furnitureId:string;furnitureName:string;hinges:number;runners:number;handles:number;handleSpecs:Record<string,string>;sides:Record<string,string>;heights:Record<string,number[]>};
 let child:ChildProcessWithoutNullStreams,pending:Map<string,(reply:Reply)=>void>,errors:string[],owner='',status:Placed[]=[],sent:Placement[]=[];
 async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown){
  await mkdir(folder,{recursive:true});pending=new Map();errors=[];status=[];sent=[];
@@ -26,9 +26,10 @@ async function boot(page:Page,folder:string,make:()=>Furniture,cuts:()=>unknown)
   if(action==='cutlist'){const pieces=cuts();return pieces?{version:1,id,error:null,result:{schema:1,complete:true,readOnly:true,modelName:'Obra SINTÉTICA',unit:'mm',furniture:[{id:owner,name:'Bajo'}],sections:[],pieces,totals:{pieces:7,rows:7,furniture:1,areaM2:0,edgeMeters:0},warnings:[],edges:[]}}:{version:1,id,result:null,error:'No se pudo leer el modelo.'};}
   if(action==='hardware_status')return {version:1,id,error:null,result:{status,roles:{}}};
   if(action==='hardware_place'){
-   sent=data.furniture[0].placements;const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:sent.length,runners:0,sides:{},heights:{}};
+   // 0.9.3: con las bisagras van los tiradores, que se informan aparte.
+   const all=data.furniture[0].placements as Placement[],handles=all.filter(p=>p.kind==='handle');sent=all.filter(p=>p.kind==='hinge');const row:Placed={furnitureId:owner,furnitureName:'Bajo',hinges:sent.length,runners:0,handles:handles.length,handleSpecs:Object.fromEntries(handles.map(p=>[p.pieceId,p.spec||''])),sides:{},heights:{}};
    for(const p of sent){row.sides[p.pieceId]=p.side;(row.heights[p.pieceId]||=[]).push(p.heightMm);}
-   status=[row];return {version:1,id,error:null,result:{placed:sent.length,status}};
+   status=[row];return {version:1,id,error:null,result:{placed:all.length,status}};
   }
   if(action==='pdf'){const path=resolve(folder,'guia.pdf');await writeFile(path,Buffer.from(data.base64,'base64'));return {version:1,id,error:null,result:{path}};}
   const reply=await new Promise<Reply>(done=>{pending.set(id,done);if(!child.stdin.writableEnded)child.stdin.write(raw+'\n');});
@@ -59,7 +60,7 @@ test('cambiar una altura: se dibuja ahí, avisa si después cambia y la hoja de 
  await rail(page,'Herrajes').click();const view=page.locator('section.hardware'),doors=view.locator('.hinge-door'),first=doors.nth(0),second=doors.nth(1),sheet=view.getByRole('checkbox',{name:/Sumar a la guía la hoja de agujeros/});
  await expect(doors).toHaveCount(2);await expect(first).toContainText('Alturas: 110 · 606 mm (automáticas)');await expect(sheet).not.toBeChecked();
  const place=view.getByRole('button',{name:/^(Colocar en el modelo|Volver a colocar)$/}),moved=view.getByText('Cambió la altura de alguna bisagra: volvé a colocar.');
- await place.click();await expect(view.getByText('4 herrajes colocados',{exact:false})).toBeVisible();await expect(moved).toHaveCount(0);
+ await place.click();await expect(view.getByText('6 herrajes colocados',{exact:false})).toBeVisible();await expect(moved).toHaveCount(0);
  await first.getByRole('button',{name:/^Cambiar las alturas de Puerta/}).click();
  const low=first.getByRole('textbox',{name:/^Bisagra 1 de/}),high=first.getByRole('textbox',{name:/^Bisagra 2 de/});
  await low.fill('150');await expect(moved).toBeVisible();await expect(sheet).toBeChecked();await expect(sheet).toBeDisabled();

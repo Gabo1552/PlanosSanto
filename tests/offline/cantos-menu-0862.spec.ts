@@ -6,6 +6,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {listLeftOpen} from './fixtures/modules';
 
 // 0.8.62 · Cantos desde la fila de la pieza en Muebles: qué canto lleva cada lado y cambiarlo ahí mismo. UI empaquetada + controlador Ruby real con
 // un modelo sintético: NO es SketchUp.
@@ -31,7 +32,7 @@ async function boot(page:Page,folder:string){
  await page.addInitScript({content:'window.sketchup={request(raw){window.nativeRequest62(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
 }
 async function generate(page:Page){await rail(page,'Muebles').click();await page.getByRole('button',{name:/^Generar guías? /}).click();await expect(page.getByLabel('Nombre P01',{exact:true})).toBeVisible();await idle(page);}
 const row=(page:Page,code:string)=>page.locator('tr[data-piece-row]').filter({has:page.getByLabel(`Nombre ${code}`,{exact:true})});

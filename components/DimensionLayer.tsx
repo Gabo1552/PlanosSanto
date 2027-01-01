@@ -1,4 +1,5 @@
 import type {PointerEvent} from 'react';
+import {svgPoint} from '../lib/cssZoom';
 import { DIMENSION_FONT_SIZE, dimensionId, dimensionRef, dimensionText, type Dimension, type DimensionRef } from '../lib/dimensions';
 
 /** «Mover cota P01 largo: 600 mm», «Ocultar cota total alto: 2100 mm», «P01 · largo: 600 mm», «Cota total alto: 2100 mm». */
@@ -8,7 +9,7 @@ function ariaLabel(d:Dimension,verb:string){
 }
 /** All strokes first, then opaque text masks, as in a technical dimension drawing. */
 export default function DimensionLayer({dimensions,onHide,onMove,phase='all'}:{dimensions:Dimension[];phase?:'all'|'lines'|'labels';onHide?:(ref:DimensionRef)=>void;onMove?:(ref:DimensionRef,delta:[number,number])=>void}){
-  function point(e:PointerEvent<SVGElement>){const svg=e.currentTarget.ownerSVGElement!,p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM()!.inverse());}
+  function point(e:PointerEvent<SVGElement>){return svgPoint(e.currentTarget.ownerSVGElement!,e);}
   return <g className="dimension-layer" data-dimension-phase={phase} pointerEvents="none">
     {phase!=='labels'&&dimensions.flatMap(d=>d.segments.map((s,i)=><line key={`${dimensionId(d)}-${i}`} x1={s.a.x} y1={s.a.y} x2={s.b.x} y2={s.b.y} stroke={s.kind==='extension'?'#8b94a0':'#4b5563'} strokeWidth={s.kind==='extension'?0.7:1} />))}
     {phase!=='lines'&&dimensions.map(d=><g key={dimensionId(d)} data-dimension={dimensionId(d)} data-piece={d.total?undefined:d.pieceId} data-total={d.total} data-role={d.role} data-mm={d.valueMm} data-shared={d.shared?.join(' ')} data-issue={d.issue} aria-label={ariaLabel(d,onMove?'Mover':onHide?'Ocultar':'')} role={onHide||onMove?'button':undefined} tabIndex={onHide||onMove?0:undefined} pointerEvents={onHide||onMove?'all':'none'} style={{cursor:onMove?'move':onHide?'pointer':undefined,touchAction:'none'}} onPointerDown={e=>{e.stopPropagation();if(onMove){e.currentTarget.setPointerCapture(e.pointerId);const p=point(e);e.currentTarget.dataset.drag=JSON.stringify([p.x,p.y]);}else onHide?.(dimensionRef(d));}}

@@ -1,5 +1,7 @@
 import type {CatalogItem} from './WorkshopPanel';
 import {catalogComplete} from './workshopRules';
+import {fichaLength,lengthProblem,saidLengths} from './bars';
+import {lengthKind} from './hardwareNames';
 
 // Pure helpers of the material library (Hito 7). No bridge, no DOM: tested by vitest.
 export type LibraryFilter='hardware'|'all'|'sheet'|'edge'|'other'|'review'|'archived';
@@ -122,7 +124,7 @@ export function parsePrice(text:string):number|null{
 type Price=NonNullable<CatalogItem['price']>;
 export type PriceDraft={amount:string;currency:string;unit:string;date:string;source:string};
 /** `chosen`: only an edge (and the other kinds) has one thickness; a sheet never does. `widths`: an edge's standard widths. */
-export type FichaDraft={name:string;kind:string;sku:string;skuAuto:boolean;supplier:string;notes:string;thicknesses:string[];chosen:number|null;widths:string[];widthMm:string;lengthMm:string;grain:''|'true'|'false';compatibleIds:string[];price:PriceDraft};
+export type FichaDraft={name:string;kind:string;sku:string;skuAuto:boolean;supplier:string;notes:string;thicknesses:string[];chosen:number|null;widths:string[];widthMm:string;lengthMm:string;/** 0.9.4: de un herraje, el largo cuando su nombre no dice ninguno. */lengthOwn:string;grain:''|'true'|'false';compatibleIds:string[];price:PriceDraft};
 export type DraftErrors=Partial<Record<'name'|'thicknesses'|'widths'|'widthMm'|'lengthMm'|'price',string>>&{rows?:Record<number,string>;widthRows?:Record<number,string>};
 /**
  * 0.8.50: la biblioteca no admite caracteres de control, y una versión anterior que los encuentre no abre ninguna ficha.
@@ -133,19 +135,42 @@ export const storedNotes=(text:string)=>text.replace(/\r\n?|\n/g,NOTE_BREAK).rep
 export const notesText=(stored:string)=>stored.split(NOTE_BREAK).join('\n');
 const today=()=>new Date().toISOString().slice(0,10);
 export function emptyPrice(kind:string):PriceDraft{return {amount:'',currency:'ARS',unit:kind==='hardware'?'unidad':kind==='edge'?'metro':'placa',date:today(),source:'Carga manual'};}
+// 0.9.4: el largo de un herraje (perfil, barral, riel, corredera, tira LED) se ve y se cambia en su ficha. Lo que dice el nombre manda: el campo lo
+// sigue, y escribir ahí otra medida que la del nombre no se guarda hasta que digan lo mismo.
+/** El largo que usa la compra: una ficha de antes, corregida solo en el nombre, muestra el del nombre. */
+function shownLength(item:Pick<FichaItem,'name'|'kind'|'lengthMm'>):number|null{
+ const kind=item.kind==='hardware'?lengthKind(item.name):null;return kind?fichaLength(item,kind)??item.lengthMm:item.lengthMm;
+}
+/** La ficha lleva el campo «Largo»: por lo que es o porque ya tiene uno. */
+export const hasLength=(draft:FichaDraft,item?:Pick<FichaItem,'kind'|'lengthMm'>)=>draft.kind==='hardware'&&(!!lengthKind(draft.name)||!!draft.lengthMm.trim()||(item?.kind==='hardware'&&item.lengthMm!=null));
+/** Cambio del formulario: el largo sigue al nombre. */
+function withLength(previous:FichaDraft,next:FichaDraft):FichaDraft{
+ if(next.kind!=='hardware'||previous.kind!=='hardware')return next;
+ if(next.lengthMm!==previous.lengthMm)return {...next,lengthOwn:next.lengthMm};
+ const said=(name:string)=>{const kind=lengthKind(name);return kind?saidLengths(name,kind):[];},now=said(next.name);
+ if(now.join()===said(previous.name).join())return next;
+ return {...next,lengthMm:now.length===1?formatMeasure(now[0]):now.length?next.lengthMm:next.lengthOwn};
+}
+/** Lo mismo en la ficha de Taller, que se guarda sin formulario. */
+export function itemLengthProblem(item:Pick<FichaItem,'name'|'kind'|'lengthMm'>):string|null{const kind=item.kind==='hardware'?lengthKind(item.name):null;return kind&&lengthProblem(item,kind);}
+/** Lo que no cierra del largo escrito, para decirlo mientras se escribe. */
+export function draftLengthProblem(draft:FichaDraft):string|null{
+ const kind=draft.kind==='hardware'?lengthKind(draft.name):null,lengthMm=parseMeasure(draft.lengthMm);
+ return kind&&!Number.isNaN(lengthMm)?lengthProblem({name:draft.name,lengthMm},kind):null;
+}
 export function draftFromItem(item:FichaItem,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
  const list=standardThicknesses(item,defaults);
  return {name:item.name,kind:item.kind,sku:item.sku,skuAuto:isAutoSku(item),supplier:item.supplier,notes:notesText(item.notes||''),thicknesses:list.map(formatMeasure),
   chosen:item.kind!=='sheet'&&validMeasure(item.thicknessMm)?list.findIndex(value=>value===round3(item.thicknessMm as number)):null,
-  widths:standardWidths(item,defaults).map(formatMeasure),widthMm:item.kind==='edge'?'':formatMeasure(item.widthMm),lengthMm:formatMeasure(item.lengthMm),grain:item.grain===null?'':item.grain?'true':'false',compatibleIds:[...item.compatibleIds],
+  widths:standardWidths(item,defaults).map(formatMeasure),widthMm:item.kind==='edge'?'':formatMeasure(item.widthMm),lengthMm:formatMeasure(shownLength(item)),lengthOwn:formatMeasure(item.lengthMm),grain:item.grain===null?'':item.grain?'true':'false',compatibleIds:[...item.compatibleIds],
   price:item.price?{amount:formatMeasure(item.price.amount),currency:item.price.currency,unit:item.price.unit,date:item.price.date,source:item.price.source}:emptyPrice(item.kind)};
 }
 export function newDraft(kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
- return {name:'',kind,sku:'',skuAuto:true,supplier:'',notes:'',thicknesses:defaultThicknesses(kind,defaults).map(formatMeasure),chosen:null,widths:defaultWidths(kind,defaults).map(formatMeasure),widthMm:'',lengthMm:'',grain:'',compatibleIds:[],price:emptyPrice(kind)};
+ return {name:'',kind,sku:'',skuAuto:true,supplier:'',notes:'',thicknesses:defaultThicknesses(kind,defaults).map(formatMeasure),chosen:null,widths:defaultWidths(kind,defaults).map(formatMeasure),widthMm:'',lengthMm:'',lengthOwn:'',grain:'',compatibleIds:[],price:emptyPrice(kind)};
 }
 /** Changing the type brings that type's standard lists when the ficha still had empty or untouched default lists. A sheet never keeps a chosen thickness. */
 export function changeKind(draft:FichaDraft,kind:string,defaults:StandardThicknesses=DEFAULT_THICKNESSES):FichaDraft{
- if(kind==='hardware')return {...draft,kind,thicknesses:[],chosen:null,widths:[],widthMm:'',lengthMm:'',grain:'',price:{...draft.price,unit:'unidad'}};
+ if(kind==='hardware')return {...draft,kind,thicknesses:[],chosen:null,widths:[],widthMm:'',lengthMm:formatMeasure(shownLength({name:draft.name,kind,lengthMm:null})),lengthOwn:'',grain:'',price:{...draft.price,unit:'unidad'}};
  const previous=defaultThicknesses(draft.kind,defaults).map(formatMeasure),untouched=draft.thicknesses.length===0||(draft.thicknesses.join('|')===previous.join('|')&&draft.chosen===null);
  const previousWidths=defaultWidths(draft.kind,defaults).map(formatMeasure),widthsUntouched=draft.widths.length===0||draft.widths.join('|')===previousWidths.join('|');
  const price=draft.price.amount.trim()?draft.price:{...draft.price,unit:kind==='hardware'?'unidad':kind==='edge'?'metro':'placa'};
@@ -202,8 +227,9 @@ export function draftAutoSku(draft:FichaDraft):string{
 export function isAutoSku(item:{sku:string;observed?:Record<string,unknown>}):boolean{
  return !item.sku.trim()||(item.observed?.autoSku===item.sku);
 }
-/** Form update: an automatic SKU follows the name and thicknesses; typing one makes it the user's, clearing it gives it back. */
-export function withAutoSku(previous:FichaDraft,next:FichaDraft):FichaDraft{
+/** Form update: an automatic SKU follows the name and thicknesses; typing one makes it the user's, clearing it gives it back. 0.9.4: a hardware's length follows its name too. */
+export function withAutoSku(previous:FichaDraft,changed:FichaDraft):FichaDraft{
+ const next=withLength(previous,changed);
  if(next.sku!==previous.sku)return {...next,skuAuto:!next.sku.trim()};
  if(!previous.skuAuto)return next;
  return {...next,sku:draftAutoSku(next),skuAuto:true};
@@ -220,7 +246,9 @@ export function applyDraft(item:FichaItem,draft:FichaDraft):{item?:FichaItem;err
  const widthList=measureList(edge?draft.widths:[],'ancho',null);
  if(Object.keys(widthList.rows).length){errors.widthRows=widthList.rows;errors.widths='Revisá los anchos marcados.';}
  const widthMm=edge?null:measureField(draft.widthMm,'Ancho',errors,'widthMm');
- const lengthMm=sheet?measureField(draft.lengthMm,'Largo',errors,'lengthMm'):item.lengthMm;
+ let lengthMm=sheet||draft.kind==='hardware'?measureField(draft.lengthMm,'Largo',errors,'lengthMm'):item.lengthMm;
+ const problem=draftLengthProblem(draft);if(problem)errors.lengthMm=problem;
+ else if(draft.kind==='hardware'&&!errors.lengthMm)lengthMm=shownLength({name,kind:'hardware',lengthMm});
  let price:Price|null=null;
  if(draft.price.amount.trim()){
   // Sin tocar, queda el importe guardado (el campo lo muestra con tres decimales como máximo).

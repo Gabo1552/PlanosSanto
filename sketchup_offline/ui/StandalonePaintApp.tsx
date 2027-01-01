@@ -4,9 +4,10 @@ import PhotoMaterialPanel,{type PhotoMaterialResult} from './PhotoMaterialPanel'
 import {request} from './bridge';
 import {ensureRuntime} from './runtime';
 import {isQuickIntent,type QuickIntent} from './quickActions';
+import {adoptTextZoom} from './textZoom';
 import './tokens.css';
 import './smart-paint.css';
-type Ready={intent?:unknown;toolState?:{active:boolean}};
+type Ready={intent?:unknown;textZoom?:unknown;toolState?:{active:boolean}};
 // This entry deliberately imports no general App: opening Paint never scans or
 // mounts the guide/catalog editor. The native controller owns the same session.
 export default function StandalonePaintApp(){
@@ -14,7 +15,7 @@ export default function StandalonePaintApp(){
  const mounted=useRef(true),lastSequence=useRef(0),photoDirty=useRef(false);
  const consume=useCallback(async(value?:unknown)=>{
   await ensureRuntime();if(!mounted.current)return;
-  const state=await request<Ready>('palette_ready');if(!mounted.current)return;
+  const state=await request<Ready>('palette_ready');if(!mounted.current)return;adoptTextZoom(state.textZoom);
   const candidate=isQuickIntent(value)?value:state.intent;
   if(isQuickIntent(candidate)&&candidate.sequence>lastSequence.current){
    lastSequence.current=candidate.sequence;

@@ -33,7 +33,10 @@ module Sketchup
         nested.entities << Sketchup::ComponentInstance.new(14,'Lateral - Blanco',left.definition,Geom::Transformation.translation(40,0,0))
       end
       # Herrajes por nombre (0.8.36): la pieza del segundo mueble se llama Puerta.
-      model.entities[1].entities[0].name='Puerta' if ARGV[1]=='materials-cutlist-hardware'
+      # 0.9.4: y está parada (610 de ancho × 720 de alto), como una puerta: acostada medía 19 de alto y ahí no entra ningún tirador.
+      if ARGV[1]=='materials-cutlist-hardware'
+        door=model.entities[1].entities[0];door.name='Puerta';door.transformation=Geom::Transformation.new([1,0,0,0, 0,0,720/406.4,0, 0,-1,0,0, 0,0.75,0,1])
+      end
       if ARGV[1]=='materials-cutlist-grain'
         # Veta: la placa tiene textura (1000 × 500 mm) y cada pieza se puede hacer única.
         model.materials[0].texture=GrainDouble::Texture.new(1000/25.4,500/25.4)

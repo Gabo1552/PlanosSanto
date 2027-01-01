@@ -394,8 +394,8 @@ module PlanosSanto
       ensure_paint_context!
       @smart_state={'active'=>false,'mode'=>'hardware','changed'=>false,'queuedCount'=>0,'message'=>''}
       generation=@tool_generation || 0
-      @smart_tool=HardwareBrushTool.new(@model,options:@hardware_options || {},guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
-        on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| @hardware_options=options },
+      @smart_tool=HardwareBrushTool.new(@model,options:(@hardware_options || {}).merge(@hardware_handles || {}),guard:lambda { (blocked=hardware_block_reason(handling_request:true)) ? raise(ExportError,blocked) : tool_guard!(generation,true) },
+        on_event:lambda { |event| smart_event(event) if generation==(@tool_generation || 0) },remember:lambda { |options| hardware_options_seen!(options) },
         furniture_for:lambda { |piece_id| hardware_furniture(piece_id) },on_placed:lambda { notify_hardware_changed })
       @smart_in_view=true
       begin
@@ -414,6 +414,14 @@ module PlanosSanto
       {'error'=>message}
     end
 
+    # 0.9.3: el color del tirador es uno para toda la obra: si se cambia en la barra de la herramienta, la ventana se entera.
+    def hardware_options_seen!(options)
+      before=(@hardware_handles || {})['color'] || PlanosSanto::HardwarePlan::HANDLE_COLORS.first;@hardware_options=options
+      return if options['color']==before
+      @hardware_handles=(@hardware_handles || {}).merge('color'=>options['color'])
+      emit_to(@dialog,'planos-santo-handle-color',{'color'=>options['color']}) if @dialog
+    end
+
     # El mueble de esa pieza según lo generado o la guía guardada, con el lado y las alturas de bisagras que guarda.
     def hardware_furniture(piece_id)
       raw=@model.get_attribute(GuideStore::DICTIONARY,GuideStore::KEY);document=@session&.document
@@ -426,7 +434,7 @@ module PlanosSanto
         rows=((document && document['furniture']) || []).map { |root| {'id'=>root['id'],'name'=>root['name'].to_s} }
         saved.each do |f|
           row=rows.find { |other| other['id']==f['id'] } || {'id'=>f['id']}.tap { |added| rows << added }
-          row['hinges']=(f['hingeHoles'] || []).to_h { |hinge| [hinge['pieceId'],hinge] }
+          row['hinges']=(f['hingeHoles'] || []).to_h { |hinge| [hinge['pieceId'],hinge] };row['withoutHandle']=f['withoutHandle'] || []
         end
         @hardware_furniture=[[raw,document.object_id],rows]
       end
@@ -588,13 +596,26 @@ module PlanosSanto
       Sketchup.write_default('PlanosSanto',WINDOW_LAYOUT_KEY,value) if Sketchup.respond_to?(:write_default)
     end
 
+    # 0.9.3: «Tamaño de letra». Se guarda acá para las dos ventanas y las barras que se dibujan sobre el modelo.
+    def text_zoom(percent)
+      SmartPaintTool.text_percent=percent
+      [@dialog,@palette_dialog].each { |window| emit_to(window,'planos-santo-text-zoom',{'percent'=>percent}) if window && !window.equal?(@request_dialog) }
+      view=@smart_tool && @model.respond_to?(:active_view) && @model.active_view
+      view.invalidate if view.respond_to?(:invalidate)
+      {'percent'=>percent}
+    end
+    # Los tamaños de ventana que pone Planos Santo crecen con la letra, sin pasarse de la pantalla conocida.
+    def letter_size(size)
+      size.each_with_index.map { |side,i| [(side*SmartPaintTool.text_zoom).round,@screen ? [@screen[i]*9/10,side].max : nil].compact.min }
+    end
+
     # First open only: later opens keep what SketchUp remembered for the user.
     def window_fit(data)
       @screen=window_screen(data)
       return {'fitted'=>false} unless @request_dialog && @request_dialog.equal?(@dialog)
       # Closed while folded: SketchUp remembers the strip, so refit on reopen.
       size=reported_window_size(data)
-      reopened_folded=size && size[1]<=MAIN_FOLDED_SIZE[1]+60
+      reopened_folded=size && size[1]<=letter_size(MAIN_FOLDED_SIZE)[1]+60
       return {'fitted'=>false} if window_fitted? && !reopened_folded
       fit_window(@dialog,@screen)
       remember_window_fitted('fitted')
@@ -608,7 +629,7 @@ module PlanosSanto
       return {'folded'=>false} unless window
       if folded
         @folded_size ||= current_window_size(window,data)
-        window.set_size(*MAIN_FOLDED_SIZE) if window.respond_to?(:set_size)
+        window.set_size(*letter_size(MAIN_FOLDED_SIZE)) if window.respond_to?(:set_size)
         Sketchup.focus if Sketchup.respond_to?(:focus)
       else
         size=@folded_size;@folded_size=nil
@@ -626,7 +647,7 @@ module PlanosSanto
         remember_window_fitted('fitted') if @screen
         emit_to(@dialog,'planos-santo-window-reset',{'screen'=>!@screen.nil?})
       end
-      @palette_dialog.set_size(*PALETTE_SIZE) if @palette_dialog && @palette_dialog.respond_to?(:set_size)
+      @palette_dialog.set_size(*letter_size(PALETTE_SIZE)) if @palette_dialog && @palette_dialog.respond_to?(:set_size)
       true
     rescue StandardError => error
       warn("Planos Santo: no se pudieron restablecer las ventanas: #{error.class}")
@@ -735,13 +756,17 @@ module PlanosSanto
       if mode=='remove_edge' && data['catalogId'].to_s.empty? && !data['materialUuid'].to_s.empty?
         raise ExportError,'Elegí la placa de restauración completa o usá la detección de la pieza.'
       end
+      # 0.9.3: «Sin material» despinta (o saca el canto) solo con la marca `unpaint`; un material que falta sigue siendo un error.
+      raise ExportError,'Configuración de pintado inválida.' if data.key?('unpaint') && ![true,false].include?(data['unpaint'])
+      options['unpaint']=true if data['unpaint']==true
+      raise ExportError,'Para despintar elegí «Sin material», sin otro material.' if data['unpaint']==true && [data['catalogId'],data['materialUuid']].any? { |value| !value.to_s.empty? }
       # Validate tool options BEFORE any install, so a refused start never leaves
       # an installed material behind (0.8.8 review).
       options=validate_smart_options(options)
       prepared=nil
       # Pintura en vista (allow_empty): the brush starts without material and the
       # operator chooses it in the view or in SketchUp's Materials tray.
-      if (mode!='remove_edge' || !data['catalogId'].to_s.empty?) && !(allow_empty && data['catalogId'].to_s.empty?)
+      if (mode!='remove_edge' || !data['catalogId'].to_s.empty?) && options['unpaint']!=true && !(allow_empty && data['catalogId'].to_s.empty?)
         raise ExportError,'Elegí un material de la paleta.' if data['catalogId'].to_s.empty?
         service=paint_materials
         unless install
@@ -918,6 +943,11 @@ module PlanosSanto
       if msg['action'] == 'dirty' || msg['action'] == 'workshop_dirty'
         if msg['action']=='dirty';@dirty=data['value']==true;else;@workshop_dirty=data['value']==true;end
         reply(id, result: true)
+        return
+      end
+      # 0.9.3: el tamaño de letra vale aunque haya otra operación en curso; no toca el modelo.
+      if msg['action']=='text_zoom'
+        reply(id,result:text_zoom(data['percent']))
         return
       end
       if RECOVERY_ACTIONS.include?(msg['action'])
@@ -1261,7 +1291,7 @@ module PlanosSanto
       when 'palette_ready'
         active!
         @palette_ready=true
-        {'ready'=>true,'intent'=>@palette_intent,'toolState'=>smart_state}
+        {'ready'=>true,'intent'=>@palette_intent,'toolState'=>smart_state,'textZoom'=>SmartPaintTool.text_percent}
       when 'palette_close'
         stop_smart_tool(refresh:false) unless in_view_brush?
         @palette_dialog&.close
@@ -1316,7 +1346,7 @@ module PlanosSanto
       when 'ui_ready'
         active!
         @ui_ready=true
-        {'ready'=>true,'intent'=>@quick_intent}
+        {'ready'=>true,'intent'=>@quick_intent,'textZoom'=>SmartPaintTool.text_percent}
       when 'scan'
         # 0.8.54: seguir con lo pendiente de la guía exige que el modelo abierto sea el suyo; si no, no se toca nada.
         returned=data['resume']==true
@@ -1399,7 +1429,7 @@ module PlanosSanto
             if data['all']==true
               path=with_user_dialog { UI.select_directory(title:'Elegir carpeta para los TXT de la maderera') }
               return {'cancelled'=>true} unless path
-              workshop.export_boards(rotate,path,method:method)
+              workshop.export_boards(rotate,path,method:method,**(data['skip'].is_a?(Array) ? {skip:data['skip']} : {}))
             else
               prepared=workshop.board_export(data.fetch('key'),rotate,method:method)
               path=with_user_dialog { export_path('Guardar TXT para la maderera',prepared['fileName'],'.txt') }
@@ -1474,11 +1504,18 @@ module PlanosSanto
         result=PlanosSanto::HardwareModel.set_roles(@model,@session.document,data['pieceIds'],data['role'])
         hardware_seen!(PlanosSanto::HardwareModel.status(@model),result['roles'])
         result
+      when 'hardware_handles'
+        # 0.9.3: el tirador elegido en la ventana (distancia entre agujeros, color y si la obra lleva), para la herramienta. Es de la ventana, no del modelo.
+        raise ExportError,'Tirador inválido.' unless data.is_a?(Hash) && data['centers'].is_a?(Numeric) && PlanosSanto::HardwareModel::HANDLE_CENTERS.cover?(data['centers']) &&
+          PlanosSanto::HardwarePlan::HANDLE_COLORS.include?(data['color']) && [true,false].include?(data['handles'])
+        @hardware_handles=data.slice('centers','color','handles')
+        @smart_tool.use_handles(@hardware_handles) if hardware_active?
+        {}
       when 'hardware_pick_start'
         # 0.8.63 «Poner tocando» de la pantalla Herrajes: la misma herramienta que el botón de la barra.
         active!
         hardware_in_view(handling_request:true)
-      when 'hardware_place','hardware_remove'
+      when 'hardware_place','hardware_remove','hardware_led_remove' # 0.9.3: el último saca solo el LED de esas piezas
         # 0.8.37 «Colocar en el modelo» / «Quitar del modelo» de Piezas: grupos propios en la raíz, una operación (Ctrl+Z).
         # Mismos bloqueos que cambiar la veta; el análisis no se rehace porque los muebles y las piezas no cambian.
         active!
@@ -1486,7 +1523,9 @@ module PlanosSanto
         raise ExportError,'Terminá o cancelá la vista previa de importación antes de colocar herrajes.' if @skm_preview_active || @photo_preview_active
         raise ExportError,'Guardá los cambios de la biblioteca antes de colocar herrajes.' if @workshop_dirty
         generated!
-        result=if action=='hardware_remove'
+        result=if action=='hardware_led_remove'
+          PlanosSanto::HardwareModel.unlight(@model,data.is_a?(Hash) ? data['pieceIds'] : nil)
+        elsif action=='hardware_remove'
           PlanosSanto::HardwareModel.remove(@model,data.is_a?(Hash) ? data['furnitureIds'] : nil)
         else
           @session.check_current!
@@ -1545,9 +1584,9 @@ module PlanosSanto
         end
         result.merge('stale'=>true)
       # --- Hito 4 · perfil de maderera y catálogo v2 (bloque aislado) ---
-      when 'maderera_profiles_load','maderera_profile_save','maderera_profile_approve','maderera_profile_activate','catalog_presets','catalog_add_preset','catalog_variant','catalog_add_thickness','skm_commit_typed'
+      when 'maderera_profiles_load','maderera_profile_save','maderera_profile_approve','maderera_profile_activate','catalog_presets','catalog_add_preset','catalog_add_hardware','catalog_variant','catalog_add_thickness','skm_commit_typed'
         active!
-        mutating=%w[maderera_profile_save maderera_profile_approve maderera_profile_activate catalog_add_preset catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
+        mutating=%w[maderera_profile_save maderera_profile_approve maderera_profile_activate catalog_add_preset catalog_add_hardware catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
         stop_brush_for!(action) if mutating
         directory=ENV['PLANOS_SANTO_DATA_DIR'] || CatalogStore.default_directory
         workshop=Workshop.new(@model,@session,directory:directory)
@@ -1558,6 +1597,7 @@ module PlanosSanto
         when 'maderera_profile_activate' then workshop.activate_maderera_profile(data['id'],data.fetch('revision'))
         when 'catalog_presets' then workshop.presets
         when 'catalog_add_preset' then workshop.add_preset(data.fetch('presetId'),data['name'],data.fetch('revision'))
+        when 'catalog_add_hardware' then workshop.add_hardware(data.fetch('items'),data.fetch('revision')) # 0.9.3
         when 'catalog_variant' then workshop.add_variant(data.fetch('id'),data.fetch('thicknessMm'),data.fetch('revision'),name:data['name'])
         # 0.8.20: «Agregar 16 mm a la ficha» (Piezas y pedido): el espesor real de la pieza se suma a la lista.
         when 'catalog_add_thickness' then workshop.add_thickness(data.fetch('id'),data.fetch('thicknessMm'))
@@ -1567,7 +1607,7 @@ module PlanosSanto
           @skm_preview_active=false
           committed.merge(skm_library)
         end
-        notify_material_library_changed(action) if %w[catalog_add_preset catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
+        notify_material_library_changed(action) if %w[catalog_add_preset catalog_add_hardware catalog_variant catalog_add_thickness skm_commit_typed].include?(action)
         result
       # --- fin Hito 4 ---
       when 'material_photo_pick'
@@ -1775,10 +1815,10 @@ module PlanosSanto
         target=@request_dialog || @dialog
         if target && target.respond_to?(:set_size)
           if target.equal?(@palette_dialog)
-            target.set_size(*(data['compact'] ? PALETTE_SIZE : [680,760]))
+            target.set_size(*letter_size(data['compact'] ? PALETTE_SIZE : [680,760]))
           elsif data['compact']
             @compact_size ||= current_window_size(target,data)
-            target.set_size(*MAIN_COMPACT_SIZE)
+            target.set_size(*letter_size(MAIN_COMPACT_SIZE))
           else
             # ARQ-06: back to the operator's size, never a fixed 1440x920.
             size=@compact_size;@compact_size=nil
@@ -1945,6 +1985,12 @@ module PlanosSanto
 
     def remember_smart_settings(options)
       return unless Sketchup.respond_to?(:write_default)
+      # 0.9.3: despintar no se recuerda ni olvida el último material: al reabrir se sigue pintando. Solo quedan los cantos por clic.
+      if options['unpaint']==true
+        previous=smart_settings
+        return if options['mode']!='edge' || (previous['edgeCount'] || 1)==options['edgeCount']
+        return write_smart_settings(previous.merge('edgeCount'=>options['edgeCount']))
+      end
       settings=options.slice(*SMART_SETTING_KEYS)
       settings['scope']='unique' if settings.key?('scope') # consent for every copy never survives
       previous=smart_settings;last=previous['lastMaterials'] || {};recent=previous['recentMaterials'] || {}
@@ -1965,6 +2011,9 @@ module PlanosSanto
       end
       settings['lastMaterials']=last unless last.empty?
       settings['recentMaterials']=recent unless recent.empty?
+      write_smart_settings(settings)
+    end
+    def write_smart_settings(settings)
       bytes=JSON.generate('schema'=>2,'settings'=>settings)
       raise ExportError,'Preferencias de paleta demasiado grandes.' if bytes.bytesize>4096
       Sketchup.write_default('PlanosSanto',SMART_SETTINGS_KEY,SMART_SETTINGS_PREFIX+Base64.strict_encode64(bytes))
@@ -1985,8 +2034,11 @@ module PlanosSanto
       end
       raise ExportError,'Elegí 1, 2 opuestos o 4 cantos.' if options.key?('edgeCount') && !(options['edgeCount'].is_a?(Integer) && [1,2,4].include?(options['edgeCount']))
       raise ExportError,'Elegí pieza o cara.' if options.key?('paintScope') && !%w[piece face].include?(options['paintScope'])
-      %w[allowShared batch immediate immediatePiece].each do |key|
+      %w[allowShared batch immediate immediatePiece unpaint].each do |key|
         raise ExportError,'Configuración de pintado inválida.' if options.key?(key) && ![true,false].include?(options[key])
+      end
+      if options['unpaint']==true
+        raise ExportError,'Despintar es solo del pincel, sin material.' unless options['immediate']==true && %w[sheet edge].include?(options['mode']) && [options['catalogId'],options['materialUuid']].all? { |value| value.to_s.empty? }
       end
       JSON.parse(JSON.generate(options))
     end
@@ -2067,7 +2119,8 @@ module PlanosSanto
     end
 
     # The last material of the mode when it is ready in this model (never
-    # installs); otherwise the brush starts without material.
+    # installs); otherwise the brush starts without material: 0.9.3, unpainting
+    # when there was never one, asking to choose when the last one is not here.
     def paint_in_view_options(action)
       remembered=smart_settings
       if action=='remove_edge'
@@ -2086,7 +2139,7 @@ module PlanosSanto
           nil # not ready in this model: chosen again in the view
         end
       end
-      options,=smart_quick_options(data,install:false,allow_empty:true)
+      options,=smart_quick_options(data.merge('unpaint'=>last.to_s.empty?),install:false,allow_empty:true)
       options
     end
 

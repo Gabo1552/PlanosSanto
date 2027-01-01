@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {existsSync} from 'node:fs';
-import {updateFromModel} from './fixtures/modules';
+import {updateFromModel,listLeftOpen} from './fixtures/modules';
 
 // 0.8.43 · Muebles: lista de elección partida (selección de SketchUp arriba, el resto plegado; grupos y piezas sueltas)
 // y cantos de cada pieza en «02 Grupos y piezas». UI empaquetada + controlador Ruby real con dobles de la API
@@ -32,7 +32,7 @@ async function boot(page:Page,folder:string,selected?:string[],loose=false){
  await page.addInitScript({content:'window.sketchup={request(raw){window.mueblesRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
 }
 const rail=(page:Page,name:string)=>page.getByRole('navigation',{name:'Módulos de Planos Santo'}).getByRole('button',{name,exact:true});
 test.afterEach(async()=>{child?.stdin.end();child?.kill();expect(errors).toEqual([]);});

@@ -4,13 +4,14 @@ import {mm} from '../../lib/model';
 import {catalogComplete,completeness,cutFields,cutText,moduleRepeatText,parseCut,plural,readCutText,type CutField,type MaderaCut,type RepeatedModule} from './workshopRules';
 import CatalogV2Tools,{CompatibleEdges,ItemV2Tools} from './CatalogV2Tools';
 import {optimizeBoards,type MaterialOptimization,type OptimizationMethod} from './sheetOptimizer';
+import {hardwareApart} from './hardwarePieces';
 import SheetOptimizationView,{EdgeTotalsView,OutsideView,boardLabel,boardReady,unplacedCount,unplacedText,type BoardEdge,type OutsidePiece,type ProjectBoard,type UnlinkedEdges} from './SheetOptimizationView';
 import HelpPopover from './HelpPopover';
 import ExportOpenActions from './ExportOpenActions';
 import {exportedFile,exportedName,type ExportedFile} from './exportOpen';
 import type {GuideFurniture} from './guide';
 import {missingPieces,pieceControl,type ControlModel} from './modelControl';
-import {matchesSearch} from './materialLibraryModel';
+import {itemLengthProblem,matchesSearch} from './materialLibraryModel';
 import {CONTROL_LIST,PieceControlView} from './PieceControlView';
 import SentChanges from './SentChanges';
 import type {Sent} from './sentOrders';
@@ -91,7 +92,9 @@ type SectionProps={busy:boolean;run:Run;label:(action:string,text:string)=>strin
 
 /** 0.8.20 «Maderera»: optimización de todas las placas del proyecto y un TXT por placa. Nada se edita pieza por pieza. */
 function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarget,windowGuide,onOpenMaterial,onEditMaterial,onShowPiece,onGoToFurniture,modelReads,model,listOpen,setListOpen}:SectionProps&{onGoToFurniture?:()=>void;model?:ControlModel;listOpen:boolean;setListOpen:(open:boolean)=>void;modelReads:number;onEditMaterial?:(catalogId:string)=>void;onShowPiece?:(id:string)=>void;keepFocus:()=>void;current:string;optimizationTarget?:{catalogId:string;thicknessMm:number;sequence:number};windowGuide?:WindowGuide;onOpenMaterial?:(materialId:string)=>void}){
- const [data,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen),[detail,setDetail]=useState(false);
+ const [loaded,setData]=useState<BoardsResult>(),[validatedRotation,setValidatedRotation]=useState<string>(),[cut,setCut]=useState<MaderaCut>(storedCut),[method,setMethod]=useState<OptimizationMethod>(storedMethod),[settingsOpen,setSettingsOpen]=useState(storedSettingsOpen),[detail,setDetail]=useState(false);
+ // 0.9.4: los herrajes dibujados no son piezas que falten.
+ const data=useMemo(()=>loaded&&hardwareApart(loaded,model),[loaded,model]);
  const effectiveCut=useMemo(()=>method==='experto'?{method,kerfMm:4.4,trimMm:10,allowRotate:true}:{...cut,method},[cut,method]);
  const signature=`${method}:${effectiveCut.allowRotate}`;
  const rotation=useRef(signature),loadSequence=useRef(0);
@@ -134,11 +137,11 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
   notify(`TXT guardado: ${exportedName(result)} (${plural(result.pieces,'pieza','piezas')}${rows}).${unplacedNote(optimization?.materials.find(m=>m.key===board.key))}${missingNote(missing)} ${portalHint(result)}${result.guideUnsaved?unsavedNote:''}${memory}`,exportedFile(result,true),missing>0,unplacedOf(board.key)>0||result.guideUnsaved);
  }),`Exportando el TXT de ${boardLabel(board)}…`,board.key);};
  const exportAll=()=>void run(()=>refreshAfter(async()=>{
-  const result=await request<AllResult>('maderera_txt',{all:true,rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
+  const result=await request<AllResult>('maderera_txt',{all:true,...(data?.skip.length?{skip:data.skip}:{}),rotate:effectiveCut.allowRotate,...(method==='experto'?{method}:{}),...withGuide(windowGuide)});
   if(result.cancelled){notify('Exportación cancelada.');return;}
   const memory=remembered(result);lastExport.current='';
   // Lo que salió de verdad: si Ruby saltea una placa, sus piezas también faltan.
-  const missing=control?Math.max(0,control.total-result.files.reduce((sum,file)=>sum+file.pieces,0)):0;
+  const missing=control?Math.max(0,control.total-control.hardware-result.files.reduce((sum,file)=>sum+file.pieces,0)):0;
   const short=result.files.filter(file=>unplacedOf(file.key)>0);
   notify(`${plural(result.files.length,'TXT guardado','TXT guardados')} en la carpeta ${exportedName(result)}${result.files.length===1?`: ${result.files[0].file}`:''}.${short.length?` Atención, sin ubicar en placas: ${short.map(file=>`${boardLabel(file)} (${plural(unplacedOf(file.key),'pieza','piezas')})`).join(', ')}. Confirmá con la maderera cuántas placas comprar.`:''}${missingNote(missing)}${result.skipped.length?` Sin exportar por problemas: ${result.skipped.map(item=>`${boardLabel(item)}`).join(', ')}.`:''}${result.guideUnsaved?unsavedNote:''}${memory}`,exportedFile(result,true),missing>0,short.length>0||result.skipped.length>0||result.guideUnsaved);
  }),'Exportando un TXT por placa…','all');
@@ -167,7 +170,7 @@ function BoardsSection({busy,run,label,notify,keepFocus,current,optimizationTarg
   {repeated&&<p className="workshop-hint workshop-note" role="note">{repeated}{onGoToFurniture&&<> <button type="button" disabled={busy} onClick={onGoToFurniture}>Ir a Muebles</button></>}</p>}
   {data?.sent&&<SentChanges sent={data.sent} data={data}/>}
   {data?.guideUnsaved&&<p className="workshop-hint workshop-note" role="note">La guía tiene cambios sin guardar. La optimización no depende de ellos; el TXT usa los nombres de la última guía guardada.</p>}
-  {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.length} unassigned={unassigned} counted methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} refreshing={busy} exporting={current} onExport={exportBoard} onHighlight={highlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} onOpen={opened} onDetail={setDetail}>
+  {data&&optimization?<SheetOptimizationView target={optimizationTarget} outsideCount={data.outside.filter(item=>item.reason!=='hardware').length} unassigned={unassigned} counted methodLabel={method==='experto'?'Experto':'General'} result={optimization} boards={data.boards} busy={busy||validating} refreshing={busy} exporting={current} onExport={exportBoard} onHighlight={highlight} onOpenMaterial={onOpenMaterial} onEditMaterial={onEditMaterial} onShowPiece={onShowPiece} onOpen={opened} onDetail={setDetail}>
    <EdgeTotalsView plan={data.plan} catalog={data.catalog} boards={data.boards} busy={busy||validating} onOpenMaterial={onOpenMaterial} unlinked={data.unlinkedEdges} allowance={method==='experto'?{kind:'percent',factor:1.15}:{kind:'strip',mm:cut.edgeExtraMm}}/>
    <OutsideView items={data.outside}/>
   </SheetOptimizationView>:<Loading busy={busy} text="Leyendo las piezas de los muebles analizados…" retry={()=>void run(load,'Leyendo las piezas de los muebles analizados…','refresh')}/>}
@@ -219,6 +222,7 @@ function CatalogSection({busy,dirty,mark,run,label,notify,initialCatalogId}:Sect
     <label>Tipo<select aria-label="Tipo de material de biblioteca" value={selected.kind} onChange={e=>updateItem({kind:e.target.value})}>{Object.entries(kinds).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>
     <label>SKU<input aria-label="SKU de biblioteca" value={selected.sku} onChange={e=>updateItem({sku:e.target.value})}/></label><label>Proveedor<input aria-label="Proveedor de biblioteca" value={selected.supplier} onChange={e=>updateItem({supplier:e.target.value})}/></label>
     {(['thicknessMm','widthMm','lengthMm'] as const).map((key,i)=><label key={key}>{['Espesor mm','Ancho mm','Largo mm'][i]}<input aria-label={['Espesor de biblioteca','Ancho de biblioteca','Largo de biblioteca'][i]} type="number" min="0.001" step="any" value={selected[key]??''} onChange={e=>updateItem({[key]:n(e.target.value)})}/></label>)}
+    {itemLengthProblem(selected)&&<p className="warning">{itemLengthProblem(selected)}</p>}
     <label>Veta<select aria-label="Veta de biblioteca" value={selected.grain===null?'':String(selected.grain)} onChange={e=>updateItem({grain:e.target.value===''?null:e.target.value==='true'})}><option value="">Sin definir</option><option value="true">Con veta</option><option value="false">Sin veta</option></select></label>
     {selected.kind==='sheet'&&<div><span id="workshop-compatible-label">Cantos compatibles</span><CompatibleEdges edges={library.catalog.items.filter(item=>item.kind==='edge')} selected={selected.compatibleIds} disabled={busy} labelledBy="workshop-compatible-label" onChange={compatibleIds=>updateItem({compatibleIds})}/></div>}
     <label><input type="checkbox" checked={selected.favorite} onChange={e=>updateItem({favorite:e.target.checked})}/> Favorito</label>

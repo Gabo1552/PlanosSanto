@@ -5,6 +5,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
+import {listLeftOpen} from './fixtures/modules';
 // 0.8.26 · Sugerencias agrupadas. Placard SINTÉTICO (iguales_bridge_driver.rb): P01 y P02 laterales iguales de
 // definiciones distintas, P03 divisor que es otra instancia de la definición de P01, P04/P05 piso y tapa de una
 // misma definición y P06/P07 estantes que comparten definición. Dobles Ruby, no SketchUp.
@@ -23,7 +24,7 @@ async function boot(page:Page,folder:string){
  await page.addInitScript({content:'window.sketchup={request(raw){window.igualesRequest(raw).then(reply=>window.PlanosSantoBridge.receive(reply));}};'});
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://planos-santo.test/**',async route=>{const name=new URL(route.request().url()).pathname.slice(1);if(!['index.html','app.js','app.css'].includes(name))throw Error('Unexpected asset');await route.fulfill({body:await readFile(resolve('sketchup_offline/build/planos_santo/ui',name)),contentType:name.endsWith('.html')?'text/html':name.endsWith('.js')?'text/javascript':'text/css'});});
- await page.context().setOffline(true);await page.goto('https://planos-santo.test/index.html');
+ await page.context().setOffline(true);await listLeftOpen(page);await page.goto('https://planos-santo.test/index.html');
  const generate=page.getByRole('button',{name:'Generar guías (2)',exact:true});await expect(generate).toBeEnabled();await generate.click();
  await page.getByRole('button',{name:'M01 Placard 7 piezas',exact:true}).click();
  await page.getByRole('button',{name:'Proponer nombres por geometría',exact:true}).click();

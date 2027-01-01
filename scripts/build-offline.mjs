@@ -3,6 +3,7 @@ import {readFile,writeFile,mkdir,copyFile,rm} from 'node:fs/promises';
 import {resolve,dirname,relative} from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {zoomCss} from './zoom-css.mjs';
 
 const root=resolve(import.meta.dirname,'..'),out=resolve(root,'sketchup_offline/build');
 const {version}=JSON.parse(await readFile(resolve(root,'sketchup_offline/version.json'),'utf8'));
@@ -23,6 +24,8 @@ const palette=await build({absWorkingDir:root,entryPoints:['sketchup_offline/ui/
 // 0.8.72: la página de la autoprueba: solo las cuentas, sin pantalla.
 const check=await build({absWorkingDir:root,entryPoints:['sketchup_offline/ui/check.ts'],outfile:resolve(out,'planos_santo/ui/check.js'),bundle:true,
   platform:'browser',format:'iife',target:BROWSER_TARGET,minify:true,metafile:true,legalComments:'eof',define:{'process.env.NODE_ENV':'"production"'}});
+// 0.9.3: vh, vw y @media según «Tamaño de letra» (scripts/zoom-css.mjs).
+for(const name of ['app.css','palette.css']){const path=resolve(out,'planos_santo/ui',name);await writeFile(path,zoomCss(await readFile(path,'utf8')));}
 const copies={
   'planos_santo.rb':'sketchup_offline/planos_santo.rb',
   'planos_santo/bootstrap.rb':'sketchup_offline/bootstrap.rb',

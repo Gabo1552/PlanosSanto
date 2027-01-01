@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { layoutBox, layoutViewport } from '../../lib/cssZoom';
 
 /** Nonmodal, explicit help. Portaled so sidebars and tables never clip the explanation.
  *  `label` shows visible text next to the «?» (menus); the accessible name stays «Ayuda: title».
@@ -11,10 +12,10 @@ export default function HelpPopover({title,children,label,inline=false}:{title:s
   useLayoutEffect(()=>{
     if(!open)return;
     function place(){
-      const button=trigger.current?.getBoundingClientRect(),popup=card.current?.getBoundingClientRect();if(!button||!popup)return;
-      const left=Math.max(12,Math.min(button.left,window.innerWidth-popup.width-12));
+      const button=trigger.current&&layoutBox(trigger.current),popup=card.current&&layoutBox(card.current),view=layoutViewport();if(!button||!popup)return;
+      const left=Math.max(12,Math.min(button.left,view.width-popup.width-12));
       const below=button.bottom+9;
-      const top=Math.max(12,Math.min(below+popup.height>window.innerHeight-12?button.top-popup.height-9:below,window.innerHeight-popup.height-12));
+      const top=Math.max(12,Math.min(below+popup.height>view.height-12?button.top-popup.height-9:below,view.height-popup.height-12));
       setPosition({left,top});
     }
     function outside(event:PointerEvent){if(!trigger.current?.contains(event.target as Node)&&!card.current?.contains(event.target as Node))setOpen(false);}

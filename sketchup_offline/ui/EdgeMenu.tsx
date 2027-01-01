@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {layoutBox,layoutViewport} from '../../lib/cssZoom';
 import {request} from './bridge';
 import type {CutlistPiece} from './cutlistModel';
 import {edgeOutline,OUTLINE_SIDES,SIDE_LABELS,type OutlineSide} from './edgeOutline';
@@ -24,9 +25,9 @@ export default function EdgeMenu({code,name,pieceId,dimensions,piece,anchor,onCl
  },[pieceId]); // eslint-disable-line react-hooks/exhaustive-deps -- mientras está abierto, la pieza no cambia
  useEffect(()=>{(status?select.current:card.current)?.focus({preventScroll:true});},[status]);
  useLayoutEffect(()=>{
-  function put(){const at=anchor.getBoundingClientRect(),box=card.current?.getBoundingClientRect();if(!box)return;
-   const below=at.bottom+6,top=below+box.height>window.innerHeight-12?at.top-box.height-6:below;
-   setPlace({left:Math.max(12,Math.min(at.left,window.innerWidth-box.width-12)),top:Math.max(12,Math.min(top,window.innerHeight-box.height-12))});}
+  function put(){const box=card.current&&layoutBox(card.current);if(!box)return;const at=layoutBox(anchor),view=layoutViewport();
+   const below=at.bottom+6,top=below+box.height>view.height-12?at.top-box.height-6:below;
+   setPlace({left:Math.max(12,Math.min(at.left,view.width-box.width-12)),top:Math.max(12,Math.min(top,view.height-box.height-12))});}
   put();window.addEventListener('resize',put);return()=>window.removeEventListener('resize',put);
  },[anchor,status,error]);
  const items=status?.items||[],copies=status?.affectedPaths.length||1,nameOf=(id:string)=>items.find(item=>item.catalogId===id)?.name||'';
