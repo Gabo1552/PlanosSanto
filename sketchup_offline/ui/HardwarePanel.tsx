@@ -464,7 +464,7 @@ export default function HardwarePanel({ready,load=defaultLoad,furniture,onChange
           {drawers.length>0&&<DrawerSpecsCard drawers={drawers} labelOf={drawer=>labelOf(drawer,drawers)}/>}
           {!!card.plan?.rails.length&&<RailOpenings rails={card.plan.rails} setups={setups} disabled={busy} onSetup={onSetup}/>}
           {!!card.plan?.handles.length&&<FrontsOf fronts={card.plan.handles} setups={setups} name={card.name} on={handles.on} centers={centers} excluded={card.generated?.withoutHandle||[]} disabled={busy} onSetup={onSetup}/>}
-          {doors.length+lifts.length+drawers.length>0&&onChangeHingeHoles&&card.generated&&<HoleSheet doors={doors} lifts={lifts} drawers={drawers} saved={card.generated.hingeHoles} disabled={busy} onChange={rows=>onChangeHingeHoles(card.id,rows)}/>}
+          {(doors.length+lifts.length+drawers.length>0||!!card.plan?.handles.some(h=>h.handle||h.lock)||!!card.generated?.hingeHoles?.length)&&onChangeHingeHoles&&card.generated&&<HoleSheet doors={doors} lifts={lifts} drawers={drawers} fronts={card.plan?.handles} saved={card.generated.hingeHoles} disabled={busy} onChange={rows=>onChangeHingeHoles(card.id,rows)}/>}
         </section>;
       })}
     </div>

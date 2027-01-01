@@ -5,7 +5,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
 import {ELBOWS,PISTON_FORCES,movedSetup,setupOf,slidingDoor,type HardwareClose,type HardwareRoles,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
-import {HIDDEN,PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
+import {HIDDEN,PISTON,TURN_NAMES,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LeafHandle,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
 const written=(value:number)=>String(value).replace('.',',');
@@ -137,7 +137,7 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
       const twins=doors.filter(d=>d!==door&&d.hinges===door.hinges&&Math.abs(d.heightMm-door.heightMm)<.1),behind=twins.filter(d=>String(sortedHeights(d.heights))!==String(sortedHeights(door.heights)));
       return <div key={id} className="hinge-door" data-door={id}>
         <div className="cutlist-hinge-side" role="radiogroup" aria-label={`Bisagras de ${label}`}>
-          <span>{label} <small>· {door.hinges===1?'1 bisagra':`${door.hinges} bisagras`}</small></span>
+          <span>{label} <small>· {door.turn&&<>{TURN_NAMES[door.turn]}, </>}{door.hinges===1?'1 bisagra':`${door.hinges} bisagras`}</small></span>
           {(['left','right'] as const).map(side=><label key={side}><input type="radio" name={`${uid}-side-${id}`} checked={door.side===side} disabled={disabled} onChange={()=>{onSide(id,side);if(sheet)change([id],row=>({...row,side}));}}/>{side==='left'?'Izquierda':'Derecha'}{door.suggested===side&&<small> (sugerida)</small>}</label>)}
           {onSetup&&<label title="Rebatible: bisagras arriba y pistones a los costados"><input type="radio" name={`${uid}-side-${id}`} checked={false} disabled={disabled} onChange={()=>lift(id)}/>Arriba</label>}
         </div>
@@ -163,9 +163,9 @@ export default function HingeDoors({doors,lifts=[],setups={},saved,disabled,onSi
 }
 /** 0.8.70: la hoja de agujeros es una sola para bisagras, correderas y pistones. Pedirla guarda una fila en la guía: las de las puertas
  * o, sin puertas de costado, una de otra pieza, que solo dice que se pidió. */
-export function HoleSheet({doors,lifts,drawers,saved,disabled,onChange}:{doors:readonly DoorHinges[];lifts:readonly LiftDoor[];drawers:readonly DrawerRunner[];saved?:HingeHoles[];disabled:boolean;onChange:(rows:HingeHoles[])=>void}){
-  const custom=doors.some(d=>d.custom),marker=drawers[0]?.pieceId??lifts[0]?.holes.pistons[0]?.panelId??lifts[0]?.pieceId;
-  return <label className="hinge-sheet"><input type="checkbox" checked={!!saved?.length||custom} disabled={disabled||custom} onChange={event=>onChange(!event.target.checked?[]:doors.length?hingeRows(doors):[{pieceId:marker!,side:'left'}])}/>Sumar a la guía la hoja de agujeros{custom&&<small> (con alturas cambiadas va siempre)</small>}</label>;
+export function HoleSheet({doors,lifts,drawers,fronts=[],saved,disabled,onChange}:{doors:readonly DoorHinges[];lifts:readonly LiftDoor[];drawers:readonly DrawerRunner[];/** 0.9.4: los que llevan tirador o cerradura: con solo corredizas también se puede pedir. */fronts?:readonly LeafHandle[];saved?:HingeHoles[];disabled:boolean;onChange:(rows:HingeHoles[])=>void}){
+  const custom=doors.some(d=>d.custom),marker=drawers[0]?.pieceId??lifts[0]?.holes.pistons[0]?.panelId??lifts[0]?.pieceId??fronts.find(h=>h.handle||h.lock)?.pieceId;
+  return <label className="hinge-sheet"><input type="checkbox" checked={!!saved?.length||custom} disabled={disabled||custom} onChange={event=>onChange(!event.target.checked?[]:doors.length?hingeRows(doors):marker?[{pieceId:marker,side:'left'}]:[])}/>Sumar a la guía la hoja de agujeros{custom&&<small> (con alturas cambiadas va siempre)</small>}</label>;
 }
 
 const PISTON_NAMES:Record<PistonSides,string>={both:'Dos',left:'Uno, a la izquierda',right:'Uno, a la derecha'};
