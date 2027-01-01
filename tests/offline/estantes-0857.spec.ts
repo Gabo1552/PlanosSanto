@@ -67,7 +67,7 @@ test('elegir un estante, marcarlo regulable y tener las alturas en el PDF',async
  await shots(page,name=>info.outputPath(name),'marcado');await axe(page);
  const text=await exported(page,info.outputDir);for(const value of ['AGUJEROS PARA ESTANTES REGULABLES','P13 221 a 477','P13 203 a 459',' 70 ',' 490 ','Soporte para estante Ø5 4 u','P13: mide lo mismo que el hueco.'])expect(text).toContain(value);
  // 342 − 3 × 40 = 222.
- const step=field(page,'Distancia entre alturas en mm');await step.fill('40');await expect(heights.getByRole('button',{name:/^Cambiar/})).toHaveText(['229','269','309','349','389','429','469']);
+ const step=field(page,'Distancia entre alturas en mm');await step.fill('40');await expect(heights.getByRole('button',{name:/^Cambiar/})).toHaveText(['229','269','309','349','389','429','469']);await step.press('Enter');
  // Un valor que no vale se marca, no se usa y al salir vuelve el anterior.
  await step.fill('5');await expect(step).toHaveAttribute('aria-invalid','true');await expect(panel(page)).toContainText('De 10 a 200');await expect(heights).toContainText('229');
  await step.blur();await expect(step).toHaveValue('40');await field(page,'Profundidad del agujero en mm').fill('12 mm');await field(page,'Profundidad del agujero en mm').blur();await expect(field(page,'Profundidad del agujero en mm')).toHaveValue('12');

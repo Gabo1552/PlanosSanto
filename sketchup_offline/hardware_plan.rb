@@ -83,6 +83,14 @@ module PlanosSanto
     HANDLE_COLORS=%w[negro aluminio].freeze
     LOCK={end:20,top:30,apart:35}.freeze
     HUNG=/(?<![a-z0-9])(?:alacenas?|aere[oa]s?|colgantes?|colgad[oa]s?|superior(?:es)?|sobre\s*heladeras?)(?![a-z0-9])/.freeze
+    # 0.9.4: cuándo vale ese nombre: lo mismo que LOW, OVER_TOP, FRIDGE, SUPPORT y HUNG_RULES de la ventana.
+    LOW=/(?<![a-z0-9])(?:bajos?(?:\s*mesadas?)?|mesadas?|torres?|despenser[oa]s?|columnas?)(?![a-z0-9])/.freeze
+    OVER_TOP=/(?:sobre|encima\s+de|arriba\s+de)\s+(?:la\s+)?mesadas?/.freeze
+    FRIDGE=/(?<![a-z0-9])sobre\s*heladeras?(?![a-z0-9])/.freeze
+    SUPPORT=/(?<![a-z0-9])(?:pat(?:it)?as?|zocalos?|banquinas?|mesadas?)(?![a-z0-9])/.freeze
+    HUNG_RULES={floor:200,deep:450}.freeze
+    MIDDLE_LEAF='es la hoja del medio: un tirador que sobresale choca con la vecina; usá uno embutido'
+    CLASH='la cerradura choca con el tirador: cambiá la altura de uno de los dos'
     HANDLE_NAME=/tirador|manija/.freeze
     # Lo que va con un tirador y no lo es («Tornillo para tirador»), como ACCESSORY de la ventana.
     ACCESSORY=%r{(?<![a-z0-9])(?:para|p/|tornillos?|soportes?|topes?|tapas?|bases?|placas?|calzas?|cubre[a-z]*|embellecedor(?:es)?|plantillas?|mechas?|tarugos?|fijacion(?:es)?|adaptador(?:es)?|separador(?:es)?|suplementos?)(?![a-z0-9])}.freeze
@@ -123,6 +131,21 @@ module PlanosSanto
       rest=MODULE_CODE.match(name.to_s);rest=rest && rest[1];text=fold(rest && rest.gsub(SIDE_WORDS,'').match?(/\p{L}/) ? rest : name);match=RAIL_NAME.match(text)
       !!match && !match.pre_match.match?(NOT_A_RAIL) && !text.match?(OTHER_RAIL)
     end
+    # 0.9.4: si un mueble con ese nombre va colgado (`hangs` de la ventana): [va colgado, podría ser un bajo]. `whole`: todo el mueble.
+    def hangs(name,whole,pieces)
+      return [false,false] if whole.nil? || !hung?(name) || fold(name).gsub(OVER_TOP,' ').match?(LOW)
+      return [true,false] if whole[:alto][0]>HUNG_RULES[:floor]
+      hung=size(whole[:alto])<=HANDLE[:limit]+0.5 && pieces.none? { |piece| fold(piece).match?(SUPPORT) }
+      [hung,hung && size(whole[:profundidad])>HUNG_RULES[:deep] && !fold(name).match?(FRIDGE)]
+    end
+    # Cada grupo que tiene la pieza se mira con sus propias medidas; si alguno dice que es de piso, no hay ninguno colgado.
+    def hung_by(groups,ranges,names)
+      return [false,false] if groups.nil? || groups.values.any? { |name| fold(name).gsub(OVER_TOP,' ').match?(LOW) }
+      found=groups.map { |id,name| own=ranges.select { |other,_| other.start_with?("#{id}/") };hangs(name,own.empty? ? nil : union(own.values),names.values_at(*own.keys)) }.select(&:first)
+      [!found.empty?,!found.empty? && found.all?(&:last)]
+    end
+    # Donde no entra, no se coloca ni se compra (handleFits de la ventana).
+    def handle_fits?(centers,long);centers+HANDLE[:tip]*2<=long+0.05;end
     def handle_name?(name);match=HANDLE_NAME.match(fold(name));!!match && !match.pre_match.match?(ACCESSORY);end
 
     def hinge_count(height);HINGES.find { |up_to,_| height.round<=up_to }[1];end
@@ -296,7 +319,7 @@ module PlanosSanto
     # `facing`: hacia el ojo, para una hoja suelta sin nada detrás.
     # 0.8.65 `setups`: lo guardado en el modelo por pieza (cierre, tipo, alturas); `choice`: lo elegido ahora, que manda.
     # 0.9.3 `fronts`: el tirador que se usa ({centers:,color:}), `handle:` si la pieza lleva uno, `with:` lo que ya tiene dibujado y hay que
-    # rehacer con ella, `hung:` si su mueble va colgado. `leaf`: qué es la hoja, si ya se sabe.
+    # rehacer con ella, `names:` cómo se llama cada grupo que la tiene ({id=>nombre}), para saber si va colgada. `leaf`: qué es la hoja, si ya se sabe.
     def build(kind,id,boxes,furniture:nil,side:nil,saved:nil,facing:nil,setups:{},choice:{},fronts:{},leaf:nil)
       raise ExportError,'Elegí Puerta, Cajón, Corrediza o Pistón.' unless KINDS.include?(kind) || FRONTS.include?(kind)
       own=boxes.find { |box| box[:id]==id } or raise ExportError,'La pieza ya no está; apuntala de nuevo.'
@@ -342,7 +365,7 @@ module PlanosSanto
       result={setup:setup}.merge(result).merge(parts:parts,lead:lead,kind:kind,axes:axes)
       result[:setup]=setup.merge(result[:setup]) if result[:rail_lead] # Poner la guía no olvida el tirador ni la cerradura de esa hoja.
       wanted=[asked,*fronts[:with]].compact.uniq;return result if wanted.empty?
-      put_fronts(result,asked,wanted,fronts,front,scope_members,names)
+      put_fronts(result,asked,wanted,fronts.merge(hung:hung_by(fronts[:names],ranges,names)),front,scope_members,names)
     end
 
     # ---- 0.9.3: tirador y cerradura.
@@ -374,27 +397,39 @@ module PlanosSanto
     # Agrega a la cuenta el tirador y la cerradura pedidos, sobre la cara de afuera (`fronts` de la ventana).
     def put_fronts(result,asked,wanted,fronts,front,members,names)
       kind=result[:kind];setup=result[:setup];axes=result[:axes];parts=result[:parts];width=size(front[:ancho]);centers=fronts[:centers] || HANDLE[:centers];color=fronts[:color] || HANDLE_COLORS.first
+      # 0.9.4: la corrediza se agarra del costado que queda hacia la punta de su hueco.
+      place=leaf_place(front,parts,members,names) if kind=='sliding'
       free=if kind=='door' then result[:side]=='left' ? 'right' : 'left'
-           else middle(front[:ancho])>middle(union(members.values)[:ancho])+1 ? 'right' : 'left'
+           else place ? place[:side] : 'left'
            end
-      leaf={kind:kind,width:width,height:size(front[:alto]),z:front[:alto][0],free:free,hung:!!fronts[:hung]}
+      hung,doubt=fronts[:hung];upright=%w[door sliding].include?(kind)
+      leaf={kind:kind,width:width,height:size(front[:alto]),z:front[:alto][0],free:free,hung:hung,doubt:doubt}
       own_drawn=members.any? do |id,r|
         !parts.include?(id) && handle_name?(names[id]) && overlap(r[:alto],front[:alto])>1 && overlap(r[:ancho],front[:ancho])>1 && r[:profundidad][1]>front[:profundidad][0] && r[:profundidad][0]<front[:profundidad][1]+60
       end
       raise ExportError,HAS_HANDLE if asked=='handle' && own_drawn
-      spot=(wanted.include?('handle') || fronts[:handle]) && !own_drawn && setup['handle']!='none' ? handle_spot(leaf,centers,setup['handle']) : nil
+      long=upright ? leaf[:height] : width;fits=handle_fits?(centers,long);tight="el tirador de #{text(centers)} mm no entra en #{text(long)} mm"
+      raise ExportError,"E#{tight[1..-1]}: elegí uno más corto." if asked=='handle' && !fits
+      # La hoja del medio, solo si se lo pidieron o ya lo tiene.
+      wants=wanted.include?('handle') || (fronts[:handle] && (!place || !place[:middle] || setup['handle']))
+      spot=wants && fits && !own_drawn && setup['handle']!='none' ? handle_spot(leaf,centers,setup['handle']) : nil
+      spot[:issues] << MIDDLE_LEAF if spot && place && place[:middle]
       lock=wanted.include?('lock') ? lock_spot(leaf,setup['lock'] || true,spot && spot.merge(centers:centers)) : nil
       items=[]
       items << front_item(result,front,'handle',spot,centers,type:color,spec:spec(centers,color,spot_spec(spot))) if spot && wanted.include?('handle')
       items << front_item(result,front,'lock',lock,nil,spec:spec(spot_spec(lock))) if lock
-      return result.merge(placements:result[:placements]+items) unless asked
+      # 0.9.4: lo que hay que saber aunque se esté poniendo otra cosa: los dos encimados, o un tirador que ya no entra y se saca.
+      warn=if lock && spot && lock[:issues].include?(CLASH) then CLASH
+           elsif wanted.include?('handle') && !fits && !own_drawn then "#{tight} y se saca: elegí uno más corto"
+           end
+      return result.merge(placements:result[:placements]+items,warn:sentence(warn)) unless asked
       at=asked=='lock' ? lock : spot;where=kind=='door' || kind=='sliding' ? "a la #{SIDE_NAMES[free]}" : 'al medio'
       # Lo escrito que ya no sirve no queda guardado.
       setup=setup.merge(asked=>asked=='lock' ? true : 'auto') if setup[asked].is_a?(Numeric) && !at[:custom]
       holes=asked=='lock' ? "Centro a #{text(at[:y])} mm de abajo y #{text([at[:x],width-at[:x]].min)} del costado" :
             at[:vertical] ? "#{centers.zero? ? 'Agujero' : 'Agujeros'} a #{(centers.zero? ? [0] : [-centers/2.0,centers/2.0]).map { |d| text(at[:y]+d) }.join(' y ')} mm de abajo y #{text([at[:x],width-at[:x]].min)} del borde" :
             "A #{text(at[:y])} mm de abajo#{", agujeros a #{text(at[:x]-centers/2.0)} de cada costado" unless centers.zero?}"
-      result.merge(setup:setup,placements:items,custom:at[:custom],at:round(at[:y],1),limits:at[:limits].map { |n| round(n,1) },count:1,note:sentence(at[:issues].first),
+      result.merge(setup:setup,placements:items,custom:at[:custom],at:round(at[:y],1),limits:at[:limits].map { |n| round(n,1) },count:1,note:sentence(warn || at[:issues].first),warn:sentence(warn || at[:issues].first),kinds:wanted,
                    text:"#{asked=='lock' ? 'Cerradura' : "Tirador #{color}#{" de #{text(centers)} mm" unless centers.zero?}"} #{where}",detail:holes)
     end
     def spot_spec(at);spec(at[:x],'x',at[:y]);end
@@ -409,13 +444,13 @@ module PlanosSanto
       reach=vertical ? centers/2.0 : 0.0;half=height/2.0;issues=[];fits=vertical ? last+centers+tip<=height : last*2<=height
       at=lambda { |where| !fits ? half : where=='top' ? height-last-reach : last+reach }
       where=case kind
-            when 'sliding' then 'middle'
             when 'drawer' then 'top'
             when 'piston' then 'bottom'
-            else leaf[:hung] || z>=HANDLE[:limit]-0.5 ? 'bottom' : z+height<=HANDLE[:limit]+0.5 ? 'top' : 'tall'
+            # 0.9.4: una corrediza, igual que una puerta; y el nombre del mueble no manda sobre una puerta alta.
+            else z>=HANDLE[:limit]-0.5 ? 'bottom' : z+height>HANDLE[:limit]+0.5 ? 'tall' : leaf[:hung] ? 'bottom' : 'top'
             end
       low=last+reach;high=height-last-reach
-      automatic=where=='middle' ? half : where=='tall' ? (low>high ? half : [[HANDLE[:tall]-z,low].max,high].min) : at.call(where)
+      automatic=where=='tall' ? (low>high ? half : [[HANDLE[:tall]-z,low].max,high].min) : at.call(where)
       y=automatic;custom=false
       if %w[top bottom].include?(own) then y=at.call(own);custom=true
       elsif own.is_a?(Numeric)
@@ -424,10 +459,11 @@ module PlanosSanto
         end
       end
       long=vertical ? height : width;narrow=vertical && width<edge*2
-      if centers+tip*2>long then issues << "el tirador de #{text(centers)} mm no entra en #{text(long)} mm: elegí uno más corto"
-      elsif vertical && !fits && where!='middle' && !own.is_a?(Numeric) then issues << "la puerta es baja y el tirador va al medio, no a #{last} mm del borde"
+      if !handle_fits?(centers,long) then issues << "el tirador de #{text(centers)} mm no entra en #{text(long)} mm: elegí uno más corto"
+      elsif vertical && !fits && !own.is_a?(Numeric) then issues << "la puerta es baja y el tirador va al medio, no a #{last} mm del borde"
       end
       issues << "la puerta es angosta y el tirador va al centro, no a #{edge} mm del borde" if narrow
+      issues << 'por el nombre va colgado y el tirador va abajo: si es un bajo, elegí «Arriba»' if leaf[:doubt] && !custom && vertical && where=='bottom' && z<HANDLE[:limit]-0.5
       {x:!vertical || narrow ? width/2.0 : leaf[:free]=='left' ? edge.to_f : width-edge,y:y,vertical:vertical,custom:custom,issues:issues,limits:[reach+tip,height-reach-tip]}
     end
     # La cerradura: en una puerta, del lado que se agarra y al medio; si ahí está el tirador, corrida. En un cajón, centrada arriba.
@@ -450,7 +486,7 @@ module PlanosSanto
       if hits.call(y)
         aside=handle[:x]+reach
         if !vertical && aside<=width-LOCK[:end] then x=aside
-        else issues << 'la cerradura choca con el tirador: cambiá la altura de uno de los dos'
+        else issues << CLASH
         end
       end
       {x:x,y:y,vertical:vertical,custom:custom,issues:issues,limits:[low,high]}
@@ -748,6 +784,16 @@ module PlanosSanto
     end
     def leaf_like?(r,front)
       (0..1).all? { |i| (r[:alto][i]-front[:alto][i]).abs<=OPENING[:even] } && size(r[:profundidad])<=OPENING[:leaf] && size(r[:ancho])>=OPENING[:strip]
+    end
+    # 0.9.4: de qué costado de su hueco queda una hoja y si tiene vecinas de los dos lados en otro canal (leafPlace de la ventana).
+    def leaf_place(front,parts,members,names)
+      found=opening(front,parts,members,names);center=middle(front[:ancho])
+      rest=(found[:ids]-parts).map { |id| members[id] }.select { |r| r[:ancho][0]<front[:ancho][0]-1 || r[:ancho][1]>front[:ancho][1]+1 }
+      left=rest.select { |r| middle(r[:ancho])<center }.max_by { |r| middle(r[:ancho]) };right=rest.select { |r| middle(r[:ancho])>center }.min_by { |r| middle(r[:ancho]) }
+      beside=lambda { |r| overlap(r[:profundidad],front[:profundidad])>1 }
+      return {side:beside.call(left) ? 'left' : 'right',middle:false} if left && right && beside.call(left)!=beside.call(right)
+      return {side:left ? 'right' : 'left',middle:false} if left.nil? ^ right.nil?
+      {side:center>middle(found[:span])+1 ? 'right' : 'left',middle:!left.nil?}
     end
     # El hueco de una hoja: slidingOpening de la ventana.
     def opening(front,parts,members,names)

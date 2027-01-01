@@ -4,7 +4,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {HingeHoles} from '../../lib/model';
 import {formatMm} from './cutlistModel';
-import {ELBOWS,PISTON_FORCES,movedSetup,setupOf,type HardwareClose,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
+import {ELBOWS,PISTON_FORCES,movedSetup,setupOf,slidingDoor,type HardwareClose,type HardwareRoles,type HardwareSetups,type HingeElbow,type PistonForce,type PistonSides,type RunnerType} from './hardwareModel';
 import {HIDDEN,PISTON,doorPosition,hingeHeightValue,hingeLimits,pistonFits,runnerLimits,sortedHeights,type DoorHinges,type DrawerRunner,type FurniturePlan,type HingeSide,type LiftDoor} from './hardwarePlacement';
 import type {HardwareStatus,SetupChanges} from './hardwareState';
 
@@ -31,6 +31,13 @@ export function drawingChanged(row:Pick<HardwareStatus,'sides'|'specs'|'codos'>,
     ||!!plan.rails?.some(rail=>rail.ids.some(id=>drawn(id)!==undefined&&(id!==rail.pieceId||drawn(id)!==specOf(id))))
     // 0.8.66: bisagras dibujadas con otro codo (antes de esta versión, siempre 0).
     ||[...plan.doors,...plan.lifts].some(d=>(!!row.sides[d.pieceId]||(drawn(d.pieceId)!==undefined&&!drawn(d.pieceId)!.startsWith('riel ')))&&(row.codos?.[d.pieceId]??0)!==(d.codo??0));
+}
+/** 0.9.4: en el modelo quedaron herrajes de piezas que ya no los llevan. Los rieles que volver a colocar deja como están no cuentan (keep_rail? en Ruby), ni el LED. */
+export function leftBehind(row:HardwareStatus,plan:FurniturePlan|undefined,{roles,nameOf}:{roles:HardwareRoles;nameOf:(id:string)=>string}):boolean{
+  const wears=new Set([...plan?.doors||[],...plan?.lifts||[],...plan?.drawers||[]].flatMap(item=>[item.pieceId,...'parts' in item&&item.parts||[]])),railed=new Set(plan?.rails.flatMap(rail=>rail.ids));
+  const keeps=(id:string)=>railed.has(id)||(roles[id]?roles[id]==='sliding':slidingDoor(nameOf(id)));
+  return Object.keys(row.sides).some(id=>!wears.has(id))||Object.keys(row.specs||{}).some(id=>!wears.has(id)&&!keeps(id))
+    ||(!plan?.placements.length&&row.hinges+row.runners+(row.pistons||0)+(row.handles||0)+(row.locks||0)>0);
 }
 const measure=(value:string)=>{const text=value.trim().replace(',','.');return /^\d{1,4}(\.\d+)?$/.test(text)?Math.round(Number(text)*10)/10:null;};
 /** Una medida que se guarda en el modelo: recién al salir o con Enter, así cada cambio es un solo Ctrl+Z. Lo que no sirve no se guarda. */
