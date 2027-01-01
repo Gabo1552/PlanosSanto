@@ -38,6 +38,17 @@ export function slidingOpening(front:Box,own:readonly string[],boards:readonly {
   const aligned=[...boards.filter(b=>own.includes(b.id)&&level(b.r)),...runs].map(b=>b.id),ids=[...new Set([...own,...runs.map(b=>b.id)])].sort();
   return {ids,lead:[...(aligned.length?aligned:own)].sort()[0],span,depth,top,bottom,roof:up===null?null:top+up,floor:down===null?null:bottom-down,sides:[left!==null,right!==null]};
 }
+/** 0.9.4: de qué costado se agarra una hoja: el que da a la punta de su hueco. `middle`: tiene vecinas de los dos lados en otro canal, y un
+ * tirador que sobresale las choca. Con cuatro hojas, las dos del medio corren juntas: se agarran de donde se encuentran. */
+export function leafPlace(front:Box,own:readonly string[],boards:readonly {id:string;r:Box;box?:boolean}[]):{side:'left'|'right';middle:boolean}{
+  const {ids,span}=slidingOpening(front,own,boards),center=middle(front.ancho),[from,to]=front.ancho;
+  // Una pieza que no se asoma de ningún lado es parte de otra hoja abierta detrás: no dice nada.
+  const rest=boards.filter(b=>ids.includes(b.id)&&!own.includes(b.id)&&(b.r.ancho[0]<from-1||b.r.ancho[1]>to+1)).map(b=>({r:b.r,at:middle(b.r.ancho)-center}));
+  const left=rest.filter(b=>b.at<0).sort((a,b)=>b.at-a.at)[0],right=rest.filter(b=>b.at>0).sort((a,b)=>a.at-b.at)[0],beside=(b:{r:Box})=>over(b.r.profundidad,front.profundidad)>1;
+  if(left&&right&&beside(left)!==beside(right))return {side:beside(left)?'left':'right',middle:false};
+  if(!left!==!right)return {side:left?'right':'left',middle:false};
+  return {side:center>middle(span)+1?'right':'left',middle:!!left};
+}
 /** El tipo guardado para ese hueco: el de la pieza que lo lleva o, si cambió, el de otra de sus hojas. */
 export const openingRail=(opening:Pick<SlidingOpening,'ids'|'lead'>,setups:Readonly<Record<string,{rail?:RailType}|undefined>>):RailType=>
   railTypeOf([opening.lead,...opening.ids].map(id=>setups[id]?.rail).find(Boolean));

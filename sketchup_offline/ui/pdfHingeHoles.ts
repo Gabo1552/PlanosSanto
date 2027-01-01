@@ -83,6 +83,7 @@ export function hingeHolePages(f:Furniture,fonts:Metrics,code:(id:string)=>strin
   for(const {leaf,points,notes:said} of own.values()){
     for(const issue of [...leaf.handle?.issues||[],...leaf.lock?.issues||[]])notices.push(`${code(leaf.pieceId)}: ${issue}.`);
     if(leaf.handle&&!points.length)notices.push(`${code(leaf.pieceId)}: sin los agujeros del tirador en esta hoja.`);
+    if(leaf.tight)notices.push(`${code(leaf.pieceId)}: sin los agujeros del tirador en esta hoja: no entra en la pieza.`);
     if(leaf.leaf==='drawer'||leaf.leaf==='sliding')for(const note of said){const key=(note.charAt(0).toLowerCase()+note.slice(1)).replace(': ',', ');loner.set(key,(loner.get(key)||new Set()).add(code(leaf.pieceId)));}
   }
   const marked=(id:string,place:(x:number,y:number)=>[number,number]):Pick<Board,'marks'|'notes'>=>{

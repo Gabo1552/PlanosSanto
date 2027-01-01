@@ -185,6 +185,8 @@ module PlanosSanto
       result=begin
         raise ExportError,GONE unless target['_instances'].all? { |entity| HardwareModel.live?(entity) }
         raise ExportError,LOCKED if target['_instances'].any? { |entity| entity.respond_to?(:locked?) && entity.locked? }
+        # 0.9.4: con la pieza abierta SketchUp la informa derecha: en un mueble girado saldrían mal sus ejes.
+        raise ExportError,OpenContext::PIECE if OpenContext.piece_open?(@model,target['_instances'])
         @kind=='remove' ? removal(target) : @kind=='led' ? lighting(target,view) : placement(target,view)
       rescue ExportError=>error
         {error:error.message}
@@ -213,9 +215,8 @@ module PlanosSanto
       choice=@kind=='lock' ? {} : {'handle'=>@choice['place']=='hand' ? 'auto' : @choice['place']}
       plan=HardwarePlan.build(@kind,target['pieceId'],boxes_around(target),furniture:known && known['id'],side:hinge && hinge.get_attribute(HardwareModel::DICTIONARY,'side'),saved:known && known['hinges'],facing:facing(view),
                               setups:setups,choice:choice.merge(@typed || {}),leaf:leaf,fronts:fronts_for(target,known))
-      kinds=plan[:placements].map { |row| row['kind'] }
       plan.merge(name:(known && known['name']) || name_of(target['_instances'],plan[:furniture]),placed:drawn(plan[:parts]).count { |item| item.get_attribute(HardwareModel::DICTIONARY,'kind')==@kind },
-                 kinds:kinds,role:plan[:kind]=='piston' ? 'door' : plan[:kind])
+                 role:plan[:kind]=='piston' ? 'door' : plan[:kind])
     end
     # La pieza tocada o, si lo suyo no está a su nombre, todas las que forman su puerta.
     def piece_ids(target);drawn([target['pieceId']]).empty? ? door_parts(target) : [target['pieceId']];end
@@ -223,9 +224,9 @@ module PlanosSanto
     def fronts_for(target,known)
       ids=piece_ids(target);own=drawn(ids).map { |item| %w[kind lengthMm type].map { |field| item.get_attribute(HardwareModel::DICTIONARY,field) } };has=own.find { |kind,_,_| kind=='handle' }
       without=known && (known['withoutHandle'] || []).any? { |id| ids.include?(id) } && !(HardwareModel.setups(@model).values_at(*ids).compact.first || {})['handle']
-      names=known ? [known['name']] : target['_instances'][0..-2].map { |entity| piece_name(entity) }
+      steps=target['pieceId'].split('/');names=known ? {known['id']=>known['name']} : target['_instances'][0..-2].each_with_index.to_h { |entity,i| [steps[0..i].join('/'),piece_name(entity)] }
       {centers:has && @kind!='handle' ? has[1] : @centers,color:has && @kind!='handle' ? has[2] : @choice['color'],handle:!!has || (@handles && !without),
-       with:own.map(&:first) & HardwarePlan::FRONTS,hung:HardwarePlan.hung?(*names)}
+       with:own.map(&:first) & HardwarePlan::FRONTS,names:names}
     end
     # 0.9.3 · LED en la pieza tocada.
     def lighting(target,view)
@@ -402,7 +403,7 @@ module PlanosSanto
       return lines << [plan[:neutral],colors[:plain],{role: :plain}] if plan[:neutral]
       lines << tip_row([["→ #{plan[:tip] || plan[:text]}",:good]],colors)
       [plan[:detail],plan[:drill]].compact.each { |text| lines << [text,colors[:muted],{role: :muted}] }
-      lines << tip_row([[plan[:note],:note]],colors,:note) if plan[:note]
+      [plan[:note],plan[:warn]].compact.uniq.each { |text| lines << tip_row([[text,:note]],colors,:note) }
       lines << tip_row([['Ya tiene: el clic los rehace',:muted]],colors,:muted) if plan[:placed].to_i>0
       lines
     end
@@ -489,7 +490,7 @@ module PlanosSanto
       HardwareModel.brush(@model,id:plan[:furniture],name:plan[:name],placements:plan[:placements],parts:plan[:parts],
                           roles:plan[:parts].to_h { |id| [id,"#{HardwareModel::PART_OF}#{plan[:lead]}"] }.merge(plan[:lead]=>plan[:role] || (@kind=='piston' ? 'door' : @kind)),kinds:plan[:kinds],
                           setups:setups_of(plan),rails:plan[:replaces] || [])
-      "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}. Tocá otra; Ctrl+Z deshace."
+      "Listo: #{plan[:text][0].downcase}#{plan[:text][1..-1]}.#{" #{plan[:warn]}" if plan[:warn]} Tocá otra; Ctrl+Z deshace."
     end
     # El tipo de guía va en la pieza que lleva los rieles del hueco, que puede no ser la tocada.
     def setups_of(plan)
