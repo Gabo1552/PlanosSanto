@@ -67,5 +67,5 @@ Base: 0.9.3. Estado de esta candidata: **pendiente de comprobar en SketchUp**. D
 
 ## Pruebas
 
-- Resultado local: @@UNIT@@ pruebas unitarias, @@PW@@ de pantalla de la extensión, @@WEB@@ del editor web y todas las de Ruby (3.x y 2.7) pasan.
+- Resultado local: 1526 pruebas unitarias, 511 de pantalla de la extensión, 35 del editor web y todas las de Ruby (3.x y 2.7) pasan.
 - Son pruebas con muebles sintéticos y dobles de SketchUp. **No es SketchUp:** falta comprobarlo ahí.
