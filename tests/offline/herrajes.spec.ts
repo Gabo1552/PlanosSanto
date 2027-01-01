@@ -175,7 +175,8 @@ test('Herrajes: los dibujados sin puertas ni cajones con nombre se pueden quitar
  const {view,card}=await openHardware(page);
  await expect(card('Bajo Mesada').locator('.hardware-placed')).toHaveText('En el modelo: 4 bisagras');
  await expect(card('Bajo Mesada')).toContainText('Sin herrajes');
- await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeDisabled();
+ // 0.9.4: volver a colocar también lo limpia (antes quedaba apagado), y se avisa.
+ await expect(view.getByRole('button',{name:'Volver a colocar',exact:true})).toBeEnabled();await expect(view.getByText('Bajo Mesada: en el modelo quedan herrajes que ya no lleva. Volvé a colocar.')).toBeVisible();
  await view.getByRole('button',{name:'Más',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Quitar del modelo',exact:true})).toBeEnabled();
  await page.keyboard.press('Escape');
